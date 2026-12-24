@@ -107,7 +107,7 @@ void gt4_irq_take(void);
    - on a zero digit the estimate reads the old (cs,cc), otherwise the new remainder (lo,hi). */
 #define EE_EST(s_, c_) ((((s_) & 0xFF000000u) + (c_)) | ((s_) & 0x800000u))
 
-#if __SIZEOF_POINTER__ >= 8
+#if GT4_X64 || __SIZEOF_POINTER__ >= 8 /* (GT4_X64: tools/port_link.py; the pointers are 4 bytes to the compiler there) */
 /* 64-bit: pick the addend first (nbm for +1, bm for -1, 0 for 0) so each iteration runs one
    carry-save add and one EE_EST without spilling callee-saved registers. Algebraically identical
    to the 3-way speculative step (bm is a multiple of 4, so nbm = bm ^ 0xFFFFFFFE = ~bm on bits 1..31). */
@@ -125,19 +125,24 @@ void gt4_irq_take(void);
 #ifndef GT4_EE_SCRATCH
 extern unsigned gt4_div_cache;
 extern u64 gt4_div_counts[2];
-struct DivSlot { u64 key; u32 q; };
-extern struct DivSlot gt4_div_slots[16384];
+extern volatile u32 gt4_div_slots[32768];
 #endif
 
-static __attribute__((noinline)) u32 ee_div_srt(u32 ma, u32 mb, s32 e_base, u32 sign)
+/* q24: floor(2^24 * ma / mb), the digits' sum is that or one more (see gt4_ee_div) */
+static __attribute__((noinline)) u32 ee_div_srt(u32 ma, u32 mb, u32 q24, s32 e_base, u32 sign)
 {
     u32 q;
 #ifndef GT4_EE_SCRATCH
-    const u64 key = ((u64)ma << 24) | mb;
-    const u32 slot = (u32)((key * 0x9E3779B97F4A7C15ull) >> 50);
-    if (gt4_div_cache && gt4_div_slots[slot].key == key)
+    /* The last divides met, a word each: half of a race's find theirs. The two mantissas' 46 bits are mixed one to
+       one (an odd factor); 15 bits pick the slot, the other 31 are the word's tag and its last bit is q - q24. One
+       word is read and written whole, so threads share the table without a lock (func_0034DB30's cars). Tag 0 is an
+       empty slot's: not kept. */
+    const u64 key = ((((u64)(ma & 0x7FFFFFu) << 23) | (mb & 0x7FFFFFu)) * 0x1E3779B97F4B7C15ull) & 0x3FFFFFFFFFFFull;
+    const u32 slot = (u32)(key >> 31), tag = (u32)key & 0x7FFFFFFFu;
+    const u32 kept = gt4_div_cache ? gt4_div_slots[slot] : 0u;
+    if (tag && kept >> 1 == tag)
     {
-        q = gt4_div_slots[slot].q;
+        q = q24 + (kept & 1u);
         if (gt4_div_cache == 2) gt4_div_counts[1]++;
     }
     else
@@ -153,7 +158,7 @@ static __attribute__((noinline)) u32 ee_div_srt(u32 ma, u32 mb, s32 e_base, u32 
         for (int i = 0; i < 23; i++) EE_STEP();
         q = 2 * (q + (r < 0x7F800000u)) - (r < 0xFE800000u);
 #ifndef GT4_EE_SCRATCH
-        if (gt4_div_cache) gt4_div_slots[slot].key = key, gt4_div_slots[slot].q = q;
+        if (gt4_div_cache) gt4_div_slots[slot] = tag << 1 | (q - q24);
 #endif
     }
 #ifndef GT4_EE_SCRATCH
@@ -186,6 +191,7 @@ u32 gt4_ee_div(u32 x, u32 y)
         if (e < 1) return sign;
         return sign | ((u32)e << 23) | (ma & 0x7FFFFFu);
     }
+    const u32 q24 = (u32)(((double)ma * 16777216.0) / (double)mb);
     if (ma >= mb)
     {
         if (ma == mb)
@@ -195,7 +201,6 @@ u32 gt4_ee_div(u32 x, u32 y)
             if (e < 1) return sign;
             return sign | ((u32)e << 23);
         }
-        const u32 q24 = (u32)(((double)ma * 16777216.0) / (double)mb);
         if ((q24 & 1u) == 0)
         {
             const s32 e = ea - eb + 127;
@@ -204,7 +209,7 @@ u32 gt4_ee_div(u32 x, u32 y)
             return sign | ((u32)e << 23) | ((q24 >> 1) & 0x7FFFFFu);
         }
     }
-    return ee_div_srt(ma, mb, ea - eb + 126, sign);
+    return ee_div_srt(ma, mb, q24, ea - eb + 126, sign);
 }
 #else
 /* 32-bit: too few registers for that, so the digit picks the step first */

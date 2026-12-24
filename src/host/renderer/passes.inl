@@ -175,7 +175,7 @@ bool SameGrids(uint32_t scene, uint32_t display);
 void FoldScene(hal::GsFrame& f)
 {
     static const int mode = getenv("GT4_FOLD_SCENE") ? atoi(getenv("GT4_FOLD_SCENE")) : 1;
-    if (!mode || (mode == 2 && (int(hal::GameSeconds()) & 1)) || GetSettings().frameInterpolation || GetSettings().ssLighting)
+    if (!mode || (mode == 2 && (int(hal::GameSeconds()) & 1)) || hal::InBetweens() || GetSettings().ssLighting)
         return;
     std::vector<hal::GsPrim>& v = f.prims;
     const auto no = [&](int why, size_t at) { static const bool log = getenv("GT4_DROP_LOG") != nullptr; static int told = 0; if (log && hal::GameSeconds() > 10 && told++ < 30) Log("foldscene: not, %d at %zu of %zu (view %d)", why, at, f.prims.size(), int(f.view)); };
@@ -329,7 +329,7 @@ size_t FoldCurves(hal::GsFrame& f, size_t at, size_t tiles, size_t nIn, size_t n
             memcpy(c, covers, sizeof c);
         else
             box(at, end, n, nIn, c);
-        if (!on || (on == 2 && (int(hal::GameSeconds()) & 1)) || GetSettings().frameInterpolation || float(tiles) * 2048.0f != (c[2] - c[0]) * (c[3] - c[1]) || readLater() || (uint32_t(v[at + nIn].frame >> 32) & 0xFFFFFF))
+        if (!on || (on == 2 && (int(hal::GameSeconds()) & 1)) || hal::InBetweens() || float(tiles) * 2048.0f != (c[2] - c[0]) * (c[3] - c[1]) || readLater() || (uint32_t(v[at + nIn].frame >> 32) & 0xFFFFFF))
             return why(k);
         hal::GsPrim p = v[at + nIn];
         p.type = kCurvePass, p.count = 2, p.prim = (p.prim & ~0x7F7u) | 0x16, p.test = 0, p.zbuf |= 1ull << 32;
@@ -600,4 +600,168 @@ void BatchTiles(hal::GsFrame& f)
             told = true, Log("gs renderer: the colour curves' %zu tiles (FBP %u through %u, %zu sprites each) drawn together", tiles, picture, buffer, n);
         i += tiles * n - 1;
     }
+}
+
+// At night GT4 gives each car its own reflections: into one small buffer it draws the surroundings (another target, all over
+// what was there) and the lamps over them, then the car with it, then the same for the next car. The pass over the whole scene
+// ended and began again for every car, the scene stored and loaded each time on a tile based GPU. Here every car's picture but
+// the last goes into a target of its own (OwnPicture), and all of them right behind the surroundings, before the scene: which
+// then stays one pass. The last one keeps GT4's buffer, for whatever reads it later. FRAME's unused bits 9 to 15 carry the
+// picture's number for what draws into it, fbTex's bits 16 and up for what reads it.
+// A picture is made as large as its car needs (two texels a pixel of it on the screen), GT4's own size at most.
+// GT4_OWN_REFLECT=0: as they come; GT4_OWN_SIZES=0: all of them of the full size.
+constexpr size_t kMaxOwn = 100;
+bool OwnReflectOn()
+{
+    static const bool on = !getenv("GT4_OWN_REFLECT") || atoi(getenv("GT4_OWN_REFLECT")) != 0;
+    return on;
+}
+void OwnReflections(hal::GsFrame& f)
+{
+    if (!OwnReflectOn() || !f.own.empty() || hal::InBetweens() || GetSettings().ssLighting || f.view >= 0 || MultiviewCount() > 1)
+        return;
+    std::vector<hal::GsPrim>& v = f.prims;
+    const auto no = [](int why, size_t at) { static const bool log = getenv("GT4_DROP_LOG") != nullptr; static int told = 0; if (log && told++ < 40) Log("own reflections: not, %d at %zu", why, at); };
+    const auto drawn = [](const hal::GsPrim& p) { return p.type != hal::GsPrim::kDeadPrim && !p.IsLocalCopy(); };
+    // a picture begins: sprites side by side over all of 256 x 256, from a target, nothing kept of what was there
+    const auto over = [&](size_t i, uint32_t& from) -> size_t {
+        const hal::GsPrim& a = v[i];
+        if (a.type != 6 || a.darken || a.memPal >= 0 || a.Mem() || a.fbTex < 0 || !((a.prim >> 4) & 1) || ((a.frame >> 16) & 0x3F) != 4 || ((a.frame >> 24) & 0x3F) != 0 || (a.frame >> 32) || uint32_t(a.fbTex) == a.Destination())
+            return 0;
+        if ((a.test & 1) || ((a.test >> 14) & 1) || (((a.test >> 16) & 1) && (((a.test >> 17) & 3) != 1 || !((a.zbuf >> 32) & 1))) || ((a.regBits >> 4) & 3) || a.scissor != 0x00FF000000FF0000ull)
+            return 0;
+        if (const uint32_t al = uint32_t(a.alpha & 0xFF); ((a.prim >> 6) & 1) && ((al & 3) == 1 || ((al >> 2) & 3) == 1 || ((al >> 4) & 3) == 1 || ((al >> 6) & 3) == 1))
+            return 0;
+        size_t k = i;
+        for (float x = 0.0f; k < v.size(); k++)
+        {
+            const hal::GsPrim& p = v[k];
+            if (p.type != 6 || p.count != 2 || p.frame != a.frame || p.fbTex != a.fbTex || p.test != a.test || p.alpha != a.alpha || p.prim != a.prim || p.scissor != a.scissor || p.Mem() || p.darken || p.regBits != a.regBits ||
+                p.v[0].x > x || p.v[0].y > 0.0f || p.v[1].y < 255.0f || p.v[1].x <= p.v[0].x)
+                return 0;
+            if ((x = p.v[1].x) >= 255.0f)
+                return from = uint32_t(a.fbTex), k + 1;
+        }
+        return 0;
+    };
+    // the first one says which buffer it is
+    size_t first = 0;
+    uint32_t from = 0;
+    while (first < v.size() && !over(first, from))
+        first++;
+    if (first == v.size())
+        return;
+    const uint32_t d = v[first].Destination(), dEnd = d + 4 * 32 * 8;
+    if (from >= d && from < dEnd)
+        return no(1, first);
+    // the pictures: all that is drawn into it in a row
+    struct Pic { size_t a, b, to; };
+    static std::vector<Pic> pics;
+    pics.clear();
+    size_t behind = 0; // (they go here: behind the last that drew into the surroundings, or first of all)
+    size_t bad = 0;    // (behind the last that no picture may be moved over)
+    int why = 0;
+    size_t stray = SIZE_MAX; // (what reads the buffer some other way after a picture: that picture has to stay in it, the last one)
+    // (up to anything not as expected: what follows is left as it comes, the last picture before it in GT4's buffer as ever)
+    size_t odd = SIZE_MAX;
+    for (size_t i = 0; i < v.size() && odd == SIZE_MAX;)
+    {
+        const hal::GsPrim& p = v[i];
+        if (p.type == hal::GsPrim::kDeadPrim || p.Mark())
+        {
+            i++;
+            continue;
+        }
+        if (((p.frame >> 9) & 0x7F) || p.fbTex >= 0x4000)
+            return no(2, i);
+        if (drawn(p) && p.Destination() == from)
+            behind = i + 1;
+        if (!drawn(p) || p.type == hal::GsPrim::kCurvePass || p.Destination() != d)
+        {
+            const uint32_t to = p.Destination();
+            if (p.memIdxFbp == int(d) || p.memClutFbp == int(d) || (pics.empty() && p.ReadsTarget(d)))
+                bad = i + 1, why = 3;
+            else if (p.IsLocalCopy()) // (its rectangles are not worked out here)
+                bad = i + 1, why = 4;
+            else if ((to > d && to < dEnd) || (p.fbTex > int(d) && p.fbTex < int(dEnd)))
+                bad = i + 1, why = 5;
+            if (!pics.empty() && bad == i + 1 && stray == SIZE_MAX)
+                stray = i;
+            i++;
+            continue;
+        }
+        uint32_t its = 0;
+        const size_t body = over(i, its);
+        if (!body || its != from)
+        {
+            odd = i, why = 7;
+            break;
+        }
+        if (stray != SIZE_MAX || bad > behind)
+        {
+            odd = stray != SIZE_MAX ? stray : bad - 1;
+            break;
+        }
+        size_t b = body;
+        for (; b < v.size() && odd == SIZE_MAX && (v[b].type == hal::GsPrim::kDeadPrim || (drawn(v[b]) && v[b].type != hal::GsPrim::kCurvePass && v[b].Destination() == d)); b++)
+        {
+            const hal::GsPrim& q = v[b];
+            uint32_t next = 0;
+            if (q.type == hal::GsPrim::kDeadPrim)
+                continue;
+            if (over(b, next)) // (another right behind it: the next picture)
+                break;
+            // (lamps: drawn over it from nothing but plain textures, no depth test or write)
+            if (q.type < 3 || q.type > 6 || q.fbTex >= 0 || q.Mem() || q.darken || ((q.frame ^ v[i].frame) & 0x3F3FFFFF) || q.scissor != v[i].scissor)
+                odd = b, why = 8;
+            if (((q.test >> 16) & 1) && (((q.test >> 17) & 3) > 1 || !((q.zbuf >> 32) & 1)))
+                odd = b, why = 9;
+        }
+        if (odd == SIZE_MAX)
+            pics.push_back({ i, b, behind });
+        i = b;
+    }
+    if (odd != SIZE_MAX)
+        no(why, odd);
+    if (pics.empty() || pics.size() > kMaxOwn)
+        return;
+    // whose they are: what reads the buffer up to the next picture
+    const size_t last = pics.size() - 1;
+    f.own.assign(last + 1, OwnPic{});
+    for (size_t n = 0; n < last; n++)
+    {
+        OwnPic& own = f.own[n + 1];
+        for (size_t k = pics[n].a; k < pics[n].b; k++)
+            v[k].frame |= uint64_t(n + 1) << 9;
+        for (size_t k = pics[n].b; k < pics[n + 1].a; k++)
+        {
+            hal::GsPrim& p = v[k];
+            if (!drawn(p) || p.fbTex != int(d))
+                continue;
+            p.fbTex = int(d | uint32_t(n + 1) << 16);
+            const float sc[4] = { float(p.scissor & 0x7FF), float((p.scissor >> 32) & 0x7FF), float((p.scissor >> 16) & 0x7FF) + 1.0f, float((p.scissor >> 48) & 0x7FF) + 1.0f };
+            for (int c = 0; c < p.count; c++)
+                own.box[0] = std::min(own.box[0], std::max(p.v[c].x, sc[0])), own.box[1] = std::min(own.box[1], std::max(p.v[c].y, sc[1])),
+                own.box[2] = std::max(own.box[2], std::min(p.v[c].x, sc[2])), own.box[3] = std::max(own.box[3], std::min(p.v[c].y, sc[3]));
+            own.into = p.Destination();
+        }
+    }
+    // all of them behind the surroundings they show
+    static std::vector<hal::GsPrim> sorted;
+    sorted.clear(), sorted.reserve(v.size());
+    size_t next = 0, skip = 0;
+    for (size_t i = 0; i < v.size(); i++)
+    {
+        for (; next < pics.size() && pics[next].to == i; next++)
+            sorted.insert(sorted.end(), v.begin() + ptrdiff_t(pics[next].a), v.begin() + ptrdiff_t(pics[next].b));
+        while (skip < pics.size() && i >= pics[skip].b)
+            skip++;
+        if (skip < pics.size() && i >= pics[skip].a)
+            continue;
+        sorted.push_back(v[i]);
+    }
+    v.swap(sorted);
+    static size_t most = 0;
+    if (pics.size() > most)
+        most = pics.size(), Log("gs renderer: %zu cars' reflections (FBP %u) drawn before the scene, each its own", pics.size(), d);
 }

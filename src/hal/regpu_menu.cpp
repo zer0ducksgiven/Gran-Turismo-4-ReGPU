@@ -173,6 +173,8 @@ const std::vector<Page>& Pages()
               { "VSync", "Waits for the display's refresh: no tearing, a little more input lag.", "vsync", [] { return double(S().vsync); }, [](double v) { S().vsync = v != 0; }, kOnOff },
               { "Max FPS", "A cap on pictures a second.", "max_fps", [] { return double(S().maxFps); }, [](double v) { S().maxFps = uint32_t(v); },
                 { { "No limit", 0, "0" }, { "60", 60, "60" }, { "120", 120, "120" }, { "144", 144, "144" }, { "165", 165, "165" }, { "240", 240, "240" } } },
+              { "Menu frame rate", "Smoother menus and showrooms. VSync and Max FPS still limit it.", "menu_fps", [] { return double(S().menuFps); },
+                [](double v) { S().menuFps = uint32_t(v); }, { { "60 fps", 60, "60" }, { "120 fps", 120, "120" }, { "180 fps", 180, "180" }, { "240 fps", 240, "240" } } },
           } },
         { "RegpuEnhance", "Enhancements", "Sharp UI, race gauges, the triggers, sound and Z-tune.", "Misc",
           {

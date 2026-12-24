@@ -37,6 +37,11 @@ bool PresenterFenceDone(uint64_t value);
 // How many pictures a game frame (1/59.94 s) the screen can show: 0 when there is no limit
 // (vsync off: pictures tear in as they come), else its refresh over the PS2's, at least 1.
 unsigned PresenterPicturesPerFrame();
+// GT4_PRESENTLOG=file.csv: every picture presented, menus too (tools/presentlog.py). What the next one is: kind 0 a new frame's
+// own, 1 one between two frames, 2 a frame shown again; the pictures its frame has (below 0: why it has none between, InBetweenPlan), its primitives, frames merged
+void PresenterNext(int kind, int pictures, uint32_t prims, uint32_t merged);
+// the next picture presented is an uncapped race's (its number, hal::GsFrame::racePic; 0: none): when the GPU has done it, hal::RacePicShown
+void PresenterRacePic(uint64_t n);
 // Time spent waiting on a vsynced screen (for a back buffer, in Present, at a simulated refresh),
 // all told, in ns: a picture's own cost leaves it out (the renderer's in-between pictures are
 // paced by their due times, not by how long the screen held the last one back)

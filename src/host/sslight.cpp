@@ -748,8 +748,9 @@ void SsLightDraw(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Re
     const Settings& s = GetSettings();
     float sunDir[3] = {};
     const bool sunOn = SsLightSunGet(f.view, sunDir);
+    static const float debugShow = getenv("GT4_SSLIGHT_DEBUG") ? float(atof(getenv("GT4_SSLIGHT_DEBUG"))) : 0.0f;
     const float c[24] = { float(tw), float(th), float(f.sx), float(f.sy), float(f.gsW), float(f.gsH), cam.fx, cam.ox, cam.fy, cam.oy, f.depthK,
-                          s.ssLightingRadius, s.ssLightingStrength, float(f.gsH) * 0.25f, 400.0f, getenv("GT4_SSLIGHT_DEBUG") ? float(atof(getenv("GT4_SSLIGHT_DEBUG"))) : 0.0f,
+                          s.ssLightingRadius, s.ssLightingStrength, float(f.gsH) * 0.25f, 400.0f, debugShow,
                           s.ssShadows ? 0.45f : 0.0f, float(ox), float(oy), 0, sunDir[0], sunDir[1], sunDir[2], sunOn ? 1.0f : 0.0f };
     Barrier(list, depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     ID3D12DescriptorHeap* heaps[] = { g.srvHeap.Get() };

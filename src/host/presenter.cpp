@@ -31,6 +31,7 @@
 #include "settings.h"
 #include "hal/triple.h"
 #include "hal/gs.h"
+#include "hal/kernel.h"
 #include "hal/arch_opt.h"
 #include "hal/ring_queue.h"
 #include "host/take_pace.h"
@@ -1084,6 +1085,48 @@ static std::atomic<uint64_t> g_gpuBusyUs{ 0 }, g_gpuShown{ 0 };
 static std::atomic<uint64_t> g_signalled{ 0 }; // the last present's fence value (PresenterGpuPending)
 static std::atomic<bool> g_gpuWaited{ false };  // the last frame's back buffer was still the GPU's (PresenterGpuBound)
 
+// An uncapped race's pictures are timed by when the GPU finishes them (vsync off, that is when they are seen: hal/gs.cpp
+// gt4_race_free_t): a thread of its own waits for each one's fence value and notes the moment.
+namespace
+{
+struct Watched { uint64_t value, n; int64_t presented; };
+Watched g_watched[64];
+std::atomic<uint32_t> g_watchIn{ 0 };
+uint64_t g_racePicNext = 0; // (renderer thread)
+int64_t SteadyNow() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void Watch(ComPtr<ID3D12Fence> fence)
+{
+    SetThreadDescription(GetCurrentThread(), L"gpu watch");
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    for (uint32_t out = 0;; out++)
+    {
+        g_watchIn.wait(out, std::memory_order_acquire);
+        if (g_watchIn.load(std::memory_order_acquire) - out > 32) // (it fell behind: only the newest matter)
+            out = g_watchIn.load(std::memory_order_acquire) - 1;
+        const Watched w = g_watched[out & 63];
+        if (fence->GetCompletedValue() < w.value && SUCCEEDED(fence->SetEventOnCompletion(w.value, event)))
+            WaitForSingleObject(event, INFINITE);
+        hal::RacePicShown(w.n, w.presented, SteadyNow());
+    }
+}
+}
+void PresenterRacePic(uint64_t n) { g_racePicNext = n; }
+// the picture just presented is done when the fence reaches v
+static void Signalled(uint64_t v)
+{
+    g_signalled.store(v, std::memory_order_release);
+    if (!g_racePicNext)
+        return;
+    static const bool started = (std::thread(Watch, g_p.fence).detach(), true);
+    (void)started;
+    const uint32_t i = g_watchIn.load(std::memory_order_relaxed);
+    g_watched[i & 63] = { v, g_racePicNext, SteadyNow() };
+    g_racePicNext = 0;
+    g_watchIn.store(i + 1, std::memory_order_release);
+    g_watchIn.notify_one();
+}
+
 // GT4_GPU_SECTIONS=1 (with GT4_PROF): timestamps at PresenterGpuMark(tag) calls, the time to the
 // next mark summed by tag and logged with the gpu line (PresenterGpuSectionsLog)
 constexpr UINT kMarks = 4096;
@@ -1100,8 +1143,23 @@ static unsigned g_sectionPictures = 0;
 
 // the time between presents (GT4_PROF: PresenterPaceLog), 0.1 ms bins up to 25 ms
 static unsigned g_gapBins[251];
+static struct { int kind = 2, pictures = 1; uint32_t prims = 0, merged = 0; } g_nextIs;
+void PresenterNext(int kind, int pictures, uint32_t prims, uint32_t merged) { g_nextIs = { kind, pictures, prims, merged }; }
+static void PresentLog(std::chrono::steady_clock::time_point t)
+{
+    static FILE* const f = getenv("GT4_PRESENTLOG") ? fopen(getenv("GT4_PRESENTLOG"), "w") : nullptr;
+    if (!f)
+        return;
+    static const auto t0 = (setvbuf(f, nullptr, _IOFBF, 1 << 16), fputs("ms,game,kind,pictures,prims,merged,wait\n", f), t);
+    fprintf(f, "%.3f,%.2f,%d,%d,%u,%u,%.3f\n", std::chrono::duration<double, std::milli>(t - t0).count(), hal::GameSeconds(), g_nextIs.kind, g_nextIs.pictures, g_nextIs.prims, g_nextIs.merged, g_frameWaitMs);
+    static unsigned lines = 0;
+    if (++lines % 256 == 0) // (a test run ends without closing it)
+        fflush(f);
+    g_nextIs.kind = 2;
+}
 static void NotePresentGap(std::chrono::steady_clock::time_point t)
 {
+    PresentLog(t);
     static std::chrono::steady_clock::time_point last{};
     if (last.time_since_epoch().count())
     {
@@ -1752,7 +1810,7 @@ void PresenterEndFrame()
     {
         g_p.fenceValues[g_frameIndex] = g_p.nextFence++; // (the picture drawn; the buffer's turn is the present's to say)
         signal(g_p.fenceValues[g_frameIndex]);
-        g_signalled.store(g_p.fenceValues[g_frameIndex], std::memory_order_release);
+        Signalled(g_p.fenceValues[g_frameIndex]);
         PresentStart(g_p.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
     }
     else if (const HRESULT phr = g_p.swapChain->Present(vsync ? 1 : 0, !vsync && g_p.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
@@ -1785,7 +1843,7 @@ void PresenterEndFrame()
     {
         g_p.fenceValues[g_frameIndex] = g_p.nextFence++;
         g_p.queue->Signal(g_p.fence.Get(), g_p.fenceValues[g_frameIndex]);
-        g_signalled.store(g_p.fenceValues[g_frameIndex], std::memory_order_release);
+        Signalled(g_p.fenceValues[g_frameIndex]);
     }
 
     // FPS in the title bar, once a second
@@ -1828,7 +1886,10 @@ void PresenterEndFrame()
         if (pace)
             if (const auto took = hal::GsLastTake(); took != paced)
                 paced = took, g_p.nextFrame = paceTakes.Next(took, std::chrono::nanoseconds(1'000'000'000LL / s.maxFps));
+        const auto from = std::chrono::steady_clock::now();
         PreciseSleepUntil(g_p.nextFrame, 500);
+        if (!::Paced()) // (no part of the picture's cost; paced: counted by the presents' own)
+            g_pacedNs += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - from).count();
     }
 }
 
