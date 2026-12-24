@@ -353,9 +353,11 @@ typename M::mapped_type* Find(M& m, typename M::mapped_type* (&at)[512], uint32_
 
 ComPtr<ID3DBlob> g_plainPs[256]; // PsoFast's pixel shaders by kind; from 32 up for native shapes, from 64 without the alpha test
 ComPtr<ID3DBlob> g_nativeVs;
+ComPtr<ID3DBlob> g_nativeInstVs;
 constexpr uint32_t kSharpBit = 1u << 28;
 constexpr uint32_t kMergedBit = 1u << 29; // and: the merged shapes' vertex shader (GT4_SHAPE_MERGE)
 constexpr uint32_t kMsaaBit = 1u << 30;   // and: into an MSAA target (MsaaSamples)  // and: sharp_textures' sampling (g_plainPs from 128 up)
+constexpr uint32_t kInstancedBit = 1u << 31; // and: per-instance SHAPEID on IA slot 1 reading shapeK (t9)
 constexpr uint32_t kNoTestBit = 1u << 27; // a PSO key's: the alpha test left out of the shader (it passes)
 
 // What the draw loop last set on the command list: a run sets only what differs (the same target, textures and
@@ -1411,9 +1413,10 @@ bool Init()
     std::thread(BootArtLoad).detach(); // (the panel's art, read off the disc now: not mid-game)
     LoadShaderCache();
     constexpr int kRescaleVs = 11;
-    static const char* const kEntries[16][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
-                                                { "zcopyps", "ps_5_0" }, { "upscaleps", "ps_5_0" }, { "vsn:NATIVE", "vs_5_0" }, { "ps:NATIVE", "ps_5_0" }, { "rescalevs", "vs_5_0" }, { "rescaleps", "ps_5_0" }, { "depthscaleps", "ps_5_0" }, { "curvesps", "ps_5_0" }, { "copyps", "ps_5_0" } };
-    constexpr int kCodes = 16;
+    static const char* const kEntries[17][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
+                                                { "zcopyps", "ps_5_0" }, { "upscaleps", "ps_5_0" }, { "vsn:NATIVE", "vs_5_0" }, { "ps:NATIVE", "ps_5_0" }, { "rescalevs", "vs_5_0" }, { "rescaleps", "ps_5_0" }, { "depthscaleps", "ps_5_0" }, { "curvesps", "ps_5_0" },
+                                                { "copyps", "ps_5_0" }, { "vsn:NATIVE,INSTANCED", "vs_5_0" } };
+    constexpr int kCodes = 17;
     ComPtr<ID3DBlob> codes[kCodes];
     BootScreen boot;
     boot.total = uint32_t(kCodes + PsoKeyCount());
@@ -1472,7 +1475,7 @@ bool Init()
     pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
     pd.SampleDesc.Count = 1;
     g_r.vsCode = vs;
-    g_nativeVs = codes[9], g_plainPs[32] = codes[10];
+    g_nativeVs = codes[9], g_plainPs[32] = codes[10], g_nativeInstVs = codes[16];
     g_r.psCode = ps;
     g_r.pd = pd;
     g_r.pd.DSVFormat = DXGI_FORMAT_D32_FLOAT;
@@ -2387,6 +2390,7 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
         if (!g_nativeVs)
             return nullptr;
         pd.VS = { g_nativeVs->GetBufferPointer(), g_nativeVs->GetBufferSize() };
+        pd.InputLayout = {};
         if (key >> 29 & 1) // (kMergedBit)
         {
             static const ComPtr<ID3DBlob> merged = Compile("vsn:NATIVE,MERGED", "vs_5_0");
@@ -2394,7 +2398,14 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
                 return nullptr;
             pd.VS = { merged->GetBufferPointer(), merged->GetBufferSize() };
         }
-        pd.InputLayout = {};
+        else if (key >> 31 & 1) // (kInstancedBit)
+        {
+            if (!g_nativeInstVs)
+                return nullptr;
+            static const D3D12_INPUT_ELEMENT_DESC instLayout = { "SHAPEID", 0, DXGI_FORMAT_R32_UINT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 };
+            pd.VS = { g_nativeInstVs->GetBufferPointer(), g_nativeInstVs->GetBufferSize() };
+            pd.InputLayout = { &instLayout, 1 };
+        }
         pd.RasterizerState.CullMode = (key >> 25 & 3) == 1 ? D3D12_CULL_MODE_BACK : (key >> 25 & 3) == 2 ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_NONE;
     }
     const bool depthOnly = nat && (key >> 27 & 1) && !(key >> kPlainShift & 31); // (DepthFirst)
@@ -3694,10 +3705,11 @@ struct DepthFirst
     uint8_t* at = nullptr;
     uint32_t n[3] = {};
     ComPtr<ID3D12CommandSignature> sig;
+    ComPtr<ID3D12CommandSignature> sigInst;
     uint64_t draws = 0, opened = 0;
     // (GT4_SHAPE_MERGE: its draws from the picture's merged index list, with the colour draws' vertex shader: the same
     // depths to the bit)
-    bool merged = false, msaa = false; // (msaa: the run it was opened in draws into an MSAA target)
+    bool merged = false, instanced = false, msaa = false; // (msaa: the run it was opened in draws into an MSAA target)
     D3D12_INDEX_BUFFER_VIEW mergedIb{}, ringIb{};
     void Close() { open = false; }
     // GT4_DEPTH_FIRST=3: on or off, whichever the GPU draws a picture in less time. After the race's first 15 s, 20 s of
@@ -3754,6 +3766,13 @@ struct DepthFirst
             a[1].Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
             D3D12_COMMAND_SIGNATURE_DESC d{ sizeof(Args), 2, a, 0 };
             failed = !Check(g_r.device->CreateCommandSignature(&d, g_r.root.Get(), IID_PPV_ARGS(&sig)), "the depth draws' command signature");
+            if (!failed)
+            {
+                D3D12_INDIRECT_ARGUMENT_DESC ai{};
+                ai.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+                D3D12_COMMAND_SIGNATURE_DESC di{ sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), 1, &ai, 0 };
+                g_r.device->CreateCommandSignature(&di, nullptr, IID_PPV_ARGS(&sigInst));
+            }
         }
         return sig != nullptr;
     }
@@ -3762,35 +3781,47 @@ struct DepthFirst
     {
         // (shapes with their culling in their indices, native::FoldedCull: all are culling 1's, one list of them all)
         static const bool folded = native::FoldedCull();
+        const bool useInst = instanced && !merged && sigInst;
+        const uint32_t vsBit = merged ? kMergedBit : useInst ? kInstancedBit : 0u;
         ID3D12PipelineState* pso[3];
         for (uint32_t cull = folded ? 1 : 0; cull < (folded ? 2u : 3u); cull++)
-            if (!(pso[cull] = PsoFor(0, 2, true, 0, 1u << 24 | cull << 25 | kNoTestBit | (merged ? kMergedBit : 0) | (msaa ? kMsaaBit : 0))))
+            if (!(pso[cull] = PsoFor(0, 2, true, 0, 1u << 24 | cull << 25 | kNoTestBit | vsBit | (msaa ? kMsaaBit : 0))))
                 return;
-        const auto [buf, off] = RingAlloc(256 + 3 * kMost * sizeof(Args), at);
+        const size_t stride = useInst ? sizeof(D3D12_DRAW_INDEXED_ARGUMENTS) : sizeof(Args);
+        ID3D12CommandSignature* useSig = useInst ? sigInst.Get() : sig.Get();
+        const auto [buf, off] = RingAlloc(256 + 3 * kMost * stride, at);
         memset(at, 0, 16), n[0] = n[1] = n[2] = 0;
         if (merged)
             list->IASetIndexBuffer(&mergedIb);
         if (folded)
-            g_bound.Pso(list, pso[1]), list->ExecuteIndirect(sig.Get(), 3 * kMost, buf, off + 256, buf, off);
+            g_bound.Pso(list, pso[1]), list->ExecuteIndirect(useSig, 3 * kMost, buf, off + 256, buf, off);
         else
             for (UINT cull = 0; cull < 3; cull++)
             {
                 g_bound.Pso(list, pso[cull]);
-                list->ExecuteIndirect(sig.Get(), kMost, buf, off + 256 + UINT64(cull) * kMost * sizeof(Args), buf, off + cull * 4);
+                list->ExecuteIndirect(useSig, kMost, buf, off + 256 + UINT64(cull) * kMost * stride, buf, off + cull * 4);
             }
         if (merged)
             list->IASetIndexBuffer(&ringIb);
         open = true, fbp = target, zbp = z, dsv = d, rect = r, opened++;
     }
-    void Add(uint32_t cull, D3D12_GPU_VIRTUAL_ADDRESS consts, UINT indices, UINT index)
+    void Add(uint32_t cull, D3D12_GPU_VIRTUAL_ADDRESS consts, UINT indices, UINT index, UINT shapeSlot = 0)
     {
         static const bool folded = native::FoldedCull();
         if (folded)
             cull = 0; // (one list, three times as long)
         if (cull > 2 || n[cull] >= (folded ? 3 * kMost : kMost))
             return;
-        const Args a{ consts, { indices, 1, index, 0, 0 }, 0 };
-        memcpy(at + 256 + (cull * kMost + n[cull]) * sizeof(Args), &a, sizeof a);
+        if (instanced && !merged && sigInst)
+        {
+            const D3D12_DRAW_INDEXED_ARGUMENTS a{ indices, 1, index, 0, shapeSlot };
+            memcpy(at + 256 + (cull * kMost + n[cull]) * sizeof a, &a, sizeof a);
+        }
+        else
+        {
+            const Args a{ consts, { indices, 1, index, 0, 0 }, 0 };
+            memcpy(at + 256 + (cull * kMost + n[cull]) * sizeof a, &a, sizeof a);
+        }
         const uint32_t now = ++n[cull];
         memcpy(at + cull * 4, &now, 4), draws++;
     }
@@ -5701,6 +5732,20 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         return start;
     };
     g_depthFirst.merged = mergedMem != nullptr;
+    static const bool shapeIndirectMode = !getenv("GT4_SHAPE_INDIRECT") || atoi(getenv("GT4_SHAPE_INDIRECT")) != 0;
+    const bool shapeIndirect = !mergedMem && shapeIndirectMode && shapeMem && g_meshRing && g_nativeInstVs && f.shapes.size() <= kMaxShapeIds && EnsureShapeIndirect(list);
+    g_depthFirst.instanced = shapeIndirect;
+    ID3D12Resource* drawArgBuf = nullptr;
+    UINT64 drawArgOff = 0;
+    D3D12_DRAW_INDEXED_ARGUMENTS* drawArgMem = nullptr;
+    size_t drawArgCap = 0, drawArgUsed = 0;
+    if (shapeIndirect)
+    {
+        drawArgCap = std::max<size_t>(f.shapes.size() * 2, 1024);
+        uint8_t* at = nullptr;
+        const auto [buf, off] = RingAlloc(UINT64(drawArgCap) * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), at);
+        drawArgBuf = buf, drawArgOff = off, drawArgMem = reinterpret_cast<D3D12_DRAW_INDEXED_ARGUMENTS*>(at);
+    }
     if (mergedMem)
         g_depthFirst.mergedIb = { mergedGpu, UINT(mergedCap * 4), DXGI_FORMAT_R32_UINT },
         g_depthFirst.ringIb = { g_meshRing->GetGPUVirtualAddress(), native::kMeshRing, DXGI_FORMAT_R16_UINT };
@@ -5719,6 +5764,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         list->SetGraphicsRootShaderResourceView(8, shapeGpu);
         const D3D12_INDEX_BUFFER_VIEW ibv{ g_meshRing->GetGPUVirtualAddress(), native::kMeshRing, DXGI_FORMAT_R16_UINT };
         list->IASetIndexBuffer(&ibv);
+        if (g_shapeIds)
+        {
+            const D3D12_VERTEX_BUFFER_VIEW idv{ g_shapeIds->GetGPUVirtualAddress(), kMaxShapeIds * sizeof(uint32_t), sizeof(uint32_t) };
+            list->IASetVertexBuffers(1, 1, &idv);
+        }
     };
     bindMeshes();
 
@@ -6993,7 +7043,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
                                 if (!g_depthFirst.merged)
-                                    g_depthFirst.Add(sd.cull, shapeGpu + UINT64(at) * kShapeBytes, sd.indices, sd.index);
+                                    g_depthFirst.Add(sd.cull, shapeGpu + UINT64(at) * kShapeBytes, sd.indices, sd.index, at);
                                 else if (mergedUsed + sd.indices <= mergedCap) // (else left to the colour draw, which writes its own depths)
                                     g_depthFirst.Add(sd.cull, shapeGpu + UINT64(at) * kShapeBytes, sd.indices, UINT(appendMerged(at, sd)));
                             }
@@ -7042,6 +7092,42 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             flush();
                             const D3D12_INDEX_BUFFER_VIEW ibv{ g_meshRing->GetGPUVirtualAddress(), native::kMeshRing, DXGI_FORMAT_R16_UINT };
                             list->IASetIndexBuffer(&ibv);
+                            g_cnt.worked = true;
+                        }
+                        else if (shapeIndirect && drawArgUsed + (j - i) <= drawArgCap)
+                        {
+                            for (size_t k = i; k < j;)
+                            {
+                                const uint32_t c = f.shapes[f.prims[k].shapeIndex].cull;
+                                size_t m = k + 1;
+                                while (m < j && f.shapes[f.prims[m].shapeIndex].cull == c)
+                                    m++;
+                                if (c != cull)
+                                    cull = c, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | kInstancedBit | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                if (drawable)
+                                {
+                                    const UINT count = UINT(m - k);
+                                    if (count == 1)
+                                    {
+                                        const uint32_t at = f.prims[k].shapeIndex;
+                                        const native::ShapeDraw& sd = f.shapes[at];
+                                        Noted(list, __LINE__)->DrawIndexedInstanced(sd.indices, 1, sd.index, 0, at);
+                                    }
+                                    else
+                                    {
+                                        const size_t argStart = drawArgUsed;
+                                        for (size_t q = k; q < m; q++)
+                                        {
+                                            const uint32_t at = f.prims[q].shapeIndex;
+                                            const native::ShapeDraw& sd = f.shapes[at];
+                                            drawArgMem[drawArgUsed++] = { sd.indices, 1, sd.index, 0, at };
+                                        }
+                                        Noted(list, __LINE__)->ExecuteIndirect(g_shapeSig.Get(), count, drawArgBuf, drawArgOff + UINT64(argStart) * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), nullptr, 0);
+                                    }
+                                    g_cnt.draws++;
+                                }
+                                k = m;
+                            }
                             g_cnt.worked = true;
                         }
                         else

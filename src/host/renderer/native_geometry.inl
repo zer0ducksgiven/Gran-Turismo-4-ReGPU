@@ -4,6 +4,53 @@ constexpr uint32_t kNativeBit = 1u << 24;
 inline uint32_t NativeKey(uint32_t cull) { return kNativeBit | cull << 25; }
 ComPtr<ID3D12Resource> g_meshRing;
 uint8_t* g_meshMirror = nullptr; // the same bytes for the CPU (the cars' triangles for the ray-traced shadows)
+constexpr uint32_t kMaxShapeIds = 65536;
+ComPtr<ID3D12Resource> g_shapeIds;       // static {0..kMaxShapeIds-1} per-instance SHAPEID buffer on IA slot 1
+ComPtr<ID3D12CommandSignature> g_shapeSig; // pure DRAW_INDEXED indirect signature (no root args -> vkCmdDrawIndexedIndirect)
+
+bool EnsureShapeIndirect(ID3D12GraphicsCommandList* list)
+{
+    static bool failed = false;
+    if (failed)
+        return false;
+    if (!g_shapeIds)
+    {
+        D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_DEFAULT };
+        D3D12_RESOURCE_DESC rd{};
+        rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        rd.Width = UINT64(kMaxShapeIds) * sizeof(uint32_t);
+        rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1;
+        rd.SampleDesc.Count = 1;
+        rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        if (FAILED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&g_shapeIds))))
+        {
+            failed = true;
+            return false;
+        }
+        uint8_t* at = nullptr;
+        const auto [from, off] = RingAlloc(rd.Width, at);
+        auto* ids = reinterpret_cast<uint32_t*>(at);
+        for (uint32_t i = 0; i < kMaxShapeIds; i++)
+            ids[i] = i;
+        Noted(list, __LINE__)->CopyBufferRegion(g_shapeIds.Get(), 0, from, off, rd.Width);
+        D3D12_RESOURCE_BARRIER b{};
+        b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b.Transition = { g_shapeIds.Get(), 0, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER };
+        g_cnt.worked = true, NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &b);
+    }
+    if (!g_shapeSig)
+    {
+        D3D12_INDIRECT_ARGUMENT_DESC a{};
+        a.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+        D3D12_COMMAND_SIGNATURE_DESC d{ sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), 1, &a, 0 };
+        if (FAILED(g_r.device->CreateCommandSignature(&d, nullptr, IID_PPV_ARGS(&g_shapeSig))))
+        {
+            failed = true;
+            return false;
+        }
+    }
+    return true;
+}
 
 // The meshes the VU1 thread has put in its ring since the last picture, into the GPU's copy of it
 void UploadMeshes(ID3D12GraphicsCommandList* list)
