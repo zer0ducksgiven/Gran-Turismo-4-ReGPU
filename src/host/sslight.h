@@ -35,6 +35,8 @@ struct SsLightFrame
 };
 
 bool SsLightOn();
+// Its shaders and pipelines made now, if it is on (at boot, before anything draws; else the first picture makes them)
+void SsLightPrepare(ID3D12Device* device);
 // The view's camera (fx, ox, fy, oy) if known and current (a race picture)
 bool SsLightCameraGet(int view, float out[4]);
 // Whether the view's camera is known and current (a race picture)
