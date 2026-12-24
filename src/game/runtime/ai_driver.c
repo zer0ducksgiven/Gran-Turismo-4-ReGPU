@@ -434,11 +434,11 @@ void gt4_ai_before(char *car)
                 g.stuck_at[me] = g.seen[me].progress, g.shy[me] = 0;
             g.shy[me] = ai_clamp(g.shy[me] + (g.seen[me].d < 0 ? 1.2f : -1.2f), -4, 4);
         }
-        else if (g.stuck[me] && ai_abs(on) > 40)
+        else if (g.stuck[me] && (on > 26 || on < -40))
             g.stuck[me] = 0, g.shy[me] = 0;
         g.backing[me] = backing;
         if (g.stuck[me] > 1)
-            speed = ai_min(speed, ai_max(7 - 1.5f * g.stuck[me], 2));
+            speed = ai_min(speed, ai_max(7 - 1.5f * g.stuck[me], 3));
     }
     g.free[me] = speed;
     ai_plan(&g.line, g.seen, g.cars, me, speed, g.brake[me], ai_min(g.grip[me], 1), dt, m, g.plan + me);
