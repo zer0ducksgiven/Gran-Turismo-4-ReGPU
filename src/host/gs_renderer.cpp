@@ -5286,6 +5286,14 @@ void GsRendererFrame()
     struct Recycle { hal::GsFrame& f; ~Recycle() { hal::GsRecycle(f); } } recycle{ f };
     const bool have = hal::GsTakeFrame(f);
     PhaseMark("idle/other");
+    // GT4_TEST_GPU_SLOW=ms (test runs): a race picture takes at least that long, as many times that as were merged into the
+    // frame: what a slow GPU does to the game, without loading this one
+    if (static const int slow = getenv("GT4_TEST_GPU_SLOW") ? atoi(getenv("GT4_TEST_GPU_SLOW")) : 0; slow > 0 && have)
+    {
+        static uint32_t last = 0;
+        const uint32_t steps = f.step - std::exchange(last, f.step);
+        Sleep(DWORD(slow) * std::min(f.why == uint8_t(hal::GsClose::Vblank) ? steps : steps || f.racePic ? uint32_t(f.merged) : 0u, 8u));
+    }
     if (have)
     {
         TileSets(f);

@@ -12,7 +12,8 @@ Exercises all autonomous agent capabilities against real compiled gt4pc.exe inst
   6. Free camera override + screenshot + hot race switching (launch_race without restarting exe).
   7. Autonomous closed-loop menu navigation using UI widget-tree introspection + live pad input.
   8. Parallel multi-instance spawn (2 isolated headless instances running simultaneously).
-  9. A GPU that is stuck ends the game with a log that says where, instead of a game that stands still.
+  9. A GPU too slow for the race costs pictures, not the race's speed or the controls' answer.
+ 10. A GPU that is stuck ends the game with a log that says where, instead of a game that stands still.
 
 Usage:
   python3 tests/automation/test_e2e_automation.py [-v] [TestName...]
@@ -544,6 +545,46 @@ class TestStuckGpuE2E(unittest.TestCase):
             inst.close()
             if not had:
                 marker.unlink(missing_ok=True)
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestSlowGpuE2E(unittest.TestCase):
+    """A GPU that needs 25 ms a picture where a step lasts 16.7 (GT4_TEST_GPU_SLOW): the pictures queued, and the controls
+    were answered seconds late (report #113). The race waits for it: fewer pictures, the same speed, an answer at once."""
+
+    def race(self, hz, *ini):
+        inst = gt4_auto.GT4Instance.launch(
+            direct_race={"course": "tsukuba", "car": "ka_01", "grid_cars": 2, "skip_countdown": True},
+            physics_hz=hz, ini_extra=ini, extra_env={"GT4_TEST_GPU_SLOW": "25", "GT4_HFR_STATS": "1"},
+        )
+        with inst as gt4:
+            line = re.compile(r"steps: (\d+) race steps in (\d+) VBLANKs, (\d+) drawn; .* at most (\d+); from a step to its picture (\d+) ms")
+            # (the second: the first has the race's load in it)
+            found = gt4.wait_until(lambda: (line.findall(inst.log_path.read_text(errors="replace")) + [None, None])[1], timeout=90)
+        steps, vblanks, drawn, ahead, late = map(int, found)
+        self.assertLess(drawn, vblanks * 0.8, "the GPU was not slow")
+        self.assertLessEqual(ahead, 4)
+        self.assertLess(late, 160, "ms from a step to its picture")
+        self.assertGreater(steps, vblanks * 0.95, "the race ran slow")
+
+    def test_uncapped(self) -> None:
+        self.race(360)
+
+    def test_triple_screen(self) -> None:
+        self.race(360, "triple = true")
+
+
+class TestSlowGpu60E2E(TestSlowGpuE2E):
+    """The same with the physics at 60 Hz."""
+
+    def test_uncapped(self) -> None:  # (one picture a step)
+        self.race(60)
+
+    def test_triple_screen(self) -> None:
+        self.race(60, "triple = true")
+
+    def test_frame_interpolation(self) -> None:
+        self.race(60, "frame_interpolation = true")
 
 
 if __name__ == "__main__":

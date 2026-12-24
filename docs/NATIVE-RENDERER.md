@@ -125,6 +125,30 @@ Replace `frame.png` with the matching port capture. Add `--field 0` to select ev
 when the port image is double height. For sequences, pass two directories with matching PNG
 names. Agreement between the two port paths alone cannot establish console accuracy.
 
+## A GPU too slow for the race
+
+The race steps 60 times a second. With a GPU that needs longer than 16.7 ms for a picture every step still queued one (only
+the later pictures of a step waited), until the queues of VIF1, VU1 and the GS were full: the picture on the screen was 1 to
+3 s old, so the controls seemed to answer that late (report #113: integrated graphics, a night race, 21-31 ms a picture), and
+the race itself ran at 42 steps a second instead of 60, held up by the full queues.
+
+`gt4_race_step_wait` (gs.cpp), before each step in the game's loop: each frame carries the number of the newest step drawn in
+it (`GsFrame::step`), and the presenter's fence says when the GPU is through with it. Once more than `GT4_STEP_AHEAD` (3; 0: no
+limit) steps are on their way the loop waits before each step until fewer are, draws one picture a step, and makes up for the
+VBLANKs that passed with steps nobody draws (up to five; two when the GPU isn't the reason). After 30 steps that found room
+all is as before. In all modes: uncapped, `frame_interpolation`, one picture a step, triple and VR, and Spec II's own loop.
+
+| 25 ms a picture (`GT4_TEST_GPU_SLOW=25`) | before | now |
+|---|---|---|
+| from a step to its picture, 360 Hz physics | 590-740 ms, at most 2.1 s | 78 ms |
+| the same at 60 Hz | 1.0 s, at most 1.8 s | 77 ms |
+| race steps a second | 42 | 60 |
+
+At 60 ms a picture (17 a second) the race still runs at four fifths of its speed. A GPU that keeps up isn't held: 775 and 773
+pictures a second with and without. In the log: `steps: N race steps in N VBLANKs, ...` every 10 s of a race in which the GPU
+fell behind (always with `GT4_HFR_STATS=1`). A triple screen's catch-up steps had never run (`gt4port_hfr_between` was still
+set): its race was slow by every VBLANK it missed, 37 steps a second at 25 ms a picture. `TestSlowGpuE2E`, `TestSlowGpu60E2E`.
+
 ## Historical performance notes
 
 The measurements and defaults below describe the builds at the time of each experiment.

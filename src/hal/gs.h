@@ -167,6 +167,7 @@ struct GsFrame
     uint32_t pose = 0;       // VR stereo: the eye pose snapshot it was drawn with (src/host/xr.h)
     int64_t readyAt = 0, pickedAt = 0; // GT4_FRAMELOG, before and after the frame queue (steady clock ns)
     uint64_t racePic = 0;    // an uncapped race's picture: its number (RacePicture), else 0
+    uint32_t step = 0;       // the newest race step drawn when it closed (gt4_race_step_wait)
 };
 
 // The last complete frame (the GS back end closes a frame at each VBLANK).
@@ -186,8 +187,9 @@ enum class GsClose { Vblank, Tick, Mid };
 void GsEndFrame(GsClose why = GsClose::Vblank, int64_t afterVblankNs = 0, int view = -1, uint32_t pose = 0); // queued to the GS thread (src/hal/gif.cpp); view: GsFrame::view
 struct RacePic { int64_t start = 0, end = 0, world = 0, closed = 0; bool first = false; }; // (steady_clock ns)
 RacePic RacePicture(uint64_t n); // an uncapped race's picture n: the EE's start and end, the race's moment in it (VBLANK time), its close
+uint32_t RaceStepsDrawn(); // race steps whose picture the EE has drawn (gt4_race_step_wait)
 int64_t HfrRaceAt(); // when the race's high frame rate loop last showed a picture (steady_clock ns; 0: never)
-void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt = 0, int view = -1, uint32_t pose = 0); // the GS thread's end of frame
+void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt = 0, int view = -1, uint32_t pose = 0, uint32_t step = 0); // the GS thread's end of frame
 void GifLampRecord(); // queues GsLampRecord behind what VIF1 has sent so far (src/hal/gif.cpp)
 void GsDrain(); // waits until the GS thread has processed everything queued
 void GsBusyPause(); // the calling render thread waits (src/hal/gif.cpp: its busy time stops)

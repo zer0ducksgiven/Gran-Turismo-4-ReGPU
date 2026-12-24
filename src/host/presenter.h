@@ -54,6 +54,8 @@ int64_t PresenterPacedNs();
 bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& pictures);
 // every picture's GPU time (us) and the pictures timed, so far (the high frame rate loop's load)
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures);
+uint64_t PresenterGpuSent();                 // the last presented picture's fence value
+bool PresenterGpuReached(uint64_t fence);    // and whether the GPU is through with one
 unsigned PresenterGpuPending();
 bool PresenterGpuBound();
 // GT4_GPU_SECTIONS: a GPU timestamp tagged (source line << 16 | target), summed to the next one

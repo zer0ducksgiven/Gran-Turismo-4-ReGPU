@@ -109,6 +109,13 @@ std::deque<hal::GsFrame> g_ready;
 const size_t g_readyMost = [] { const char* e = getenv("GT4_VIEWS_AHEAD"); return e ? size_t(std::max(0, atoi(e))) : size_t(3); }();
 alignas(64) std::atomic<unsigned> g_doneBehind{0}; // g_doneFrames while the renderer has not taken g_done, else 0 (gt4_hfr_render_behind)
 unsigned g_doneFrames = 0; // frames g_done holds: more than one when the renderer fell behind
+// Race steps on their way from the game to the screen (gt4_race_step_wait), by number: drawn by the EE, handed to the GPU by
+// the renderer, and there the presenter's fence value that says the GPU is through with each
+alignas(64) std::atomic<uint32_t> g_stepsDrawn{0};
+alignas(64) std::atomic<uint32_t> g_stepsSent{0};
+std::atomic<uint64_t> g_stepFence[64];
+const int kStepAhead = getenv("GT4_STEP_AHEAD") ? atoi(getenv("GT4_STEP_AHEAD")) : 3;
+uint32_t g_stepTaken = 0; // (the renderer's: the newest step in the frame it is at)
 alignas(64) std::atomic<int> g_rendering{0}; // the renderer has taken a frame and not finished it (GsTakeFrame to GsRecycle)
 uint64_t g_frameNumber = 0;
 uint64_t g_primCount = 0, g_uploadCount = 0;
@@ -503,7 +510,7 @@ bool MemTexture(hal::GsPrim& p)
 enum : uint32_t { kBkPrim, kBkClut, kBkTrx, kBkImage, kBkClose, kBkShape, kBkTiles, kBkLamp, kBkMark };
 bool g_quiet = false; // the front: kicks draw nothing (GsTilesQuiet)
 struct ImageRec { uint64_t bitbltbuf, trxpos, trxreg; uint32_t qwc, pad; };
-struct CloseRec { uint64_t priv[4]; int64_t presentAt; uint32_t why, pad, pose, pad2; };
+struct CloseRec { uint64_t priv[4]; int64_t presentAt; uint32_t why, pad, pose, step; };
 struct BackQueue
 {
     std::mutex m;
@@ -2074,11 +2081,11 @@ void GsBatch(uint64_t key)
     g_batch = n ? (key ^ (uint64_t(n) * 0x9E3779B97F4A7C15ull)) | 1 : key;
 }
 
-void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose);
+void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose, uint32_t step);
 void ViewsClosed(int view); // a view's frame closed (gt4_views_free_t)
 extern "C" uint64_t gt4_free_closed(void); // a Tick/Mid picture closed (gt4_race_free_t): its number
 extern "C" int GT4_GAME_ABI gt4_race_free(void);
-void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose)
+void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose, uint32_t step)
 {
     g_batchSeen.Clear();
     static const bool batchLog = getenv("GT4_INTERP_STATS") != nullptr || getenv("GT4_PRIMLOG") != nullptr;
@@ -2092,6 +2099,7 @@ void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt, int vi
     c.why = uint32_t(why);
     c.pad = uint32_t(view + 1);
     c.pose = pose;
+    c.step = step;
     memcpy(OutRecord(kBkClose, sizeof c), &c, sizeof c);
     GsFlushFront();
 }
@@ -2250,7 +2258,7 @@ void RunBack(const uint8_t* p, const uint8_t* end)
             BackTimed::Say();
             CloseRec c;
             memcpy(&c, d, sizeof c);
-            BackClose(c.priv, GsClose(c.why), c.presentAt, int(c.pad) - 1, c.pose);
+            BackClose(c.priv, GsClose(c.why), c.presentAt, int(c.pad) - 1, c.pose, c.step);
             break;
         }
         }
@@ -2341,7 +2349,7 @@ void GsBackDrain()
     g_bq.idle.wait(lock, [] { return g_bq.chunks.empty() && !g_bq.busy; });
 }
 
-void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose)
+void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose, uint32_t step)
 {
     g_decode.Finish(); // (before the lock: the renderer takes its frame meanwhile)
     std::unique_lock lock(g_mutex);
@@ -2394,6 +2402,7 @@ void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view,
     g_building.why = uint8_t(why);
     g_building.view = int8_t(view);
     g_building.pose = pose;
+    g_building.step = step;
     memcpy(g_lastPriv, priv, sizeof g_lastPriv);
     if (why != GsClose::Vblank && view < 0) // (triple/VR views are not the uncapped loop's pictures)
         g_building.racePic = gt4_free_closed();
@@ -2519,11 +2528,13 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     // Two pictures of an uncapped race are never merged if a short wait avoids it: the merged frame takes
     // twice as long to draw and one of the two is never seen, which was nearly every slow frame with two
     // VU1 workers (325 of 349). The renderer takes one every 4-9 ms. GT4_FREE_MERGE=1: the old way.
+    // (25 ms while the steps queue without a limit. A GPU that needs longer then drew every picture and showed half;
+    // now the game waits meanwhile: gt4_race_step_wait)
     static const bool mergeFree = getenv("GT4_FREE_MERGE") && atoi(getenv("GT4_FREE_MERGE")) != 0;
     if (g_haveDone && g_done.racePic && g_building.racePic && !mergeFree)
     {
         GsBusyPause();
-        g_frameTaken.wait_for(lock, std::chrono::milliseconds(25), [] { return !g_haveDone; });
+        g_frameTaken.wait_for(lock, std::chrono::milliseconds(kStepAhead > 0 ? 200 : 25), [] { return !g_haveDone; });
         GsBusyResume();
     }
     const bool merge = g_haveDone && !g_done.prims.empty();
@@ -2665,6 +2676,13 @@ void GsRecycle(GsFrame& done)
     // pictures have been submitted, even if a newer frame is already queued.
     if (!done.shapes.empty())
         native::RetireMeshes(done.shapes.back().ticket);
+    if (const uint32_t sent = g_stepsSent.load(std::memory_order_relaxed); int32_t(g_stepTaken - sent) > 0)
+    {
+        const uint64_t fence = PresenterGpuSent();
+        for (uint32_t s = g_stepTaken - sent > 64 ? g_stepTaken - 63 : sent + 1; s != g_stepTaken + 1; s++)
+            g_stepFence[s & 63].store(fence, std::memory_order_relaxed);
+        g_stepsSent.store(g_stepTaken, std::memory_order_release);
+    }
     g_rendering.store(0, std::memory_order_relaxed);
     hal::EeWake(); // (FreeOnTheWay fell: gt4_race_free_wait)
     done.prims.clear(), done.tileSets.clear(), done.shapes.clear(), done.textures.clear();
@@ -2702,6 +2720,7 @@ bool GsTakeFrame(GsFrame& out)
         return false;
     g_doneBehind.store(unsigned(g_ready.size()) + (g_haveDone ? g_doneFrames : 0u), std::memory_order_relaxed);
     g_rendering.store(1, std::memory_order_relaxed);
+    g_stepTaken = out.step;
     g_lastTake = std::chrono::steady_clock::now();
     if (out.readyAt)
         out.pickedAt = std::chrono::duration_cast<std::chrono::nanoseconds>(g_lastTake.time_since_epoch()).count();
@@ -2852,13 +2871,17 @@ int64_t g_freePeakVb = 0, g_freeStepMax = 0;
 }
 // picture k of n a step: the first at the VBLANK, the others k/n of a frame (1/59.94 s) after it
 static std::atomic<int64_t> g_hfrRaceAt{ 0 };
+uint32_t hal::RaceStepsDrawn() { return g_stepsDrawn.load(std::memory_order_acquire); }
+// the EE has drawn a race step's first picture: its frame carries the number (GsFrame::step)
+extern "C" void GT4_GAME_ABI gt4_race_step_drawn(void);
+static bool StepRoom(); // the GPU keeps up with the steps: room for later pictures (gt4_race_step_wait)
 int64_t hal::HfrRaceAt() { return g_hfrRaceAt.load(std::memory_order_relaxed); }
 extern "C" void GT4_GAME_ABI gt4_hfr_shown(int k, int n)
 {
     g_hfrRaceAt.store(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
     g_freeQueued.fetch_add(1, std::memory_order_release);
     if (k == 0)
-        hal::GsEndFrame(hal::GsClose::Tick);
+        gt4_race_step_drawn(), hal::GsEndFrame(hal::GsClose::Tick);
     else
         hal::GsEndFrame(hal::GsClose::Mid, int64_t(16683350) * k / n);
 }
@@ -3003,7 +3026,7 @@ extern "C" int GT4_GAME_ABI gt4_views_free_wait(unsigned vs)
         // (pictures, a fence value each: a set is one a view. Less than two, as for single pictures, had the next set wait
         // until the GPU was nearly through the last: GT4_VIEWS_GPU)
         static const unsigned ahead = getenv("GT4_VIEWS_GPU") ? unsigned(atoi(getenv("GT4_VIEWS_GPU"))) : 3;
-        if (way < room && PresenterGpuPending() < ahead && now - g_setStart >= period)
+        if (way < room && StepRoom() && PresenterGpuPending() < ahead && now - g_setStart >= period)
             return 1;
         YieldProcessor();
         SwitchToThread();
@@ -3025,6 +3048,8 @@ extern "C" void GT4_GAME_ABI gt4_triple_shown(int view, int first)
     uint32_t pose = 0;
     MultiviewClose(view, slot, pose);
     ViewsQueued(slot);
+    if (first)
+        gt4_race_step_drawn();
     hal::GsEndFrame(first ? hal::GsClose::Tick : hal::GsClose::Mid, 0, slot, pose);
 }
 // how many pictures a step the screen can show (0: no limit, vsync off)
@@ -3258,7 +3283,7 @@ extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
                 g_eeStats.vblankNs += SteadyNs() - waitFrom, g_eeStats.calls++, g_eeStats.Report();
             return 0;
         }
-        const int why = gt4_hfr_render_behind() ? 0 : kFreeAheadMax > 0 && FreeAhead() >= kFreeAheadMax ? 1 : !FreePipeRoom() ? 2 : 3;
+        const int why = gt4_hfr_render_behind() ? 0 : kFreeAheadMax > 0 && FreeAhead() >= kFreeAheadMax ? 1 : !FreePipeRoom() || !StepRoom() ? 2 : 3;
         static const bool prof = getenv("GT4_PROF") != nullptr;
         if (prof) // where the EE's time between pictures goes, every 5 s
         {
@@ -3306,6 +3331,91 @@ extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
             g_eeStats.pipeNs += SteadyNs() - roundFrom, g_eeStats.pipeRounds++;
     }
 }
+// Before a race step: once more than GT4_STEP_AHEAD (default 3, 0: no limit) steps are drawn and not through the GPU, this step
+// and the ones after it wait until fewer than that are, and none gets later pictures, until 30 in a row found room. (Always
+// waiting at three, and with later pictures, cost a GPU that draws 80 a second every tenth step's picture.) Only the later
+// pictures of a step used to wait (gt4_race_free_wait): a GPU that needs longer than 16.7 ms for a picture got one a step
+// whatever was still queued, and VIF1's, VU1's and the GS's queues filled until the controls were answered 1.4 to 1.8 s late
+// (report #113: 21 to 31 ms a picture). The VBLANKs that pass here are missed ones to the race loop: it makes up for them with
+// steps nobody draws, so the race keeps its speed and only pictures are left out. The clock and the pad go on meanwhile.
+// steps: how many the loop ran since the last call. 1: the GPU is behind (the loop then makes up for more than two). No wait for
+// a renderer that takes nothing (none, or one still building its shaders), and never one longer than a second.
+namespace
+{
+int64_t g_stepAt[64];     // (the EE thread) when step n began
+uint32_t g_stepSeen = 0;  // the newest one seen through the GPU
+int64_t g_stepBegan = 0;
+bool g_stepBehind = false; // the GPU does not keep up with a picture a step
+struct { unsigned n = 0, ran = 0, waits = 0, most = 0; int64_t waited = 0, late = 0, latest = 0; unsigned done = 0; uint64_t fromVs = 0; uint64_t ahead = 0; } g_stepStats;
+}
+static unsigned StepsOnTheWay()
+{
+    const uint32_t drawn = g_stepsDrawn.load(std::memory_order_relaxed), sent = g_stepsSent.load(std::memory_order_acquire);
+    uint32_t s = sent;
+    while (sent - s < 32 && s != g_stepSeen && !PresenterGpuReached(g_stepFence[s & 63].load(std::memory_order_relaxed)))
+        s--;
+    if (s != g_stepSeen)
+    {
+        const int64_t now = SteadyNs();
+        for (uint32_t k = s - g_stepSeen > 32 ? s - 31 : g_stepSeen + 1; k != s + 1; k++)
+            if (const int64_t t = now - g_stepAt[k & 63]; t < 10000000000ll)
+                g_stepStats.done++, g_stepStats.late += t, g_stepStats.latest = std::max(g_stepStats.latest, t);
+        g_stepSeen = s;
+    }
+    return unsigned(drawn - s);
+}
+static bool StepRoom() { return !g_stepBehind; }
+extern "C" void GT4_GAME_ABI gt4_race_step_drawn(void)
+{
+    const uint32_t n = g_stepsDrawn.load(std::memory_order_relaxed) + 1;
+    g_stepAt[n & 63] = g_stepBegan;
+    g_stepsDrawn.store(n, std::memory_order_release);
+}
+extern "C" int GT4_GAME_ABI gt4_race_step_wait(int steps)
+{
+    const unsigned ahead = StepsOnTheWay();
+    const int64_t from = SteadyNs();
+    int64_t now = from;
+    bool waited = false;
+    static int calm = 0; // steps since the last one that waited
+    if (kStepAhead > 0 && ahead > unsigned(kStepAhead))
+        g_stepBehind = true, calm = 0;
+    if (g_stepBehind)
+        while (StepsOnTheWay() >= unsigned(kStepAhead) && now - from < 1000000000ll &&
+               std::chrono::steady_clock::now() - hal::GsLastTake() < std::chrono::seconds(1))
+        {
+            hal::KernelPoll(); // (VIF1's lists stop for this thread to answer: kernel.cpp gt4_irq_take)
+            if (hal::EeWaitOn())
+                hal::EeWait(0, 250000); // (the GPU's progress wakes nobody)
+            else
+                Sleep(1);
+            now = SteadyNs(), waited = true;
+        }
+    if (g_freeStepAt)
+        g_freeStepAt += now - from; // (what a step takes, gt4_race_free_wait: not this)
+    g_stepBegan = now;
+    auto& s = g_stepStats;
+    static int64_t last = 0;
+    if (from - std::exchange(last, now) > 2000000000ll) // (another race)
+        s = {};
+    if (!s.n)
+        s.fromVs = hal::VsyncCount();
+    else
+        s.ran += unsigned(steps);
+    s.n++, s.waits += waited, s.waited += now - from, s.ahead += ahead, s.most = std::max(s.most, ahead);
+    static const bool prof = getenv("GT4_PROF") != nullptr || getenv("GT4_HFR_STATS") != nullptr;
+    if (s.n > (prof ? 300u : 600u)) // (300 whole ones)
+    {
+        if (s.waits || prof) // (a player's gt4.log: the GPU does not keep up)
+            Log("steps: %u race steps in %llu VBLANKs, %u drawn; %u of them waited for the GPU to catch up (%.0f ms in all); %.1f on the way to the screen on average, at most %u; from a step to its picture %.0f ms on average, at most %.0f",
+                s.ran, (unsigned long long)(hal::VsyncCount() - s.fromVs), s.n - 1, s.waits, double(s.waited) * 1e-6, double(s.ahead) / s.n, s.most, s.done ? double(s.late) / s.done * 1e-6 : 0.0, double(s.latest) * 1e-6);
+        s = {};
+    }
+    calm = waited ? 0 : calm + 1;
+    if (calm >= 30)
+        g_stepBehind = false;
+    return g_stepBehind;
+}
 // a race step with no high frame rate loop of ours (the Spec II build's race runs the game's own
 // loop): the renderer keeps its menu in-between pictures out of the race, as for retail's loop
 extern "C" void GT4_GAME_ABI gt4_race_step_mark(void) { g_hfrRaceAt.store(SteadyNs(), std::memory_order_relaxed); }
@@ -3341,6 +3451,8 @@ extern "C" void GT4_GAME_ABI gt4_race_free_shown(int first)
     hal::RacePic& pic = g_racePics[(g_freeQueued.load(std::memory_order_relaxed) + 1) & 63];
     pic.end = now, pic.first = first != 0;
     g_freeQueued.fetch_add(1, std::memory_order_release);
+    if (first)
+        gt4_race_step_drawn();
     hal::GsEndFrame(first ? hal::GsClose::Tick : hal::GsClose::Mid, 0);
 }
 extern "C" unsigned GT4_GAME_ABI gt4_trace_frame(void)
