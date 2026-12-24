@@ -578,6 +578,7 @@ class TestDryShaders(Race):
     settings, cars = {"course": "route5"}, 4
     LIVE = ROOT / "build" / "rygar" / "weather" / "dry.txt"  # (the picture's hour, clouds, fog, rain, wet; 1: the whole shaders)
     env = sky(NIGHT, CLEAR, GT4_ENV_LIVE=to_wine_path(LIVE))
+    HOW = {110: "^$", 1110: "^$", 720: "^$"}
 
     @classmethod
     def setUpClass(cls):
@@ -600,7 +601,7 @@ class TestDryShaders(Race):
             self.g.step(n)
             time.sleep(0.1)
             self.g.screenshot(str(SHOTS / "dry.png"), source="window")
-            both.append(Image.open(SHOTS / "dry.png").convert("RGB").resize((320, 180), Image.BOX))
+            both.append(Image.open(SHOTS / "dry.png").convert("RGB").resize((320, 180), Image.BOX).crop((205, 82, 320, 120)))  # (road without the HUD, which fades)
         return Image.blend(*both, 0.5)
 
     def apart(self, a, b):
@@ -608,7 +609,9 @@ class TestDryShaders(Race):
         return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
 
     def used(self):
-        return re.search(r"the shaders of (\w+) weather", logged(self.g, "envlight: the shaders of")[-1])[1]
+        found = re.search(r"the shaders of (\w+) weather(.*)", logged(self.g, "envlight: the shaders of")[-1])
+        self.how = found[2]
+        return found[1]
 
     def test_the_same_picture(self):
         self.picture("dry_first", 705)
@@ -618,6 +621,7 @@ class TestDryShaders(Race):
                 self.shot(minute)
                 dry = self.shot(minute)
                 self.assertEqual(self.used(), "dry")
+                self.assertRegex(self.how, self.HOW[minute])
                 whole = self.shot(minute, 0, 1)
                 self.assertEqual(self.used(), "wet")
                 again = self.shot(minute)  # (last: the clouds move on, so this one is the further away)
@@ -625,6 +629,14 @@ class TestDryShaders(Race):
                 wet = self.shot(minute, 0.5)
                 self.assertEqual(self.used(), "wet")
                 self.assertGreater(self.apart(dry, wet), self.apart(dry, again) + 0.5)  # (or it couldn't tell)
+
+
+class TestDryShadersHigh(TestDryShaders):
+    """At the high quality every pixel has its own lamps: there are quick shaders for that too."""
+    settings = {"course": "route5", "ini": ("rygar = true", "rygar_off = penalties,disqualification", "rygar_weather_quality = high")}
+    LIVE = ROOT / "build" / "rygar" / "weather" / "dry_high.txt"
+    env = sky(NIGHT, CLEAR, GT4_ENV_LIVE=to_wine_path(LIVE))
+    HOW = {110: "^, every pixel by night$", 1110: "^, every pixel", 720: "^, every pixel$"}
 
 
 class TestDayOverANightCourse(Race):

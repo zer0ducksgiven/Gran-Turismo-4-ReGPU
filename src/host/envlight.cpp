@@ -398,7 +398,7 @@ struct Pass
 {
     std::atomic<int> state{ 0 }; // 0 nothing yet, 1 on its way, 2 ready, 3 failed
     ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> ground, drops, holds, env, most, dark, rest, half, dryMost, dryDark, dryHalf, dryRest; // (env: every pixel; most or dark, then rest: the same in two goes, see Env)
+    ComPtr<ID3D12PipelineState> ground, drops, holds, env, most, dark, rest, half, dryMost, dryDark, dryHalf, dryRest, dryEnv, dryNight; // (env, by night dryNight: every pixel; most or dark, then rest: the same in two goes, see Env)
     ComPtr<ID3D12DescriptorHeap> srvs, rtvs;
     UINT srvStep = 0, next = 0;
     ComPtr<ID3D12Resource> mask, maskDepth, falling, sky, held; // and the depths it was made with; the drops in the air; the sky alone; a pixel a light (HeldPS)
@@ -481,7 +481,7 @@ bool Make(ID3D12Device* device)
             fclose(f);
             source = file.data(), length = file.size();
         }
-    ComPtr<ID3DBlob> full, envVs, groundVs, groundPs, dropVs, dropPs, heldPs, envPs, mostPs, darkPs, airPs, dryMostPs, dryDarkPs, dryAirPs, dryEnvPs, err, sig;
+    ComPtr<ID3DBlob> full, envVs, groundVs, groundPs, dropVs, dropPs, heldPs, envPs, mostPs, darkPs, airPs, dryMostPs, dryDarkPs, dryAirPs, dryEnvPs, dryNightPs, err, sig;
     const uint64_t text = file.empty() ? ShaderTextHash(source, length) : 0;
     const auto compile = [source, length, text](const char* entry, const char* target, ComPtr<ID3DBlob>& out, bool dry = false) {
         ComPtr<ID3DBlob> err;
@@ -507,6 +507,7 @@ bool Make(ID3D12Device* device)
         std::async(std::launch::async, compile, "EnvMostPS", "ps_5_0", std::ref(dryMostPs), true),
         std::async(std::launch::async, compile, "EnvPS", "ps_5_0", std::ref(dryEnvPs), true),
         std::async(std::launch::async, compile, "EnvDarkPS", "ps_5_0", std::ref(dryDarkPs), true),
+        std::async(std::launch::async, compile, "EnvNightPS", "ps_5_0", std::ref(dryNightPs), true),
         std::async(std::launch::async, compile, "AirPS", "ps_5_0", std::ref(dryAirPs), true),
     };
     bool good = compile("FullVS", "vs_5_0", full) && compile("EnvVS", "vs_5_0", envVs) && compile("GroundVS", "vs_5_0", groundVs) && compile("GroundPS", "ps_5_0", groundPs) && compile("DropVS", "vs_5_0", dropVs) && compile("DropPS", "ps_5_0", dropPs) && compile("HeldPS", "ps_5_0", heldPs);
@@ -568,7 +569,8 @@ bool Make(ID3D12Device* device)
         return SUCCEEDED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&out)));
     };
     if (!pipeline(groundVs.Get(), groundPs.Get(), g.ground, true) || !pipeline(dropVs.Get(), dropPs.Get(), g.drops, false, DXGI_FORMAT_R8G8_UNORM) || !pipeline(full.Get(), heldPs.Get(), g.holds, false, DXGI_FORMAT_R8_UNORM) || !pipeline(envVs.Get(), envPs.Get(), g.env) || !pipeline(envVs.Get(), mostPs.Get(), g.most) || !pipeline(envVs.Get(), darkPs.Get(), g.dark) || !pipeline(envVs.Get(), envPs.Get(), g.rest) || !pipeline(full.Get(), airPs.Get(), g.half) ||
-        !pipeline(envVs.Get(), dryMostPs.Get(), g.dryMost) || !pipeline(envVs.Get(), dryDarkPs.Get(), g.dryDark) || !pipeline(full.Get(), dryAirPs.Get(), g.dryHalf) || !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryRest))
+        !pipeline(envVs.Get(), dryMostPs.Get(), g.dryMost) || !pipeline(envVs.Get(), dryDarkPs.Get(), g.dryDark) || !pipeline(full.Get(), dryAirPs.Get(), g.dryHalf) || !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryRest) ||
+        !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryEnv) || !pipeline(envVs.Get(), dryNightPs.Get(), g.dryNight))
         return Log("envlight: pipelines failed"), false;
     D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kRing, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0 };
     D3D12_DESCRIPTOR_HEAP_DESC rh{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 8, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
@@ -1335,10 +1337,10 @@ bool Dry(const Constants& c)
     static const bool off = getenv("GT4_ENV_NO_DRY") != nullptr; // (to compare the two)
     return !off && !g_notDry && c.wet <= 0 && c.wetSoak <= 0 && c.white <= 0 && c.rain <= 0 && c.snow <= 0 && c.rainMost <= 0 && c.fieldSide <= 0;
 }
-// The lamps and the mist at half the width and height, for all but the high quality; after Holds
+// The lamps and the mist at half the width and height, for all but the high quality (there only a wet road's mirror reads them); after Holds
 void Air(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Constants& made)
 {
-    if (made.bare > 0 || !g.air[0] || !g.air[1] || !g.air[2])
+    if (made.bare > 0 || (made.quality > 1 && Dry(made) && made.debug <= 0) || !g.air[0] || !g.air[1] || !g.air[2])
         return;
     Barriers(list, { { g.air[0].Get(), kRead, kDrawn }, { g.air[1].Get(), kRead, kDrawn }, { g.air[2].Get(), kRead, kDrawn } });
     D3D12_CPU_DESCRIPTOR_HANDLE rtvs[3];
@@ -1469,10 +1471,13 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         list->RSSetViewports(1, &vp), list->RSSetScissorRects(1, &rect);
     }
     static const bool whole = getenv("GT4_ENV_WHOLE") != nullptr; // (all in one go: to compare the two)
+    const char* used = Dry(made) ? "dry weather" : "wet weather";
     if (whole || made.quality > 1 || made.debug > 0 || !MarksFor(device, t.scene))
     {
         list->OMSetRenderTargets(1, &t.rtv, FALSE, nullptr);
-        list->SetPipelineState(g.env.Get());
+        const bool quick = !whole && made.debug <= 0 && Dry(made);
+        used = !quick ? "wet weather, every pixel" : made.sunOn > 0 ? "dry weather, every pixel" : "dry weather, every pixel by night";
+        list->SetPipelineState(!quick ? g.env.Get() : made.sunOn > 0 ? g.dryEnv.Get() : g.dryNight.Get());
         list->DrawInstanced(3, 1, 0, 0);
     }
     else
@@ -1492,8 +1497,9 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     }
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     Mark(9);
-    if (static int was = -1, turns = 0; was != int(Dry(made)) && turns < 20)
-        was = Dry(made), turns++, Log("envlight: the shaders of %s weather", was ? "dry" : "wet");
+    if (static const char* was = ""; strcmp(was, used))
+        if (static int turns = 0; turns < 20)
+            was = used, turns++, Log("envlight: the shaders of %s", used);
     static int told = 0;
     if (told < 3 || (g_debug && g.next % 60 == 0))
         told++, Log("envlight: view %d%s: %ux%u, %02d:%02d, night %.2f, %zu cars, %zu lights, %u corners of the course; camera %.3f %.3f %.3f %.3f, depth %.5f %.7f", t.view, p->mirror ? " mirror" : "", w, h, int(p->shown.plan.now.minute) % 1440 / 60, int(p->shown.plan.now.minute) % 60, made.night,

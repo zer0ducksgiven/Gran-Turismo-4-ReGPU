@@ -536,7 +536,8 @@ whole GPU's time a picture, 0.10.1 and now: noon 2.64 and 2.02 ms, night 2.21 an
 Where nothing falls and nothing lies on the ground (`Dry` in [envlight.cpp](../src/host/envlight.cpp)) the same shaders are used compiled with `DRY`,
 which has no rain, snow or wet road in it: the picture is the same (`TestDryShaders`; the sixth number in `GT4_ENV_LIVE`'s file, 1, or `GT4_ENV_NO_DRY=1` has the
 whole ones draw it). FXC works out both sides of a `?:`, so what is dear stands in an `if` with `[branch]`. Neighbouring barriers go in one call. Special
-Stage Route 5 at night, 6 cars, 1920 x 1080, the same card, the light's own passes: 0.249 ms a picture before, 0.10 now. `GT4_PROF=1`
+Stage Route 5 at night, 6 cars, 1920 x 1080, the same card, the light's own passes: 0.249 ms a picture before, 0.10 now. At high quality every pixel has its own lamps: `EnvPS` with `DRY`, by night
+`EnvNightPS`, and no quarter, which only a wet road reads (`TestDryShadersHigh`). `GT4_PROF=1`
 with `GT4_GPU_SECTIONS=1` counts each of them as `line 90NN` (`Mark`).
 
 What is only looked at takes its random numbers from a small texture (`Soft`); where the road is wet or

@@ -966,7 +966,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         [branch] if (castOn > 0 && !flat_)
         {
             const float3 SHADE = lerp(float3(.17, .245, .32), float3(.48, .52, .55), shut); // (as dark and as blue as the painted ones were: measured at Seattle)
-            const bool car = dark ? carNear : OfCar(P, at);
+            const bool car = dark && most ? carNear : OfCar(P, at);
             S = sun_ <= 0 ? 1 : !car && dot(NW, sun) <= -.05 ? 0 : Sunny(PW, NW); // (what looks away from it has none anyhow)
             const float now_ = S * (car ? 1 : smoothstep(-.05, .22, dot(NW, sun))), was_ = car || !any(sunOwn) ? 1 : smoothstep(-.12, .25, dot(NW, sunOwn));
             const float3 shade_ = car ? lerp(SHADE * 1.7, .7, shut) : SHADE;
@@ -1097,6 +1097,13 @@ float4 EnvDarkPS(EnvOut i) : SV_Target
     shut = i.shut;
     Air none;
     return Env(false, true, true, int2(i.pos.xy), none);
+}
+// Every pixel with its own lamps, for the high quality, while the sun is down
+float4 EnvNightPS(EnvOut i) : SV_Target
+{
+    shut = i.shut;
+    Air none;
+    return Env(false, false, true, int2(i.pos.xy), none);
 }
 // The dear and smooth part of it at half the width and height
 Air AirPS(float4 sv : SV_Position)
