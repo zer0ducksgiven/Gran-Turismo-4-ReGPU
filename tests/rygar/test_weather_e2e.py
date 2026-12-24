@@ -667,6 +667,25 @@ class TestGlowBehindACar(Race):
         self.assertGreaterEqual(glow.count(0), 3)  # (those behind it)
 
 
+class TestPopUpHeadlights(Race):
+    """The beams come from the headlights, not from the side lamps further out in the bumper: the NSX's pop-up ones stayed dark."""
+    settings, env, cars = {"course": "autumn", "car": "nsx_95"}, sky(NIGHT, CLEAR), 1
+
+    def test_the_raised_ones_shine(self):
+        from PIL import Image
+        self.picture("popup", 300)
+        x, y, z = self.g.get_race_state()["cars"][0]["pos"]
+        a, b = self.track.at(300), self.track.at(305)
+        far = math.hypot(b[0] - a[0], b[2] - a[2])
+        self.g.set_camera((x + (b[0] - a[0]) / far * 6, y + 1, z + (b[2] - a[2]) / far * 6), (x, y + .5, z), fov=28)
+        self.g.step(3)
+        self.g.screenshot(str(SHOTS / "popup.png"))
+        left = Image.open(SHOTS / "popup.png").convert("L").resize((640, 448)).crop((0, 180, 230, 400))  # (beside the words in the middle)
+        rows = [180 + n // 230 for n, v in enumerate(left.getdata()) if v > 250]
+        self.assertGreater(len(rows), 50)
+        self.assertLess(sum(rows) / len(rows), 280)  # (258; the side lamps' was 304)
+
+
 class TestLampsWithoutTheirMasts(Race):
     """GT4 leaves out masts that are far or behind a corner: their lamps must not float in the dark."""
     settings, env, cars = {"course": "tsukuba"}, sky(NIGHT, CLOUDS), 1

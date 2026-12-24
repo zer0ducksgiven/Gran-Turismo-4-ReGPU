@@ -27,6 +27,7 @@
 #include "envlight_hlsl.h"
 #include "hal/game_abi.h"
 #include "hal/modules.h"
+#include "hal/rygar/head_lamps.h"
 #include "hal/rygar/street_lamps.h"
 #include "hal/rygar/sun.h"
 #include "hal/rygar/weather.h"
@@ -60,7 +61,7 @@ struct Car
 {
     int index;
     Vec at, right, up, ahead; // in the view (z ahead of it)
-    std::vector<Vec> heads, tails; // the lenses, in the view
+    std::vector<Vec> heads, tails; // the lenses, in the view (heads: the left and the right one, HeadLamps)
     Vec colour{ 1, .97f, .85f };   // the headlights'
 };
 // What one picture of the race is drawn with, by its number
@@ -286,16 +287,18 @@ extern "C" void GT4_GAME_ABI gt4_rygar_env_car(int i, const float* m, const void
     c.index = i;
     const Vec x = row(0), y = row(1), z = row(2); // (a car's own axes: z behind it)
     c.at = row(3), c.right = x.Unit(), c.up = y.Unit(), c.ahead = z.Unit() * -1;
+    std::vector<hal::rygar::FrontLamp> front;
     if (const auto* groups = static_cast<const uint32_t*>(lamps))
         for (uint32_t k = 0; k < std::min(groups[6], 12u) && groups[7]; k++)
         {
-            const float* f = reinterpret_cast<const float*>(uintptr_t(groups[7]) + k * 0x70) + 18; // the lens, and its colour
-            const Vec at = c.at + x * f[0] + y * f[1] + z * f[2];
+            const float* f = reinterpret_cast<const float*>(uintptr_t(groups[7]) + k * 0x70) + 18; // the lens, and its colour; before them its width and height
             if (f[2] < 0)
-                c.heads.push_back(at), c.colour = { f[3], f[4], f[5] };
+                front.push_back({ f[0], f[1], f[2], f[-2] * f[-1], f[3], f[4], f[5] });
             else
-                c.tails.push_back(at);
+                c.tails.push_back(c.at + x * f[0] + y * f[1] + z * f[2]);
         }
+    for (const hal::rygar::FrontLamp& l : hal::rygar::HeadLamps(front))
+        c.heads.push_back(c.at + x * l.x + y * l.y + z * l.z), c.colour = { l.r, l.g, l.b };
     g_now->cars.push_back(std::move(c));
 }
 

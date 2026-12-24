@@ -6,6 +6,7 @@
 #include "hal/rygar/road_place.h"
 #include "hal/rygar/roofs.h"
 #include "hal/rygar/casters.h"
+#include "hal/rygar/head_lamps.h"
 #include "hal/rygar/street_lamps.h"
 #include "hal/rygar/sun.h"
 #include "hal/rygar/dealer_list.h"
@@ -1002,9 +1003,32 @@ static void Shadows(const std::string& folder)
     }
 }
 
+// Where a car's beams come from: lamps as the cars' files have them (half of each, the other side is the same)
+static void Heads()
+{
+    const auto at = [](std::initializer_list<hal::rygar::FrontLamp> right, float x, float y) {
+        std::vector<hal::rygar::FrontLamp> all;
+        for (hal::rygar::FrontLamp l : right)
+            all.push_back(l), l.x = -l.x, all.push_back(l);
+        const auto two = hal::rygar::HeadLamps(all);
+        CHECK(two.size() == 2 && two[0].x == -two[1].x && two[0].y == two[1].y);
+        CHECK(two.size() == 2 && std::fabs(two[1].x - x) < .006f && std::fabs(two[1].y - y) < .006f || printf("%.3f %.3f, not %.3f %.3f\n", two[1].x, two[1].y, x, y) < 0);
+    };
+    const auto lamp = [](float x, float y, float z, float size = 1) { return hal::rygar::FrontLamp{ x, y, z, size * size, 1, .9f, .7f }; };
+    at({ lamp(.508f, .495f, -1.9f), lamp(.656f, .304f, -2.036f, .653f), lamp(.61f, .49f, -1.884f) }, .559f, .492f); // the NSX's pop-up ones, not its side lamps
+    at({ lamp(.529f, .565f, -1.823f), lamp(.638f, .379f, -1.959f, .653f), lamp(.473f, .2f, -1.989f) }, .529f, .565f); // the MR2: nor its fog lamps
+    at({ lamp(.542f, .55f, -1.89f), lamp(.58f, .18f, -1.82f) }, .542f, .55f); // the RX-7
+    at({ lamp(.551f, .391f, -1.803f), lamp(.654f, .436f, -1.691f, .6f) }, .551f, .391f); // the Garaiya's side lamps are higher
+    at({ lamp(.61f, .544f, -2.025f), lamp(.442f, .553f, -2.03f) }, .526f, .549f); // the Esprit's two a side: between them
+    at({ lamp(.672f, .452f, -1.983f), lamp(.293f, .443f, -2.111f), lamp(.381f, .278f, -2.103f) }, .672f, .452f); // the Delta S4's extra ones
+    at({ lamp(.505f, .47f, -2.002f), lamp(.131f, .437f, -2.077f), lamp(.77f, .85f, -.698f), lamp(.32f, .289f, -2.078f) }, .505f, .47f); // the 240RS has one at each mirror
+    CHECK(hal::rygar::HeadLamps({}).empty());
+    SAME(hal::rygar::HeadLamps({ lamp(-.5f, .5f, -2) }).size(), 1);
+}
+
 int main(int argc, char** argv)
 {
-    Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles(), Suns();
+    Heads(), Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles(), Suns();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)
