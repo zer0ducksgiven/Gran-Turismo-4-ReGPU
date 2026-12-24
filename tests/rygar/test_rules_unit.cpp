@@ -17,6 +17,7 @@
 #include "hal/rygar/circuit_gates.h"
 #include "hal/rygar/circuit_hall.h"
 #include "hal/rygar/circuit_record.h"
+#include "hal/rygar/clouds.h"
 #include "hal/rygar/cup_model.h"
 #include "hal/rygar/gadgets.h"
 #include "hal/mod_switches.h"
@@ -1067,9 +1068,34 @@ static void Heads()
     SAME(hal::rygar::HeadLamps({ lamp(-.5f, .5f, -2) }).size(), 1);
 }
 
+// A single cloud before the sun: none in an open sky, always under a closed one, now and then between, and it comes and goes gently
+static void CloudsBeforeTheSun()
+{
+    using hal::rygar::CloudBefore;
+    for (const auto& to : { std::array{ .6f, .64f, .48f }, std::array{ -.7f, .3f, -.65f }, std::array{ 0.f, .999f, .04f } })
+    {
+        const float l = std::hypot(to[0], to[1], to[2]), sun[3] = { to[0] / l, to[1] / l, to[2] / l };
+        int open = 0, shut = 0, all = 0;
+        float before = -1, most = 0;
+        double closed = 0;
+        for (float way = 0; way < 40; way += .002f, all++)
+        {
+            const float drift[2] = { way, way * .4f }, some = CloudBefore(sun, .6f, drift);
+            CHECK(CloudBefore(sun, 0, drift) == 0 && some >= 0 && some <= 1);
+            closed += CloudBefore(sun, 2, drift), open += some < .15f, shut += some > .85f;
+            if (before >= 0)
+                most = std::max(most, std::fabs(some - before));
+            before = some;
+        }
+        CHECK(closed / all > .97);
+        CHECK((open > all / 4 && shut > all / 10) || printf("%d open, %d shut of %d\n", open, shut, all) < 0);
+        CHECK(most < .08f || printf("%.3f at once\n", most) < 0); // (.058)
+    }
+}
+
 int main(int argc, char** argv)
 {
-    Heads(), Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles(), Suns();
+    Heads(), Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)

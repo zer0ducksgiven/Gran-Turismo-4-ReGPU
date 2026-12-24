@@ -102,32 +102,35 @@ static void flame_light(char *model, const float *m, float t)
 }
 
 /* The course's light knows where its sun is: towards it at +0xAD0 (the cars' shadows, the flare), its height and way in degrees at
- * +0x9DC and +0x9E0 (its disc and its rays, func_00398438). With weather it goes across the sky; without, it is as GT4 has it */
+ * +0x9DC and +0x9E0 (its disc and its rays, func_00398438). With weather it goes across the sky; without, it is as GT4 has it.
+ * How dark a car's shadow is out of the shade: +0xAB0, and in it +0xAB8 (func_003983E0). Behind a cloud it is as in the shade, and
+ * right below the car */
 static void sun(char *scene, int ours)
 {
-    static struct { char *scene; float was[5], now[5]; } g;
-    static const short at[5] = { 0xAD0, 0xAD4, 0xAD8, 0x9DC, 0x9E0 };
+    static struct { char *scene; float was[6], now[6]; } g;
+    static const short at[6] = { 0xAD0, 0xAD4, 0xAD8, 0x9DC, 0x9E0, 0xAB0 };
     float to[5];
     int i, same = scene == g.scene;
     if (!scene || !(I(scene, 0x10) & 0xC00))
         return;
-    for (i = 0; i < 5; i++)
+    for (i = 0; i < 6; i++)
         same = same && F(scene, at[i]) == g.now[i];
     if (!same) /* (a course just loaded) */
-        for (g.scene = scene, i = 0; i < 5; i++)
+        for (g.scene = scene, i = 0; i < 6; i++)
             g.was[i] = g.now[i] = F(scene, at[i]);
     if (ours && gt4_rygar_env_sun(to))
     {
-        const float *w = g.was, size = __builtin_sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+        const float light = gt4_rygar_weather_sun(), *w = g.was, size = __builtin_sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
         for (i = 0; i < 3; i++)
-            g.now[i] = (i == 1 && to[1] < .05f ? .05f : to[i]) * size;
+            g.now[i] = ((i == 1 && to[1] < .05f ? .05f : to[i]) * light + (i == 1 ? 1 - light : 0)) * size;
         g.now[3] = to[3];
         g.now[4] = to[4];
+        g.now[5] = F(scene, 0xAB8) + (w[5] - F(scene, 0xAB8)) * light;
     }
     else
-        for (i = 0; i < 5; i++)
+        for (i = 0; i < 6; i++)
             g.now[i] = g.was[i];
-    for (i = 0; i < 5; i++)
+    for (i = 0; i < 6; i++)
         F(scene, at[i]) = g.now[i];
 }
 

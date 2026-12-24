@@ -573,6 +573,34 @@ class TestShadowsOfTheSun(Race):
         self.assertGreater(sides[12], 1.0, sides)  # (1.1)
 
 
+class TestACloudBeforeTheSun(Race):
+    """As many clouds both times: the grandstand's shadow is there when the sun looks between them, and not when one is before it."""
+    settings, cars = {"course": "seattle"}, 1
+    NOW = ROOT / "build" / "rygar" / "weather" / "cloud.txt"  # (hour, clouds, fog, rain, wet, 0, how far the wind has carried the clouds)
+    env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(NOW))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.drift(150)
+        super().setUpClass()
+
+    @classmethod
+    def drift(cls, way):
+        cls.NOW.parent.mkdir(parents=True, exist_ok=True)
+        cls.NOW.write_text(f"720 .6 0 0 0 0 {way}")
+
+    def test_the_shadow(self):
+        sides = {}
+        for way in (150, 32.5):
+            self.drift(way)
+            time.sleep(0.3)
+            self.picture(f"cloud_{way}", 3780)
+            left, right = mean(SHOTS / f"cloud_{way}.png", (60, 310, 150, 350), (480, 300, 580, 330))
+            sides[way] = left / right
+        self.assertGreater(sides[150], 1.05, sides)  # (1.11)
+        self.assertLess(sides[32.5], 1.0, sides)  # (0.96)
+
+
 class TestDryShaders(Race):
     """Where nothing falls and nothing lies on the ground, shaders without all of that draw the light: quicker, and the same picture."""
     settings, cars = {"course": "route5"}, 4

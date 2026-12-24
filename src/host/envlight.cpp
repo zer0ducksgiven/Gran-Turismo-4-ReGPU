@@ -29,6 +29,7 @@
 #include "hal/modules.h"
 #include "hal/rygar/head_lamps.h"
 #include "hal/rygar/street_lamps.h"
+#include "hal/rygar/clouds.h"
 #include "hal/rygar/sun.h"
 #include "hal/rygar/weather.h"
 #include "log.h"
@@ -90,9 +91,17 @@ struct Picture
     float shelter = 0;        // the camera is under a roof
     Vec fall;                              // how the drops fall with the wind, in the world, metres a second: a streak lies along that, however the camera moves
     Vec dropAt;                            // and where it is among them (envlight_hlsl.h)
-    float drift = 0, clock = 0;
+    float clock = 0;
+    float drift = 0, cloudAt[2]{}; // how far the wind has carried the clouds
     float flash = 0;
     hal::rygar::SunPlace sun;
+    float cloudy = 0; // how much of the sun's light a single cloud before it keeps away
+    // How grey the day's light is: by all the clouds, and under one that is before the sun nearly as under a closed sky
+    float Grey() const
+    {
+        const float all = std::min(shown.plan.now.clouds * .5f, 1.0f);
+        return all + std::max(.9f - all, 0.0f) * sun.strength * cloudy;
+    }
     int quality = 1;
     float light = 1; // the night's brightness
 };
@@ -170,12 +179,13 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
     p->shown = hal::rygar::Weather();
     if (!p->shown.on)
         return 0;
-    static const char* const live = getenv("GT4_ENV_LIVE"); // (while it is worked on: a file with the minute of the day, clouds, fog, rain and wet for the picture alone, and 1 for the shaders of wet weather in the dry too)
+    static const char* const live = getenv("GT4_ENV_LIVE"); // (while it is worked on: a file with the minute of the day, clouds, fog, rain and wet for the picture alone, 1 for the shaders of wet weather in the dry too, and how far the clouds have drifted)
+    float stay = -1;
     if (FILE* f = live ? fopen(live, "rb") : nullptr)
     {
         RygarWeatherRow& r = p->shown.plan.now;
-        if (float v[6]{}; fscanf(f, "%f %f %f %f %f %f", v, v + 1, v + 2, v + 3, v + 4, v + 5) >= 5)
-            r.minute = v[0], r.clouds = v[1], r.fog = v[2], r.rain = v[3], r.wet = v[4], p->shown.plan.lamps = v[0] < 420 || v[0] > 1060, g_notDry = v[5] > 0;
+        if (float v[7]{ 0, 0, 0, 0, 0, 0, -1 }; fscanf(f, "%f %f %f %f %f %f %f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6) >= 5)
+            r.minute = v[0], r.clouds = v[1], r.fog = v[2], r.rain = v[3], r.wet = v[4], p->shown.plan.lamps = v[0] < 420 || v[0] > 1060, g_notDry = v[5] > 0, stay = v[6];
         fclose(f);
     }
     p->ground = hal::rygar::Ground();
@@ -238,7 +248,9 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
     if (driftAt > 0)
         drift += std::clamp(t - driftAt, 0.0, .1) * now.cloud_speed;
     driftAt = t;
-    p->drift = float(std::fmod(drift, 100000.0));
+    p->drift = stay >= 0 ? stay : float(std::fmod(drift, 100000.0));
+    const float wind_ = std::sqrt(now.wind_x * now.wind_x + now.wind_z * now.wind_z);
+    p->cloudAt[0] = p->drift * .012f * (wind_ > .01f ? now.wind_x / wind_ : 1), p->cloudAt[1] = p->drift * .012f * (wind_ > .01f ? now.wind_z / wind_ : 0);
     if (!p->mirror && screen <= 0)
     {
         // lightning in the worst of it; its thunder follows
@@ -263,6 +275,7 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
     }
     p->flash = g_flash;
     p->sun = hal::rygar::SunAt(p->ground ? p->ground->casters.sun : Vec{}.Data(), now);
+    p->cloudy = p->sun.strength > 0 ? hal::rygar::CloudBefore(p->sun.to, now.clouds, p->cloudAt) : 0;
     p->clock = float(std::fmod(t, 1000.0));
     p->quality = int(hal::ModuleOptionValue("rygar", "weather_quality"));
     p->light = float(hal::ModuleOptionValue("rygar", "night_light"));
@@ -316,9 +329,12 @@ extern "C" float GT4_GAME_ABI gt4_rygar_env_day()
     if (!g_now)
         return 1;
     const RygarWeatherRow& now = g_now->shown.plan.now;
-    const float day = 1 - .27f * std::min(now.clouds * .5f, 1.0f), n = rygar_weather_night(now.minute);
+    const float day = 1 - .27f * g_now->Grey(), n = rygar_weather_night(now.minute);
     return std::pow(day + (.075f - day) * n, 1 - g_now->own * n); // (.075: the root of Fill's dark)
 }
+
+// How much of the sun's light the clouds that pass before it let through (the weather's own amount of them: rygar_weather_sun)
+extern "C" float GT4_GAME_ABI gt4_rygar_env_sunlight() { return g_now ? 1 - g_now->cloudy : 1; }
 
 // Where its sun stands: x, y, z towards it, and in GT4's degrees (func_00398438). 0: no picture of ours
 extern "C" int GT4_GAME_ABI gt4_rygar_env_sun(float* to)
@@ -384,7 +400,7 @@ struct Constants // the shader's C
     Vec dropAt; float rainMost;
     float fieldAt[2], fieldCell, fieldSide;
     Vec aside; float bare;
-    Vec onward; float pad1;
+    Vec onward; float cloudSun;
     castshadow::Map cast[castshadow::kMaps];
     float castTexel[4];
     Vec sun; float sunOn;
@@ -725,10 +741,8 @@ bool RoughFor(ID3D12Device* device, ID3D12GraphicsCommandList* list)
     if (!staging || FAILED(staging->Map(0, &none, reinterpret_cast<void**>(&to))) ||
         FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&made))))
         return false;
-    std::vector<uint8_t> value(kSide * kSide);
-    uint32_t x = 0x9E3779B9u;
-    for (uint8_t& v : value)
-        x ^= x << 13, x ^= x >> 17, x ^= x << 5, v = uint8_t(x >> 24);
+    const auto& value = hal::rygar::Rough();
+    static_assert(kSide == hal::rygar::kRoughSide);
     for (UINT i = 0; i < kSide * kSide; i++)
         for (UINT k = 0; k < 4; k++)
             to[i * 4 + k] = value[((i / kSide + k / 2) % kSide) * kSide + (i + k % 2) % kSide];
@@ -1103,7 +1117,8 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     c.fx = cam[0], c.ox = cam[1], c.fy = cam[2], c.oy = cam[3], c.depthK = p.depthK, c.depthBase = p.depthBase, c.clock = p.clock;
     const float n = rygar_weather_night(now.minute), warm = rygar_weather_warm(now.minute), grey = std::min(now.clouds * .5f, 1.0f);
     // what is left of the painted daylight (of squared colours)
-    const Vec day = Times(Mix({ 1, 1, 1 }, { .50f, .54f, .60f }, grey), Mix({ 1, 1, 1 }, { .95f, .62f, .40f }, warm * (1 - grey * .6f)));
+    const auto daylight = [&](float g_) { return Times(Mix({ 1, 1, 1 }, { .50f, .54f, .60f }, g_), Mix({ 1, 1, 1 }, { .95f, .62f, .40f }, warm * (1 - g_ * .6f))); };
+    const Vec day = daylight(p.Grey());
     // (the night's own light: that of the stars and of a lit-up land's sky, and the moon's. An unlit road is next to black on the
     // screen, about 15 of 255; under a full moon twice that. The lamps are what one sees by)
     const float moon = Moon(c, plan) * n;
@@ -1121,8 +1136,7 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     const Vec f = speed > .01f ? p.fall * (1 / speed) : Vec{ 0, -1, 0 };
     c.fall = { p.to[0][0] * f.x + p.to[0][1] * f.y + p.to[0][2] * f.z, p.to[1][0] * f.x + p.to[1][1] * f.y + p.to[1][2] * f.z, p.to[2][0] * f.x + p.to[2][1] * f.y + p.to[2][2] * f.z };
     c.fallSpeed = speed, c.dropAt = p.dropAt, c.albedo = 1;
-    const float wind = std::sqrt(now.wind_x * now.wind_x + now.wind_z * now.wind_z);
-    c.cloudAt[0] = p.drift * .012f * (wind > .01f ? now.wind_x / wind : 1), c.cloudAt[1] = p.drift * .012f * (wind > .01f ? now.wind_z / wind : 0);
+    c.cloudAt[0] = p.cloudAt[0], c.cloudAt[1] = p.cloudAt[1];
     c.drift = p.drift;
     c.groundSeed = now.ground_seed, c.airSeed = now.air_seed, c.quality = uint32_t(std::clamp(p.quality, 0, 2));
     if (now.ground_mode == RW_PATCHES && now.air_seed && now.rain > 0) // (rygar_weather_wet_at)
@@ -1135,7 +1149,7 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     // a metre up, how far back to where a drop or a flake was
     if (p.fall.y < -.01f) // (else nothing comes down)
         c.lean[0] = p.fall.x / p.fall.y, c.lean[1] = p.fall.z / p.fall.y;
-    c.skyDay = Times(Mix({ .045f, .080f, .140f }, { .105f, .112f, .125f }, grey), day);
+    c.skyDay = Times(Mix({ .045f, .080f, .140f }, { .105f, .112f, .125f }, grey), daylight(grey));
     static const float debug = getenv("GT4_ENV_DEBUG") ? float(atof(getenv("GT4_ENV_DEBUG"))) : 0;
     c.aside = { p.axes[0].x, p.axes[1].x, p.axes[2].x }, c.onward = { p.axes[0].z, p.axes[1].z, p.axes[2].z };
     c.debug = debug, c.flash = p.flash * (.10f + .30f * n), c.own = p.own;
@@ -1164,7 +1178,7 @@ void Shadows(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Pictur
         return;
     memcpy(c.cast, maps.map, sizeof c.cast), memcpy(c.castTexel, maps.texel, sizeof c.castTexel);
     const float* own = p.ground->casters.sun;
-    c.sun = { p.sun.to[0], p.sun.to[1], p.sun.to[2] }, c.sunOn = p.sun.strength, c.sunOwn = { own[0], own[1], own[2] }, c.castOn = 1;
+    c.sun = { p.sun.to[0], p.sun.to[1], p.sun.to[2] }, c.sunOn = p.sun.strength * (1 - p.cloudy), c.cloudSun = p.sun.strength, c.sunOwn = { own[0], own[1], own[2] }, c.castOn = 1;
     const float* shine = p.ground->casters.shine;
     if (g.shine)
         c.roadShine = { shine[0], shine[1], shine[2] };

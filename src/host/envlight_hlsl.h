@@ -35,7 +35,7 @@ cbuffer C : register(b0)
     float3 dropAt; float rainMost;    // the camera's place among the drops, metres; the hardest rain anywhere round here
     float2 fieldAt; float fieldCell, fieldSide; // where on the course it rains how hard: fieldSide squared places; 0: the same everywhere
     float3 aside; float bare;         // the camera's right and where it looks, in the view: a side screen's is turned. bare: no lamp shines and nothing hangs in the air (no AirPS then)
-    float3 onward; float pad1;
+    float3 onward; float cloudSun;    // how much of the sun there is on the clouds: sunOn without the one that is before it
     float4 cast[12];                  // a place in the world to each map of castMap: three rows each (src/host/castshadow.h)
     float4 castTexel;                 // metres
     float3 sun; float sunOn;          // towards the sun, in the world; how much of its light there is, 0..1
@@ -273,6 +273,7 @@ float4 GroundPS(GroundOut i, out float2 made : SV_Target1) : SV_Target
 }
 
 // --- the sky ---
+// (hal/rygar/clouds.h works out the same for the one that is before the sun: change both)
 float2 CloudPlace(float3 dir) { return dir.xz / (max(dir.y, 0) + .12) * 1.1; }
 // How thick the clouds are over a place: heaps with frayed edges. parts: how fine; wide: a pixel's size there (finer than that is left out)
 float Heaps(float2 p, int parts, float wide)
@@ -318,7 +319,7 @@ float3 Sky(float3 dir, float3 day)
     // grey under a closed cover, brightest at the edges before the sun
     const float shut_ = saturate(clouds - 1), towards = pow(saturate(dot(dir, sun)), 14);
     const float3 shady = lerp(float3(.070, .082, .105), float3(.062, .067, .076), shut_), bright = lerp(float3(.215, .212, .205), float3(.115, .121, .132), shut_);
-    const float3 cloud = lerp(shady, bright, light * lerp(.55, 1, sunOn)) + float3(.10, .09, .07) * (towards * (1 - shut_) * light);
+    const float3 cloud = lerp(shady, bright, light * lerp(.55, 1, cloudSun)) + float3(.10, .09, .07) * (towards * (1 - shut_) * light);
     float3 s = lerp(day, cloud, c);
     s = lerp(s, s * float3(1.25, .72, .45) + float3(.20, .07, .02) * (1 - up) * (1 - up), warm * .8 * (1 - .6 * saturate(clouds * .5)));
     // the night: next to black overhead, a little lighter at the horizon, stars and the moon between the clouds. (GT4 shows a picture
