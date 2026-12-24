@@ -1521,7 +1521,7 @@ void TilesEnd()
         return;
     t.on = false;
     const uint64_t hash = (t.h[0] ^ (t.h[1] << 1 | t.h[1] >> 63)) | 1;
-    bool known = t.count > 1 && !GetSettings().frameInterpolation;
+    bool known = t.count > 1 && !InBetweens();
     if (known)
     {
         known = false;

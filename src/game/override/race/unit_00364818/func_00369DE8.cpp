@@ -71,17 +71,22 @@ extern "C" void gt4port_wheel_history_rebase(unsigned from, unsigned serial) thr
 
 static WheelHistory *wheel_history(u8 *st)
 {
+    static int lock = 0;
     int i, free = -1;
-    for (i = 0; i < GT4_GRID_MAX * 4; i++) {
+    for (i = 0; i < GT4_GRID_MAX * 4; i++)
         if (g_wheel[i].st == st)
             return &g_wheel[i];
-        if (free < 0 && (g_wheel[i].st == 0 || g_wheel[i].serial + 600 < gt4port_phys_serial))
+    /* a new wheel: one thread at a time (func_0034DB30's cars run on several) */
+    while (__atomic_exchange_n(&lock, 1, __ATOMIC_ACQUIRE)) ;
+    for (i = 0; i < GT4_GRID_MAX * 4 && free < 0; i++)
+        if (g_wheel[i].st == 0 || g_wheel[i].serial + 600 < gt4port_phys_serial)
             free = i;
-    }
     if (free < 0)
         free = 0;
-    g_wheel[free].st = st;
     g_wheel[free].count = 0;
+    g_wheel[free].serial = gt4port_phys_serial; /* (not free to the next one) */
+    __atomic_store_n(&g_wheel[free].st, st, __ATOMIC_RELEASE);
+    __atomic_store_n(&lock, 0, __ATOMIC_RELEASE);
     return &g_wheel[free];
 }
 

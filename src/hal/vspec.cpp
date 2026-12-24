@@ -1722,9 +1722,11 @@ bool hal::VspecCounts(const char* table, std::map<uint32_t, int>& counts)
 
 bool hal::VspecOn()
 {
-    char e[8];
-    const DWORD n = GetEnvironmentVariableA("GT4_VSPEC", e, sizeof e);
-    static const bool on = n && n < sizeof e ? e[0] != '0' : GetSettings().vspec;
+    static const bool on = [] {
+        char e[8];
+        const DWORD n = GetEnvironmentVariableA("GT4_VSPEC", e, sizeof e);
+        return n && n < sizeof e ? e[0] != '0' : GetSettings().vspec;
+    }();
     return on;
 }
 extern "C" int GT4_GAME_ABI gt4_vspec_on(void) { return hal::VspecOn(); }

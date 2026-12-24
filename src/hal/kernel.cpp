@@ -444,10 +444,22 @@ DWORD WINAPI TimerThread(void*)
     const char* su = getenv("GT4_SPEED_UNTIL");
     const double until = su && atof(su) > 0 ? atof(su) : 1e300;
     double before = 0.0; // PS2 seconds up to start (at the old speed)
+    // The next VBLANK by a timer of its own: the 1 ms wait alone saw it 0-2 ms after it was due, a different
+    // part of that each time, and with it came the race's step and every menu frame. GT4_VBLANK_TIMER=0: as before
+    const HANDLE dueTimer = getenv("GT4_VBLANK_TIMER") && atoi(getenv("GT4_VBLANK_TIMER")) == 0 ? nullptr : CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    double toVblank = 0.0; // seconds, from now
     for (;;)
     {
         // wake for the next hsync batch, or at once when an interrupt is raised while the CPU idles
-        WaitForSingleObject(g_idleEvent, 1);
+        LARGE_INTEGER due;
+        due.QuadPart = -int64_t(std::clamp(toVblank, 0.00005, 0.001) * 1e7);
+        if (dueTimer && toVblank < 0.002 && SetWaitableTimerEx(dueTimer, &due, 0, nullptr, nullptr, nullptr, 0))
+        {
+            const HANDLE both[2] = { g_idleEvent, dueTimer };
+            WaitForMultipleObjects(2, both, FALSE, INFINITE);
+        }
+        else
+            WaitForSingleObject(g_idleEvent, 1);
         QueryPerformanceCounter(&now);
         // The DMA side held back by a renderer slower than the GS (software Vulkan under Wine: race
         // load pictures of 400-900 draws at 0.3-0.5 s): the renderer's four-frame limit holds the
@@ -483,6 +495,7 @@ DWORD WINAPI TimerThread(void*)
             before = secs, start = now, speed = 1.0, held = 0;
         g_hsync = uint64_t(secs * 15734.26);
         const uint64_t v = uint64_t(secs * 59.94);
+        toVblank = (double(v + 1) / 59.94 - secs) / speed;
         KLock lock;
         uint32_t causes = 0;
         if (v != lastV)
@@ -1256,8 +1269,14 @@ extern "C" int GT4_GAME_ABI func_004AB6D8(int ch); // and its DMA channel one (s
 extern "C" volatile unsigned gt4_irq_gfx = 0;
 constexpr uint32_t kGfxIntc = 1u << hal::kIntcGs | 1u << hal::kIntcVif1, kGfxDmac = 1u << 1 | 1u << 2;
 static const bool g_irqPoll = !getenv("GT4_IRQ_POLL") || atoi(getenv("GT4_IRQ_POLL")) != 0;
+namespace hal
+{
+extern thread_local bool t_carHelper; // car_pool.cpp
+}
 extern "C" void GT4_GAME_ABI gt4_irq_take(void)
 {
+    if (hal::t_carHelper) // (a helper with some cars of the race's step: left for the game's thread)
+        return;
     KLock lock;
     if (!g_current || g_inHandler || g_threads[g_current].hostTid != GetCurrentThreadId() || InterruptsOff())
     {
@@ -1355,6 +1374,13 @@ uint32_t ThreadFuncOfHost(unsigned long tid)
         if (t.host && t.hostTid == tid)
             return t.func;
     return 0;
+}
+
+void* RunningGameThread(int& id) // unlocked: a diagnostic (stall_log.cpp)
+{
+    id = g_current;
+    const auto t = id ? g_threads.find(id) : g_threads.end();
+    return t != g_threads.end() ? t->second.host : nullptr;
 }
 
 // On the EE an interrupt preempts the running thread at any instruction; here handlers run at the

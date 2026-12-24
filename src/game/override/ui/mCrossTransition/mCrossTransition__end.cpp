@@ -27,6 +27,7 @@ extern "C" Vec4 *func_00203148(Vec4 *,float,float,float,float);
  * drawn while panning out or loading are counted here, and the page load waits (gt4port_cross_load_wait)
  * until enough have gone by. */
 extern "C" int gt4port_cross_min_out_frames(void);
+extern "C" void gt4port_cross_note(void);
 extern "C" void mUpdateContext__Sync(int);
 static Self *g_outSelf;
 static volatile int g_outFrames;
@@ -34,7 +35,7 @@ static void count_out_frame(Self *self) {
     if (self->state == 0 || self != g_outSelf)
         g_outSelf = self, g_outFrames = 0;
     if (self->state == 0 || self->state == 1)
-        g_outFrames++;
+        g_outFrames++, gt4port_cross_note(); /* (the GPU kept awake for the page to come: src/host/gpu_warm.cpp) */
 }
 /* the page load, at its end while 0x1C is still set: one more frame at a time (as the transition's own
  * waits do) until the transition has darkened the old page for as long as the PS2's load would */

@@ -99,5 +99,5 @@ bool CaptureCommands(const hal::GsFrame& f)
 {
     static int remaining = getenv("GT4_COMMAND_REPLAY") ? atoi(getenv("GT4_COMMAND_REPLAY")) : 0;
     return remaining > 0 && !f.shapes.empty() && f.view < 0 && !f.sync &&
-        MultiviewCount() <= 1 && !GetSettings().frameInterpolation && --remaining == 0;
+        MultiviewCount() <= 1 && !hal::InBetweens() && --remaining == 0;
 }

@@ -554,6 +554,21 @@ inline constexpr const char* kAwdSwaps[] = {
     "viper_gts_99", "viper_srt10_03", "vitz_euro_00", "vitz_f_99", "vitz_rs15_00", "voltz_s_2wd_02", "w12_tmv_01", "will_vs_01",
     "xa_15s_2wd_03", "xantia_30i_v6_exclusive_00", "xb_15z_x_2wd_03", "xkr_coupe_99", "xkr_rperform_02", "xsara_vtr_03",
     "z4_30i_03", "z_act_70", "zonda_c12_00", "zonda_c12s_00", "zonda_c12s_gmv_02", "zzs_00",
+    // (cars with a turbo or a supercharger from the factory)
+    "_120d_04", "_2002_turbo_73", "_240sx_180_us_96", "_240sx_silvia_us_96", "_300zx_2by2_us_98", "_300zx_2seat_us_89",
+    "_300zx_2seat_us_98", "_5_turbo_80", "amuse_carbonr_04", "az1_92", "btr_86", "buick_gnx_87", "cappuccino_91",
+    "cappuccino_95", "carlton_90", "caterham_7_fb_02", "city_turbo2_83", "copen_activetop_02", "copen_detachabletop_02",
+    "coupe_turboplus_00", "ctr_87", "eclipse_gt_95", "esprit_sport350_00", "esprit_turbo_hc_87", "esprit_v8_02",
+    "esprit_v8_gt_98", "esprit_v8_se_98", "fairlady_z_300zx_83", "focus_rs_02", "fpv_f6_typhoon_04", "golf_gti_01",
+    "golf_gti_05", "gs300_us_00", "gs300_us_91", "gs300_vertex_us_00", "ibiza_cupra_r_04",
+    "lancer_ex_1800gsr_ic_turbo_83", "minica_dungun_zz_89", "mira_tr_xx_avar_97", "move_srxx_2wd_97", "mr2_gts_97",
+    "mr_wagon_sport_04", "nismo270r_94", "opel_speedster_turbo_00", "r30_skyline_ht2000_rsx_tc_84",
+    "r30_skyline_ht2000_turbo_rs_83", "r31_skyline_gtsr_87", "r32_gtst_m_91", "r32_skyline_gtst_m_89", "rx7_a3_eu_90",
+    "rx7_gt_lim_eu_85", "rx7_gtx_eu_90", "rx7_r_br_01", "rx7_r_eu_91", "rx7_r_eu_93", "rx7_r_s_eu_95", "rx7_rs_00",
+    "rx7_rs_98", "rx7_rs_eu_96", "rx7_rsr_97", "rx7_rz_00", "rx7_rz_eu_92", "rx7_rz_eu_93", "rx7_rz_eu_95",
+    "rx7_rz_eu_96", "rx7_spiritr_a_02", "s13_ks_88", "s13_ks_91", "s14_silvia_ks_aero_93", "s15_specr_aero_99",
+    "s60_t5_sport_03", "sc300_us_97", "sileighty_xx", "sl600_04", "sl65_amg_04", "srt4_03", "starlet_granza_v_97",
+    "supra_25gt_ttr_90", "supra_30gt_turbo_a_88", "supra_rz_97", "vitz_rs_turbo_02",
 };
 
 // The power and torque a car's sheets show (and the revs of each), where GT4 leaves them blank and the showrooms, Tuner

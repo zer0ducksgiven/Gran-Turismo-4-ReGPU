@@ -36,16 +36,18 @@ static inline Obj *gt4_item(Obj *base, int i)
 
 extern "C" void func_0045CBB8(Obj *, float, float) throw();
 
-extern "C" void func_0045FAD0(Obj *self, int index)
+/* GT4 port: how far the two overlap and which way, told apart from moving them: func_0045BB60 asks it of every pair on several
+   cores first, and pushes them apart in the game's order */
+static bool overlap(Obj *self, int index, Obj *&other, V2 &apart)
 {
-    if (!self->active) return;
-    Obj *other = gt4_item(self->objects, index);
-    if (!other->active) return;
-    if (__builtin_fabsf(self->z - other->z) > 4.0f) return;
+    if (!self->active) return false;
+    other = gt4_item(self->objects, index);
+    if (!other->active) return false;
+    if (__builtin_fabsf(self->z - other->z) > 4.0f) return false;
     float dx = other->pos.x - self->pos.x, dy = other->pos.y - self->pos.y;
     /* GT4 port: grid > 6 cars: radius table is N x N, item index at +0x4AC (see func_0045C438) */
     float rsq = gt4_grid_on() ? *(float *)gt4_grid_pair((void *)self->objects, 0xDA6C + 0x4C4, 4, *(int *)((char *)self + 0x4AC), index) : self->radius[index];
-    if (rsq < dx * dx + dy * dy) return;
+    if (rsq < dx * dx + dy * dy) return false;
     float by = 0.0f, bx = 0.0f, best = 0.0f;
     Point *p = other->points;
     for (int i = 0; i < 8; i++, p++) {
@@ -79,10 +81,27 @@ extern "C" void func_0045FAD0(Obj *self, int index)
             by = ny;
         }
     }
-    if (best > 0.0f) {
-        bx *= 0.5f;
-        by *= 0.5f;
-        func_0045CBB8(other, bx, by);
-        func_0045CBB8(self, -bx, -by);
-    }
+    if (!(best > 0.0f)) return false;
+    apart.x = bx;
+    apart.y = by;
+    return true;
+}
+
+extern "C" int gt4_items_overlap(Obj *self, int index)
+{
+    Obj *other;
+    V2 apart;
+    return overlap(self, index, other, apart);
+}
+
+/* (1: they were moved) */
+extern "C" int func_0045FAD0(Obj *self, int index)
+{
+    Obj *other;
+    V2 apart;
+    if (!overlap(self, index, other, apart)) return 0;
+    float bx = apart.x * 0.5f, by = apart.y * 0.5f;
+    func_0045CBB8(other, bx, by);
+    func_0045CBB8(self, -bx, -by);
+    return 1;
 }

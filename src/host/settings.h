@@ -104,6 +104,9 @@ struct Settings
     // VBLANK gets a catch-up step, so race time keeps to real time.
     // Off by default: races run uncapped with physics above 60 Hz (the default), which leaves it unused.
     bool frameInterpolation = false;
+    // menu_fps = 60 | 120 | 180 | 240: menus at this many pictures a second, those between the game's own 60 made by the
+    // renderer (InBetweenPlan, src/host/gs_renderer.cpp). The screen's refresh (vsync) and max_fps still hold; 60 is GT4's own.
+    uint32_t menuFps = 180;
     // physics_hz = 60 | 120 | 180 | 240 | 360 ...: how often the car physics steps in a race, as ticks of
     // each 60 Hz game frame (func_0034DB30; 360 is 6 ticks, as Forza runs). 60 is the PS2's own. Replays
     // and demos recorded at 60 Hz drift apart at other rates. GT4_PHYS_DIV (ticks) overrides it. Above 60,

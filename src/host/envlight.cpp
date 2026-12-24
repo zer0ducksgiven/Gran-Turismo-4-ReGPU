@@ -500,19 +500,11 @@ bool Make(ID3D12Device* device)
             source = file.data(), length = file.size();
         }
     ComPtr<ID3DBlob> full, envVs, groundVs, groundPs, dropVs, dropPs, heldPs, envPs, mostPs, darkPs, airPs, dryMostPs, dryDarkPs, dryAirPs, dryEnvPs, dryNightPs, shadePs, err, sig;
-    const uint64_t text = file.empty() ? ShaderTextHash(source, length) : 0;
-    const auto compile = [source, length, text](const char* entry, const char* target, ComPtr<ID3DBlob>& out, bool dry = false) {
+    const auto compile = [source, length](const char* entry, const char* target, ComPtr<ID3DBlob>& out, bool dry = false) {
         ComPtr<ID3DBlob> err;
-        const std::string name = std::string(dry ? "envdry:" : "env:") + entry;
         static constexpr D3D_SHADER_MACRO kDry[] = { { "DRY", "1" }, {} };
-        if (text && KeptShader(name.c_str(), text, &out))
+        if (CompileShaderCached(dry ? "envlight-dry" : "envlight", source, length, entry, target, out, err, dry ? kDry : nullptr))
             return true;
-        if (SUCCEEDED(D3DCompile(source, length, "envlight", dry ? kDry : nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &err)))
-        {
-            if (text)
-                KeepShader(name.c_str(), text, out.Get());
-            return true;
-        }
         Log("envlight: shader %s: %s", entry, err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
         return false;
     };
