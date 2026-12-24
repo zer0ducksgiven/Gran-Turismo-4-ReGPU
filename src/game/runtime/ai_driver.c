@@ -60,6 +60,7 @@ extern char *func_00469FC8(View *, int i);
 
 enum { STATIONS = 6400, PIECES = 256, CONTACTS = 256 };
 #define STEP 4.0f
+#define AIM_LOST 7.0f /* how far away a car aims that finds its way back */
 #define VERSION 1 /* of the drivers: a replay is driven by the ones it was made with */
 #define FAULT 0x80 /* a contact's penalty asks whose fault it was */
 
@@ -78,6 +79,9 @@ static struct
     float speeds[AI_CARS][PIECES];
     float brake[AI_CARS], grip[AI_CARS], tc[AI_CARS], abs[AI_CARS], throttle[AI_CARS], pedal[AI_CARS], free[AI_CARS], need[AI_CARS];
     float push[AI_CARS]; /* what it adds to a corner's speed, m/s, once it has it in hand */
+    float stuck_at[AI_CARS]; /* where it last had to back off a wall, */
+    float shy[AI_CARS]; /* how far it aims away from that wall since */
+    int stuck[AI_CARS], backing[AI_CARS]; /* how often it had to there; it does now */
     float still[AI_CARS];
     int moved[AI_CARS], going; /* it has driven off; frames since the first one did */
     int near[AI_CARS], fresh[AI_CARS], drives[AI_CARS];
@@ -185,6 +189,8 @@ void gt4_ai_begin(void *conductor)
         g.drives[i] = 0;
         g.tc[i] = g.abs[i] = g.grip[i] = 1;
         g.push[i] = 0;
+        g.stuck[i] = g.backing[i] = 0;
+        g.stuck_at[i] = g.shy[i] = 0;
         g.brake[i] = 9;
         g.blame[i] = 1;
         g.shoved[i] = -1000;
@@ -417,6 +423,23 @@ void gt4_ai_before(char *car)
             speed += g.push[me];
     }
     speed = ai_min(speed, F(P(car, 0x10), 0xFD8));
+    /* it ended up against a wall and does so again at the same place: slower each time and further from that wall, until it is round */
+    {
+        const int backing = F(b, 0x53C) < (g.backing[me] ? 0 : -1);
+        const float on = g.seen[me].progress - g.stuck_at[me];
+        if (backing && !g.backing[me])
+        {
+            g.stuck[me] = g.stuck[me] && ai_abs(on) < 40 ? g.stuck[me] + 1 : 1;
+            if (g.stuck[me] == 1)
+                g.stuck_at[me] = g.seen[me].progress, g.shy[me] = 0;
+            g.shy[me] = ai_clamp(g.shy[me] + (g.seen[me].d < 0 ? 1.2f : -1.2f), -4, 4);
+        }
+        else if (g.stuck[me] && ai_abs(on) > 40)
+            g.stuck[me] = 0, g.shy[me] = 0;
+        g.backing[me] = backing;
+        if (g.stuck[me] > 1)
+            speed = ai_min(speed, ai_max(7 - 1.5f * g.stuck[me], 2));
+    }
     g.free[me] = speed;
     ai_plan(&g.line, g.seen, g.cars, me, speed, g.brake[me], ai_min(g.grip[me], 1), dt, m, g.plan + me);
 }
@@ -427,12 +450,14 @@ void gt4_ai_after(char *car)
     const int me = index_of(car);
     const float dt = F(b, 0x448);
     float throttle, brake, v, slide;
+    int lost;
     gt4_ai_driving(0);
-    if (me >= AI_CARS || !gt4_ai_on(P(car, 4)) || !g.drives[me] || U8(pilot, 0x1B) != 0 || U8(b, 0x4BC))
-        return; /* (+0x1B: GT4's driver turns the car round or backs it off a wall) */
+    if (me >= AI_CARS || !gt4_ai_on(P(car, 4)) || !g.drives[me] || U8(b, 0x4BC))
+        return;
+    lost = U8(pilot, 0x1B) != 0; /* GT4's driver turns the car round or backs it off a wall */
     numbers = func_00463BB8(pilot);
     v = F(b, 0x53C);
-    if (v < -.5f)
+    if (v < -.5f || lost && (v < 2 || g.seen[me].vs < 1))
         return;
     ai_pedals(v, g.need[me], g.free[me], g.plan[me].speed, &throttle, &brake);
     throttle *= g.plan[me].easy;
@@ -451,6 +476,8 @@ void gt4_ai_after(char *car)
     }
     else
         g.tc[me] = g.abs[me] = 1;
+    if (lost) /* it drives at up to 50 km/h then, whatever the corner and the ground: into the same wall again */
+        throttle = ai_min(throttle, F(pilot, 0x34)), brake = ai_max(brake, F(pilot, 0x38));
     F(pilot, 0x34) = throttle;
     F(pilot, 0x38) = brake;
     F(b, 0x488) = throttle; /* (GT4 eases the pedal of a car that holds its speed: ours is eased already) */
@@ -462,14 +489,39 @@ void gt4_ai_after(char *car)
 void gt4_ai_aim(const char *car, int line, float distance, float *x, float *y)
 {
     const int me = index_of(car);
-    float heading;
+    float heading, aside;
+    int station;
     gt4_ai_driving(0);
     if (line != LINE || me >= AI_CARS || !gt4_ai_on(P(car, 4)) || !g.drives[me])
         return;
     gt4_ai_driving(car);
-    heading = g_at[ai_station(&g.line, F(car, BODY + 0x4A4) + distance)].heading;
-    *x += g.mind[me].offset * func_0057D1F0(heading);
-    *y += g.mind[me].offset * func_0057D2B8(heading);
+    station = ai_station(&g.line, F(car, BODY + 0x4A4) + distance);
+    if (U8(car, PILOT + 0x1B) == 2) /* it finds its way back, aiming 40 m on: in a hairpin that is behind the inner wall */
+    {
+        void *course = g.conductor + 0xDA50;
+        const float from = F(car, BODY + 0x4A4), cx = F(car, BODY), cy = F(car, BODY + 4);
+        float on, ax, ay, az;
+        for (on = 4; on < distance; on += 2)
+        {
+            func_004649F0(course, LINE, 0, &ax, &ay, &az, ai_wrap(from + on, g.line.length));
+            if ((ax - cx) * (ax - cx) + (ay - cy) * (ay - cy) < AIM_LOST * AIM_LOST) /* (inside a bend the line's metres are short) */
+                continue;
+            *x = ax - cx;
+            *y = ay - cy;
+            station = ai_station(&g.line, from + on);
+            break;
+        }
+    }
+    heading = g_at[station].heading;
+    aside = g.mind[me].offset;
+    if (g.shy[me] != 0 && F(car, BODY + 0x53C) > -1)
+    {
+        const AiStation *a = g_at + station;
+        const float half = g.seen[me].half + AI_EDGE;
+        aside = ai_clamp(aside + g.shy[me], ai_min(half - a->minus, 0), ai_max(a->plus - half, 0));
+    }
+    *x += aside * func_0057D1F0(heading);
+    *y += aside * func_0057D2B8(heading);
 }
 void gt4_ai_point(int line, float distance, float heading, float *x, float *y)
 {

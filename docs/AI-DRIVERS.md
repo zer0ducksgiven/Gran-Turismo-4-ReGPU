@@ -33,7 +33,9 @@ Licences, missions, demos, time trials and split-screen races keep GT4's drivers
 
 GT4's driver (`func_00465078`) still runs for every car and steers it: towards a point some way ahead on the racing line (line 6). Ours
 moves that point sideways by the car's *offset* and sets throttle and brake afterwards. So the cars keep GT4's way of moving, its gears
-and its recovery after a spin, and a car in the pits or on its way back to the road is GT4's altogether.
+and its way of backing off a wall, and a car in the pits or on an errand is GT4's altogether. A car that finds its way back after a spin
+aims at a point near it (GT4: 40 m on, behind the wall in a hairpin) and keeps to the corner's speed; when it ends up against the same wall
+again it is slower and further from that wall each time.
 
 **The road.** When a race is set up, the line is sampled every 4 m: its place, heading and bend, and the paved road on both sides.
 The width is walked out on the course's triangles, 25 cm at a time, until the paving or a wall ends it (15 m at most). The line's own

@@ -103,6 +103,21 @@ class TestParked(unittest.TestCase):
             self.assertEqual(st["rygar"]["penalties"], 0)
 
 
+class TestStuck(unittest.TestCase):
+    """Capri backwards has a pocket at a hairpin's inner wall: GT4's driver backs off that wall and drives into it again for good."""
+
+    def test_it_gets_out(self):
+        with game(2, "r_capri", ini=("rygar = true",), env={"GT4_RYGAR_SKY": "5"}) as g:
+            still(g)
+            track = Track(g)
+            g.step(60 * 5)
+            for side, turn in ((1.5, .3), (3.0, 0.0), (3.0, .3), (0.0, .3)):
+                with self.subTest(side=side, turn=turn):
+                    track.put(208, side, 0, turn, car=1)
+                    st = run(g, 60 * 40, lambda s: 250 < s["cars"][1]["course_v"] < 400, step=20)
+                    self.assertGreater(st["cars"][1]["course_v"], 250, "it is still there")
+
+
 class TestBlame(unittest.TestCase):
     """Whoever ran into the other has the penalty; what comes of being run into has none."""
 

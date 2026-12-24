@@ -276,6 +276,16 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
     p->squeezed = 0;
     ai_room(l, c->s, c->half, ai_max(look, 90), v * .7f, &road_lo, &road_hi); /* (from far out it takes long to come back) */
     ai_room(l, c->s, c->half, v, v * .4f, &edge_lo, &edge_hi); /* the road's edge right here */
+    if (v < 9) /* slowly it stays on the line to the inch, and some lines go nearer to a wall than half a car */
+        for (i = 0; i < 4; i++)
+        {
+            const AiStation *a = l->at + (ai_station(l, c->s) + i) % l->count;
+            const float clear = c->half + .3f, left = clear - a->minus, right = a->plus - clear;
+            if (left > 0 && right > 0)
+                road_lo = ai_max(road_lo, ai_min(left, right)), road_hi = ai_max(road_hi, road_lo);
+            else if (right < 0 && left < 0)
+                road_hi = ai_min(road_hi, ai_max(right, left)), road_lo = ai_min(road_lo, road_hi);
+        }
     for (i = 0; i < count; i++)
     {
         float to;
