@@ -424,12 +424,24 @@ static void Road()
     quad(-30, 30, -10, 10, 8, 0);
     hal::rygar::RoadMesh m{};
     m.vertices = v.data(), m.vertexCount = int(v.size() / 4), m.triangles = tri.data(), m.triangleCount = int(tri.size() / 12);
+    // and a wall along it at 5 m on the right, 40 m long, with a line that isn't solid before it
+    const auto wall = [](float x, float z, int16_t link, uint8_t kind) {
+        std::array<uint8_t, 16> w{};
+        const float p[3] = { x, 0, z };
+        memcpy(w.data(), p, 12), memcpy(w.data() + 12, &link, 2), w[14] = kind;
+        return w;
+    };
+    const std::vector<std::array<uint8_t, 16>> walls = { wall(5, -20, 0, 1), wall(5, 20, -2, 1), wall(2, -100, 0, 2), wall(2, 100, -2, 2) };
+    const std::vector<int16_t> index = { 0, 2 };
+    for (size_t i = 0; i < tri.size(); i += 12)
+        tri[i + 11] = 2; // (every triangle has both)
     std::vector<AiStation> at(20);
     for (int i = 0; i < 20; i++)
         at[size_t(i)].y = float(i * 8 - 76);
+    m.walls = walls[0].data(), m.wallIndex = index.data();
     hal::MeasureRoad(m, at.data(), 20);
     for (int i = 0; i < 20; i++)
-        CHECK(std::abs(at[size_t(i)].minus - 4) < .3f && std::abs(at[size_t(i)].plus - 7) < .3f && at[size_t(i)].surface == 0 && at[size_t(i)].triangle != 0xFFFF, "at %.0f: %.2f left, %.2f right, surface %d",
+        CHECK(std::abs(at[size_t(i)].minus - 4) < .3f && std::abs(at[size_t(i)].plus - (std::abs(at[size_t(i)].y) < 29 ? 4.6f : 7)) < .3f && at[size_t(i)].surface == 0 && at[size_t(i)].triangle != 0xFFFF, "at %.0f: %.2f left, %.2f right, surface %d",
             at[size_t(i)].y, at[size_t(i)].minus, at[size_t(i)].plus, at[size_t(i)].surface);
 }
 

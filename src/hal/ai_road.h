@@ -70,9 +70,36 @@ struct RoadUnder // finds the mesh's triangle under a point
     int Surface(int i) const { return m.triangles[i * 12 + 6] & 31; }
 };
 
+// How far along the way from (x, z) to (x + dx, z + dz) the first wall near this triangle is, 0 .. 1; 1: none
+inline float WallAcross(const rygar::RoadMesh& m, int triangle, float x, float z, float dx, float dz)
+{
+    float best = 1;
+    if (!m.walls || !m.wallIndex)
+        return best;
+    uint32_t info;
+    memcpy(&info, m.triangles + triangle * 12 + 8, 4);
+    for (uint32_t i = info & 0xFFFFFF, end = i + (info >> 24); i < end; i++)
+    {
+        const uint8_t* w = m.walls + m.wallIndex[i] * 16;
+        int16_t link;
+        memcpy(&link, w + 12, 2);
+        if (w[14] & 2)
+            continue;
+        float a[3], b[3];
+        memcpy(a, w, 12), memcpy(b, w + 16 + (link < 0 ? link * 16 : 0), 12);
+        const float ex = b[0] - a[0], ez = b[2] - a[2], cross = dx * ez - dz * ex;
+        if (std::abs(cross) < 1e-6f)
+            continue;
+        const float t = ((a[0] - x) * ez - (a[2] - z) * ex) / cross, u = ((a[0] - x) * dz - (a[2] - z) * dx) / cross;
+        if (t >= 0 && t < best && u >= 0 && u <= 1)
+            best = t;
+    }
+    return best;
+}
+
 inline void MeasureRoad(const rygar::RoadMesh& m, AiStation* at, int count)
 {
-    constexpr float kStep = .25f, kFar = 15, kGap = .6f; // (narrower than that is a painted line's or a gutter's)
+    constexpr float kStep = .25f, kFar = 15, kGap = .6f, kWall = .4f; // (narrower than that is a painted line's or a gutter's)
     const RoadUnder under(m);
     for (int n = 0; n < count; n++)
     {
@@ -93,6 +120,11 @@ inline void MeasureRoad(const rygar::RoadMesh& m, AiStation* at, int count)
                 if (i < 0 || !(rygar_weather_road(unsigned(under.Surface(i))) || under.Surface(i) == s.surface))
                     continue;
                 height = h, reached = d;
+                if (const float wall = WallAcross(m, i, s.x, -s.y, side * d * c, -side * d * k); wall < 1)
+                {
+                    reached = std::max(wall * d - kWall, 0.0f);
+                    break;
+                }
             }
             (side < 0 ? s.minus : s.plus) = reached;
         }

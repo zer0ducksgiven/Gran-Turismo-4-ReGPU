@@ -100,7 +100,7 @@ def report(course="autumn", cars=6, seconds=120, sky=0, drivers=1, pace=0.0, lap
 
 
 def show(r):
-    who = {1: "ours", 2: "GT4's"}[r["drivers"]]
+    who = {0: "auto", 1: "ours", 2: "GT4's"}[r["drivers"]]
     print(f"{r['course']:12} {r['cars']:2} cars sky {r['sky']} {who:6} human {r['pace']}: {r['seconds']} s, {r['samples']} looks; hits {r['hits']} ({r['hard']} hard), with me {r['hits_me']}, by them {r['by_them']} ({r['by_them_hard']} hard), penalties {r['penalties']}")
     print(f"    km/h {r['kmh']} off% {r['off']} spins {r['spins']} stood% {r['stopped']}")
     print(f"    laps {r['laps']} {r['weather'] or ''} {r['log'][-1:]}", flush=True)

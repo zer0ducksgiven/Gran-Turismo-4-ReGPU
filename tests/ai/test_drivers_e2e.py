@@ -2,7 +2,7 @@
 """The computer's drivers in the game (docs/AI-DRIVERS.md): that they see the player and each other, race on wet and white roads, and
 leave GT4's own as they were where those are asked for.
 
-  tools/dev test ai      tools/dev test TestSnow      python3 tests/ai/test_drivers_e2e.py -v [Class…]
+  tools/dev test ai      tools/dev test TestWhiteRoad      python3 tests/ai/test_drivers_e2e.py -v [Class…]
 """
 import os
 import struct
@@ -62,12 +62,12 @@ class TestDryFast(Races):
         self.race(course="suzuka")
 
 
-class TestRain(Races):
+class TestWetRoad(Races):
     def test_a_wet_road(self):
         self.race(course="trialmt", sky=3, spins=2)
 
 
-class TestSnow(Races):
+class TestWhiteRoad(Races):
     """GT4's own drivers on a white Autumn Ring: 21 contacts and 22 spins in 90 seconds."""
 
     def test_a_white_road(self):
@@ -150,7 +150,6 @@ def trace(path, frames=1500, **how):
 
 
 def run_until(g, what, seconds=60):
-
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         st = g.get_race_state()
