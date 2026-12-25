@@ -18,6 +18,7 @@ import test_career_e2e as career  # noqa: E402
 from career import Career, gone_wrong, gt4_auto, gtmode, patches, rich  # noqa: E402
 
 CARS = 12
+AWARDS = [10, 6, 4, 3, 2, 1] + [0] * (CARS - 6)
 PLAIN = ("rygar = false",)
 RYGAR = ("rygar = true", "rygar_off = qualifying")
 SHORT = patches("[event:pr_compact]\nlaps = 1\ncourse = tsukuba\n[event:ex_gtallstar]\nlaps = 1\ncourse = tsukuba\n")
@@ -74,12 +75,35 @@ class Left(career.Compact):
         s.look(3.0)
         return s.save_card(s.artifacts / name)
 
+    def points(self, *columns):
+        """Read the score columns by place, including the rows reached with the shoulder buttons."""
+        scores = {}
+        for button, end in (("l1", 1), ("r1", CARS)):
+            for _ in range(CARS):
+                ui = self.s.ui()
+                rows = self.s.rows(ui)
+                for i, (place, _, _) in enumerate(rows, 1):
+                    scores[place] = tuple(int(self.s.words(column, f"Grid{i}", ui)[0]) for column in columns)
+                if any(place == end for place, _, _ in rows):
+                    break
+                self.s.press(button, settle=0.3)
+        self.assertEqual(sorted(scores), list(range(1, CARS + 1)))
+        return [scores[i] for i in sorted(scores)]
+
+    def check_points(self, rounds):
+        scores = self.points("Point", "Total")
+        with self.subTest(rounds=rounds):
+            self.assertEqual([race for race, _ in scores], AWARDS)
+            # Subtract this race to recover the previous round's scores, even if the order changed.
+            self.assertCountEqual([total - race for race, total in scores], AWARDS if rounds == 2 else [0] * CARS)
+
     def first_day(self):
         self.info()
         self.enter()
         self.assertEqual(self.race()["car_count"], CARS)
         first = self.field()
         self.s.screenshot("after")
+        self.check_points(1)
         return first, self.leave("card")
 
     def another_day(self, card, name="2"):
@@ -103,7 +127,12 @@ class Left(career.Compact):
 
     def go_on(self, first, card):
         self.another_day(card)
+        if self.later_cars == CARS:
+            with self.subTest(page="ChampionshipRoot"):
+                self.assertCountEqual([p for p, in self.points("Point")], AWARDS)
         self.assertEqual(self.race()["car_count"], self.later_cars)
+        if self.later_cars == CARS:
+            self.check_points(2)
         self.same(first, self.field())
         return self.leave("card2")
 
