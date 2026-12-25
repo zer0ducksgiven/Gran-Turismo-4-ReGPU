@@ -1054,6 +1054,38 @@ class TestLocalizedSnow(Race):
         self.assertGreaterEqual(self.weather()["on_snow"], 3)
 
 
+class TestWeatherGone(menus.Game):
+    """A save made after a race with dynamic weather on still loads cleanly when Rygar Edition is switched off, keeping progress while weather is gone."""
+    ini = ("rygar = true", "rygar_off = qualifying,penalties,disqualification")
+    env = {**menus.patches("[event:am_sunday]\nlaps = 1\n"), **sky(NIGHT, STORM)}
+
+    def test_save_without_weather(self):
+        s = self.s
+        self.sunday_cup()
+        s.press("cross", settle=0.5)
+        s.c.wait_for_race(timeout=60, min_cars=2)
+        self.assertEqual(s.c.get_race_state()["weather"]["on"], 1)
+        s.c.set_speed(16)
+        s.wait_page("AfterRoot", timeout=60.0)
+        s.c.set_speed(2)
+        s.look(1.0)
+        s.press("triangle", settle=1.5)
+        s.back_to_map()
+        cr = s.credits()
+        card = s.save_card(s.artifacts / "card")
+        s.close(False)
+        self.s = s = career.Career.start("TestWeatherGone2", self.variant, ini=("rygar = false", "vspec = false"), card=card)
+        s.boot_to_map()
+        self.assertEqual(s.credits(), cr)
+        self.sunday_cup()
+        s.press("cross", settle=0.5)
+        s.c.wait_for_race(timeout=60, min_cars=2)
+        st2 = s.c.get_race_state()["weather"]
+        self.assertEqual(st2["on"], 0)
+        self.assertEqual((st2["rain"], st2["wet"], st2["snow"]), (0, 0, 0))
+        s.leave_session()
+
+
 class TestReplayOfAStorm(menus.TestReplay):
     """Every car where it was, on the same wet road."""
     env = {"GT4_RYGAR_START": "1", **sky(DUSK, STORM)}

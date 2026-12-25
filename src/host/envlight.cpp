@@ -158,23 +158,11 @@ float SnowAt(const RygarWeatherPlan& p, float along)
 }
 float NightOf(const RygarWeatherPlan& p)
 {
-    if (p.way >= 4)
-    {
-        float rise, set;
-        rygar_weather_daylight(p.month, p.day, &rise, &set);
-        return rygar_weather_night_at(p.now.minute, rise, set);
-    }
-    return rygar_weather_night(p.now.minute);
+    return p.way >= 4 ? rygar_weather_night_at(p.now.minute, hal::rygar::kSunRise, hal::rygar::kSunSet) : rygar_weather_night(p.now.minute);
 }
 float WarmOf(const RygarWeatherPlan& p)
 {
-    if (p.way >= 4)
-    {
-        float rise, set;
-        rygar_weather_daylight(p.month, p.day, &rise, &set);
-        return rygar_weather_warm_at(p.now.minute, rise, set);
-    }
-    return rygar_weather_warm(p.now.minute);
+    return p.way >= 4 ? rygar_weather_warm_at(p.now.minute, hal::rygar::kSunRise, hal::rygar::kSunSet) : rygar_weather_warm(p.now.minute);
 }
 
 struct Eye // of each screen
@@ -298,7 +286,7 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
             hal::rygar::Storm(p->rain, wind * std::clamp(now.clouds * .5f + p->rain + p->snow, .15f, 1.0f), under ? 1.0f : 0.0f, volume);
     }
     p->flash = g_flash;
-    p->sun = hal::rygar::SunAt(p->ground ? p->ground->casters.sun : Vec{}.Data(), now, p->shown.plan.way >= 4 ? p->shown.plan.month : 0, p->shown.plan.day);
+    p->sun = hal::rygar::SunAt(p->ground ? p->ground->casters.sun : Vec{}.Data(), now, p->shown.plan.way);
     p->cloudy = p->sun.strength > 0 ? hal::rygar::CloudBefore(p->sun.to, now.clouds, p->cloudAt) : 0;
     p->clock = float(std::fmod(t, 1000.0));
     p->quality = int(hal::ModuleOptionValue("rygar", "weather_quality"));

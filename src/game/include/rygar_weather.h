@@ -457,16 +457,7 @@ static inline void rygar_weather_at(RygarWeatherPlan *p, unsigned elapsed_ms)
     }
     minute = p->now.minute;
     minute -= (int)(minute / 1440) * 1440;
-    if (p->way >= 4)
-    {
-        float rise, set;
-        rygar_weather_daylight(p->month, p->day, &rise, &set);
-        if (minute >= set - 15.0f || minute <= rise + 15.0f || p->now.fog > .35f)
-            p->lamps = 1;
-        else if (p->now.fog < .30f)
-            p->lamps = 0;
-    }
-    else if (minute >= 1080 || minute <= 360 || p->now.fog > .35f)
+    if (minute >= 1080 || minute <= 360 || p->now.fog > .35f)
         p->lamps = 1;
     else if (p->now.fog < .30f)
         p->lamps = 0;

@@ -495,7 +495,7 @@ its two headlights stay two for as long as they are a pixel apart.
 
 **The sun goes round** ([sun.h](../src/hal/rygar/sun.h)). GT4 has painted each course for one place of its sun. The day's way across the
 sky is turned so that it goes through that very place in the afternoon: at that hour the picture is GT4's own. Since weather version 4,
-sunrise, sunset, twilight (~115 min) and golden-hour warmth shift with the calendar season (mid-latitude ~40°N), and the moon rises,
+twilight lasts a realistic ~115 minutes and golden-hour warmth peaks right at sunrise (06:10) and sunset (18:20), while the moon rises,
 sets and brightens by its phase (dark at new moon, opposition surge at full). Its disc, its rays
 (scene flag 0x400) and the cars' shadows go with it (`gt4_rygar_env_sun`, `rygar_weather_sun_at`, `TestSunByDay`, `TestNoSunAtNight`,
 `TestNoSunBehindClouds`). A test of the rays needs a race that runs: stepped, they blink.

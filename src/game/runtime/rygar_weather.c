@@ -276,13 +276,7 @@ float gt4_rygar_weather_loose(void *car, int wheels, float *snow)
 int gt4_rygar_weather_lamps(void) { return w.on ? w.plan.lamps : -1; } /* the cars': on, off, -1 as GT4 has them */
 static float plan_sun(void)
 {
-    if (w.plan.way >= 4)
-    {
-        float rise, set;
-        rygar_weather_daylight(w.plan.month, w.plan.day, &rise, &set);
-        return rygar_weather_sun_at(&w.plan.now, rise, set);
-    }
-    return rygar_weather_sun(&w.plan.now);
+    return w.plan.way >= 4 ? rygar_weather_sun_at(&w.plan.now, 370.0f, 1100.0f) : rygar_weather_sun(&w.plan.now);
 }
 /* its disc, its rays and the cars' shadows: 1 as GT4 has them, 0 none */
 float gt4_rygar_weather_sun(void) { return w.on ? plan_sun() * gt4_rygar_env_sunlight() : 1; }

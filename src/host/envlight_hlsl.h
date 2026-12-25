@@ -1148,8 +1148,8 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
                 const float grow = quality > 1 ? 1.18 : 1.32;
                 // Interleaved Gradient Noise jitter breaks up discrete raymarch rings without temporal flicker
                 const float jitter = frac(52.9829189 * frac(dot(float2(tc), float2(.06711056, .00583715))));
-                const float3 origin = P + ViewDir(ground_up) * .04;
-                float s = (.35 + dist * .015) * lerp(.65, 1.0, jitter), was_ = 0;
+                const float3 origin = P + wetN * .04;
+                float s = (.35 + dist * .015) * lerp(.80, 1.0, jitter), was_ = 0;
                 [loop] for (uint k = 0; k < steps; k++)
                 {
                     const float3 q = origin + R * s;
@@ -1186,7 +1186,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
                                 lo = mid;
                         }
                         const float span = max(s - was_, .35);
-                        const float thick = 1 - smoothstep(span * 1.1, span * 2.6, bestErr);
+                        const float thick = 1 - smoothstep(span * 1.2, span * 3.0, bestErr);
                         if (thick > .01)
                         {
                             const float3 sc = Lin(scene.Load(int3(bestP, 0)).rgb);
