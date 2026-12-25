@@ -13,7 +13,8 @@ import time
 import unittest
 from pathlib import Path
 
-from common import race, still, to_wine_path
+from common import race, still
+from gt4_auto import to_wine_path  # noqa: E402
 
 LATE = Path(__file__).resolve().parents[2] / "build" / "rygar" / "names"
 
