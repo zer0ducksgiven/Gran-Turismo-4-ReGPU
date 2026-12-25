@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regression test for GT Auto's wheel shop: reports issue 122, crashes among the wheels, "especially Honda's".
 
-The bug (to 0.10.4): the menus' scripts keep what a name was found to be by the address of the widget that was asked. A
+The bug (to 0.10.5): the menus' scripts keep what a name was found to be by the address of the widget that was asked. A
 deleted widget only took the names of its own with it, not those of its template, such as onFocusEnter. The next tile to get
 the same memory answered with them: a wheel in a list ran the script of the maker's tile that was there before it, and the
 game crashed. GT4 forgets everything when a page opens or closes, which kept its own menus out of it; Z-tune's Maker Wheels
