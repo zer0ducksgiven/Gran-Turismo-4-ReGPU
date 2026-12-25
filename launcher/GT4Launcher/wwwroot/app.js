@@ -257,6 +257,7 @@ function renderUpdate() {
   else if (u.available) {
     // Linux: no patch to install from here (it is the Windows install's), the release page has the Linux package
     us.textContent = state && state.platform === "linux" ? `Version ${u.latest} is available: download GT4-ReGPU-Linux from the release page and unpack it over this folder.` : `Version ${u.latest} is available.`
+    if (u.hasPatch && state && state.checks.running) us.textContent += " The game is running: close it to install."
     us.className = "update-state new"
   }
   else { us.textContent = "You're on the latest version."; us.className = "update-state ok" }
