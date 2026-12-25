@@ -324,6 +324,36 @@ void MarkHang()
 }
 }
 
+// The device on the fastest graphics card. (No adapter named is the system's first, on a PC with a card and graphics in
+// the processor often the latter: a player's RTX 3070 stood idle.) GT4_GPU=default: the system's first, as before.
+static void CreateOnFastest()
+{
+    if (const char* e = getenv("GT4_GPU"); e && !strcmp(e, "default"))
+        return;
+    ComPtr<IDXGIFactory6> f6;
+    if (FAILED(g_p.factory.As(&f6)))
+        return;
+    ComPtr<IDXGIAdapter1> a;
+    for (UINT i = 0; !g_p.device && SUCCEEDED(f6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.ReleaseAndGetAddressOf()))); i++)
+    {
+        DXGI_ADAPTER_DESC1 d{};
+        a->GetDesc1(&d);
+        Log("presenter: graphics %u: %ls, %llu MB of its own", i, d.Description, (unsigned long long)(d.DedicatedVideoMemory >> 20));
+        if (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
+            continue;
+        if (FAILED(D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&g_p.device))))
+            D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&g_p.device));
+    }
+}
+
+static void LogAdapter()
+{
+    ComPtr<IDXGIAdapter1> a;
+    DXGI_ADAPTER_DESC1 d{};
+    if (SUCCEEDED(g_p.factory->EnumAdapterByLuid(g_p.device->GetAdapterLuid(), IID_PPV_ARGS(&a))) && SUCCEEDED(a->GetDesc1(&d)))
+        Log("presenter: drawing on %ls", d.Description);
+}
+
 // The video memory the system gives the game and what it uses (the local segment: the card's own)
 void PresenterLogVideoMemory()
 {
@@ -835,11 +865,14 @@ bool PresenterInit()
     // GT4_WARP=1: the software renderer (with GT4_D3D12_DEBUG=1: looking for a misuse without the GPU)
     if (ComPtr<IDXGIAdapter> warp; getenv("GT4_WARP") && SUCCEEDED(g_p.factory->EnumWarpAdapter(IID_PPV_ARGS(&warp))))
         Log("presenter: WARP, the software renderer: %08lX", (unsigned long)D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&g_p.device)));
+    if (!g_p.device)
+        CreateOnFastest();
     if (!g_p.device && FAILED(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&g_p.device))))
     {
         Check(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&g_p.device)), "D3D12CreateDevice");
         Log("presenter: D3D12 device at feature level 11_0");
     }
+    LogAdapter();
     if (getenv("GT4_D3D12_DEBUG")) // the debug layer's messages into the log (they go to a debugger otherwise)
     {
         ComPtr<ID3D12InfoQueue1> q;
