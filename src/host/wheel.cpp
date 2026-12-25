@@ -935,7 +935,7 @@ void Poll()
     {
         std::lock_guard<std::mutex> l(g.lock);
         g.latest = in;
-        g.pressed.Note(in.buttons);
+        g.pressed.Note(in.buttons, PressClock());
     }
     ApplyEffects();
 }
@@ -1141,11 +1141,11 @@ bool WheelRead(WheelInput& in)
         keys.brake = uint16_t(std::clamp(std::max(f.brake, Bound(tBrake)), 0.0f, 1.0f) * 65535.0f);
         TraceInput(keys);
         g.latest = keys;
-        g.pressed.Note(keys.buttons);
+        g.pressed.Note(keys.buttons, PressClock());
     }
     std::lock_guard<std::mutex> l(g.lock);
     in = g.latest;
-    in.buttons = g.pressed.Take();
+    in.buttons = g.pressed.Take(PressClock());
     return true;
 }
 

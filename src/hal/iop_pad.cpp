@@ -368,6 +368,12 @@ std::atomic<double> g_crossTapFrom{ -1.0 };
 // a driven race keep coming (one within the last 8 game frames); its pause menu and everything
 // else get the menu keys.
 std::atomic<double> g_drivenAt{ -1.0 };
+// GT4 takes the report the pad thread has just read once a frame (func_00551ED0's override). When it missed a frame the pad
+// thread came round again first, and what was pressed in the report it never took is in the next one too. In a race it is
+// the steps that use a report, and a frame can take one and have no step: after a slow frame they catch up two or three at
+// once, and the next has none left to do.
+std::atomic<bool> g_reportRead{ true }, g_reportStepped{ false };
+extern "C" void GT4_GAME_ABI gt4_pad_report_read(void) { g_reportRead = true; }
 extern "C" void GT4_GAME_ABI gt4_pad_race_step(int mode)
 {
     static int last = -2;
@@ -379,7 +385,11 @@ extern "C" void GT4_GAME_ABI gt4_pad_race_step(int mode)
         last = mode;
     }
     if (mode >= 0 && mode < 2)
+    {
         g_drivenAt = hal::FrameSeconds();
+        if (g_reportRead)
+            g_reportStepped = true;
+    }
     host::AutomationNoteRaceStepMode(mode, mode >= 0 && mode < 2);
 }
 bool Driving()
@@ -470,7 +480,7 @@ bool Focused()
 // The keys as this report has them, taken once for all who ask: held now, or pressed and let go since the last one
 // (host/pad_latch.h; the press's message comes to the window whenever it was, Windows' state of a key is that of now)
 bool g_keys[256];
-bool g_reportUsed = true; // the game has read the last report (gt4_pad_report_read)
+bool g_reportUsed = true; // the game has used the last report (ReportUsed)
 void TakeKeys()
 {
     static KeyLatch latch[256];
@@ -481,8 +491,10 @@ void TakeKeys()
         '1', '2', 'A', 'C', 'D', 'E', 'F', 'G', 'I', 'J', 'K', 'L', 'P', 'Q', 'R', 'S', 'T', 'V', 'W', 'X', 'Z' };
     for (const uint8_t vk : kKeys)
     {
-        const uint32_t pressedAt = PresenterTakeKeyPress(vk); // (asked always: one from before the window lost the focus is over)
-        g_keys[vk] = latch[vk].Take(focused && (GetAsyncKeyState(vk) & 0x8000), focused ? pressedAt : 0, now, g_reportUsed);
+        while (const uint32_t at = PresenterTakeKeyPress(vk)) // (asked always: one from before the window lost the focus is over)
+            if (focused)
+                latch[vk].Press(at);
+        g_keys[vk] = latch[vk].Take(focused && (GetAsyncKeyState(vk) & 0x8000), now, g_reportUsed);
     }
 }
 bool KeyHeld(int vk) { return g_keys[vk & 255] || ScriptedKey(vk); }
@@ -655,7 +667,8 @@ void XInputLoop(XGetState get)
         {
             std::lock_guard lock(g_xLock);
             g_xuser = user, g_xPad = st.Gamepad;
-            g_xButtons.Note(st.Gamepad.wButtons), g_xTravel[0].Note(st.Gamepad.bLeftTrigger), g_xTravel[1].Note(st.Gamepad.bRightTrigger);
+            const uint32_t now = PressClock();
+            g_xButtons.Note(st.Gamepad.wButtons, now), g_xTravel[0].Note(st.Gamepad.bLeftTrigger, now), g_xTravel[1].Note(st.Gamepad.bRightTrigger, now);
         }
         Sleep(user >= 0 ? 1 : 2000);
     }
@@ -676,7 +689,9 @@ bool XInputPad(XPad& out)
     if (g_xuser < 0)
         return false;
     XINPUT_GAMEPAD g = g_xPad;
-    g.wButtons = g_xButtons.Take(g_reportUsed), g.bLeftTrigger = g_xTravel[0].Take(kPadTriggerRest, g_reportUsed), g.bRightTrigger = g_xTravel[1].Take(kPadTriggerRest, g_reportUsed);
+    const uint32_t now = PressClock();
+    g.wButtons = g_xButtons.Take(now, g_reportUsed);
+    g.bLeftTrigger = g_xTravel[0].Take(kPadTriggerRest, now, g_reportUsed), g.bRightTrigger = g_xTravel[1].Take(kPadTriggerRest, now, g_reportUsed);
     out = FromXInput(g);
     return true;
 }
@@ -1079,16 +1094,13 @@ void RestartInput(uint16_t& pressed)
     pressed &= uint16_t(~kButtons[button]);
 }
 
-// GT4 takes the report the pad thread has just read, once a step or menu frame (func_00551ED0's override). When it missed a
-// frame the pad thread came round again first, and what was pressed in the report it never took is in the next one too.
-std::atomic<bool> g_reportRead{ true };
-extern "C" void GT4_GAME_ABI gt4_pad_report_read(void) { g_reportRead.store(true, std::memory_order_relaxed); }
 bool ReportUsed()
 {
 #if GT4_SPECII
     return true; // (the Online beta's own code: not known)
 #else
-    return g_reportRead.exchange(false, std::memory_order_relaxed);
+    const bool driving = Driving(), read = g_reportRead.exchange(false), stepped = g_reportStepped.exchange(false);
+    return driving ? stepped : read;
 #endif
 }
 

@@ -103,7 +103,7 @@ void* PresenterWindow();
 bool PresenterIsFullscreen();
 void PresenterSetFullscreen(bool on);
 unsigned PresenterMouseButtons();
-// When a key was last pressed in the window since this was last asked (GetTickCount's clock), 0 if it wasn't
+// When a key was pressed in the window (GetTickCount's clock): each press once, 0 when there is none left
 uint32_t PresenterTakeKeyPress(int vk);
 // Whether the game drew its own menu pointer lately (the left button is then the game's mouse click).
 bool PresenterGamePointerShown();

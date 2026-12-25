@@ -442,7 +442,8 @@ void ReadLoop()
         g_heardAt = GetTickCount64();
         std::lock_guard lock(g_mutex);
         g_input = in, g_present = true;
-        g_buttons.Note(in.buttons), g_travel[0].Note(in.l2), g_travel[1].Note(in.r2);
+        const uint32_t now = PressClock();
+        g_buttons.Note(in.buttons, now), g_travel[0].Note(in.l2, now), g_travel[1].Note(in.r2, now);
     };
     for (;;)
     {
@@ -603,7 +604,8 @@ bool PsPadRead(PsPadInput& in, bool used)
         return false;
     std::lock_guard lock(g_mutex);
     in = g_input;
-    in.buttons = g_buttons.Take(used), in.l2 = g_travel[0].Take(kPadTriggerRest, used), in.r2 = g_travel[1].Take(kPadTriggerRest, used);
+    const uint32_t now = PressClock();
+    in.buttons = g_buttons.Take(now, used), in.l2 = g_travel[0].Take(kPadTriggerRest, now, used), in.r2 = g_travel[1].Take(kPadTriggerRest, now, used);
     return g_present;
 }
 
