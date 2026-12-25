@@ -18,6 +18,8 @@ DISC=$1
 if [ -z "$DISC" ] && [ -f "$INI" ]; then
     # (as the game reads it: '#' starts a comment; the launcher writes CRLF lines on Windows)
     DISC=$(sed -n 's/^[[:space:]]*disc[[:space:]]*=[[:space:]]*//p' "$INI" | tail -n 1 | tr -d '\r' | sed 's/#.*//; s/[[:space:]]*$//')
+    # (a path that isn't a full one is from gt4.ini's folder, as the launcher writes an image that is in it)
+    case "$DISC" in ''|/*|[A-Za-z]:*) ;; *) DISC="$HERE/$(printf %s "$DISC" | tr '\\' '/')" ;; esac
 fi
 [ -n "$DISC" ] || { echo "play.sh: no disc image yet: ./play.sh /path/to/your/GT4.iso (or pick it in the launcher)" >&2; exit 1; }
 case "$DISC" in [Zz]:*) DISC=$(printf %s "${DISC#??}" | tr '\\' '/') ;; esac
