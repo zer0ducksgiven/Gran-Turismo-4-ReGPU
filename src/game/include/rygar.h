@@ -24,6 +24,7 @@ int gt4_rygar_fresh(void *conductor);        /* the race uses no tyres and no fu
 int gt4_rygar_start(void *conductor);        /* GT4_START_* the cup asks for */
 void gt4_rygar_start_chosen(void *conductor, int rolls); /* once the start is chosen, before the cars are put on the grid */
 int gt4_rygar_crash(void *car, int kind);    /* a contact strong enough (0 wall, 1 car, 2 cone): 1 when it is a penalty */
+void gt4_rygar_object(void *object);         /* a car runs into one of the course's movable objects: gt4_rygar_crash (2) follows for that car */
 int gt4_rygar_out(void *conductor);          /* the disqualified car's place in the entry list, or -1 */
 int gt4_rygar_display(void *display, void *message, void *car); /* that car has a message of ours ("Disqualified!") */
 const char *gt4_rygar_under(void *message);  /* the line under a message of the race display (the reason), or 0 */

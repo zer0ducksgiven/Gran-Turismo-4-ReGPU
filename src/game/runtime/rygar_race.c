@@ -51,6 +51,8 @@ static struct
     int triangles;
     RygarWheelRule wheels;
     RygarImpact impact;
+    RygarKnocked knocked;
+    int again;  /* the object hit now had been hit before */
     int reason;
     int out, end; /* the car disqualified (its place in the entry list + 1), the frames until its race ends */
     float force;
@@ -61,6 +63,7 @@ static struct
 } g;
 static RygarWeatherSeed g_none;
 static Gt4RygarRules g_replay; /* the rules the replay last loaded was driven with */
+static int g_replay_cones;     /* and whether a cone cost time only once in it: in an older one, every time it was hit */
 
 static int g_test_reason; /* (read by the automation: the last reason, kept) */
 int gt4_rygar_state(int what)
@@ -149,6 +152,7 @@ void gt4_rygar_race_begin(void *conductor)
     g.impact = impact;
     g.reason = g.out = g.end = g.count = g_test_reason = 0;
     g.force = g.peak = 0.0f;
+    g.knocked.count = g.again = 0;
     g.road = 0;
     g.qualifying = P(conductor, 0x10140) == DynamicsConductorFreePractice__vtable;
     g.replay = replaying(conductor);
@@ -177,9 +181,13 @@ static void penalize(char *entrant, int reason)
     gt4_rygar_log("penalty", kReason[reason], (float)g.rules.penalties, 0.0f);
 }
 
+void gt4_rygar_object(void *object) { g.again = rygar_knocked(&g.knocked, object); }
+
 int gt4_rygar_crash(void *car, int kind)
 {
     if (P(car, 4) != g.conductor || !g.rules.penalties || !driven(car) || g.out)
+        return 0;
+    if (kind == 2 && g.again && (!g.replay || g_replay_cones))
         return 0;
     penalize(car, kind == 0 ? WALL : kind == 1 ? CONTACT : CONE);
     return 1;
@@ -274,7 +282,7 @@ typedef struct Tag /* 80 bytes are free there */
 {
     char magic[8];
     u8 version, penalties, dq, rolling, room[2]; /* rolling: the start in two files, and the room they had when it began */
-    u8 fresh, later;
+    u8 fresh, cones; /* cones: g_replay_cones */
     RygarWeatherSeed weather;
     int check;
 } Tag;
@@ -302,6 +310,7 @@ void gt4_rygar_replay_load(const char *replay)
         g_replay.penalties = t->penalties;
         g_replay.dq = t->dq;
         g_replay.fresh = t->fresh;
+        g_replay_cones = t->cones;
         g_replay.start = t->rolling ? GT4_START_ROLLING : GT4_START_GAME;
         g_replay_room[0] = t->room[0];
         g_replay_room[1] = t->room[1];
@@ -325,6 +334,7 @@ void gt4_rygar_replay_save(char *replay)
     tag.penalties = (u8)g.rules.penalties;
     tag.dq = (u8)g.rules.dq;
     tag.fresh = (u8)g.rules.fresh;
+    tag.cones = (u8)(!g.replay || g_replay_cones);
     tag.room[0] = g_room[0];
     tag.room[1] = g_room[1];
     if (gt4_rygar_weather_kept())
@@ -347,6 +357,7 @@ void gt4_rygar_start_chosen(void *conductor, int rolls)
     if (!again) /* the race just driven is shown again from memory: nothing is loaded then */
     {
         g_replay = r;
+        g_replay_cones = 1;
         g_replay_room[0] = g_room[0];
         g_replay_room[1] = g_room[1];
     }

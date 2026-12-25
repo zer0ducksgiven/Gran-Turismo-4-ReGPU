@@ -54,6 +54,21 @@ static void Payouts()
         }
 }
 
+static void Objects() // a pylon costs time the first time it is hit, by whomever
+{
+    char pylon[RYGAR_OBJECTS + 1];
+    RygarKnocked k{};
+    CHECK(!rygar_knocked(&k, &pylon[3])); // it still stood
+    CHECK(rygar_knocked(&k, &pylon[3]));
+    CHECK(!rygar_knocked(&k, &pylon[4]) && rygar_knocked(&k, &pylon[3]) && rygar_knocked(&k, &pylon[4]));
+    k.count = 0; // another race
+    for (int i = 0; i < RYGAR_OBJECTS; i++)
+        CHECK(!rygar_knocked(&k, &pylon[i]));
+    CHECK(!rygar_knocked(&k, &pylon[RYGAR_OBJECTS]) && k.count == RYGAR_OBJECTS); // (GT4 has no more; nothing is written past them)
+    for (int i = 0; i < RYGAR_OBJECTS; i++)
+        CHECK(rygar_knocked(&k, &pylon[i]));
+}
+
 static void Wheels()
 {
     const auto run = [](const char* steps) { // four wheels a frame: In, Out, Air
@@ -1095,7 +1110,7 @@ static void CloudsBeforeTheSun()
 
 int main(int argc, char** argv)
 {
-    Heads(), Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
+    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)

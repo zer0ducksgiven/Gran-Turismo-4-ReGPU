@@ -324,6 +324,10 @@ Size is relative: S, M, L, XL. Sizes are proposed estimates, not measurements.
   (`AutomobileSetCrashPenalty`) and the message. Rally events on the disc already use 5 s, 8 and 20, the mod's own values.
 - **Track limits.** Four wheels off, cutting across asphalt, and cones. Uses the triangle under each wheel and a map of legal
   road per course. Pit lanes are legal.
+- **Cones** cost time once: the first time one is hit in a race. One that any car has knocked over lies where nobody put it, on the
+  racing line for the rest of the race, and is free. GT4 keeps no note of that, so `gt4_rygar_object` does, asked where a car runs
+  into one of the course's movable objects (`func_003E3C48`, `TestPylons`). A replay says which rule it was driven with: in one from
+  before this, each hit costs what it did, or its cars would go elsewhere.
 - **Four wheels out** is decision 50, and replaces 1.3.3's rule, which forgot everything whenever a wheel left the ground. The
   author's `WheelRule` and its tests are the reference.
 - **Road maps**, in this order:
