@@ -78,7 +78,8 @@ the wall, the grass or the impact in the two seconds after it. A player who is, 
 
 A replay holds the player's inputs, and the computer's cars drive again. The word that says whose drivers they were and how strong is
 kept in the upper bytes of the physics rate's tag (`func_0034DB30.cpp`), where older replays have 0: GT4's own. When the drivers change in a way that
-makes them drive otherwise, `VERSION` in `ai_driver.c` goes up; a replay of drivers this build doesn't have is driven by GT4's.
+makes them drive otherwise, `VERSION` in `ai_driver.c` goes up; a replay of drivers this build doesn't have is driven by GT4's. The drivers of 0.10.7
+and 0.10.8 (`VERSION` 1) are kept in `include/ai_driver_1.h` for the replays of then; `GT4_AI_VERSION=1` races with them (tests).
 
 ## Looking at it
 

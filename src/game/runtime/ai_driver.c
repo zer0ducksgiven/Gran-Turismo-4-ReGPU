@@ -10,6 +10,7 @@
  * drive again, do the same. */
 #include "../include/ai_race.h"
 #include "../include/ai_driver.h"
+#include "../include/ai_driver_1.h"
 #include "../include/rygar.h"
 #include "../include/grid_ext.h"
 
@@ -61,7 +62,7 @@ extern char *func_00469FC8(View *, int i);
 enum { STATIONS = 6400, PIECES = 256, CONTACTS = 256 };
 #define STEP 4.0f
 #define AIM_LOST 7.0f /* how far away a car aims that finds its way back */
-#define VERSION 2 /* of the drivers: a replay is driven by the ones it was made with */
+#define VERSION 2 /* of the drivers: a replay is driven by the ones it was made with (1: 0.10.7 and 0.10.8, ai_driver_1.h) */
 #define FAULT 0x80 /* a contact's penalty asks whose fault it was */
 
 typedef struct Contact
@@ -74,6 +75,7 @@ static struct
 {
     char *conductor;
     int drivers; /* their strength in percent; 0: GT4's own */
+    int first;   /* a replay from when they were new: the drivers of then (ai_driver_1.h) */
     int fault, frame, cars, pieces;
     AiLine line;
     float speeds[AI_CARS][PIECES];
@@ -173,7 +175,8 @@ void gt4_ai_begin(void *conductor)
     g.cars = I(conductor, 0xF8A0);
     if (g.cars > AI_CARS)
         g.cars = AI_CARS;
-    kept = !ours ? 0 : again ? g_replay : label ? gt4_ai_drivers(label) << 8 | VERSION | FAULT : 0;
+    kept = !ours ? 0 : again ? g_replay : label ? gt4_ai_drivers(label) << 8 | (gt4_envint("GT4_AI_VERSION") == 1 ? 1 : VERSION) | FAULT : 0; /* (the variable is for tests) */
+    g.first = (kept & 0x7F) == 1;
     g.fault = (kept & FAULT) != 0;
     g.drivers = kept & 0x7F ? kept >> 8 : 0;
     if (!again)
@@ -407,7 +410,7 @@ void gt4_ai_before(char *car)
     U16(pilot, 0x68) = dice;
     g.fresh[me] = 0;
     v = ai_max(F(b, 0x53C), 0);
-    g.need[me] = ai_corners(g_piece, g.speeds[me], g.pieces, n, g.seen[me].s, g.line.length, v, m->offset, g.brake[me], &speed);
+    g.need[me] = (g.first ? ai_corners_1 : ai_corners)(g_piece, g.speeds[me], g.pieces, n, g.seen[me].s, g.line.length, v, m->offset, g.brake[me], &speed);
     /* GT4's drivers go a little faster once they have held a corner for a while (its numbers for the event say how much, and when). Ours too,
      * as long as the car stays where it is steered */
     {
@@ -415,8 +418,8 @@ void gt4_ai_before(char *car)
         const float wide = ai_abs(g.seen[me].d - m->offset), most = ai_max(F(numbers, 0x5C), speed < AI_FAST ? speed * .04f : 0) * ai_min(g.grip[me], 1);
         if (speed >= AI_FAST)
             g.push[me] = ai_max(g.push[me] - 4 * dt, 0);
-        else if (wide > .9f || m->beside > 0)
-            g.push[me] = ai_max(g.push[me] - 6 * dt, m->beside > 0 ? 0 : -1.5f);
+        else if (wide > .9f || (m->beside > 0 && !g.first))
+            g.push[me] = ai_max(g.push[me] - 6 * dt, m->beside > 0 && !g.first ? 0 : -1.5f);
         else if (v > speed + g.push[me] - 1.5f || g.push[me] < 0)
             g.push[me] = ai_min(g.push[me] + most / (I(numbers, 0x68) / 60.0f + 1) * dt, most);
         if (speed < AI_FAST)
@@ -441,8 +444,8 @@ void gt4_ai_before(char *car)
             speed = ai_min(speed, ai_max(7 - 1.5f * g.stuck[me], 3));
     }
     g.free[me] = speed;
-    ai_plan(&g.line, g.seen, g.cars, me, speed, g.brake[me], ai_min(g.grip[me], 1), dt, m, g.plan + me);
-    if (g.plan[me].avoiding && m->beside > 0 && g_piece[n].curve != 0 && g.free[me] < AI_FAST)
+    (g.first ? ai_plan_1 : ai_plan)(&g.line, g.seen, g.cars, me, speed, g.brake[me], ai_min(g.grip[me], 1), dt, m, g.plan + me);
+    if (!g.first && g.plan[me].avoiding && m->beside > 0 && g_piece[n].curve != 0 && g.free[me] < AI_FAST)
         g.free[me] *= .97f; /* grip reserve to hold a side-by-side lane cleanly through the turn */
 }
 
@@ -515,6 +518,9 @@ void gt4_ai_aim(const char *car, int line, float distance, float *x, float *y)
         }
     }
     heading = g_at[station].heading;
+    if (g.first)
+        aside = g.mind[me].offset;
+    else
     {
         const float v = ai_max(F(car, BODY + 0x53C), 5.0f);
         const float lead = ai_clamp(distance / v * .55f, .15f, .40f);
