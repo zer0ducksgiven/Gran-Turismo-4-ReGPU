@@ -112,7 +112,7 @@ try {
   same(await js(`return [JSON.stringify(test.settings), ${$("quality")}.selectedOptions[0].textContent]`), [before, "High"], "right changes nothing")
   await js(`$("quality").focus()`); await key("ArrowLeft"); same(await js(`return ${focus}`), "options/graphics", "left: the groups again")
   await key("ArrowRight"); same(await js(`return ${focus}`), "quality", "right: back to the row one came from")
-  await heard(); await key("Enter"); await wait(50)
+  await heard(); await key("Enter"); await wait(600)
   same(await js(`return [layer().id, ${focus}]`), ["picker", "High"], "the list opens on what is chosen")
   await wait(70); await key("Enter"); await wait(70)
   same([await js(`return [layer(), ${focus}]`), await heard()], [[null, "quality"], ["ok", "ok"]], "what was chosen already: the list closes without the way back's sound")
@@ -136,16 +136,16 @@ try {
       return [a[0] !== b[0], a[1] !== b[1], JSON.stringify(a) === JSON.stringify(again)]
     }`)
   same(await js(`return toned(60 / 255, 60 / 255, 55 / 255, .3).map(Math.round)`), [49, 49, 42], "the tone mapping gives what the game gave for the same colour")
-  const base = { renderScale: 0, nativeLines: true, clarity: true, sharpTextures: false, msaa: 0, carDetail: "high", ssLighting: false, tonemap: false, hdr: false, deflicker: false, gt3Camera: false, chaseCamera: false, aspect: "native", texturePacks: false, sharpUi: true, raceGauge: "original", oldRenderer: false, resolution: "1920x1080", fullscreen: false }
+  const base = { renderScale: 0, nativeLines: true, clarity: true, sharpTextures: false, msaa: 0, carDetail: "high", ssLighting: false, tonemap: false, deflicker: false, gt3Camera: false, chaseCamera: false, aspect: "native", texturePacks: false, sharpUi: true, raceGauge: "original", oldRenderer: false, resolution: "1920x1080", fullscreen: false }
   const lit = { ssLighting: true, ssLightingStrength: 1.5, ssShadows: true, rtShadows: false, paintCoat: 0 }, both = [true, true, true], close = [false, true, true], far = [true, false, true]
   for (const [what, under, patch, want, row] of [
     ["the PS2's resolution", {}, { renderScale: 1 }, both], ["a small window", {}, { resolution: "1280x720" }, close], ["clarity off", {}, { clarity: false }, both], ["deflicker", {}, { deflicker: true }, both],
     ["MSAA", {}, { msaa: 4 }, close], ["sharper textures", {}, { sharpTextures: true }, both], ["GT4's own car models", {}, { carDetail: "original" }, close],
     ["lighting", {}, lit, both], ["its strength", lit, { ssLightingStrength: 2 }, both], ["contact shadows", lit, { ssShadows: false }, both], ["ray-traced shadows", lit, { rtShadows: true }, both], ["clear coat", lit, { paintCoat: .5 }, both],
     ["none of it with the older renderer", { oldRenderer: true }, { ...lit, rtShadows: true, paintCoat: 1, sharpTextures: true }, [false, false, true]],
-    ["tone mapping", {}, { tonemap: true, vibrance: 0 }, both], ["vibrance", { tonemap: true, vibrance: 0 }, { vibrance: .6 }, both], ["vibrance without tone mapping", {}, { vibrance: .6 }, [false, false, true]],
+    ["tone mapping", {}, { tonemap: true }, both],
     ["the race display", {}, { sharpUi: false }, far], ["a gauge", {}, { raceGauge: "sweep" }, far], ["4:3", {}, { aspect: "4:3" }, far], ["the GT3 style camera", {}, { gt3Camera: true }, both], ["Ultracam, pointed at", {}, { chaseCamera: true }, far, "chaseCamera"], ["texture packs, pointed at", {}, { texturePacks: true }, both, "texturePacks"], ["and nowhere else, as what they draw is not known", {}, { texturePacks: true }, [false, false, true]], ["the older renderer", {}, { oldRenderer: true }, both, "oldRenderer"], ["the race display, close", {}, { sharpUi: false }, both, "sharpUi"],
-    ["one more on top of many", { ...lit, paintCoat: 1, sharpTextures: true, msaa: 4, tonemap: true, vibrance: .3, gt3Camera: true }, { rtShadows: true }, both],
+    ["one more on top of many", { ...lit, paintCoat: 1, sharpTextures: true, msaa: 4, tonemap: true, gt3Camera: true }, { rtShadows: true }, both],
   ]) same(await js(`return await draws(${JSON.stringify({ ...base, ...under })}, ${JSON.stringify(patch)}, ${JSON.stringify(row || "")})`), want, `the picture: ${what}`)
   // a gauge is shown in the race as soon as it is pointed at, close up as well; its name and what is said of it are two things
   await js(`change({ raceGauge: "original" }); go("options/graphics/hud"); document.querySelector(".gauge[data-value=original]").focus()`); const gauge0 = await js(`return await drawn()`)
@@ -158,16 +158,30 @@ try {
   same(await js(`return [seen($("info-view")), seen($("info-pic")), $("side-title").textContent]`), [false, true, "Z-Tune"], "the experience's own picture beside its button")
 
   // what is greyed can be pointed at like the rest, and says why when it is chosen
-  await js(`change({ ssLighting: false }); go("options/graphics/lighting"); $("paintCoat").focus()`); await key("Enter", "ArrowRight")
-  same(await js(`return [layer().id, $("confirm-title").textContent, $("confirm-text").textContent, seen(document.querySelector("#confirm [data-choice=no]")), $("paintCoat").value, edit]`),
-    ["confirm", "Clear-coat paint", "This is part of Screen-space lighting. Turn Screen-space lighting on first.", false, "0", null], "clear coat without the lighting it is part of")
-  await key("Enter"); same(await js(`return [layer(), ${focus}]`), [null, "paintCoat"], "read, and back on it")
-  await js(`$("ssShadows").click()`); same(await js(`return [layer().id, $("confirm-title").textContent, test.settings.ssShadows]`), ["confirm", "Contact shadows", true], "with the mouse too")
-  await key("Escape"); await js(`change({ ssLighting: true })`); await wait(20)
-  same(await js(`return ["why" in $("paintCoat").dataset, $("paintCoat").closest(".field").classList.contains("off")]`), [false, false], "with it on, it can be changed")
+  await js(`change({ physicsHz: 360 }); go("options/graphics/speed"); $("frameInterpolation").focus()`); await key("Enter")
+  const free = "Races already draw as many pictures as they can, because the physics run at 360 Hz. This option is for physics at 60 Hz."
+  same(await js(`return [layer().id, $("confirm-title").textContent, $("confirm-text").textContent, seen(document.querySelector("#confirm [data-choice=no]")), test.settings.frameInterpolation, edit]`),
+    ["confirm", "High frame rate races", free, false, false, null], "an option of 60 Hz physics, with 360")
+  await key("Enter"); same(await js(`return [layer(), ${focus}]`), [null, "frameInterpolation"], "read, and back on it")
+  await js(`$("frameInterpolation").click()`); same(await js(`return [layer().id, $("confirm-title").textContent, test.settings.frameInterpolation]`), ["confirm", "High frame rate races", false], "with the mouse too")
+  await key("Escape"); await js(`change({ physicsHz: 60 })`); await wait(20)
+  same(await js(`return ["why" in $("frameInterpolation").dataset, $("frameInterpolation").closest(".toggle-row").classList.contains("off")]`), [false, false], "at 60 Hz, it can be changed")
+  await js(`change({ physicsHz: 360 })`)
+  // everyone's settings were reset by this version: said at the start, until it has been read
+  await js(`change({ launcherNotice: "reset" }); resetNotice()`); await wait(600)
+  same(await js(`return [layer().id, $("confirm-title").textContent, $("confirm-text").textContent.includes(XP.ztune.name + " uses"), seen(document.querySelector("#confirm [data-choice=no]")), test.settings.launcherNotice]`),
+    ["confirm", "Your settings have been reset", true, false, "reset"], "the reset is said")
+  await shot("reset-notice"); await key("Escape"); await wait(600)
+  same(await js(`resetNotice(); return [layer().id, test.settings.launcherNotice]`), ["confirm", "reset"], "closed without OK: said again at the next start")
+  same(await js(`land(); return document.activeElement.id`), "confirm-yes", "what is pointed at stays in the box")
+  await wait(600); await key("Enter"); await wait(600)
+  same(await js(`await resetNotice(); return [layer(), test.settings.launcherNotice]`), [null, ""], "and not again once it has been read")
+  // the lighting, ray tracing and HDR options are out, and GT7's tone mapping is there
+  same(await js(`return ["lights", "ssLighting", "ssLightingStrength", "ssShadows", "rtShadows", "paintCoat", "hdr", "hdrPeak", "hdrHighlights", "hdrPaperWhite", "vibrance", "wideGamut", "gt7look"].filter((id) => $(id) || document.querySelector("[data-same=" + id + "]"))`), [], "options that are out")
+  same(await js(`go("options/graphics/colour"); return [seen($("tonemap")), [...document.querySelectorAll("#panels > [data-at='options/graphics/colour'] :is(select, input, button)")].length, groupsOf(place).some((g) => /light|hdr/i.test(JSON.stringify(g)))]`), [true, 1, false], "tone mapping alone on its page")
   same(await js(`
     const bad = [], was = place, set = { ...state.settings }
-    change({ vspec: false, ssLighting: false, tonemap: false, hdr: false, telemetry: false, fullscreen: true, physicsHz: 360, tripleMode: "auto" })
+    change({ vspec: false, tonemap: false, telemetry: false, fullscreen: true, physicsHz: 360, tripleMode: "auto" })
     let greyed = 0
     for (const p of [...document.querySelectorAll("#panels > [data-at]")].map((e) => e.dataset.at)) {
       go(p, true); await new Promise((r) => setTimeout(r, 20))
@@ -198,23 +212,24 @@ try {
   await js(`move(0, -1)`); same(await js(`return document.activeElement.classList.contains("cat")`), false, "and never to the group beside it")
   await js(`$("panels").style.maxHeight = ""; go("options"); $("panels").style.maxHeight = "50rem"; focusOn([...document.querySelectorAll(".xp-row")].at(-1), true); for (let i = 0; i < 9 && document.activeElement.matches(".xp-row"); i++) { window.low = $("panels").scrollHeight - $("panels").clientHeight - $("panels").scrollTop; move(0, 1) }`)
   same(await js(`$("panels").style.maxHeight = ""; return low <= 1`), true, "down from the last row: the words under it, before the pointer goes on")
-  await js(`change({ ssLighting: true }); go("options/graphics/lighting"); $("ssLightingStrength").focus()`); await wait(50)
+  await js(`change({ launcherSounds: 90 }); go("options/sound"); $("launcherSounds").focus()`); await wait(50)
   // a slider: chosen, changed with the arrows, then kept or put back
-  const amount = `Number($("ssLightingStrength").value)`
-  await key("ArrowRight"); same(await js(`return ${amount}`), 1.5, "a slider that isn't chosen stays as it is")
-  await js(`$("ssLightingStrength").focus()`); await key("Enter", "ArrowRight", "ArrowRight")
-  same(await js(`return [${amount}, ${act}.id, $("keys").textContent.includes("Keep")]`), [2, "ssLightingStrength", true], "chosen: the arrows change it")
-  const slider = `(() => { const e = $("ssLightingStrength"), bg = getComputedStyle(e).backgroundImage; return [e.dataset.end, e.style.getPropertyValue("--n"), (bg.match(/%3Cpath/g) || []).length, bg.includes("8a898e")] })()`
-  same(await js(`const row = $("ssLightingStrength").closest(".field, .toggle-row").getBoundingClientRect(), hole = $("edit").firstChild.getBoundingClientRect()
+  const amount = `Number($("launcherSounds").value)`
+  await key("ArrowRight"); same(await js(`return ${amount}`), 90, "a slider that isn't chosen stays as it is")
+  await js(`$("launcherSounds").focus()`); await key("Enter", "ArrowRight", "ArrowRight")
+  same(await js(`return [${amount}, ${act}.id, $("keys").textContent.includes("Keep")]`), [100, "launcherSounds", true], "chosen: the arrows change it")
+  const slider = `(() => { const e = $("launcherSounds"), bg = getComputedStyle(e).backgroundImage; return [e.dataset.end, e.style.getPropertyValue("--n"), (bg.match(/%3Cpath/g) || []).length, bg.includes("8a898e")] })()`
+  same(await js(`const row = $("launcherSounds").closest(".field, .toggle-row").getBoundingClientRect(), hole = $("edit").firstChild.getBoundingClientRect()
     return [${slider}, seen($("edit")), Math.abs(hole.top - row.top) < 1 && Math.abs(hole.height - row.height) < 1, getComputedStyle($("cur")).display]`), [["more", "1", 2, true], true, true, "none"], "with an arrow in each of its ends, the one at its limit grey, and the rest darker")
-  same(await js(`arrow(-1, 0); const e = $("ssLightingStrength"), lit = getComputedStyle(e).backgroundImage.includes("255, 243, 214"), way = e.dataset.push; await new Promise((ok) => setTimeout(ok, 200)); const after = ["push" in e.dataset, getComputedStyle(e).backgroundImage.includes("255, 243, 214")]; arrow(1, 0); return [way, lit, ...after]`), ["less", true, false, false], "the arrow that is pressed lights up for a moment")
+  same(await js(`arrow(-1, 0); const e = $("launcherSounds"), lit = getComputedStyle(e).backgroundImage.includes("255, 243, 214"), way = e.dataset.push; await new Promise((ok) => setTimeout(ok, 200)); const after = ["push" in e.dataset, getComputedStyle(e).backgroundImage.includes("255, 243, 214")]; arrow(1, 0); return [way, lit, ...after]`), ["less", true, false, false], "the arrow that is pressed lights up for a moment")
   await key("ArrowLeft"); same(await js(`return ${slider}.filter((v, i) => i !== 1)`), ["", 2, false], "both arrows again, away from the limit")
   await key("Escape"); await wait(400)
-  same(await js(`return [${amount}, place, test.settings.ssLightingStrength, edit]`), [1.5, "options/graphics/lighting", 1.5, null], "the way back puts it back")
+  same(await js(`return [${amount}, place, test.settings.launcherSounds, edit]`), [90, "options/sound", 90, null], "the way back puts it back")
   same(await js(`return [seen($("edit")), ${slider}[2], document.querySelectorAll("[data-end]").length]`), [false, 0, 0], "and the arrows are gone")
   await key("Enter", "ArrowLeft", "Enter"); await wait(400)
-  same(await js(`return [${amount}, test.settings.ssLightingStrength, edit]`), [1.25, 1.25, null], "or it is kept")
-  await js(`change({ ssLightingStrength: 1.5 })`)
+  same(await js(`return [${amount}, test.settings.launcherSounds, edit]`), [85, 85, null], "or it is kept")
+  await js(`change({ launcherSounds: 80 })`)
+  await js(`go("options/graphics/colour"); $("tonemap").focus()`); await wait(50)
   await key("Escape"); same(await js(`return place`), "options/graphics", "from an advanced page back to its simple one")
   await key("Escape"); same(await js(`return place`), "home", "Escape: the garage")
   await heard(); await js(`go("update")`); await wait(70); await js(`document.querySelector('#bar [data-go=home]').click()`)

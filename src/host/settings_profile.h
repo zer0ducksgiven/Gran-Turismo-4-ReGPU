@@ -78,6 +78,19 @@ struct SettingsProfile
     }
 };
 
+// Effects that don't work well enough yet (screen-space lighting, ray-traced shadows, clear-coat paint, HDR out and
+// its colours): off whatever gt4.ini says, until they are mended. GT4_LIGHTING_DEV=1 lets the file turn them on, to
+// work on them. True when one of them was on.
+inline bool LeaveOutUnfinished(Settings& s)
+{
+    const Settings plain;
+    const bool on = s.ssLighting || s.rtShadows || s.paintCoat > 0.0f || s.hdr;
+    s.ssLighting = s.rtShadows = s.hdr = false;
+    s.paintCoat = 0.0f;
+    s.vibrance = plain.vibrance, s.wideGamut = plain.wideGamut;
+    return on;
+}
+
 inline const char* ProfileName(Profile p)
 {
     return p == Profile::Original ? "original" : p == Profile::Enhanced ? "enhanced" : "original_hd";

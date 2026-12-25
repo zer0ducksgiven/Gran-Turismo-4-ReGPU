@@ -230,6 +230,7 @@ struct Settings
     // (0..1); wide_gamut, HDR only: strong colours spread out towards Display P3 (0..1).
     float vibrance = 0.3f;
     float wideGamut = 0.6f;
+    // (HDR out and everything from here to rt_shadows: left out for now, settings_profile.h, LeaveOutUnfinished)
     // Screen-space lighting (src/host/sslight.h): ambient occlusion from the race world's Z buffer
     // (ss_lighting; ss_lighting_strength 0..2; ss_lighting_radius in world units, GT4's metres)
     bool ssLighting = false;

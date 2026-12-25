@@ -152,39 +152,12 @@ ffb_invert = false
 disc = C:\Games\GT4\SCUS-97328 (1.01).iso
 # The memory card played: a folder in memcard beside gt4pc.exe (the launcher's Saves page picks it).
 memory_card = port0
-# GT7 tone mapping (src/host/tonemap.h; Polyphony Digital's Gran Turismo 7 tone mapper): tonemap = true, GT7's
-# contrast and highlight roll-off on an SDR screen; hdr = true, HDR10 out on a display in Windows' HDR mode (GT4's
-# brightest parts pushed up into highlights, hdr_highlights times paper white, fitted to the display's peak: hdr_peak
-# in nits, 0 as Windows reports it; highlights are kept below what that peak can show). hdr_paper_white: the
-# picture's white in HDR, in nits (250: GT7's; 203: the usual HDR reference white)
+# GT7 tone mapping (src/host/tonemap.h; Polyphony Digital's Gran Turismo 7 tone mapper): GT7's contrast and
+# highlight roll-off
 tonemap = false
-hdr = false
-hdr_peak = 0
-hdr_highlights = 4
-hdr_paper_white = 250
-# Colour, with tonemap or hdr on (these defaults: the GT7 look): vibrance, muted colours made richer (0..1; grey
-# and already strong colours left alone); wide_gamut, HDR only: strong colours spread out towards Display P3 so
-# they reach past ordinary sRGB on a wide-gamut display (0..1; skin, tarmac and grey stay as authored)
-vibrance = 0.3
-wide_gamut = 0.6
 # The older renderer, a fallback: races drawn as up to version 0.7.3, for a PC the new one has trouble on (crashes,
-# flicker, wrong pictures). Usually slower; ss_lighting, rt_shadows, paint_coat, sharp_textures, msaa and native_lines are
-# off with it, and scene_lines is 2.
+# flicker, wrong pictures). Usually slower; sharp_textures, msaa and native_lines are off with it, and scene_lines is 2.
 old_renderer = false
-# Screen-space lighting (src/host/sslight.h): a path-traced look without ray tracing. In races, from the world's
-# depth each frame: ambient occlusion (soft shading where surfaces meet: around and under the cars, the foot of
-# walls, barriers and trees; ss_lighting_strength 0..2, ss_lighting_radius in metres) and contact shadows under
-# what overhangs (ss_shadows). The HUD and menus are left alone.
-ss_lighting = false
-ss_lighting_strength = 1.5
-ss_lighting_radius = 1.5
-ss_shadows = true
-# GT7-like car paint: each car's reflection drawn as a clear coat (Fresnel: faint face on, strong where the body
-# curves away; a lacquer's contrast). 0..1, 0 GT4's own even reflections.
-paint_coat = 0
-# Ray-traced car shadows (DirectX Raytracing tier 1.1, else GT4's own): the cars' sun shadows traced each frame
-# against their own triangles, from the course's sun (on the road, other cars, themselves). Needs ss_lighting.
-rt_shadows = false
 # telemetry for SimHub, dashboards and motion rigs: the player's car over UDP in Forza's "Data Out" layout
 # (telemetry_format fm7: Forza Motorsport 7, or horizon: Forza Horizon 4/5); the port must be SimHub's for that game
 telemetry = false

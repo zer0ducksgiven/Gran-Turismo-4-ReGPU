@@ -29,6 +29,7 @@ async function pictureAt(name, n) {
 
 // what of the settings the picture can show, in its own terms
 const GROUND = ["texturePacks", "oldRenderer"] // (seen best on the ground beside the road)
+const VIBRANCE = .3 // (src/host/settings.h)
 const DIALS = ["original", "arc", "sweep", "heritage", "ring"]
 function previewOf(s, row, dial) {
   const old = s.oldRenderer, lit = s.ssLighting && !old, [rw, rh] = String(s.resolution).split("x").map(Number)
@@ -43,7 +44,7 @@ function previewOf(s, row, dial) {
     smooth: s.msaa > 1 && !old || over, sharp: s.sharpTextures, model: s.carDetail,
     lit: lit ? (s.ssLightingStrength / 1.5) ** .83 : 0, contact: s.ssShadows, rays: lit && s.rtShadows, coat: lit ? s.paintCoat ** .64 : 0, // (the powers: as measured between the captures)
     across: Math.min(1, across), down: Math.min(1, down), window: own, blocks: !s.clarity && k > 0 && k < 3, deflicker: s.deflicker, narrow: s.aspect === "4:3",
-    drawn: s.sharpUi, gauge: Math.max(0, DIALS.indexOf(dial || s.raceGauge)), tone: s.tonemap || s.hdr ? s.vibrance : -1,
+    drawn: s.sharpUi, gauge: Math.max(0, DIALS.indexOf(dial || s.raceGauge)), tone: s.tonemap ? VIBRANCE : -1,
   }
 }
 
@@ -184,5 +185,5 @@ function previewWords(s, row) {
   const k = s.renderScale
   if (row === "texturePacks") return s.texturePacks ? "On: an example of what a pack can change" : "Off: the game's own textures"
   if (row === "oldRenderer") return s.oldRenderer ? "On: the older renderer's picture" : "Off: the new renderer's picture"
-  return [s.fullscreen ? "Fullscreen" : res(s.resolution), k ? `drawn at ${640 * k} × ${448 * k}` : "", s.maxFps ? `${s.maxFps} fps` : "no fps limit", s.hdr ? "HDR" : ""].filter(Boolean).join(" · ")
+  return [s.fullscreen ? "Fullscreen" : res(s.resolution), k ? `drawn at ${640 * k} × ${448 * k}` : "", s.maxFps ? `${s.maxFps} fps` : "no fps limit"].filter(Boolean).join(" · ")
 }

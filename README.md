@@ -290,8 +290,8 @@ the right stick available for GT4's own controls. Changing individual choices sh
 | Original HD | Window resolution, 4:3 | Same as Original |
 | Enhanced | Window aspect, high car detail, Sharp UI, Clarity and texture packs | 360 Hz, extra camera and right-stick controls, trigger effects and clear sound |
 
-Presets leave the disc, saves, bindings, wheel setup, display mode and race rules alone. Additional
-lighting, paint, HDR and anti-aliasing are opt-in. The Original presets target the PS2 look. The
+Presets leave the disc, saves, bindings, wheel setup, display mode and race rules alone. GT7 tone
+mapping, sharper textures and anti-aliasing are opt-in. The Original presets target the PS2 look. The
 PC still presents a progressive image and small rasterization differences remain.
 
 Existing installations keep their settings. For a minimal new `gt4.ini`, use `settings_version = 4`
@@ -322,9 +322,7 @@ their order. Use the launcher to replace the preset's values together in a fully
 - **New renderer** (0.8.0, by [braaap-stututu](https://github.com/braaap-stututu)): cars and tracks are drawn on the
   graphics card instead of being worked out on the processor first. **Older renderer** in the launcher (Options,
   Graphics, Advanced, **Fixes**) draws races the way 0.7.3 did.
-- **Optional effects,** all off by default, in the launcher under Options, Graphics: screen-space lighting (contact shadows),
-  ray-traced car shadows (needs a DirectX Raytracing card), clear-coat paint, GT7 tone mapping, and HDR output with a
-  highlight roll-off and paper-white setting. In the game, F6 sharpens textures and F5 trades smoother 3D edges for
+- **GT7 tone mapping,** off by default, in the launcher under Options, Graphics, Advanced, **Colour**. In the game, F6 sharpens textures and F5 trades smoother 3D edges for
   speed; `msaa` in `gt4.ini` (2, 4 or 8) smooths the race scene's edges.
 - **Widescreen by default:** GT4's own 16:9 option follows the shape of your window, so new games and old saves are
   16:9 without visiting GT4's Options. Pick 4:3 under Aspect ratio to play it the PS2's way.
@@ -763,7 +761,7 @@ before starting the game, and set it up in the launcher under Options, Controls.
 
 A beta since 0.8.0: `GT4-ReGPU-Linux-<version>.tar.gz` on the release page holds the same 64-bit game, run through
 Proton (or Wine), and the launcher built for Linux. `README-LINUX.md` inside says what it needs and what is Windows
-only (HDR, ray-traced shadows, VR, triple screens, Discord status). It has run menus and
+only (VR, triple screens, Discord status). It has run menus and
 races under Wine with VKD3D-Proton in WSL2, on a software Vulkan driver; it hasn't been tried on a real Linux graphics
 driver yet. `tools/make_linux.py` builds the package; `tools/wine/setup.sh` and `tools/wine/run.sh` run a build in a
 Wine prefix.

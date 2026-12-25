@@ -49,7 +49,7 @@ async function discPage() {
   })
   if (!rows.length) rows.push(el("p", "hint", "Copy your disc to this computer as an .iso, or show us where it is."))
   $("disc-rows").replaceChildren(...rows)
-  if (good) land(); else focusOn($("disc-bt").firstChild, true)
+  if (good || layer()) land(); else focusOn($("disc-bt").firstChild, true)
 }
 function used() { render(); go("start/prep") }
 
