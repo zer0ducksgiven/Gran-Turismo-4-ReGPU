@@ -325,6 +325,29 @@ class Tests(unittest.TestCase):
         self.assertIn("limit of 1 s", said)
         self.assertLess(time.monotonic() - start, 25)
 
+    def test_a_test_that_hangs_and_leaves_a_process(self):
+        # it has the log open for some seconds more: Windows can't delete the folder (runs) until then
+        left = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(6)']); time.sleep(50)"
+        r, said = self.runs(limit=2, hangs=left)
+        self.assertEqual(r.bad, ["hangs"])
+        self.assertIn("limit of 2 s", said)
+
+    def test_a_log_still_open(self):
+        with tempfile.TemporaryDirectory() as d:
+            log, tries = Path(d) / "a.log", []
+
+            def rename(a, b):
+                tries.append((a, b))
+                if len(tries) < 3:
+                    raise PermissionError(32, "in use")
+            with mock.patch.object(dev_test.os, "rename", rename):
+                dev_test.Runner.let_go(log)
+                self.assertEqual(tries, [(log, log)] * 3)
+            with mock.patch.object(dev_test.os, "rename", side_effect=PermissionError(32, "in use")):
+                start = time.monotonic()
+                dev_test.Runner.let_go(log, 0.2)  # (not for ever)
+                self.assertLess(time.monotonic() - start, 5)
+
     def test_the_part_of_a_log_that_says_why(self):
         log = "\n".join(["noise"] * 50 + ["=" * 70, "FAIL: test_a (x)", "-" * 70, "Traceback (most recent call last):"] + ["  frame"] * 40 + ["AssertionError: 3 != 4", "", "-" * 70, "Ran 1 test in 2s"])
         shown = dev_test.shown(log)

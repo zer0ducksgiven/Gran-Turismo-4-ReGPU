@@ -224,6 +224,8 @@ class Runner:
             finally:
                 with self.lock:
                     self.running.pop(p.pid, None)
+        if late and WINDOWS:
+            self.let_go(log)
         text = log.read_text(encoding="utf-8", errors="replace")
         count, none = summary(text)
         took = f"{time.monotonic() - start:.0f} s" + (f", {count}" if count else "")
@@ -254,6 +256,17 @@ class Runner:
         except subprocess.TimeoutExpired:
             p.kill()
             return p.wait()
+
+    @staticmethod
+    def let_go(log, seconds=10):
+        """Waits until nothing writes a log any more. (Windows: a venv's python.exe only starts the real one, which ends a
+        moment after it. Until then the log can't be deleted, nor renamed, not even to its own name.)"""
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            try:
+                return os.rename(log, log)
+            except PermissionError:
+                time.sleep(0.05)
 
     def all(self):
         try:
