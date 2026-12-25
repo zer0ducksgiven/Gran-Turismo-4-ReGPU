@@ -103,6 +103,8 @@ void* PresenterWindow();
 bool PresenterIsFullscreen();
 void PresenterSetFullscreen(bool on);
 unsigned PresenterMouseButtons();
+// When a key was last pressed in the window since this was last asked (GetTickCount's clock), 0 if it wasn't
+uint32_t PresenterTakeKeyPress(int vk);
 // Whether the game drew its own menu pointer lately (the left button is then the game's mouse click).
 bool PresenterGamePointerShown();
 // Whether a left click is Cross: always, except in a race menu with the pointer off its buttons.

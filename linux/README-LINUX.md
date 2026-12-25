@@ -94,7 +94,9 @@ instead when there is one.
 
 Xbox-style pads and keyboards work as on Windows. A DualSense's trigger effects need Proton to hand the pad
 over as a raw HID device: `PROTON_ENABLE_HIDRAW=0x054C/0x0CE6` (DualSense; `0x054C/0x0DF2` for the Edge) and
-read access to `/dev/hidraw*` (a udev rule). Wheels go through Wine's DirectInput.
+read access to `/dev/hidraw*` (a udev rule). The game then reads the pad's reports from that device itself, not through
+Wine, where they queue up when other programs keep the processor busy (`gt4.log`: `pad: its reports are read from
+/dev/hidraw...`; `GT4_HIDRAW=0` turns it off). Wheels go through Wine's DirectInput.
 
 ## Known gaps
 

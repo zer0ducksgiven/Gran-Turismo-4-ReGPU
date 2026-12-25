@@ -48,7 +48,7 @@ function of a native address (a crash in `gt4.log`).
 | VU0, VU1 | `src/hal/vu0.cpp`, `vu1.cpp`, `vu1_rt.h`; the translated programs `vu1_gen.cpp`, `vu1_fast.cpp`, `vu0_gen.cpp` are written by `tools/vu1_translate.py`, `vu1_optimize.py` |
 | Light, night, weather, tone | `src/host/envlight.cpp`, `castshadow.cpp` (the sun's shadows; what throws them: `src/hal/rygar/casters.h`), `sslight.cpp`, `tonemap.cpp` |
 | Sound | `src/hal/spu2.cpp`, `iop_sound.cpp`, `iop_bgm.cpp`, `src/host/audio.cpp` |
-| Pads, wheels, keyboard | `src/hal/iop_pad.cpp`, `src/host/ps_pad.cpp`, `wheel.cpp` ([WHEELS.md](WHEELS.md)) |
+| Pads, wheels, keyboard | `src/hal/iop_pad.cpp`, `src/host/ps_pad.cpp`, `wheel.cpp` ([WHEELS.md](WHEELS.md)); no press is lost between two frames: `src/host/pad_latch.h` |
 | Cameras | `src/hal/chase_camera.cpp`, `look_camera.cpp` |
 | Race HUD | `src/hal/hud_art.cpp`, `dial_art.cpp`, `src/game/runtime/dial_hud.c` |
 | Wide and triple screens | `src/hal/ultrawide.cpp`, `triple.cpp` |
@@ -86,6 +86,7 @@ function of a native address (a crash in `gt4.log`).
 | `tests/regression` | Player journeys through GT Mode, on every game and kind of save |
 | `tests/rygar` | Rygar Edition, live and its rules alone |
 | `tests/ai` | The computer's drivers, live and their thinking alone |
+| `tests/pad` | The latch that keeps a press until the game has read it |
 | `tests/automation` | The automation server and its client |
 | `tests/renderer`, `tests/shadercompiler` | Small C++ programs over parts of the renderer |
 | `tests/hw`, `tests/vumath`, `tests/lowram` | The PS2's arithmetic and tables against reference models |

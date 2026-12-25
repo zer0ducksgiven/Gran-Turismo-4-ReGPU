@@ -54,6 +54,7 @@ def quick():
            Test("automation core (C++)", sh("tests/automation/run_unit.sh")),
            Test("automation client", py(ROOT / "tests/automation/test_gt4_auto.py")),
            Test("computer drivers", sh("tests/ai/run_unit.sh")),
+           Test("pad (C++)", sh("tests/pad/run_unit.sh")),
            Test("renderer (C++)", sh("tests/renderer/run.sh")),
            Test("renderer (Python)", py("-m", "unittest", "discover", "-s", ROOT / "tests/renderer")),
            Test("shader compiler", sh("tests/shadercompiler/build_shader_compiler.sh")),

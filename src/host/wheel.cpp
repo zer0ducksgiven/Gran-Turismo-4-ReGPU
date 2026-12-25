@@ -39,6 +39,7 @@
 
 #include "host/automation.h"
 #include "host/log.h"
+#include "host/pad_latch.h"
 #include "host/presenter.h"
 #include "host/settings.h"
 #include "host/wheel.h"
@@ -148,6 +149,7 @@ struct Wheel
     Clock::time_point fakeStart{};
     bool fakeStarted = false;
     WheelInput latest;
+    ButtonLatch<uint32_t> pressed; // (a paddle flicked between two frames is a shift too: host/pad_latch.h)
     Effect effects[kMaxEffects];
     // the bindings (read once, at start)
     std::vector<Source> bound[tCount];
@@ -933,6 +935,7 @@ void Poll()
     {
         std::lock_guard<std::mutex> l(g.lock);
         g.latest = in;
+        g.pressed.Note(in.buttons);
     }
     ApplyEffects();
 }
@@ -940,6 +943,7 @@ void Poll()
 void Thread()
 {
     SetThreadDescription(GetCurrentThread(), L"gt4 wheel");
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL); // (asleep most of the time)
     for (;;)
     {
         Poll();
@@ -1137,9 +1141,11 @@ bool WheelRead(WheelInput& in)
         keys.brake = uint16_t(std::clamp(std::max(f.brake, Bound(tBrake)), 0.0f, 1.0f) * 65535.0f);
         TraceInput(keys);
         g.latest = keys;
+        g.pressed.Note(keys.buttons);
     }
     std::lock_guard<std::mutex> l(g.lock);
     in = g.latest;
+    in.buttons = g.pressed.Take();
     return true;
 }
 

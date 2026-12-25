@@ -17,6 +17,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "hal/iop.h"
@@ -30,6 +31,7 @@
 #include "triple.h"
 #include "host/automation.h"
 #include "host/log.h"
+#include "host/pad_latch.h"
 #include "host/presenter.h"
 #include "host/ps_pad.h"
 #include "hal/modules.h"
@@ -60,7 +62,9 @@ void Answer(uint32_t sid, uint32_t fno, void* recv, uint32_t rsize, uint32_t val
 uint32_t g_nextSocket = 0;
 uint32_t g_connTable = 0;
 uint32_t g_socketBuf[16] = {};
+#if GT4_SPECII
 uint32_t g_stamp = 0;
+#endif
 
 // The keyboard as a DualShock 2: buttons active-low in the classic order (byte 0: Select, L3, R3,
 // Start, Up, Right, Down, Left; byte 1: L2, R2, L1, R1, Triangle, Circle, Cross, Square), sticks
@@ -367,6 +371,8 @@ std::atomic<double> g_drivenAt{ -1.0 };
 extern "C" void GT4_GAME_ABI gt4_pad_race_step(int mode)
 {
     static int last = -2;
+    if (mode >= 0)
+        PadLog('s', 0, 0);
     if (mode != last)
     {
         Log("pad: race step mode %d (%s keys)", mode, mode >= 0 && mode < 2 ? "driving" : "menu");
@@ -461,6 +467,26 @@ bool Focused()
     return pid == GetCurrentProcessId();
 }
 
+// The keys as this report has them, taken once for all who ask: held now, or pressed and let go since the last one
+// (host/pad_latch.h; the press's message comes to the window whenever it was, Windows' state of a key is that of now)
+bool g_keys[256];
+bool g_reportUsed = true; // the game has read the last report (gt4_pad_report_read)
+void TakeKeys()
+{
+    static KeyLatch latch[256];
+    const bool focused = Focused();
+    const DWORD now = GetTickCount();
+    // all that the port gives a meaning to (kMenuKeys, kDrivingKeys, the look, the restart, the triple screen's page)
+    static const uint8_t kKeys[] = { VK_BACK, VK_TAB, VK_RETURN, VK_SHIFT, VK_CONTROL, VK_PAUSE, VK_ESCAPE, VK_SPACE, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN, VK_F7,
+        '1', '2', 'A', 'C', 'D', 'E', 'F', 'G', 'I', 'J', 'K', 'L', 'P', 'Q', 'R', 'S', 'T', 'V', 'W', 'X', 'Z' };
+    for (const uint8_t vk : kKeys)
+    {
+        const uint32_t pressedAt = PresenterTakeKeyPress(vk); // (asked always: one from before the window lost the focus is over)
+        g_keys[vk] = latch[vk].Take(focused && (GetAsyncKeyState(vk) & 0x8000), focused ? pressedAt : 0, now, g_reportUsed);
+    }
+}
+bool KeyHeld(int vk) { return g_keys[vk & 255] || ScriptedKey(vk); }
+
 // The buttons pressed (bits as the report's, set = pressed) and the keyboard's steering (-1, 0, 1).
 uint16_t KeyboardButtons(int& steer)
 {
@@ -468,8 +494,7 @@ uint16_t KeyboardButtons(int& steer)
     uint16_t pressed = uint16_t(Scripted() | WheelButtons() | BootRaceButtons());
     const bool driving = Driving();
     uint32_t keys = 0, functions = 0;
-    const bool focused = Focused();
-    const auto down = [&](int vk) { return (focused && (GetAsyncKeyState(vk) & 0x8000)) || ScriptedKey(vk); };
+    const auto down = [](int vk) { return KeyHeld(vk); };
     if (!driving)
     {
         for (const Key& k : kMenuKeys)
@@ -515,7 +540,7 @@ uint16_t KeyboardButtons(int& steer)
 // GT4's own controller options then work as on the PS2 (the right stick for throttle/brake, say).
 // The first connected controller, in the background too (gt4.ini's controller_background = false: only while the
 // game window has focus); never in hidden runs, and
-// GT4_XINPUT=0 turns it off. xinput1_4.dll (Windows 8 and later) or xinput9_1_0.dll, loaded when
+// GT4_XINPUT=0 turns it off (1: in a hidden run too). xinput1_4.dll (Windows 8 and later) or xinput9_1_0.dll, loaded when
 // first needed: no import, so a PC without either still starts.
 struct XPad
 {
@@ -528,7 +553,7 @@ struct XPad
 // the rest of the travel over 1-255, full a little before the stop. The game takes the pressures
 // linearly (func_0043CF90's override), so the trigger's travel is the throttle's or the brake's.
 // gt4.ini's trigger_response (side 0 L2, 1 R2) bends that line: travel^response.
-constexpr int kTriggerRest = 8, kTriggerFull = 250;
+constexpr int kTriggerRest = kPadTriggerRest, kTriggerFull = 250;
 uint8_t TriggerPressure(BYTE t, int side)
 {
     if (t <= kTriggerRest)
@@ -586,7 +611,7 @@ FARPROC XInputProc(const char* name)
 {
     static const HMODULE lib = []() -> HMODULE {
         const char* e = getenv("GT4_XINPUT");
-        if ((e && e[0] == '0') || getenv("GT4_HIDDEN"))
+        if (e ? e[0] == '0' : getenv("GT4_HIDDEN") != nullptr)
             return nullptr;
         for (const wchar_t* dll : { L"xinput1_4.dll", L"xinput9_1_0.dll" })
             if (HMODULE m = LoadLibraryW(dll))
@@ -597,41 +622,62 @@ FARPROC XInputProc(const char* name)
     return lib ? GetProcAddress(lib, name) : nullptr;
 }
 
-int g_xuser = -1; // the controller slot in use (XInputPad)
+// Read a thousand times a second on a thread of its own: a press between two frames counts (host/pad_latch.h), and the
+// game never waits for the driver (empty slots are slow to ask).
+std::atomic<int> g_xuser{ -1 }; // the controller slot in use
+std::mutex g_xLock;             // the three below
+XINPUT_GAMEPAD g_xPad{};
+ButtonLatch<WORD> g_xButtons;
+TravelLatch g_xTravel[2];
+using XGetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 
-// The controller's state now; false when there is none (or it does not count: see above)
-bool XInputPad(XPad& out)
+void XInputLoop(XGetState get)
 {
-    using GetState = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
-    static const GetState get = [] { return reinterpret_cast<GetState>(XInputProc("XInputGetState")); }();
-    if (!get)
-        return false;
-    // the slot in use is read every poll; empty slots are slow to ask, so they are looked
-    // through every 2 s until a controller turns up
-    int& user = g_xuser;
-    static ULONGLONG nextScan = 0;
-    XINPUT_STATE st{};
-    if (user >= 0 && get(DWORD(user), &st) != ERROR_SUCCESS)
+    SetThreadDescription(GetCurrentThread(), L"gt4 xinput");
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    for (;;)
     {
-        Log("pad: XInput controller %d disconnected", user);
-        user = -1;
-    }
-    if (user < 0)
-    {
-        const ULONGLONG now = GetTickCount64();
-        if (now < nextScan)
-            return false;
-        nextScan = now + 2000;
+        XINPUT_STATE st{};
+        int user = g_xuser;
+        if (user >= 0 && get(DWORD(user), &st) != ERROR_SUCCESS)
+        {
+            Log("pad: XInput controller %d disconnected", user);
+            std::lock_guard lock(g_xLock);
+            g_xuser = user = -1, g_xPad = {}, g_xButtons = {}, g_xTravel[0] = g_xTravel[1] = {};
+        }
         for (DWORD i = 0; i < XUSER_MAX_COUNT && user < 0; i++)
             if (get(i, &st) == ERROR_SUCCESS)
             {
                 user = int(i);
                 Log("pad: XInput controller %d connected", user);
             }
-        if (user < 0)
-            return false;
+        if (user >= 0)
+        {
+            std::lock_guard lock(g_xLock);
+            g_xuser = user, g_xPad = st.Gamepad;
+            g_xButtons.Note(st.Gamepad.wButtons), g_xTravel[0].Note(st.Gamepad.bLeftTrigger), g_xTravel[1].Note(st.Gamepad.bRightTrigger);
+        }
+        Sleep(user >= 0 ? 1 : 2000);
     }
-    out = FromXInput(st.Gamepad);
+}
+
+// The controller's state now; false when there is none (or it does not count: see above)
+bool XInputPad(XPad& out)
+{
+    static const bool on = [] {
+        const XGetState get = reinterpret_cast<XGetState>(XInputProc("XInputGetState"));
+        if (get)
+            std::thread(XInputLoop, get).detach();
+        return get != nullptr;
+    }();
+    if (!on)
+        return false;
+    std::lock_guard lock(g_xLock);
+    if (g_xuser < 0)
+        return false;
+    XINPUT_GAMEPAD g = g_xPad;
+    g.wButtons = g_xButtons.Take(g_reportUsed), g.bLeftTrigger = g_xTravel[0].Take(kPadTriggerRest, g_reportUsed), g.bRightTrigger = g_xTravel[1].Take(kPadTriggerRest, g_reportUsed);
+    out = FromXInput(g);
     return true;
 }
 
@@ -641,7 +687,7 @@ constexpr int kPsDeadzone = 3277;
 bool PsPad(XPad& out)
 {
     PsPadInput in;
-    if (!PsPadRead(in))
+    if (!PsPadRead(in, g_reportUsed))
         return false;
     XPad p;
     p.buttons = uint16_t(in.buttons & ~0x300);
@@ -703,17 +749,53 @@ std::atomic<uint32_t> g_rumble{ 0 };   // Vibration on << 16 | small << 8 | big
 std::atomic<ULONGLONG> g_rumbleAt{ 0 }; // when it was set
 std::atomic<ULONGLONG> g_impactRumbleAt{ 0 }; // a car-damage hit's kick (gt4_impact_rumble)
 std::atomic<int> g_impactRumble{ 0 };         // its strength 0-255
-void Rumble(int user, WORD left, WORD right)
+std::mutex g_rumbleLock; // the two below
+int g_rumbleUser = -1;
+XINPUT_VIBRATION g_rumbleWant{};
+std::mutex g_rumbleSend;
+HANDLE g_rumbleWake = nullptr;
+void SendRumble()
 {
     using SetState = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
     static const SetState set = [] { return reinterpret_cast<SetState>(XInputProc("XInputSetState")); }();
     static int lastUser = -1;
-    static WORD lastLeft = 0, lastRight = 0;
-    if (!set || user < 0 || (user == lastUser && left == lastLeft && right == lastRight))
+    static XINPUT_VIBRATION last{};
+    std::lock_guard sending(g_rumbleSend); // (what is wanted is read inside: the last one asked for is the last one sent)
+    int user;
+    XINPUT_VIBRATION v;
+    {
+        std::lock_guard lock(g_rumbleLock);
+        user = g_rumbleUser, v = g_rumbleWant;
+    }
+    if (!set || user < 0 || (user == lastUser && !memcmp(&v, &last, sizeof v)))
         return;
-    XINPUT_VIBRATION v{ left, right };
     if (set(DWORD(user), &v) == ERROR_SUCCESS)
-        lastUser = user, lastLeft = left, lastRight = right;
+        lastUser = user, last = v;
+}
+// The game does not wait for the driver: a thread sends it (now: this one, as the game ends)
+void Rumble(int user, WORD left, WORD right, bool now = false)
+{
+    {
+        std::lock_guard lock(g_rumbleLock);
+        const XINPUT_VIBRATION v{ left, right };
+        if (!now && user == g_rumbleUser && !memcmp(&v, &g_rumbleWant, sizeof v))
+            return;
+        g_rumbleUser = user, g_rumbleWant = v;
+    }
+    if (now)
+        return SendRumble();
+    if (user < 0)
+        return;
+    if (!g_rumbleWake)
+    {
+        g_rumbleWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        std::thread([] {
+            SetThreadDescription(GetCurrentThread(), L"gt4 rumble");
+            for (;;)
+                WaitForSingleObject(g_rumbleWake, INFINITE), SendRumble();
+        }).detach();
+    }
+    SetEvent(g_rumbleWake);
 }
 
 // A DualSense's triggers in a race (gt4_pad_feel): on the triggers GT4's controller set-up gives the brake
@@ -753,7 +835,7 @@ void UpdateRumble(bool padIn)
 }
 struct RumbleOff
 {
-    ~RumbleOff() { Rumble(g_xuser, 0, 0); }
+    ~RumbleOff() { Rumble(g_xuser, 0, 0, true); }
 } g_rumbleOff;
 
 // func_0043CF90's override: whether pressures count linearly over their whole range (1, the
@@ -785,8 +867,7 @@ void NoteLook(uint8_t rx, uint8_t ry)
     double x = axis(rx), y = axis(ry);
     if (Driving())
     {
-        const bool focused = Focused();
-        const auto down = [&](int vk) { return (focused && (GetAsyncKeyState(vk) & 0x8000)) || ScriptedKey(vk); };
+        const auto down = [](int vk) { return KeyHeld(vk); };
         const int kx = int(down('L')) - int(down('J')), ky = int(down('K')) - int(down('I'));
         if (kx || ky)
             x = kx, y = ky;
@@ -932,8 +1013,7 @@ bool ChaseInput(uint16_t& pressed, uint8_t sticks[4])
 bool TripleInput(uint16_t& pressed, uint8_t sticks[4], uint16_t padButtons)
 {
     static bool f7Held = false, swallow = false;
-    const bool focused = Focused();
-    const auto key = [&](int vk) { return (focused && (GetAsyncKeyState(vk) & 0x8000)) || ScriptedKey(vk); };
+    const auto key = [](int vk) { return KeyHeld(vk); };
     const bool f7 = key(VK_F7);
     if (f7 && !f7Held && TripleOn())
         TriplePageToggle();
@@ -995,24 +1075,53 @@ void RestartInput(uint16_t& pressed)
         g_restartHeld = false;
         return;
     }
-    g_restartHeld = (pressed & kButtons[button]) || (Focused() && (GetAsyncKeyState(kKeys[key]) & 0x8000)) || ScriptedKey(kKeys[key]);
+    g_restartHeld = (pressed & kButtons[button]) || KeyHeld(kKeys[key]);
     pressed &= uint16_t(~kButtons[button]);
 }
 
-// Write a fresh report into the socket's newer DMA slot: 2 button bytes and 4 stick bytes, then
-// the 5-byte field map (fields 0-15 buttons, 16-19 sticks), and a new stamp.
+// GT4 takes the report the pad thread has just read, once a step or menu frame (func_00551ED0's override). When it missed a
+// frame the pad thread came round again first, and what was pressed in the report it never took is in the next one too.
+std::atomic<bool> g_reportRead{ true };
+extern "C" void GT4_GAME_ABI gt4_pad_report_read(void) { g_reportRead.store(true, std::memory_order_relaxed); }
+bool ReportUsed()
+{
+#if GT4_SPECII
+    return true; // (the Online beta's own code: not known)
+#else
+    return g_reportRead.exchange(false, std::memory_order_relaxed);
+#endif
+}
+
+// Write a fresh report into the socket's DMA slot: 2 button bytes and 4 stick bytes, then the 5-byte field map (fields 0-15
+// buttons, 16-19 sticks), and its stamp.
+// The library has two slots, which on a PS2 the IOP fills in turn, each with a new stamp. Each VBLANK it looks for a stamp
+// it has not had: if there is one it takes that report as it is, else it asks for one (ReceiveData), which is written here.
+// So a report with a new stamp was read twice, the second time a frame old, and the game saw the player's inputs only
+// every other frame. With the stamp always the same it asks every time, and each frame has the inputs of that moment.
+// Only port 0 has a controller: port 1's report would take the taps that are the player's (host/pad_latch.h).
 void WriteReport(uint32_t socket)
 {
-    if (socket >= 16 || !g_socketBuf[socket])
+    if (socket != 0 || !g_socketBuf[socket])
         return;
-    uint8_t* slot = hal::Ptr(g_socketBuf[socket]) + ((g_stamp & 1) ? 0x80 : 0);
+#if GT4_SPECII
+    uint8_t* slot = hal::Ptr(g_socketBuf[socket]) + ((g_stamp & 1) ? 0x80 : 0); // (the Online beta's library is another one)
+    const uint32_t stamp = ++g_stamp;
+#else
+    uint8_t* slot = hal::Ptr(g_socketBuf[socket]);
+    constexpr uint32_t stamp = 1;
+#endif
+    g_reportUsed = ReportUsed();
+    TakeKeys();
     int steer = 0;
     uint16_t pressed = KeyboardButtons(steer);
     uint8_t sticks[4] = { 0x80, 0x80, 0x80, 0x80 }; // right x, right y, left x, left y
     // the controller (in the background too, unless controller_background is off): its buttons with the keyboard's, its
     // sticks unless a key or a scripted push says otherwise
     XPad pad;
-    const bool padIn = (GetSettings().controllerBackground || Focused() || PsPadTest()) && AnyPad(pad);
+    const bool padThere = AnyPad(pad); // (asked also when it doesn't count: what was pressed then is not kept for later)
+    const bool padIn = padThere && (GetSettings().controllerBackground || Focused() || PsPadTest());
+    if (!padIn)
+        pad = {};
     if (socket == 0)
         UpdateRumble(padIn);
     if (padIn)
@@ -1115,7 +1224,8 @@ void WriteReport(uint32_t socket)
     memcpy(slot + 4, &status, 4);
     memcpy(slot + 0x1C, payload, sizeof payload);
     memcpy(slot + 0x1C + sizeof payload, fields, sizeof fields);
-    const uint32_t stamp = ++g_stamp;
+    if (socket == 0)
+        PadLog('w', sticks[2], pressed);
     memcpy(slot + 0x7C, &stamp, 4);
 }
 
@@ -1203,10 +1313,14 @@ void PadInit()
 
 void PadStop()
 {
-    Rumble(g_xuser, 0, 0);
+    Rumble(g_xuser, 0, 0, true);
     PsPadStop();
 }
 }
+
+// GT4's report as a race step reads it (func_0043CF90's override; GT4_PADLOG)
+extern "C" int GT4_GAME_ABI gt4_pad_log_on(void) { return PadLogOn(); }
+extern "C" void GT4_GAME_ABI gt4_pad_used(int leftX, int pressures) { PadLog('u', leftX, unsigned(pressures)); }
 
 // What a pad's L2 and R2 do in GT4's controller set-up (func_0043CF90's override): 4 accelerate, 5 brake
 extern "C" void GT4_GAME_ABI gt4_pad_trigger_use(int l2, int r2) { g_triggerUse = uint32_t((l2 & 0xFF) << 8 | (r2 & 0xFF)); }
