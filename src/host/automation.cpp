@@ -25,6 +25,7 @@
 #include <thread>
 #include <vector>
 
+#include "hal/iop.h"
 #include "hal/gs.h"
 #include "hal/kernel.h"
 #include "hal/low_memory.h"
@@ -1862,6 +1863,7 @@ Value HandleCommand(const Value& req)
         std::thread([] {
             Sleep(40);
             Log("auto: quit command received, exiting");
+            hal::PadStop(); // (as the window's close button)
             LogFlush();
             TerminateProcess(GetCurrentProcess(), 0);
         }).detach();
