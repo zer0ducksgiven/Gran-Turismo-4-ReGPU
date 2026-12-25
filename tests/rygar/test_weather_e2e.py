@@ -38,6 +38,14 @@ def light(path):
     return mean((0, int(h * .12), w, h // 3)), mean((0, int(h * .55), w, int(h * .85)))
 
 
+def shaders(g, meanwhile=lambda: None):
+    """Waits for the light's shaders: after a change to them each game compiles them, 7 s alone and longer beside another."""
+    end = time.monotonic() + 45
+    while time.monotonic() < end and not logged(g, "envlight: shaders"):
+        meanwhile()
+        time.sleep(0.2)
+
+
 class Race(unittest.TestCase):
     settings, env, cars = {}, {}, 2
 
@@ -76,10 +84,7 @@ class Race(unittest.TestCase):
 
     def picture(self, name, d=740.0):
         """The course there, once the picture's shaders are ready."""
-        end = time.monotonic() + 15
-        while time.monotonic() < end and not logged(self.g, "envlight: shaders"):
-            self.g.step(1)
-            time.sleep(0.2)
+        shaders(self.g, lambda: self.g.step(1))
         self.lap()
         self.g.step(120)  # (the screen has faded in)
         if self.cars > 1:
@@ -449,10 +454,7 @@ class TestTripleScreen(Race):
 
     def test_it_goes_on(self):
         from PIL import Image
-        end = time.monotonic() + 15
-        while time.monotonic() < end and not logged(self.g, "envlight: shaders"):
-            self.g.step(1)
-            time.sleep(0.2)
+        shaders(self.g, lambda: self.g.step(1))
         self.g.step(120)
         self.track.put(200, 0, 10)
         self.g.set_speed(1)  # (a set of screens is shown only while the race runs)
@@ -1021,6 +1023,7 @@ class TestTheMenusAroundARace(menus.Game):
     def test_the_lamps_go_with_the_cars(self):
         s = self.s
         self.sunday_cup()
+        shaders(s.c)
         first = self.seen(0)
         s.look(1.0)
         self.assertGreater(self.seen(0), first + 50)
