@@ -915,9 +915,8 @@ public static class Game
         {
             if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) return false;
             if (p.Id == WheelWatch.Pid) return false; // the wheel's live inputs, not a game
-            if (Garage.Since is { } since && p.StartTime >= since) return false; // the garage's picture being taken
             var dir = Path.GetDirectoryName(p.MainModule?.FileName);
-            return dirs.Any(d => string.Equals(dir, d, StringComparison.OrdinalIgnoreCase));
+            return dirs.Any(d => string.Equals(dir, d, StringComparison.OrdinalIgnoreCase)) && !IsHelper(CommandLine(p));
         }
         catch { return true; } // can't look inside: assume it is ours
         finally { p.Dispose(); }
@@ -947,6 +946,48 @@ public static class Game
             yield return (pid, exe.Contains('/') ? exe[..exe.LastIndexOf('/')] : "", args.Any(a => HelperArgs.Contains(a)), args);
         }
     }
+
+    static bool IsHelper(string commandLine) => HelperArgs.Any(a => commandLine.Contains(" " + a, StringComparison.Ordinal));
+
+    /// <summary>Ends every helper run of this install. The helpers are hidden games: one that outlived its launcher (its
+    /// window closed while the garage's picture was taken) ran on unseen, and the next launcher took it for the player's
+    /// game and would not update. Called when the launcher starts (the only one: Program.cs) and when it closes.</summary>
+    public static void EndHelpers()
+    {
+        if (Platform.Linux)
+        {
+            foreach (var g in WineGames().Where(g => g.Helper && SameDir(g.Dir, Paths.GameDir)).ToList())
+                try { using var p = Process.GetProcessById(g.Pid); p.Kill(); } catch { }
+            return;
+        }
+        foreach (var p in Process.GetProcesses())
+            using (p)
+                try
+                {
+                    if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(Path.GetDirectoryName(p.MainModule?.FileName), Paths.GameDir, StringComparison.OrdinalIgnoreCase)) continue;
+                    var line = CommandLine(p);
+                    if (!IsHelper(line)) continue;
+                    p.Kill();
+                    LauncherLog.Note("ended a helper left running: " + HelperArgs.First(a => line.Contains(" " + a, StringComparison.Ordinal)));
+                }
+                catch { } // gone already, or not ours to look into
+    }
+
+    /// <summary>Windows: a process's command line ("" when it can't be read).</summary>
+    static string CommandLine(Process p)
+    {
+        var buffer = Marshal.AllocHGlobal(0x10010); // a UNICODE_STRING and the longest text one holds
+        try
+        {
+            if (NtQueryInformationProcess(p.Handle, 60 /* ProcessCommandLineInformation */, buffer, 0x10010, out _) != 0) return "";
+            return Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, IntPtr.Size), (ushort)Marshal.ReadInt16(buffer) / 2) ?? "";
+        }
+        catch { return ""; }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryInformationProcess(IntPtr process, int what, IntPtr buffer, int size, out int needed);
 
     /// <summary>Linux: ends the wine processes left by a helper run that was stopped (killing the proton or wine
     /// process does not always take the Windows program with it).</summary>

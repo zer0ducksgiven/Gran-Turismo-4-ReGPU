@@ -67,6 +67,7 @@ internal static class Program
                     if (p.Id != Environment.ProcessId && p.MainWindowHandle != IntPtr.Zero) SetForegroundWindow(p.MainWindowHandle);
             return 0;
         }
+        Game.EndHelpers(); // left by a launcher that crashed, or by one up to 0.10.5
         Updater.CleanUp();
         if (Platform.Linux) Platform.PageOnTheProcessor();
         if (Platform.Linux) Platform.DesktopEntry();
@@ -83,6 +84,10 @@ internal static class Program
         }
         _ = new Bridge(window);
         window.WaitForClose();
+        // closed by its X: a garage picture or the wheel's inputs may still be running (Exit has stopped them already)
+        var garage = Garage.Stop();
+        Game.EndHelpers();
+        try { garage.Wait(TimeSpan.FromSeconds(3)); } catch { } // (its copy of the save, in the temp folder)
         return 0;
     }
 
