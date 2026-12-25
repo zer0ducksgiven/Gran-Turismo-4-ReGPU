@@ -149,7 +149,7 @@ class TestBlame(unittest.TestCase):
 
 def trace(path, frames=1500, **how):
     """The race's cars, every frame, as they are in memory."""
-    with game(**{**how, "env": {**how.get("env", {}), "GT4_PHYS_TRACE": "Z:" + str(path), "GT4_PHYS_TRACE_FRAMES": str(frames)}}) as g:
+    with game(**{**how, "env": {**how.get("env", {}), "GT4_PHYS_TRACE": str(path) if os.name == "nt" else "Z:" + str(path), "GT4_PHYS_TRACE_FRAMES": str(frames)}}) as g:
         ready(g, how.get("cars", 2))
         g.set_speed(12)
         g.set_speed(12)
