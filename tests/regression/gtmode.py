@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import struct
 import sys
 import time
 from pathlib import Path
@@ -98,7 +99,8 @@ class GTModeSession:
         self.info_dialog_widgets: set = set()
 
     @classmethod
-    def launch(cls, name: str, variant: str, memcard: Optional[Path] = None, **kw: Any) -> "GTModeSession":
+    def launch(cls, name: str, variant: str, memcard: Optional[Path] = None, mods: Optional[Path] = None, **kw: Any) -> "GTModeSession":
+        """mods: a folder of mods to play with (the game keeps mods_known beside it)."""
         inst = gt4_auto.GT4Instance.launch(
             hidden=True,
             speed=SPEED,          # a scenario takes a minute, not ten
@@ -108,7 +110,7 @@ class GTModeSession:
             memcard_template=memcard,
             ini_extra=variant_ini(variant),
             # The game reads GT4_SPECII_IMAGE too (src/main.cpp): only the Spec II variant may see it.
-            extra_env={"GT4_SPECII_IMAGE": None},
+            extra_env={"GT4_SPECII_IMAGE": None, **({"GT4_MODS_DIR": gt4_auto.to_wine_path(mods)} if mods else {})},
             keep_dir=True,        # removed in close() unless the scenario failed
             startup_timeout=120.0,
             **kw,
@@ -183,6 +185,24 @@ class GTModeSession:
         self.wait_for(lambda ui: self.page(ui) == page and (focus is None or self.focus(ui) == focus), desc, timeout)
         self.wait(0.3)  # (a page takes no keys while it opens, and it may have opened only now)
         return self.ui()
+
+    def dead_answers(self) -> List[str]:
+        """What the scripts' lookup cache (D_0061A148) still answers for widgets and other modules whose memory is free
+        again. The next one to get that memory would answer with it: a wheel ran a maker's script that way (issue 122).
+        (One that is gone but still weakly referred to keeps its memory, and its answers go with it.)"""
+        def left() -> set:
+            self.alive()
+            cache = self.c.read_mem(0x0061A148 + 0x30, 2048 * 12)  # module, name, value
+            found = set()
+            for module, name, value in struct.iter_unpack("<3I", cache):
+                if module:
+                    state = self.c.read_mem(module, 0x2C)
+                    users, weak = struct.unpack_from("<i", state, 0)[0], struct.unpack_from("<i", state, 0x28)[0]
+                    if users <= 0 and weak <= 0:
+                        found.add(f"{module:08X}: name {name}, value {value:08X}")
+            return found
+        first = left()  # (the game goes on between the reads: what is there twice was really left)
+        return sorted(first & left()) if first else []
 
     # ----------------------------------------------------------------------------------------- acting
 
