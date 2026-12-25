@@ -491,6 +491,13 @@ tell: GT4 draws leaves, wires and whole rows of far trees over the sky without a
   course the car is on, and their lamps floated in the dark. `HeldPS` looks for that once a picture, into one pixel per lamp.
 - The author's list of lights leaves out the two-headed street lamps beside Tsukuba's back straight and at the old Fuji: they are in
   [street_lamps.h](../src/hal/rygar/street_lamps.h), at the masts of the courses' own models (`TestStreetLamps`).
+- That list lights the road; it does not say where a lamp is. It has one light for a whole rig, or one in front of it, on its arms or
+  on a mast's loudspeakers. So [lamp_heads.h](../src/hal/rygar/lamp_heads.h) finds the lamps in the drawn course when it is loaded:
+  by the check value of the picture a lamp is painted with, and where on that picture it is. Each lamp belongs to the nearest light. The road is lit
+  as before, and the glow is at every lamp, seen from the side it faces. From 120, 180 or 260 m on (by the weather's quality) a rig is one glow
+  again. A light with only other lights' lamps around it does not glow (Kashiwa's loudspeakers, `TestLoudspeakersAreDark`); one with no
+  lamp we know of near it (tunnels, city streets) glows where it is, as it did. A part of the picture has room for 159 lights
+  (`TestLampsOfATower`).
 
 **Whose lamps shine.** A car's lamps are in the picture when GT4 draws the car (`RacePS2Base::isRenderCar`: the cameras of the
 menus around a race show none), or when the camera rides in it. The replay's cameras look at cars from far away through lenses up

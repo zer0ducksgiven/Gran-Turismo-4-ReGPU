@@ -76,7 +76,7 @@ SamplerComparisonState behind_ : register(s0);
 SamplerState nearest_ : register(s1), smooth_ : register(s2);
 Texture2D<float> shineMap : register(t18);
 static const uint2 TILES = uint2(32, 18);
-static const uint TILE = 63; // the most lights of one
+static const uint TILE = 159; // the most lights of one
 static const uint LIT = 0x10000, SEEN = 0x20000, BOX = 0x40000; // (BOX: a car's)
 static const float FAR = 1.5 / 16777216; // depths below: the sky's own scenery (race func_00342470 gives it 1)
 static const float BACK = .34; // a rough thing throws a beam back at where it came from, however flat it falls on it: a road, a kerb and a wall along it alike

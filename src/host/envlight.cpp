@@ -28,7 +28,6 @@
 #include "hal/game_abi.h"
 #include "hal/modules.h"
 #include "hal/rygar/head_lamps.h"
-#include "hal/rygar/street_lamps.h"
 #include "hal/rygar/clouds.h"
 #include "hal/rygar/sun.h"
 #include "hal/rygar/weather.h"
@@ -357,7 +356,7 @@ bool envlight::Has(uint32_t picture)
 namespace
 {
 constexpr float kPlainLens = 1.75f; // the race's own views' focal length; (as in the shader)
-constexpr int kTilesX = 32, kTilesY = 18, kTile = 64; // (as in the shader: a count and up to 63 lights)
+constexpr int kTilesX = 32, kTilesY = 18, kTile = 160; // (as in the shader: a count and up to 159 lights: a tower beside the track has a hundred lamps)
 struct Light
 {
     Vec pos;
@@ -902,12 +901,17 @@ Vec Mix(const Vec& a, const Vec& b, float t) { return a + (b - a) * t; }
 Vec Times(const Vec& a, const Vec& b) { return { a.x * b.x, a.y * b.y, a.z * b.z }; }
 
 constexpr float kOnlyLit = 2, kOnlySeen = 3;
+// Of a beam and of a lamp beside the track: one that lights and isn't seen itself, and the other way round. (A lamp's cosOuter is its
+// cone's when it lights; so its up, of which the shader reads x alone, says that it isn't seen)
+bool OnlySeen(const Light& l) { return l.kind < 2 && l.cosOuter == kOnlySeen; }
+bool OnlyLit(const Light& l) { return l.kind == 1 ? l.cosOuter == kOnlyLit : l.kind == 0 && l.up.x == 1 && l.up.y == 1; }
 // The lamps this picture is lit by, the cars' boxes first; width: the picture's pixels
 void LightsOf(const Picture& p, float width, std::vector<Light>& out)
 {
     // a camera beside the track looks at a car far away through a long lens: what counts is how far away it seems
     const float zoom = std::max(1.0f, std::fabs(p.camera[0]) / kPlainLens);
     static constexpr int kBeams[] = { 4, 10, 24 }, kTrack[] = { 32, 80, 200 };
+    static constexpr float kApart[] = { 120, 180, 260 }; // metres up to which a rig's lamps are seen one by one
     const int quality = std::clamp(p.quality, 0, 2);
     std::vector<const Car*> cars, boxes; // (boxes: the cars whose boxes are in out, in its order)
     for (const Car& c : p.cars)
@@ -1006,16 +1010,24 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
     }
     // beside the track, from dusk to dawn
     const int minute = int(p.shown.plan.now.minute) % 1440;
-    std::vector<Light> track;
+    struct Mast
+    {
+        Light light;
+        const hal::rygar::CourseLight* of;
+    };
+    std::vector<Mast> track;
+    const auto turn = [&](float x, float y, float z) { return Vec{ p.to[0][0] * x + p.to[0][1] * y + p.to[0][2] * z, p.to[1][0] * x + p.to[1][1] * y + p.to[1][2] * z, p.to[2][0] * x + p.to[2][1] * y + p.to[2][2] * z }; };
+    const Vec origin{ p.to[0][3], p.to[1][3], p.to[2][3] };
     if (p.ground)
-        hal::rygar::LightsBeside(p.ground->places.course, [&](const hal::rygar::TrackLight& k) {
+        for (const hal::rygar::CourseLight& own : p.ground->lights.lights)
+        {
+            const hal::rygar::TrackLight& k = own.light;
             if (k.from <= k.to ? minute < k.from || minute >= k.to : minute < k.from && minute >= k.to)
-                return;
-            const auto turn = [&](float x, float y, float z) { return Vec{ p.to[0][0] * x + p.to[0][1] * y + p.to[0][2] * z, p.to[1][0] * x + p.to[1][1] * y + p.to[1][2] * z, p.to[2][0] * x + p.to[2][1] * y + p.to[2][2] * z }; };
+                continue;
             Light l;
-            l.pos = turn(k.x, k.y, k.z) + Vec{ p.to[0][3], p.to[1][3], p.to[2][3] };
+            l.pos = turn(k.x, k.y, k.z) + origin;
             if (l.pos.z < -k.reach || l.pos.Length() > 500 + k.reach)
-                return;
+                continue;
             const float d = 3.14159265f / 180, cp = std::cos(k.pitch * d);
             const auto part = [&](int shift) { const float v = float(k.colour >> shift & 255) / 255; return std::pow(v, 1.5f); };
             l.colour = Vec{ part(16), part(8), part(0) } * (k.strength * .75f);
@@ -1023,12 +1035,49 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
             l.dir = turn(std::sin(k.yaw * d) * cp, std::sin(k.pitch * d), std::cos(k.yaw * d) * cp);
             if (k.cone < 180)
                 l.cosOuter = std::cos(k.cone * d), l.cosInner = std::cos(k.cone * .75f * d);
-            track.push_back(l);
-        });
-    std::sort(track.begin(), track.end(), [](const Light& a, const Light& b) { return a.pos.Length() - a.reach * .5f < b.pos.Length() - b.reach * .5f; });
+            track.push_back({ l, &own });
+        }
+    std::sort(track.begin(), track.end(), [](const Mast& a, const Mast& b) { return a.light.pos.Length() - a.light.reach * .5f < b.light.pos.Length() - b.light.reach * .5f; });
     if (track.size() > size_t(kTrack[quality]))
         track.resize(size_t(kTrack[quality]));
-    out.insert(out.end(), track.begin(), track.end());
+    // What shines are its lamps (lamp_heads.h). From where they are no longer told apart it is the light itself, which stands before them
+    // or between them; on the way there the one fades into the other
+    std::vector<Light> glows;
+    for (Mast& m : track)
+    {
+        const int count = m.of->count;
+        const float seems = m.light.pos.Length() / zoom, apart = count < 2 ? 1.0f : std::clamp((kApart[quality] - seems) / (kApart[quality] * .2f), 0.0f, 1.0f);
+        const size_t before = glows.size();
+        float seen = 0; // of them, those that face this way
+        for (int i = 0; i < count && apart > 0; i++)
+        {
+            const hal::rygar::LampHead& h = p.ground->lights.heads[size_t(m.of->first + i)];
+            Light g = m.light;
+            g.cosOuter = kOnlySeen, g.cosInner = 0;
+            const Vec face = turn(h.face.x, h.face.y, h.face.z);
+            g.pos = turn(h.at.x, h.at.y, h.at.z) + origin + face * .05f;
+            // (a lens is dark from behind)
+            const float facing = face.Dot(face) < .5f ? 1.0f : std::clamp(.15f - face.Dot(g.pos.Unit()) * 2, 0.0f, 1.0f);
+            if (g.pos.z < -5 || facing <= 0)
+                continue;
+            seen += facing;
+            g.colour = m.light.colour * (apart * facing);
+            glows.push_back(g);
+        }
+        // a rig's many lamps are not each as bright as a mast's only one
+        for (size_t i = before; i < glows.size(); i++)
+            glows[i].colour = glows[i].colour * std::max(1 / std::sqrt(std::max(seen, 1.0f)), .35f);
+        const float whole = m.of->shines ? 1 - (count ? apart : 0) : 0;
+        if (whole > 0 && whole < 1)
+        {
+            Light g = m.light;
+            g.cosOuter = kOnlySeen, g.cosInner = 0, g.colour = g.colour * whole;
+            glows.push_back(g);
+        }
+        m.light.up.y = whole < 1 ? 1.0f : 0.0f; // (OnlyLit)
+        out.push_back(m.light);
+    }
+    out.insert(out.end(), glows.begin(), glows.end());
 }
 // Which of them each part of the picture needs: to be lit by, and to see the lamp itself (LIT, SEEN in the shader)
 void TilesOf(const std::vector<Light>& lights, const float cam[4], uint32_t* tiles)
@@ -1067,9 +1116,9 @@ void TilesOf(const std::vector<Light>& lights, const float cam[4], uint32_t* til
         float r = l.reach;
         if (l.kind == 1)
             at = l.pos + l.dir * (l.reach * .5f), r = l.reach * .56f;
-        else if (l.kind == 0 && l.cosOuter > 0)
+        else if (l.kind == 0 && l.cosOuter > 0 && !OnlySeen(l))
             at = l.pos + l.dir * (l.reach * std::min(l.cosOuter, .7071f)), r = l.reach * (l.cosOuter < .7071f ? std::sqrt(1 - l.cosOuter * l.cosOuter) : .7071f);
-        const Range lit = l.kind == 1 && l.cosOuter == kOnlySeen ? Range{} : cover(at, r), seen = l.kind < 3 && !(l.kind == 1 && l.cosOuter == kOnlyLit) ? cover(l.pos, 5) : Range{};
+        const Range lit = OnlySeen(l) ? Range{} : cover(at, r), seen = l.kind < 3 && !OnlyLit(l) ? cover(l.pos, 5) : Range{};
         const uint32_t own = uint32_t(i) | (l.kind > 2.5f ? kBox : 0);
         for (int y = 0; y < kTilesY; y++)
         {
@@ -1513,6 +1562,10 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         packed[k] = uint32_t(packed.size()) << 8 | n;
         packed.insert(packed.end(), own + 1, own + 1 + n);
     }
+    if (static uint32_t most = 0; g_debug)
+        for (size_t k = 0; k < size_t(kTilesX) * kTilesY; k++)
+            if (table[k * kTile] > most)
+                most = table[k * kTile], Log("envlight: %u lights in a tile, of %zu (room for %d)", most, lights.size(), kTile - 1);
     uint8_t* tiles = Take(device, t, packed.size() * 4, tilesAt);
     if (!tiles)
         return false;
