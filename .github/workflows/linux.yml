@@ -27,6 +27,8 @@ jobs:
         run: shellcheck -x -S warning linux/build.sh linux/play.sh tools/dev
       - name: tools/dev and the unit tests (tools/dev test)
         run: python3 -m pip install -q -r tools/requirements.txt && tools/dev test
+      - name: Discord status' relay (tests/linux)
+        run: python3 tests/linux/test_discord_relay.py TestRelay
       - name: Launcher's d3dcompiler check (tests/launcher)
         run: bash tests/launcher/run.sh
 

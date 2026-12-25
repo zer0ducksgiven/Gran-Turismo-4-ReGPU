@@ -64,6 +64,7 @@ try {
   const said = await js(`return document.getElementById("toast").hidden ? "" : document.getElementById("toast").textContent`)
   same(said, "", "a message at the start")
   if (errors.length || said) throw new Error("the page does not start")
+  same(await js(`return !!document.getElementById("discordStatus").closest(".win-only")`), false, "Discord status hidden on Linux")
 
   // the arrow is there before anything is touched, on what is pointed at; it goes when the mouse is really moved, and comes back with a key
   const arrowOn = `const c = document.getElementById("cur").getBoundingClientRect(), r = document.activeElement.getBoundingClientRect(); return [document.getElementById("cur").drawn && c.width > 10 && c.left > r.left && c.left < r.right && c.top > r.top - 5 && c.top < r.bottom, document.activeElement !== document.body, getComputedStyle(document.body).cursor === "none"]`
