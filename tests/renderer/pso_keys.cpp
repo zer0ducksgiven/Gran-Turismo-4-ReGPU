@@ -1,0 +1,68 @@
+// The pipelines made at boot (renderer/pso_keys.h) are those the game draws with: a first start, with no cache file, makes
+// none while something is drawn. The keys below were made during races of version 0.10.4's renderer as the list had none
+// of the shapes drawn many at a time, nor of the shaders that share a pipeline.
+#include "host/renderer/pso_keys.h"
+#include <cstdio>
+#include <iterator>
+
+namespace
+{
+int bad = 0;
+void Check(bool ok, const char* what, uint32_t key)
+{
+    if (!ok)
+        bad++, std::printf("%08X: %s\n", key, what);
+}
+
+constexpr uint32_t kPlainRaces[] = { // Route 5 and New York dry, Tsukuba wet, Seattle
+    0x83039348, 0x8303A144, 0x8303A148, 0x8303A348, 0x8303E144, 0x83042000, 0x8307A144, 0x8307A158, 0x8307A168, 0x8307A958,
+    0x8307E000, 0x8307E144, 0x830B9348, 0x830BA144, 0x830BA148, 0x830BA348, 0x830BE144, 0x830C2000, 0x830FA144, 0x830FA158,
+    0x830FA168, 0x830FE000, 0x830FE144, 0x834FA158, 0x834FE144, 0x83CC2000, 0x83CFA958, 0x8B006000,
+    0x830FA164, 0x004F9158, // (a replay; clarity off)
+};
+constexpr uint32_t kSharpMsaaRaces[] = { // Seattle with msaa and sharp_textures, and Route 5 with Rygar Edition
+    0x931B9348, 0x931BA144, 0x931BA148, 0x931BE144, 0x931C2000, 0x931FA144, 0x931FE000, 0x931FE144, 0xC303A144, 0xC303A148,
+    0xC303E144, 0xC3042000, 0xC3079148, 0xC307A144, 0xC307A158, 0xC307A958, 0xC307E000, 0xC307E144, 0xC30BA144, 0xC30BE144,
+    0xC30F9148, 0xC30FE000, 0xC34FA158, 0xC34FE144, 0xC3CC2000, 0xC3CFA958, 0xCB006000, 0xD31BA144, 0xD31BA148, 0xD31BE144,
+    0xD31C2000, 0xD31FA144, 0xD31FA158, 0xD31FE000, 0xD31FE144, 0x408F9158,
+};
+}
+
+int main()
+{
+    const std::vector<uint32_t> known(std::begin(kKnownPsos), std::end(kKnownPsos));
+    PsoWays ways;
+    const std::set<uint32_t> plain = PsoKeysFor(known, ways);
+    for (const uint32_t k : kPlainRaces)
+        Check(plain.count(k), "drawn, not made at boot", k);
+    ways.sharp = ways.msaa = true;
+    const std::set<uint32_t> all = PsoKeysFor(known, ways);
+    for (const uint32_t k : kPlainRaces)
+        Check(all.count(k), "drawn in a race, not made at boot with msaa and sharp_textures", k);
+    for (const uint32_t k : kSharpMsaaRaces)
+        Check(all.count(k), "drawn in a race with msaa and sharp_textures, not made at boot", k);
+
+    // None is made that no draw can take: a shader that is not there, a kind another one stands for, settings that are off
+    for (const auto* made : { &plain, &all })
+        for (const uint32_t k : *made)
+        {
+            Check(!PlainOf(k) || !PlainEntry(PlainOf(k)).empty(), "there is no such shader", k);
+            Check(PsoDrawn(k, 2) == k, "its draws take another pipeline", k);
+            Check(!(k & kInstancedBit) || k & kNativeBit, "instanced, and no shape", k);
+        }
+    for (const uint32_t k : plain)
+        Check(!(k & (kSharpBit | kMsaaBit)), "made for a setting that is off", k);
+
+    // A cache file's keys, from any version and any settings, come to the same pipelines, and again to themselves
+    ways = {};
+    std::vector<uint32_t> kept(all.begin(), all.end());
+    Check(PsoKeysFor(kept, ways) == plain, "a cache kept with other settings makes other pipelines", 0);
+
+    // The switches that draw the old way get the old pipelines
+    ways.instanced = false, ways.merge = 0;
+    for (const uint32_t k : PsoKeysFor(known, ways))
+        Check(!(k & kInstancedBit), "instanced with GT4_SHAPE_INDIRECT=0", k);
+    for (const uint32_t k : { 0x0B0B9348u, 0x030FE144u, 0x0303E144u })
+        Check(PsoKeysFor(known, ways).count(k), "missing with GT4_SHAPE_INDIRECT=0 and GT4_PS_MERGE=0", k);
+    return bad ? 1 : 0;
+}

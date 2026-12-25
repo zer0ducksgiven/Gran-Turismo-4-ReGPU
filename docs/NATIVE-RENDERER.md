@@ -490,6 +490,10 @@ Afternoon, 15 December (the Godot FM3 research file, MSAA):
   are one: a third fewer pipeline changes, the GPU's time 1.11 -> 1.04 ms, the drawing thread's 1.18 -> 1.10.
 - `GT4_SHAPE_INDIRECT`: a run of shapes is one `ExecuteIndirect` of indexed draws alone, each with its number from a vertex
   buffer of numbers (`SHAPEID`), its constants from the picture's buffer of them: no root constant buffer a shape. 0: as before.
+- The pipelines made at boot come from `renderer/pso_keys.h`: the states seen in play (`kKnownPsos`, and the cache file's), put
+  through `PsoKeysFor`, which has the rules by which a draw picks its pipeline (`PsoDrawn`, shared with `PsoFast`). A new way of
+  drawing the same things gets its rule there. To check: with `GT4_SHADER_CACHE=0` the log has no `made while drawing in` and no
+  `made behind the drawing in`.
 - `DropDead` goes through the picture once, from its end, with the targets still needed in 512 bits. `PrepareTextures` finds each
   texture once a picture (`g_frameTex`). A run's barriers go together in one call.
 - Without the mod the drawing thread, the GS's and the VU1's need 1.15 to 1.3 ms of each picture's 1.3: a quicker GPU alone shows

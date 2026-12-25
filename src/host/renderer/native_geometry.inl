@@ -1,6 +1,5 @@
 // ---- native shapes (src/native) ----
 // PsoFor's key bits: a shape, and its culling (0 none, 1 back faces, 2 front faces)
-constexpr uint32_t kNativeBit = 1u << 24;
 inline uint32_t NativeKey(uint32_t cull) { return kNativeBit | cull << 25; }
 ComPtr<ID3D12Resource> g_meshRing;
 uint8_t* g_meshMirror = nullptr; // the same bytes for the CPU (the cars' triangles for the ray-traced shadows)

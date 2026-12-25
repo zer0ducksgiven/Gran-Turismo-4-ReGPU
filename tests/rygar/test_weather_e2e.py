@@ -1004,6 +1004,26 @@ class TestTheMenusAroundARace(menus.Game):
         self.assertGreater(self.seen(6), first + 200)
 
 
+class TestNothingMadeWhileDrawn(Race):
+    """A first start, with no shader cache: every pipeline a race draws with was made at boot, not as it was first drawn (which
+    holds the picture up). Which they are: src/host/renderer/pso_keys.h."""
+    cars = 6
+    settings = {"course": "route5"}
+    env = sky(NIGHT, RAIN, GT4_SHADER_CACHE="0")
+
+    def test_all_made_at_boot(self):
+        for d in range(0, int(self.track.length), int(self.track.length / 8)):
+            self.track.put(d, 0, 30)
+            self.g.step(30)
+        self.assertTrue(logged(self.g, "pipelines made ahead in"))
+        self.assertEqual(logged(self.g, "made while drawing in") + logged(self.g, "made behind the drawing in"), [])
+
+
+class TestNothingMadeWhileDrawnSharp(TestNothingMadeWhileDrawn):
+    """The same with the settings that change every pipeline."""
+    settings = {"course": "route5", "ini": ("rygar = true", "rygar_off = penalties,disqualification", "msaa = 4", "sharp_textures = true", "clarity = true")}
+
+
 class TestReplayOfAStorm(menus.TestReplay):
     """Every car where it was, on the same wet road."""
     env = {"GT4_RYGAR_START": "1", **sky(DUSK, STORM)}

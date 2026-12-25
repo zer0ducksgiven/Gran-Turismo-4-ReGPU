@@ -59,6 +59,7 @@
 #include "shader_cache.h"
 #include "shader_compiler.h"
 #include "renderer/lifetime.h"
+#include "renderer/pso_keys.h"
 #include "ui_font.h"
 
 using Microsoft::WRL::ComPtr;
@@ -370,11 +371,6 @@ typename M::mapped_type* Find(M& m, typename M::mapped_type* (&at)[512], uint32_
 ComPtr<ID3DBlob> g_plainPs[256]; // PsoFast's pixel shaders by kind; from 32 up for native shapes, from 64 without the alpha test
 ComPtr<ID3DBlob> g_nativeVs;
 ComPtr<ID3DBlob> g_nativeInstVs;
-constexpr uint32_t kSharpBit = 1u << 28;
-constexpr uint32_t kMergedBit = 1u << 29; // and: the merged shapes' vertex shader (GT4_SHAPE_MERGE)
-constexpr uint32_t kMsaaBit = 1u << 30;   // and: into an MSAA target (MsaaSamples)  // and: sharp_textures' sampling (g_plainPs from 128 up)
-constexpr uint32_t kInstancedBit = 1u << 31; // and: per-instance SHAPEID on IA slot 1 reading shapeK (t9)
-constexpr uint32_t kNoTestBit = 1u << 27; // a PSO key's: the alpha test left out of the shader (it passes)
 
 // What the draw loop last set on the command list: a run sets only what differs (the same target, textures and
 // constants again and again cost the drawing thread more than the draws, all of it in the driver). Whoever sets any of
@@ -1312,8 +1308,6 @@ struct BootScreen
 UINT Scale();
 void PrecompilePsos();
 std::set<uint32_t> PsoKeysWanted();
-std::string PlainEntry(uint32_t v);
-uint32_t PlainOf(uint32_t key);
 bool MsReady();
 UINT MsaaSamples();
 UINT ScaleY();
@@ -2420,10 +2414,6 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC PsoDesc(uint32_t key)
     return pd;
 }
 
-// The shader's PLAIN versions (PsoFast), by the key's bits from kPlainShift up: 1 plain, 2 filtered, 4 repeated,
-// 8 from a render target, 16 with TEST.DATE as well
-constexpr uint32_t kPlainShift = 19;
-
 // from the library when it has it, else made and stored there (any thread)
 ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
 {
@@ -2489,79 +2479,8 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
     return pso;
 }
 
-// pipelines seen in test runs (menus, races, replays): made at boot even with no cache file
-constexpr uint32_t kKnownPsos[] = {
-    0x0007E000, 0x0007D000, 0x0007A158, 0x00079164, 0x00079000, 0x00045000, 0x00042000, 0x00041000, 0x0003E144, 0x0003A344,
-    0x0003A144, 0x00039364, 0x00039348, 0x00039344, 0x00039000, 0x00005000, 0x00001000, 0x0003E344, 0x0003E000, 0x00039368,
-    0x0007E144, 0x0007A144, 0x0007A000, 0x000795A9, 0x00079158, 0x00079148, 0x00042144, 0x00041144, 0x0003D000, 0x0003A148,
-    0x00039168, 0x00039164, 0x00039144, 0x00021364, 0x00011364, 0x00009364, 0x00005144, 0x0007A168, 0x000791A8, 0x00079188,
-    0x0003A000, 0x0003A348, 0x00039321, 0x000415A9, 0x00041188, 0x0003A158,
-    // the native shapes' and the later menus' (cold starts of nine courses, the World Map, a used car lot, the garage and Arcade)
-    0x00041588, 0x00079558, 0x00079588, 0x000795A8, 0x0007A958, 0x03039348, 0x0303A144, 0x0303A148, 0x0303A344, 0x0303A348,
-    0x0303E000, 0x0303E144, 0x0303E344, 0x03042000, 0x03079148, 0x0307A144, 0x0307A158, 0x0307A168, 0x0307A958, 0x0307E000,
-    0x0307E144, 0x0B006000,
-    // seen in the caches and logs of every copy played or tested up to 0.10.2 (142 of them, 2026-12-24)
-    0x00006000, 0x00039121, 0x00039300, 0x00039336, 0x00039362, 0x000393A4, 0x00039758, 0x0003A342, 0x0003A358, 0x0003E342,
-    0x00041148, 0x00041158, 0x00079100, 0x00079144, 0x00079154, 0x0007A148, 0x03006000, 0x03039144, 0x0303A000, 0x0303A158,
-    0x0303A358, 0x03041144, 0x03042144, 0x0307A000, 0x0307A164,
-    // and the PLAIN versions (PsoFast), which no list or cache kept: each start of the game made them again as they were first drawn
-    0x00085000, 0x00091364, 0x000B9000, 0x000B9144, 0x000B9300, 0x000B9321, 0x000B9336, 0x000B9344, 0x000B9348, 0x000B9362,
-    0x000B9364, 0x000B93A4, 0x000BA000, 0x000BA144, 0x000BA148, 0x000BA158, 0x000BA342, 0x000BA344, 0x000BA348, 0x000BE000,
-    0x000BE144, 0x000BE344, 0x000C1000, 0x000C2000, 0x000C2144, 0x000C5000, 0x000F9000, 0x000F9144, 0x000F9164, 0x000FA000,
-    0x000FA144, 0x000FA148, 0x000FA158, 0x000FA168, 0x000FE000, 0x000FE144, 0x00481000, 0x00485000, 0x00485144, 0x004B9000,
-    0x004B9144, 0x004B9300, 0x004B9336, 0x004B9344, 0x004B9364, 0x004B9368, 0x004BA000, 0x004BA144, 0x004BA148, 0x004BA342,
-    0x004BE000, 0x004BE342, 0x004C1000, 0x004C1144, 0x004C1148, 0x004C1158, 0x004F9000, 0x004F9164, 0x004FA000, 0x004FA144,
-    0x004FA158, 0x004FD000, 0x004FE000, 0x004FE144, 0x005F9558, 0x006B9000, 0x00889364, 0x00891364, 0x008B9000, 0x008B9144,
-    0x008B9164, 0x008B9364, 0x008B9368, 0x008BA000, 0x008BA344, 0x008F9000, 0x008F9154, 0x008F9158, 0x008FA000, 0x008FA144,
-    0x009F9558, 0x00AB9000, 0x00ABA000, 0x00BB9758, 0x00CC2000, 0x00CF9100, 0x00CFA158, 0x00CFA958, 0x030BA344, 0x030BE000,
-    0x030BE344, 0x030FA000, 0x030FA144, 0x030FE000, 0x030FE144, 0x034BA144, 0x034FA158, 0x034FE000, 0x034FE144, 0x03CC2000,
-    0x03CFA000, 0x03CFA158, 0x03CFA958, 0x0B0B9144, 0x0B0B9348, 0x0B0BA144, 0x0B0BA148, 0x0B0BA158, 0x0B0BA344, 0x0B0BA348,
-    0x0B0BA358, 0x0B0BE000, 0x0B0BE144, 0x0B0BE344, 0x0B0C1144, 0x0B0C2000, 0x0B0C2144, 0x0B0F9148, 0x0B0FA144, 0x0B0FA158,
-    0x0B0FA168, 0x0B0FE000, 0x0B0FE144,
-};
 std::atomic<unsigned> g_precompileLeft{ 0 };
 
-// The pixel shader of g_plainPs's place v (PsoFast's kinds, 32 for native shapes, 64 without the alpha test, 128 sharp),
-// as Compile takes it; empty: no such one
-std::string PlainEntry(uint32_t v)
-{
-    const uint32_t kinds = v & 31, more = v >> 5;
-    std::string e;
-    switch (kinds)
-    {
-    case 1: e = "ps:PLAIN"; break;
-    case 3: e = "ps:PLAIN,FILTERED"; break;
-    case 5: e = "ps:PLAIN,REPEATED"; break;
-    case 7: e = "ps:PLAIN,FILTERED,REPEATED"; break;
-    case 9: e = "ps:PLAIN,TARGET"; break;
-    case 11: e = "ps:PLAIN,TARGET,GLARE"; break;
-    case 13: e = "ps:PLAIN,TARGET,CURVED"; break;
-    case 15: e = "ps:PLAIN,TARGET,GLARE,CURVED"; break;
-    case 17: e = "ps:PLAIN,TARGET,LEAN"; break;
-    case 19: e = "ps:PLAIN,TARGET,GLARE,LEAN"; break;
-    case 21: e = "ps:PLAIN,TARGET,CURVED,LEAN"; break;
-    case 23: e = "ps:PLAIN,TARGET,GLARE,CURVED,LEAN"; break;
-    case 25: e = "ps:PLAIN,TARGET,DATED"; break;
-    default: return {};
-    }
-    if ((more & 6) && (!(more & 1) || kinds > 7))
-        return {};
-    if ((more & 4) && kinds != 3 && kinds != 7) // (the bilinear ones, sharp)
-        return {};
-    if (more & 1)
-        e += ",NATIVE";
-    if (more & 4)
-        e += ",SHARP";
-    if (more & 2)
-        e += ",NOTEST";
-    return e;
-}
-// a key's place in g_plainPs; 0: the shader for everything (or none)
-uint32_t PlainOf(uint32_t key)
-{
-    const uint32_t kinds = key >> kPlainShift & 31;
-    return kinds ? kinds | (key >> 24 & 1) << 5 | (key >> 27 & 1) << 6 | (key >> 28 & 1) << 7 : 0;
-}
 bool PlainReady(uint32_t v)
 {
     {
@@ -2577,32 +2496,30 @@ bool PlainReady(uint32_t v)
     return g_plainPs[v] != nullptr;
 }
 
-// The pipelines to make at boot: those known and the cache file's, as far as these settings draw with them, and the same
-// again for the settings that change every pipeline (sharp_textures, msaa)
+// How this start of the game draws (pso_keys.h): the settings and switches a pipeline's key hangs on
+const PsoWays& Ways()
+{
+    static const PsoWays ways = [] {
+        const auto env = [](const char* name, int otherwise) { const char* e = getenv(name); return e ? atoi(e) : otherwise; };
+        PsoWays w;
+        w.merge = env("GT4_PS_MERGE", 2);
+        w.instanced = env("GT4_SHAPE_INDIRECT", 1) != 0 && env("GT4_SHAPE_MERGE", 0) != 1;
+        w.sharp = env("GT4_SHARP", GetSettings().sharpTextures) != 0;
+        w.msaa = MsaaSamples() > 1;
+        return w;
+    }();
+    return ways;
+}
+
+// The pipelines to make at boot: those known and the cache file's, as this start draws with them
 std::set<uint32_t> PsoKeysWanted()
 {
-    const bool ms = MsaaSamples() > 1, sharp = getenv("GT4_SHARP") ? atoi(getenv("GT4_SHARP")) != 0 : GetSettings().sharpTextures;
-    std::set<uint32_t> all;
-    const auto add = [&](uint32_t k) {
-        if ((k >> 30 & 1 && !ms) || (k >> 28 & 1 && !sharp) || (PlainOf(k) && PlainEntry(PlainOf(k)).empty()))
-            return;
-        all.insert(k);
-        if (sharp && (k >> 24 & 1) && (k >> kPlainShift & 31) == 1)
-            for (const uint32_t kinds : { 3u, 7u })
-                all.insert((k & ~(31u << kPlainShift)) | kinds << kPlainShift | kSharpBit);
-    };
-    for (const uint32_t k : kKnownPsos)
-        add(k);
+    std::vector<uint32_t> from(std::begin(kKnownPsos), std::end(kKnownPsos));
     {
         std::lock_guard lock(g_sc.m);
-        for (const uint32_t k : g_sc.keys)
-            add(k);
+        from.insert(from.end(), g_sc.keys.begin(), g_sc.keys.end());
     }
-    if (ms)
-        for (const uint32_t k : std::set<uint32_t>(all))
-            if (const uint32_t kinds = k >> kPlainShift & 31; kinds < 8 || kinds == 9 || kinds == 25) // (not the passes over a whole picture)
-                all.insert(k | kMsaaBit);
-    return all;
+    return PsoKeysFor(from, Ways());
 }
 
 void PrecompilePsos()
@@ -2768,16 +2685,12 @@ ID3D12PipelineState* PsoFast(unsigned blend, unsigned ztst, bool zwrite, unsigne
     // the pipeline changes of a race picture went between those alone, and a change costs the drawing thread more in the
     // driver than a draw (an FX: +4% frames). GT4_PS_MERGE=0: the shader for each (test); 1: keep NOTEST separate;
     // 2 (default): merge NOTEST and SHARP REPEATED as well (cuts ~30% of pipeline switches with identical output).
-    static const int merge = getenv("GT4_PS_MERGE") ? atoi(getenv("GT4_PS_MERGE")) : 2;
-    if (merge && kinds < 8)
-        kinds = (nat & kSharpBit) ? (kinds & 3u) : (kinds ? 1u : 0u);
-    if (merge >= 2)
-        nat &= ~kNoTestBit;
-    if (!(kinds & 1))
+    static const int merge = Ways().merge;
+    const uint32_t key = PsoDrawn(PsoKey(blend, ztst, zwrite, mask) | kinds << kPlainShift | nat, merge);
+    if (!(key >> kPlainShift & 1))
         return PsoFor(blend, ztst, zwrite, mask, nat & ~(kNoTestBit | kSharpBit));
     static const bool started = (std::thread(PlainPsoThread).detach(), true);
     (void)started;
-    const uint32_t key = blend | ztst << 12 | unsigned(zwrite) << 14 | mask << 15 | kinds << kPlainShift | nat;
     struct Seen { uint32_t key = ~0u; ID3D12PipelineState* pso = nullptr; };
     thread_local Seen seen[128];
     thread_local std::set<uint32_t> asked;
