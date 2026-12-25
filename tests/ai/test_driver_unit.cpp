@@ -441,6 +441,96 @@ static void Fields(int only)
         r.Run(90);
         CHECK(!r.touches, "side by side: %d frames touching, %s", r.touches, r.told.c_str());
     }
+    // player on the inside of a sweeping turn (side-by-side or diving inside before turn-in): AI holds the outside without bumping
+    if (!only || only == 13)
+    {
+        Track t(350, 55, 12);
+        const float turn = 3.14159265f * 55;
+        for (int i = 0; i < t.line.count; i++)
+        {
+            float s = i * t.line.step;
+            if (s >= 350 + turn)
+                s -= 350 + turn;
+            float mid = .78f; // outside on straight, smoothly sweeping to inside apex (.20) in the bend
+            if (s > 280 && s < 350)
+                mid = .78f - .58f * (s - 280) / 70.0f;
+            else if (s >= 350 && s < 350 + turn - 40)
+                mid = .20f;
+            else if (s >= 350 + turn - 40)
+                mid = .20f + .58f * (s - (350 + turn - 40)) / 40.0f;
+            t.at[size_t(i)].minus = 12 * mid;
+            t.at[size_t(i)].plus = 12 * (1 - mid);
+        }
+        for (const float behind : { 0.0f, -2.8f })
+        {
+            Race r(t);
+            r.Add(270 + behind, -2.5f, 52, true); // player on the inside, heading into the apex (d = 0)
+            r.Add(270, 0.0f, 52);                 // AI on the racing line
+            r.Start(28);
+            r.cars[0].v = behind < 0 ? 32.0f : 28.0f;
+            r.Run(18, [](const Car&, float) { return 0.0f; });
+            CHECK(!r.touches, "player inside a turn (ds %.1f): %d frames touching, %s", behind, r.touches, r.told.c_str());
+            CHECK(r.off < 25, "player inside a turn (ds %.1f): %d frames beside the road", behind, r.off);
+        }
+    }
+    // faster player catching a slower AI on a straight: AI yields off the racing line, and never crosses an already-offset player
+    if (!only || only == 14)
+    {
+        const Track t(700, 80, 12);
+        // 1) player stays on the racing line (d = 0): AI moves off the line to let them by
+        {
+            Race r(t);
+            r.Add(160, 0, 34);
+            r.Add(95, 0, 56, true);
+            r.Start(32);
+            r.cars[1].v = 44;
+            float max_d = 0;
+            for (int step = 0; step < 25; step++)
+            {
+                r.Run(.5f, [](const Car&, float) { return 0.0f; });
+                max_d = std::max(max_d, std::abs(r.cars[0].d));
+            }
+            CHECK(!r.touches, "faster player behind: %d frames touching, %s", r.touches, r.told.c_str());
+            CHECK(r.cars[1].went > r.cars[0].went + 10, "faster player behind was held up");
+            CHECK(max_d >= 2.2f, "AI stayed on the racing line (max |d| %.2f m)", max_d);
+        }
+        // 2) player already offset to the left (d = -1.6): AI yields RIGHT, never crossing left into their path
+        {
+            Race r(t);
+            r.Add(160, 0, 34);
+            r.Add(105, -1.6f, 56, true);
+            r.Start(32);
+            r.cars[1].v = 44;
+            float max_right = -99, min_left = 99;
+            for (int step = 0; step < 20; step++)
+            {
+                r.Run(.5f, [](const Car&, float) { return -1.6f; });
+                max_right = std::max(max_right, r.cars[0].d);
+                min_left = std::min(min_left, r.cars[0].d);
+            }
+            CHECK(!r.touches, "faster player on left: %d frames touching, %s", r.touches, r.told.c_str());
+            CHECK(r.cars[1].went > r.cars[0].went + 10, "faster player on left was held up");
+            CHECK(max_right >= .9f && min_left > -.5f, "AI crossed or stayed put (d %.2f..%.2f)", min_left, max_right);
+        }
+        // 3) lapped AI (blue flag) moves off the racing line for a human leader holding d = 0
+        {
+            Race r(t);
+            r.Add(160, 0, 38);
+            Car& leader = r.Add(95, 0, 54, true);
+            leader.went += t.line.length;
+            r.Start(36);
+            r.cars[1].v = 44;
+            float max_d = 0;
+            for (int step = 0; step < 25; step++)
+            {
+                r.Run(.5f, [](const Car&, float) { return 0.0f; });
+                max_d = std::max(max_d, std::abs(r.cars[0].d));
+            }
+            CHECK(!r.touches, "lapped AI with human leader: %d frames touching, %s", r.touches, r.told.c_str());
+            CHECK(r.cars[1].went - t.line.length > r.cars[0].went + 10, "lapped AI kept human leader behind");
+            CHECK(max_d >= 2.2f, "lapped AI stayed on the racing line (max |d| %.2f m)", max_d);
+        }
+    }
 }
 
 static void Blame()

@@ -61,7 +61,7 @@ extern char *func_00469FC8(View *, int i);
 enum { STATIONS = 6400, PIECES = 256, CONTACTS = 256 };
 #define STEP 4.0f
 #define AIM_LOST 7.0f /* how far away a car aims that finds its way back */
-#define VERSION 1 /* of the drivers: a replay is driven by the ones it was made with */
+#define VERSION 2 /* of the drivers: a replay is driven by the ones it was made with */
 #define FAULT 0x80 /* a contact's penalty asks whose fault it was */
 
 typedef struct Contact
@@ -415,8 +415,8 @@ void gt4_ai_before(char *car)
         const float wide = ai_abs(g.seen[me].d - m->offset), most = ai_max(F(numbers, 0x5C), speed < AI_FAST ? speed * .04f : 0) * ai_min(g.grip[me], 1);
         if (speed >= AI_FAST)
             g.push[me] = ai_max(g.push[me] - 4 * dt, 0);
-        else if (wide > .9f)
-            g.push[me] = ai_max(g.push[me] - 6 * dt, -1.5f);
+        else if (wide > .9f || m->beside > 0)
+            g.push[me] = ai_max(g.push[me] - 6 * dt, m->beside > 0 ? 0 : -1.5f);
         else if (v > speed + g.push[me] - 1.5f || g.push[me] < 0)
             g.push[me] = ai_min(g.push[me] + most / (I(numbers, 0x68) / 60.0f + 1) * dt, most);
         if (speed < AI_FAST)
@@ -442,6 +442,8 @@ void gt4_ai_before(char *car)
     }
     g.free[me] = speed;
     ai_plan(&g.line, g.seen, g.cars, me, speed, g.brake[me], ai_min(g.grip[me], 1), dt, m, g.plan + me);
+    if (g.plan[me].avoiding && m->beside > 0 && g_piece[n].curve != 0 && g.free[me] < AI_FAST)
+        g.free[me] *= .97f; /* grip reserve to hold a side-by-side lane cleanly through the turn */
 }
 
 void gt4_ai_after(char *car)
@@ -513,7 +515,28 @@ void gt4_ai_aim(const char *car, int line, float distance, float *x, float *y)
         }
     }
     heading = g_at[station].heading;
-    aside = g.mind[me].offset;
+    {
+        const float v = ai_max(F(car, BODY + 0x53C), 5.0f);
+        const float lead = ai_clamp(distance / v * .55f, .15f, .40f);
+        const float rem = g.mind[me].want - g.mind[me].offset;
+        float delta = g.mind[me].rate * lead;
+        if (delta * rem > 0)
+            delta = ai_abs(delta) > ai_abs(rem) ? rem : delta;
+        else
+            delta = 0;
+        if (g.plan[me].avoiding)
+        {
+            const float lag = g.mind[me].offset - g.seen[me].d;
+            if (lag * rem >= 0)
+                delta += ai_clamp(lag * .55f, -1.2f, 1.2f);
+        }
+        aside = g.mind[me].offset + delta;
+        {
+            const AiStation *a = g_at + station;
+            const float half = g.seen[me].half + AI_EDGE;
+            aside = ai_clamp(aside, ai_min(half - a->minus, g.mind[me].offset), ai_max(a->plus - half, g.mind[me].offset));
+        }
+    }
     if (g.shy[me] != 0 && F(car, BODY + 0x53C) > -1)
     {
         const AiStation *a = g_at + station;
