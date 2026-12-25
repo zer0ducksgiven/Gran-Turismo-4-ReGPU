@@ -236,6 +236,8 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "random_tracks") s.randomTracks = ParseBool(value);
         else if (key == "random_seed") s.randomSeed = value;
         else if (key == "start_type") s.startType = value == "rolling" ? 1 : value == "standing" ? 2 : 0;
+        else if (key == "ai_drivers") s.aiDrivers = value == "modern" ? 1 : value == "original" ? 2 : 0;
+        else if (key == "ai_strength") s.aiStrength = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 80u, 110u);
         else if (key == "skip_mission_wait") s.skipMissionWait = ParseBool(value);
         else if (key == "driving_aids") s.drivingAids = value == "tcs" ? 1 : value == "off" ? 2 : 0;
         else if (key == "sharp_ui") s.sharpHud = ParseBool(value);

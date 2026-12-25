@@ -165,6 +165,26 @@ int gt4_rygar_weather_surface(void *car, int i, int surface)
     const int ground = w.on && w.plan.way >= 2 ? under(car, i, &r) : -1;
     return ground < RYGAR_WET ? surface : rygar_weather_surface(surface, ground);
 }
+/* The same for a piece of the road, not a wheel: the surface of a computer driver's line (own: the triangle's, kind: the line's own word
+ * for it) and what its tyres keep of their grip there (ai_driver.c) */
+int gt4_rygar_weather_at(void *conductor, int triangle, int own, int kind, float *grip)
+{
+    const RygarRoadTriangle *r;
+    int ground;
+    *grip = 1;
+    if (!w.on || !w.road || conductor != w.conductor || triangle >= w.triangles || !w.road[triangle].road)
+        return kind;
+    r = w.road + triangle;
+    ground = rygar_weather_ground(&w.plan, &w.grip, r->along * PART, r->weight * PART, r->white * PART, r->roofed);
+    switch (ground)
+    {
+    case RYGAR_WET: *grip = w.grip.wet + (w.grip.wet_heavy - w.grip.wet) * rygar_weather_heavy(&w.plan, r->along * PART); break;
+    case RYGAR_SNOW: *grip = w.grip.snow; break;
+    case RYGAR_ICE: *grip = w.grip.ice; break;
+    default: return kind;
+    }
+    return w.plan.way >= 2 ? rygar_weather_surface(own, ground) : kind;
+}
 /* What the tyres throw up: a course's scene has a row for each kind of ground (17 words at 0x4D0: colour, opacity, size and growth,
  * speed, spin, how fast it fades, fall, size at its end, how many). Where GT4 has neither water nor snow those rows are blank
  * (black, opaque: dark blots on the cars) or a rally's brown dust: a race that can have either gets a copy of the scene with rows of

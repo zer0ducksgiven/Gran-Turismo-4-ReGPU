@@ -11,6 +11,7 @@
    replay was recorded at (gt4port_replay_div). */
 #include "grid_ext.h"
 #include "rygar.h"
+#include "ai_race.h"
 typedef signed char s8;
 typedef unsigned char u8;
 typedef short s16;
@@ -458,6 +459,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
             if (k == 0) {
                 if (div > 1)
                     set_dt(self, first, 1);
+                if (!solitary)
+                    gt4_ai_look(self); /* port */
                 each(&s, controls_shared(&s) ? 31 : 4, do_00349FD0);
                 each(&s, 5, do_0035D1D0);
                 if (div > 1)
@@ -610,7 +613,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
 
 /* The rate tag sits in the replay header's +0xC8..+0x147, which
    RaceBase__createReplayData zeroes and nothing fills. It is written only
-   for rates above 60 Hz, so a 60 Hz save stays byte-for-byte the PS2's. */
+   for rates above 60 Hz and races with drivers of ours (in its upper bytes), so a 60 Hz save stays byte-for-byte the PS2's. */
 struct ReplayRateTag {
     char magic[8];
     int div;
@@ -646,8 +649,11 @@ extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
     int same = 1;
     for (int i = 0; i < 8; i++)
         same &= t->magic[i] == replay_rate_magic[i];
-    if (same && t->check == (t->div ^ 0x5A17C0DE) && t->div >= 1 && t->div <= 16)
-        div = t->div;
+    const int drivers = t->div >> 8; /* (which computer drivers: gt4_ai_replay_load) */
+    same = same && t->check == (t->div ^ 0x5A17C0DE) && (t->div & 0xFF) >= 1 && (t->div & 0xFF) <= 16;
+    if (same)
+        div = t->div & 0xFF;
+    gt4_ai_replay_load(same ? drivers : 0);
     gt4port_replay_div = div;
 
     const ReplayStartTag *s = (const ReplayStartTag *)(replay + 0xD8);
@@ -698,13 +704,13 @@ extern "C" void gt4port_replay_rate_save(char *replay) throw() {
         d->full = 1;
         d->check = 1 ^ 0x5A17C0DE;
     }
-    if (gt4port_replay_div <= 1)
+    if (gt4port_replay_div <= 1 && !gt4_ai_replay_save())
         return;
     ReplayRateTag *t = (ReplayRateTag *)(replay + 0xC8);
     for (int i = 0; i < 8; i++)
         t->magic[i] = replay_rate_magic[i];
-    t->div = gt4port_replay_div;
-    t->check = gt4port_replay_div ^ 0x5A17C0DE;
+    t->div = (gt4port_replay_div < 1 ? 1 : gt4port_replay_div) | gt4_ai_replay_save() << 8;
+    t->check = t->div ^ 0x5A17C0DE;
 }
 
 /* What the ticks carry from frame to frame outside the cars (wheel history, the gear levels'

@@ -58,6 +58,7 @@ function of a native address (a crash in `gt4.log`).
 | Installed mods | `src/hal/mod_events.cpp`, `mod_cars.cpp`, `mod_mesh.cpp`, `data_mods.cpp`, `data_patches.cpp`, `paints.cpp`, `texpack.cpp` ([MODS.md](MODS.md)) |
 | Z-tune ("vspec" in the source) | `src/hal/vspec*.cpp`, `backfire.cpp`, `used_lots.cpp`, `src/game/runtime/vspec_car.c` ([VSPEC-PLAN.md](VSPEC-PLAN.md)) |
 | Rygar Edition | `src/hal/rygar` (the host's side), `src/game/runtime/rygar_*.c` (the race's), `src/game/include/rygar*.h` between them ([RYGAR-EDITION-PLAN.md](RYGAR-EDITION-PLAN.md)) |
+| The computer's drivers | `src/game/include/ai_driver.h`, `src/game/runtime/ai_driver.c`, `src/hal/ai_road.cpp` ([AI-DRIVERS.md](AI-DRIVERS.md)) |
 | Which built-in mod is on, their switches | `src/hal/modules.cpp` |
 | Car damage | `src/game/runtime/damage.c`, `damage_model.c` |
 | Grids of more than six | `src/game/runtime/grid_ext.c`, `grid_list.c`, `results_list.c` |
@@ -84,6 +85,7 @@ function of a native address (a crash in `gt4.log`).
 | --- | --- |
 | `tests/regression` | Player journeys through GT Mode, on every game and kind of save |
 | `tests/rygar` | Rygar Edition, live and its rules alone |
+| `tests/ai` | The computer's drivers, live and their thinking alone |
 | `tests/automation` | The automation server and its client |
 | `tests/renderer`, `tests/shadercompiler` | Small C++ programs over parts of the renderer |
 | `tests/hw`, `tests/vumath`, `tests/lowram` | The PS2's arithmetic and tables against reference models |

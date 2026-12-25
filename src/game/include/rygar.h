@@ -85,6 +85,7 @@ void gt4_rygar_weather_picture(void);
 const RygarWeatherSeed *gt4_rygar_weather_kept(void); /* the race's, for its replay; 0: none */
 void gt4_rygar_weather_replay(const RygarWeatherSeed *seed);
 int gt4_rygar_weather_surface(void *car, int wheel, int surface); /* the one under the wheel, wet or white as the weather has it */
+int gt4_rygar_weather_at(void *conductor, int triangle, int own, int kind, float *grip); /* the surface of a piece of its road, and what is left of the grip */
 int gt4_rygar_weather_noises(void);                                /* the banks of its noises this race can need (func_00360348) */
 int gt4_rygar_weather_lamps(void);
 char *gt4_rygar_weather_smoke(char *scene); /* what the tyres throw up there, with the water and the snow a course hasn't got */

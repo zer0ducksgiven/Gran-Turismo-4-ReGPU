@@ -155,6 +155,9 @@ function render() {
   const laps = o.lapMultipliers.includes(set.lapMultiplier) ? o.lapMultipliers : [...o.lapMultipliers, set.lapMultiplier].sort((x, y) => x - y) // one set by hand
   fill($("lapMultiplier"), laps.map((m) => ({ value: m, name: m === 1 ? "1x (GT4's own laps)" : m + "x" })), set.lapMultiplier)
   fill($("startType"), o.startTypes, set.startType)
+  fill($("aiDrivers"), o.aiDrivers, set.aiDrivers)
+  const paces = o.aiStrengths.includes(set.aiStrength) ? o.aiStrengths : [...o.aiStrengths, set.aiStrength].sort((x, y) => x - y) // one set by hand
+  fill($("aiStrength"), paces.map((p) => ({ value: p, name: p + "%" })), set.aiStrength)
   fill($("drivingAids"), o.drivingAids, set.drivingAids)
   // (custom: what was set on the game's own Controller page; nothing yet: whatever the save has)
   const other = set.padLayout === "custom" ? [{ value: "custom", name: "My own (set in the game)" }] : o.padLayouts.some((l) => l.value === set.padLayout) ? [] : [{ value: set.padLayout, name: "As in the save" }]
@@ -318,6 +321,8 @@ $("raceGauge").onclick = (e) => { const b = e.target.closest("button"); if (b) c
 $("gridCars").onchange = (e) => change({ gridCars: +e.target.value })
 $("lapMultiplier").onchange = (e) => change({ lapMultiplier: +e.target.value })
 $("startType").onchange = (e) => change({ startType: e.target.value })
+$("aiDrivers").onchange = (e) => change({ aiDrivers: e.target.value })
+$("aiStrength").onchange = (e) => change({ aiStrength: +e.target.value })
 $("padLayout").onchange = (e) => change({ padLayout: e.target.value })
 $("drivingAids").onchange = (e) => change({ drivingAids: e.target.value })
 $("stickDeadzones").onclick = () => {

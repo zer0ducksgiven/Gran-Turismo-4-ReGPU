@@ -252,6 +252,7 @@ back in the response. Every response includes `"ok": true` or `{"ok": false, "er
 |---|---|---|
 | `get_race_state` | — | Full multi-car telemetry + race metadata + guest pointers (see schema below) |
 | `get_perf_stats` | — | FPS, rendered pictures, GPU frame/wait ms, `gpu_pending`, `gpu_bound`, output resolution, `render_scale`, `last_prims`, `last_merged`, DXGI VRAM local/shared usage & budget, physics step µs (`last`/`mean`/`max`/`samples`), process virtual/physical RAM MB |
+| `get_ai_line` | — | `points`: the racing line every 4 m or so: x, z, height, the road left and right of it (m), its bend (1/m), surface, piece, triangle |
 | `get_events` | `since=0` | `events: [{seq, tag, text, times, age_s}]`, `next_seq` from the structured event ring (`race`, `page`, `mode`, etc.) |
 | `get_threads` | — | EE kernel snapshot: `current_tid`, `intc_mask`, `pending_intc`, `dmac_pending`, `vsyncs`, `clock_waits`, `clock_holds`, `sema_count`, `threads: [{id, status, status_name, priority, wait_type, wait_id, func, host_tid}]` |
 | `get_logs` | `lines=200`, `since=0`, `filter=""` | `lines: [...]`, `entries: [{seq, line}]`, `next_seq` (lossless cursor over last 4,000 log lines) |
@@ -269,6 +270,8 @@ Top-level fields:
 - Race timing & state: `in_race`, `race_generation`, `paused`, `race_step`, `race_clock_ms`, `run_mode`, `countdown`, `total_laps`, `course_length`, `car_count`
 - Race identity & engine config: `course_code`, `race_label`, `start_type_used`, `phys_div`, `phys_ai_div`
 - Guest RAM pointers (for direct `read_mem`/`write_mem`): `race_base_addr`, `race_org_addr`, `conductor_addr`
+
+The computer's drivers (`ai`, [AI-DRIVERS.md](AI-DRIVERS.md)): `strength` (0: GT4's own), `frame`, `contact_count`, the last `contacts: [{frame, a, b, amount, blame, closing, s, da, db, speed}]` (`blame`: car a's part of the fault, 0 to 1) and, per car, `cars: [{s, d, offset, want, free, cap, need, brake, grip, drives, rival, held}]`
 
 Per-car fields (`cars[i]`):
 - Identity & pointer: `index`, `addr` (`Entrant*`), `car_name`, `driver_kind` (`0` human, `1` B-Spec, `2` AI), `drivetrain` (`0` FR, `1` FF, `2` 4WD/other), `layout_raw`

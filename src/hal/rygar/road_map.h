@@ -24,6 +24,8 @@ struct RoadMesh
     const uint8_t* triangles; // 12 bytes each: three u16 vertices, the surface at +6
     int triangleCount;
     const float* boxes; // the pit boxes: 6 of x, y, z, heading
+    const uint8_t* walls; // 16 bytes each: a point (x, y, z), where its line goes on (s16: below 0, that far from the next one), what it is (1: a corner, 2: not solid)
+    const int16_t* wallIndex; // the walls near a triangle: from the low 24 bits of its word at +8, as many as the high 8 say (func_003E6A58)
 };
 struct RoadMap
 {
@@ -43,6 +45,7 @@ inline bool MeshOf(const void* runway, RoadMesh& m)
     m.checkpoints = pointer(0x60), m.checkpointCount = count(0x3C);
     m.vertices = reinterpret_cast<const float*>(pointer(0x74)), m.vertexCount = count(0x46);
     m.triangles = pointer(0x78), m.triangleCount = count(0x48);
+    m.walls = pointer(0x84), m.wallIndex = reinterpret_cast<const int16_t*>(pointer(0x8C));
     m.boxes = reinterpret_cast<const float*>(m.checkpoints - 96);
     return m.triangles && m.triangleCount && m.vertices;
 }

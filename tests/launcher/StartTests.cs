@@ -71,7 +71,7 @@ static class StartTests
     {
         same("original original_hd enhanced ztune", string.Join(" ", GameSettings.Experiences.Select(x => x.Key)), "the experiences");
         string[] own = ["disc", "memoryCard", "fullscreen", "resolution", "vsync", "maxFps", "language", "padLayout", "padButtons", "wheelButtons", "wheel", "wheelRotation", "ffbGain", "ffbInvert", "drivingAids",
-            "stickDeadzoneLeft", "stickDeadzoneRight", "gridCars", "lapMultiplier", "startType", "raceGauge", "rygar", "rygarOff", "rygarValues", "telemetry", "discordStatus", "launcherMusic", "launcherSounds", "launcherWindow", "launcherSetup"];
+            "stickDeadzoneLeft", "stickDeadzoneRight", "gridCars", "lapMultiplier", "startType", "aiDrivers", "aiStrength", "raceGauge", "rygar", "rygarOff", "rygarValues", "telemetry", "discordStatus", "launcherMusic", "launcherSounds", "launcherWindow", "launcherSetup"];
         foreach (var (key, profile, vspec) in GameSettings.Experiences)
         {
             var patch = GameSettings.ExperiencePatch(key, web);

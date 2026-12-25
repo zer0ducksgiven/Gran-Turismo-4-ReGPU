@@ -66,6 +66,11 @@ lap_multiplier = 1
 damage_driving = false
 # how ordinary races start: original (as the course has it), rolling or standing
 start_type = original
+# the computer's drivers in ordinary races: auto (modern with Rygar Edition, GT4's own without it), modern or original.
+# Modern drivers see the cars around them, leave room, pass where there is room, and drive to the ground's grip in rain
+# and snow. ai_strength: their pace in percent of what the event asks of them, 80 to 110
+ai_drivers = auto
+ai_strength = 100
 # run through the waits in missions 25 to 34, which hold your car while the others drive off
 skip_mission_wait = false
 # Vspec: new rules, cars and events for GT Mode. Its randomizer deals the events' prize cars and tracks out again by
