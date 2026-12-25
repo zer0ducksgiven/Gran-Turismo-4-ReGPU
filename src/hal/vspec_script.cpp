@@ -79,7 +79,9 @@ bool CheatCodes(std::string& d)
     std::string now = d;
     if (!SetCode(now, "craft", "craft_index", kIntConst, 365, [](uint32_t) { return Lines{ Line(kIntConst, Word(1)), Line(kUnaryOperator, Text("-@")) }; }))
         return false;
-    // a key of a code under way is the code's alone (craft() gave 0 for it): L1 and R1 also moved along the event's races
+    // a key of a code under way is the code's alone (craft() gave 0 for it): L1 and R1 also moved along the event's races. Not on
+    // the map (its code goes on with Left), where a key does no harm: the Quick Menu shut again counts as the code's Select, and
+    // the next Left would do nothing. And a code that is through says so: the licences' changes nothing one sees
     Function f;
     if (!Find(now, "craft", "craft_index", f))
         return false;
@@ -91,7 +93,14 @@ bool CheatCodes(std::string& d)
                 return false;
             end = i;
         }
-    if (!end || !InsertText(now, "craft", "craft_index", end, { { "event", 1 } }, "if (event.keysym != 65379) { return 1; }"))
+    if (!end || !InsertText(now, "craft", "craft_index", end, { { "context", 0 }, { "event", 1 }, { "command_list", 2 } }, R"(
+            if (craft_index == 0) {
+                openConfirmDialog(context, 0, "The code has been accepted.");
+                return 1;
+            }
+            if (event.keysym != 65379) {
+                if (command_list[1] != 65361) { return 1; }
+            })"))
         return false;
     // a button held a quarter of a second comes again and again: only its first press is the code's (the rest began it anew)
     if (!InsertText(now, "craft", "craft_index", 0, { { "event", 1 } }, "if (craft_index > 0) { if (event.repeat) { return 1; } }"))
@@ -2381,9 +2390,13 @@ bool QuickMenu(std::string& d)
             Pane::UsedJP::label.adjustScale();
             QuickMenu.setFocus(Pane::Home);
         )"),
+        // (shut by who meant to enter a code and got a menu: the Select that opened it stays the code's first key)
         FunctionText("onCancel", { "context" }, R"(
-            global vspecCodeOn = 0;
             global craft_index = 0;
+            if (vspecCodeOn == 1) {
+                if (vspecCodeList[1] != 65379) { global craft_index = 1; }
+            }
+            global vspecCodeOn = 0;
             main::sound.play("cancel");
             context.closePage(QuickMenu);
             return 2;

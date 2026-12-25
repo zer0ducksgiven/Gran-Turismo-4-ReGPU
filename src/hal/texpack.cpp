@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <charconv>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <optional>
@@ -254,6 +255,12 @@ void PackStart(const std::filesystem::path& dir)
     std::error_code ec;
     if (std::filesystem::is_directory(dir, ec))
         std::thread(Scan, dir).detach();
+    else if (const char* e = getenv("GT4_PACK_LATE")) // test runs: the names (GT4_PACK_NAMES) only once this file is there, as after a long look through a pack
+        std::thread([file = std::filesystem::path(e)] {
+            for (std::error_code e2; !std::filesystem::exists(file, e2);)
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            g_on = true;
+        }).detach();
     else if (getenv("GT4_PACK_NAMES") || getenv("GT4_PACK_DUMP"))
         g_on = true;
 }
@@ -261,7 +268,7 @@ bool PackOn() { return g_on.load(std::memory_order_acquire); }
 int PackCount() { return PackOn() ? int(g_files.size()) : 0; }
 std::filesystem::path PackFile(int picture) { return g_files[size_t(picture)]; }
 
-int PackFind(const uint8_t* mem, const GsClut& clut, uint64_t tex0, uint64_t clamp, const GsTexture& tex)
+int PackFind(const uint8_t* mem, const GsClut& clut, uint64_t tex0, uint64_t clamp, const GsTexture& tex, void (*settle)(uint32_t page))
 {
     if ((clamp & 3) == 3 || (clamp & 12) == 12) // REGION_REPEAT: a small tile out of the texture, not handled
         return -1;
@@ -269,6 +276,8 @@ int PackFind(const uint8_t* mem, const GsClut& clut, uint64_t tex0, uint64_t cla
     const uint64_t key = Key(tex.hash, p);
     if (const auto it = g_found.find(key); it != g_found.end())
         return it->second;
+    // (a texture known by its content was not read out of local memory for this draw: what was sent there may still wait beside it)
+    gsmem::ForEachPage(uint32_t(tex0 >> 20) & 0x3F, uint32_t(tex0 & 0x3FFF), uint32_t(tex0 >> 14) & 0x3F, 0, 0, p.tw, p.th, settle);
     const auto n = NameOf(mem, clut, tex0, p);
     int picture = -1;
     if (n)

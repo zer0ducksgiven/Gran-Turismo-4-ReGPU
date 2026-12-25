@@ -60,6 +60,8 @@ int64_t PresenterPacedNs();
 bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& pictures);
 // every picture's GPU time (us) and the pictures timed, so far (the high frame rate loop's load)
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures);
+uint64_t PresenterGpuSent();                 // the last presented picture's fence value
+bool PresenterGpuReached(uint64_t fence);    // and whether the GPU is through with one
 unsigned PresenterGpuPending();
 bool PresenterInFront(); // the window in use (a hidden test run's: always)
 void GpuKeepWarm();     // a menu's frame: the GPU's clocks kept up while it is in use (gpu_warm.cpp)
@@ -71,6 +73,7 @@ void PresenterGpuSectionsLog();
 // GT4_PROF: the render thread's time by phase, in the "phases:" log every 5 s: what ran since the last call goes to `name`
 void PhaseMark(const char* name);
 // Around any other command (a copy, a clear, a barrier), after a GPU hang only: the GPU notes it as it does a draw.
+extern bool g_presenterOps;
 void PresenterOp(int line);
 void PresenterOpDone();
 // list->DrawInstanced(vertices, 1, 0, 0), noted for the log a GPU hang leaves (LogDred): the caller's line and

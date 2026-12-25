@@ -235,6 +235,7 @@ void StartDrawMarks()
     if (FAILED(g_p.device->CreatePlacedResource(heap.Get(), 0, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&g_drawAtBuffer))))
         return;
     g_drawAt = static_cast<volatile uint32_t*>(mem);
+    g_presenterOps = true;
     Log("presenter: the GPU hung here lately: its draws are noted for the log");
 }
 void MarkDraw(UINT value, bool done)
@@ -1315,6 +1316,8 @@ void PresenterDraw(ID3D12GraphicsCommandList* list, int line, uint32_t vertices,
         MarkDraw(f.n, true);
 }
 
+bool g_presenterOps = false;
+
 void PresenterOp(int line)
 {
     if (!g_drawAt)
@@ -1526,6 +1529,9 @@ unsigned PresenterGpuPending()
     const uint64_t done = g_p.fence->GetCompletedValue();
     return s > done ? unsigned(std::min<uint64_t>(s - done, 16)) : 0u;
 }
+// the last present's fence value, and whether the GPU is through with one (any thread: gt4_race_step_wait)
+uint64_t PresenterGpuSent() { return g_signalled.load(std::memory_order_acquire); }
+bool PresenterGpuReached(uint64_t fence) { return !fence || !g_p.fence || g_p.fence->GetCompletedValue() >= fence; }
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures)
 {
     us = g_gpuBusyUs.load(std::memory_order_relaxed), pictures = g_gpuShown.load(std::memory_order_relaxed);

@@ -6,6 +6,6 @@
 #include <wrl/client.h>
 
 // `source`'s program `entry` for `target`, from the cache if this very source was compiled before. `group` names the
-// source (16 letters at most). On failure false, and what the compiler said in `errors`. Any thread.
+// source (16 letters at most), and what `defines` makes of it. On failure false, and what the compiler said in `errors`. Any thread.
 bool CompileShaderCached(const char* group, const char* source, size_t length, const char* entry, const char* target,
-                         Microsoft::WRL::ComPtr<ID3DBlob>& code, Microsoft::WRL::ComPtr<ID3DBlob>& errors);
+                         Microsoft::WRL::ComPtr<ID3DBlob>& code, Microsoft::WRL::ComPtr<ID3DBlob>& errors, const D3D_SHADER_MACRO* defines = nullptr);

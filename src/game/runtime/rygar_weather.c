@@ -54,6 +54,8 @@ static void plan_of(const RygarWeatherSeed *s)
     static const char *const sunday[] = { "", "am_sunday_0001", "am_sunday_0002", "am_sunday_0003" };
     rygar_weather_plan(&w.plan, sunday[s->sunday & 3], s->category, s->seed, s->year, s->month, s->day, s->duration_ms, s->odds * .1f);
     w.plan.way = s->way;
+    if (s->way >= 3 && !(s->sunday & 3))
+        rygar_weather_clear(&w.plan);
     rygar_weather_choose(&w.plan, s->time, s->sky);
 }
 static void look(unsigned ms) /* the plan at a moment, and the grip then */
@@ -251,8 +253,9 @@ float gt4_rygar_weather_loose(void *car, int wheels, float *snow)
 }
 
 int gt4_rygar_weather_lamps(void) { return w.on ? w.plan.lamps : -1; } /* the cars': on, off, -1 as GT4 has them */
-float gt4_rygar_weather_sun(void) { return w.on ? rygar_weather_sun(&w.plan.now) : 1; } /* its disc and its rays: 1 as GT4 has them, 0 none */
-int gt4_rygar_weather_sunless(void) { return gt4_rygar_weather_sun() < .4f; }           /* too weak for shadows */
+/* its disc, its rays and the cars' shadows: 1 as GT4 has them, 0 none */
+float gt4_rygar_weather_sun(void) { return w.on ? rygar_weather_sun(&w.plan.now) * gt4_rygar_env_sunlight() : 1; }
+int gt4_rygar_weather_sunless(void) { return w.on && rygar_weather_sun(&w.plan.now) < .4f; } /* too weak for shadows, but for a while */
 
 void gt4_rygar_weather_picture(void) { gt4_rygar_weather_shown(w.on, w.racing, w.ms, w.on ? &w.plan : 0); }
 

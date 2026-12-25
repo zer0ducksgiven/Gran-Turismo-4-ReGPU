@@ -171,7 +171,8 @@ struct Settings
     // Texture packs made for PCSX2, from the textures folder beside the exe (src/hal/texpack.h)
     bool texturePacks = true;
     // car_detail = original | high | ultra: how far away race cars keep their detailed models, GT4's own distances,
-    // three times them (the default: no measurable cost), or ten (src/game/runtime/car_detail.c); GT4_CAR_DETAIL overrides it
+    // three times them (the default), or ten; but for original the mirror shows the whole course too, not GT4's short list
+    // of it (src/game/runtime/car_detail.c). GT4_CAR_DETAIL overrides it
     uint32_t carDetail = 1;
     // render_scale: native (0), each screen or eye drawn with the pixels it is shown with; or a number: 640 times that
     // across, whatever the window

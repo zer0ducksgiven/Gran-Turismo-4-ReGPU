@@ -2298,6 +2298,12 @@ extern "C" int GT4_GAME_ABI gt4_auto_active(void)
     return host::AutomationActive() ? 1 : 0;
 }
 
+// the race is paused, or stepped from there: the loop has no time to make up for (func_001016E8's catch_up)
+extern "C" int GT4_GAME_ABI gt4_auto_race_paused(void)
+{
+    std::lock_guard lk(g_race.m);
+    return g_race.paused;
+}
 extern "C" int GT4_GAME_ABI gt4_auto_race_gate_wait(unsigned step_serial)
 {
     (void)step_serial;

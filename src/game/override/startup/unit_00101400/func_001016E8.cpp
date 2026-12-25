@@ -102,6 +102,9 @@ extern "C" int gt4_race_free(void);          /* uncapped races (src/hal/gs.cpp) 
 extern "C" float gt4_race_free_t(void);
 extern "C" int gt4_race_free_wait(unsigned vs);
 extern "C" void gt4_race_free_shown(int first);
+extern "C" int gt4_race_step_wait(int steps); /* before a race step: the steps drawn before have to get through the GPU */
+extern "C" int gt4_auto_race_paused(void);   /* src/host/automation.cpp */
+extern "C" void gt4_race_step_drawn(void);   /* a step drawn with neither of the loops below */
 extern "C" int gt4_views(void);                      /* src/hal/triple.cpp: 3 triple screen, 2 VR stereo, 0 */
 extern "C" void gt4_triple_shown(int view, int first); /* src/hal/gs.cpp */
 extern "C" int gt4_views_free(void);                 /* the same: more than one set of views a step */
@@ -159,9 +162,20 @@ static int skip_wait(void) {
     return ran;
 }
 
+/* catch-up: the race steps 1/60 s a frame, so each missed VBLANK gets a step of its own (the update list again,
+   nothing drawn) and race time keeps to real time. At most two: a CPU too slow for the steps would only fall further
+   behind. Five while the loop waits for the GPU (gt4_race_step_wait): a step nobody draws costs that nothing, and
+   the race keeps its speed down to 10 pictures a second. */
+static void catch_up(int missed, int waited) {
+    if (gt4_auto_race_paused()) return; /* (a race stepped by a tool stands still in between: that is no time missed) */
+    for (int k = 0; k < missed && k < (waited ? 5 : 2); k++)
+        func_00100E40((s32)D_00617CB8);
+}
+
 #define HFR_MAX 16
 static int g_n = 1, g_fit = 0, g_shown = 1;
 static unsigned g_freeVs = 0; /* the uncapped loop's last VBLANK (0: not in a race) */
+static unsigned g_plainVs = 0; /* the same with one picture a step and neither loop */
 static unsigned g_lastVs = 0, g_load = 0;
 static float g_render[HFR_MAX + 1], g_ee[HFR_MAX + 1]; /* us a step, by pictures; 0: none yet */
 static unsigned g_step = 0, g_at[HFR_MAX + 1]; /* steps learnt, and the step each count was last run at */
@@ -238,6 +252,7 @@ extern "C" void func_001016E8(void) {
     func_00107788();
     if (D_00617D84 == 0) {
         do {
+            const int waited = gt4port_hfr_race ? gt4_race_step_wait(gt4port_hfr_steps) : 0;
             gt4_loop_mark(0);
             func_004A0690();
             func_001077F8();
@@ -272,6 +287,8 @@ extern "C" void func_001016E8(void) {
             gt4port_view = -1;
             gt4port_hfr_t = 0.0f;
             const int triRace = tri && gt4port_hfr_race; /* (this pass drew the race world) */
+            const int plain = !tri && !hfr && !fr && gt4port_hfr_race;
+            if (plain) gt4_race_step_drawn(); /* (the VBLANK waited for below closes its frame) */
             /* (every race, one drawn once a step too: the renderer's in-between pictures are for the menus) */
             if (gt4port_hfr_race) gt4_race_step_mark();
             func_00107840();
@@ -305,13 +322,8 @@ extern "C" void func_001016E8(void) {
                 const int missed = hfr_learn(vs, slack) + (gt4port_hfr_steps != 0 && gt4_hfr_test_miss());
                 const int stepped = gt4port_hfr_steps;
                 gt4_hfr_shown(0, n);
-                if (missed && stepped && D_00617D84 == 0) {
-                    /* catch-up: the race steps 1/60 s a frame, so each missed VBLANK gets a step
-                       of its own (the update list again, nothing drawn; at most two) and race time
-                       keeps to real time; the later pictures are left out to win the time back */
-                    for (int k = 0; k < missed && k < 2; k++)
-                        func_00100E40((s32)D_00617CB8);
-                }
+                if (missed && stepped && D_00617D84 == 0)
+                    catch_up(missed, waited); /* (the later pictures are left out to win the time back) */
                 /* the later pictures of the step, each shown k/n of a frame on; none once the
                    next VBLANK has come (they would be late) */
                 int shown = 1;
@@ -341,8 +353,7 @@ extern "C" void func_001016E8(void) {
                 const int stepped = gt4port_hfr_steps;
                 gt4_race_free_shown(1);
                 if (missed && stepped && D_00617D84 == 0)
-                    for (int k = 0; k < missed && k < 2; k++) /* catch-up steps, as above */
-                        func_00100E40((s32)D_00617CB8);
+                    catch_up(missed, waited);
                 int shown = 1;
                 gt4port_hfr_between = 1;
                 while (stepped && !missed && D_00617D84 == 0 && gt4_race_free_wait(vs)) {
@@ -363,6 +374,15 @@ extern "C" void func_001016E8(void) {
             }
             if (!hfr) g_lastVs = 0, g_shown = 1; /* a gap outside the race world is no miss */
             if (!fr) g_freeVs = 0;
+            if (plain) {
+                /* (only what the wait for the GPU cost: a CPU too slow for GT4's own 60 slows the race down, as on a PS2) */
+                const unsigned vs = gt4_hfr_vsyncs();
+                if (waited && g_plainVs != 0 && vs - g_plainVs > 1u && gt4port_hfr_steps != 0 && D_00617D84 == 0)
+                    catch_up((int)(vs - g_plainVs - 1u), 1);
+                g_plainVs = vs;
+            } else {
+                g_plainVs = 0;
+            }
             static unsigned triLastVs = 0;
             if (triRace) {
                 const unsigned vs = gt4_hfr_vsyncs();
@@ -386,11 +406,12 @@ extern "C" void func_001016E8(void) {
                     hfr_flip(D_00617D84);
                     gt4_triple_shown(view, 0);
                 }
-                /* a missed VBLANK's catch-up step, as the high frame rate loop's (race time keeps
-                   to real time) */
+                /* (with gt4port_hfr_between set RaceBase__updateRace steps nothing: these did not run, and a triple
+                   screen's race was slow by every VBLANK it missed) */
+                gt4port_hfr_between = 0;
                 if (missed && stepped && D_00617D84 == 0)
-                    for (int k = 0; k < missed && k < 2; k++)
-                        func_00100E40((s32)D_00617CB8);
+                    catch_up(missed, waited);
+                gt4port_hfr_between = 1;
                 /* uncapped: more sets until the next VBLANK, each as far through the step as the screen will
                    be when it is shown (VR: each with the head's newest pose, gt4_views) */
                 if (triFree) gt4_views_free_done();

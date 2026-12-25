@@ -12,7 +12,8 @@ Exercises all autonomous agent capabilities against real compiled gt4pc.exe inst
   6. Free camera override + screenshot + hot race switching (launch_race without restarting exe).
   7. Autonomous closed-loop menu navigation using UI widget-tree introspection + live pad input.
   8. Parallel multi-instance spawn (2 isolated headless instances running simultaneously).
-  9. A GPU that is stuck ends the game with a log that says where, instead of a game that stands still.
+  9. A GPU too slow for the race costs pictures, not the race's speed or the controls' answer.
+ 10. A GPU that is stuck ends the game with a log that says where, instead of a game that stands still.
 
 Usage:
   python3 tests/automation/test_e2e_automation.py [-v] [TestName...]
@@ -20,6 +21,7 @@ Usage:
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 import time
@@ -472,6 +474,56 @@ class TestParallelInstancesE2E(unittest.TestCase):
 
 
 @unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestCopiedRunsE2E(unittest.TestCase):
+    """Special Stage Route 5 draws each car's reflections over a copy of the course's: that is copied, not drawn with the GS's shader."""
+
+    def last(self, what: str, **env: str) -> str:
+        inst = gt4_auto.GT4Instance.launch(direct_race={"course": "route5", "car": "ka_01", "grid_cars": 3, "skip_countdown": True}, extra_env=env)
+        try:
+            gt4 = inst.client
+            gt4.wait_for_race(timeout=60.0, min_cars=3)
+            return gt4.wait_until(lambda: ([str(line) for line in gt4.get_logs(4000) if re.search(what, str(line))] or [None])[-1], timeout=30.0)
+        finally:
+            inst.close()
+
+    def test_copied(self) -> None:
+        self.assertRegex(self.last(r"copied into FBP \d+, \d"), r"FBP \d+ copied into FBP \d+, \d+x\d+")
+
+    def test_the_next_car_s_only_where_it_was_drawn_over(self) -> None:
+        self.assertRegex(self.last("drawn over"), r"FBP \d+ copied into FBP \d+ again, only where it was drawn over")
+
+    def test_the_copy_is_what_was_drawn(self) -> None:
+        for how, name in (("2", "drawn"), ("3", "copied")):
+            with self.subTest(name):  # (3: whole copies and those of a part in turn, 32 pictures each, one compared in 20)
+                self.assertRegex(self.last(r"copied runs: ([5-9]|\d\d) compared", GT4_COPY_RUNS=how), r"[1-9]\d* compared, [1-9]\d+ bytes \([1-9]\d* not 0\), 0 differ")
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestLampTestsE2E(unittest.TestCase):
+    """Special Stage Route 5's lamps are tested against the depths together (FoldLampTests): which show, and how much, is the same."""
+
+    def last(self, what: str, clarity: str, **env: str) -> str:
+        inst = gt4_auto.GT4Instance.launch(
+            direct_race={"course": "route5", "car": "ka_01", "grid_cars": 2, "skip_countdown": True}, extra_env=env, ini_extra=["clarity = " + clarity]
+        )
+        try:
+            gt4 = inst.client
+            gt4.wait_for_race(timeout=60.0, min_cars=2)
+            gt4.teleport_car(car=0, distance=560.0, speed=0)  # (some twenty in sight, others' cars and walls before them)
+            return gt4.wait_until(lambda: ([str(line) for line in gt4.get_logs(4000) if re.search(what, str(line))] or [None])[-1], timeout=30.0)
+        finally:
+            inst.close()
+
+    def test_together(self) -> None:
+        self.assertRegex(self.last("lamps' tests in", "false"), r"[1-9]\d* lamps' tests in \d+ rounds")
+
+    def test_the_same_either_way(self) -> None:
+        for clarity in ("false", "true"):
+            with self.subTest(clarity=clarity):
+                self.assertRegex(self.last(r"copied runs:.*\([1-9]", clarity, GT4_LAMP_TESTS="3"), r"[1-9]\d* not 0\), 0 differ")
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
 class TestStuckGpuE2E(unittest.TestCase):
     """A GPU that never finishes a picture (it is made to wait, not hung) ends the game, whose log says where it was."""
 
@@ -493,6 +545,46 @@ class TestStuckGpuE2E(unittest.TestCase):
             inst.close()
             if not had:
                 marker.unlink(missing_ok=True)
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestSlowGpuE2E(unittest.TestCase):
+    """A GPU that needs 25 ms a picture where a step lasts 16.7 (GT4_TEST_GPU_SLOW): the pictures queued, and the controls
+    were answered seconds late (report #113). The race waits for it: fewer pictures, the same speed, an answer at once."""
+
+    def race(self, hz, *ini):
+        inst = gt4_auto.GT4Instance.launch(
+            direct_race={"course": "tsukuba", "car": "ka_01", "grid_cars": 2, "skip_countdown": True},
+            physics_hz=hz, ini_extra=ini, extra_env={"GT4_TEST_GPU_SLOW": "25", "GT4_HFR_STATS": "1"},
+        )
+        with inst as gt4:
+            line = re.compile(r"steps: (\d+) race steps in (\d+) VBLANKs, (\d+) drawn; .* at most (\d+); from a step to its picture (\d+) ms")
+            # (the second: the first has the race's load in it)
+            found = gt4.wait_until(lambda: (line.findall(inst.log_path.read_text(errors="replace")) + [None, None])[1], timeout=90)
+        steps, vblanks, drawn, ahead, late = map(int, found)
+        self.assertLess(drawn, vblanks * 0.8, "the GPU was not slow")
+        self.assertLessEqual(ahead, 6)
+        self.assertLess(late, 160, "ms from a step to its picture")
+        self.assertGreater(steps, vblanks * 0.95, "the race ran slow")
+
+    def test_uncapped(self) -> None:
+        self.race(360)
+
+    def test_triple_screen(self) -> None:
+        self.race(360, "triple = true")
+
+
+class TestSlowGpu60E2E(TestSlowGpuE2E):
+    """The same with the physics at 60 Hz."""
+
+    def test_uncapped(self) -> None:  # (one picture a step)
+        self.race(60)
+
+    def test_triple_screen(self) -> None:
+        self.race(60, "triple = true")
+
+    def test_frame_interpolation(self) -> None:
+        self.race(60, "frame_interpolation = true")
 
 
 if __name__ == "__main__":

@@ -125,6 +125,31 @@ Replace `frame.png` with the matching port capture. Add `--field 0` to select ev
 when the port image is double height. For sequences, pass two directories with matching PNG
 names. Agreement between the two port paths alone cannot establish console accuracy.
 
+## A GPU too slow for the race
+
+The race steps 60 times a second. With a GPU that needs longer than 16.7 ms for a picture every step still queued one (only
+the later pictures of a step waited), until the queues of VIF1, VU1 and the GS were full: the picture on the screen was 1 to
+3 s old, so the controls seemed to answer that late (report #113: integrated graphics, a night race, 21-31 ms a picture), and
+the race itself ran at 42 steps a second instead of 60, held up by the full queues.
+
+`gt4_race_step_wait` (gs.cpp), before each step in the game's loop: each frame carries the number of the newest step drawn in
+it (`GsFrame::step`), and the presenter's fence says when the GPU is through with it. Once pictures are over 40 ms old all along
+and the GPU finishes them, but each in more than 14 ms (one hitch is no slow GPU), the loop waits before each step until fewer
+than `GT4_STEP_AHEAD` (3; 0: never) are on their way, 75 ms at most, draws one picture a step, and makes up for the VBLANKs
+that passed with steps nobody draws (up to five; two when the GPU isn't the reason). After 30 steps that found room all is as
+before. In all modes: uncapped, `frame_interpolation`, one picture a step, triple and VR, and Spec II's own loop.
+
+| 25 ms a picture (`GT4_TEST_GPU_SLOW=25`) | before | now |
+|---|---|---|
+| from a step to its picture, 360 Hz physics | 590-740 ms, at most 2.1 s | 78 ms |
+| the same at 60 Hz | 1.0 s, at most 1.8 s | 77 ms |
+| race steps a second | 42 | 60 |
+
+At 60 ms a picture (17 a second) the race still runs at its full speed. A GPU that keeps up isn't held: 775 and 773
+pictures a second with and without. In the log: `steps: N race steps in N VBLANKs, ...` every 10 s of a race in which the GPU
+fell behind (always with `GT4_HFR_STATS=1`). A triple screen's catch-up steps had never run (`gt4port_hfr_between` was still
+set): its race was slow by every VBLANK it missed, 37 steps a second at 25 ms a picture. `TestSlowGpuE2E`, `TestSlowGpu60E2E`.
+
 ## Historical performance notes
 
 The measurements and defaults below describe the builds at the time of each experiment.
@@ -442,6 +467,37 @@ Afternoon, 15 December (the Godot FM3 research file, MSAA):
   and every read ending the copy, 410 with reads resolving into the target (`MsSync`) and only the scene, 547 with the
   sky's depth marking kept in MSAA (a seed and a Z seed fewer a picture). 8x on capri (one screen, an early build): 259.
   Physics identical with 4x (hongkong, 1460 frames). MSAA off: all six tracks as before within 1%.
+
+24 December (Special Stage Route 5, 6 cars, 1920 x 1080, Radeon RX 7900 XT, a mark at every kind of run: `GT4_GPU_SECTIONS=2`):
+- `GT4_COPY_RUNS`: where the course gives each car reflections of its own, GT4 starts each with a copy of the course's (256 x 256,
+  four strips side by side, `Cs 0x80 >> 7`): 768 x 1209 samples by the whole GS shader, 31 us a car. Such a run (`plainCopy`:
+  every pixel from its own place, as it is, no test, the same grid) is drawn by `copyps`, two loads. The GPU's time of a picture
+  there 1.25 -> 1.05 ms. The same to the byte: `GT4_COPY_RUNS=2` compares what the GS shader drew with what it read, 3 what
+  `copyps` did (`TestCopiedRunsE2E`). With `CopyTextureRegion` instead the GPU gained as much, and the drawing thread lost it again.
+  From the second car on the copy is the same again, but for what the car before had drawn over it, its lights in some
+  hundred triangles: `Target::copied` keeps those runs, and only their triangles are drawn once more, taking the source's
+  pixels. Whatever else writes to either target (`Target::writes`) makes it a whole copy again (`GT4_COPY_RUNS=4`: always). Where
+  the two have another number of lines (4.72 samples a line of 6), the nearest sample as the GS shader takes it; two lines of
+  the 1058 lie right between two, where that took one or the other by the rounding. With the six cars there 0.99 -> 0.82 ms.
+- `GT4_LAMP_TESTS`: the course's lamps glow as far as they show, which GT4 finds out lamp by lamp: the scene's alpha cleared
+  around it, 0xFF where its depth passes, that patch taken into a small picture, made smaller there, its corner kept in a row
+  the EE reads back. Each turned the scene from drawn to read and back. `FoldLampTests` (`passes.inl`) does each step for all of
+  them at once (where two patches touch, in as many rounds as it takes), every lamp in a column of its own of a target at FBP
+  16352. With twenty in sight the GPU's time of a picture 1.06 -> 0.86 ms, the drawing thread's 1.17 -> 1.05: 834 -> 926 pictures
+  a second, with the mod 735 -> 815. `GT4_LAMP_TESTS=3` does both in one picture and compares the row: the same to the byte
+  at 1x, native and 4x, with and without `clarity` and MSAA (`TestLampTestsE2E`); 0 leaves them as GT4 draws them.
+- `GT4_PS_MERGE` is 2 now: the alpha test that always passes stays in the shapes' shader, and the sharp textures' two samplers
+  are one: a third fewer pipeline changes, the GPU's time 1.11 -> 1.04 ms, the drawing thread's 1.18 -> 1.10.
+- `GT4_SHAPE_INDIRECT`: a run of shapes is one `ExecuteIndirect` of indexed draws alone, each with its number from a vertex
+  buffer of numbers (`SHAPEID`), its constants from the picture's buffer of them: no root constant buffer a shape. 0: as before.
+- The pipelines made at boot come from `renderer/pso_keys.h`: the states seen in play (`kKnownPsos`, and the cache file's), put
+  through `PsoKeysFor`, which has the rules by which a draw picks its pipeline (`PsoDrawn`, shared with `PsoFast`). A new way of
+  drawing the same things gets its rule there. To check: with `GT4_SHADER_CACHE=0` the log has no `made while drawing in` and no
+  `made behind the drawing in`.
+- `DropDead` goes through the picture once, from its end, with the targets still needed in 512 bits. `PrepareTextures` finds each
+  texture once a picture (`g_frameTex`). A run's barriers go together in one call.
+- Without the mod the drawing thread, the GS's and the VU1's need 1.15 to 1.3 ms of each picture's 1.3: a quicker GPU alone shows
+  no more pictures there.
 
 Testing notes:
 - The game draws one picture and the next half a line apart: two shots of a paused race can differ at every edge (~12%
