@@ -47,8 +47,11 @@ FetchContent_MakeAvailable(libchdr)
 
 # Embed the GS shader with the same lighting code the CPU checker uses.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/src/host/renderer/bilinear.inl"
     "${CMAKE_SOURCE_DIR}/src/host/renderer/gs.hlsl" "${CMAKE_SOURCE_DIR}/src/native/shape_math.inl")
 file(READ "${CMAKE_SOURCE_DIR}/src/host/renderer/gs.hlsl" GT4_SHADER)
+file(READ "${CMAKE_SOURCE_DIR}/src/host/renderer/bilinear.inl" GT4_BILINEAR)
+string(REPLACE [=[#include "bilinear.inl"]=] "${GT4_BILINEAR}" GT4_SHADER "${GT4_SHADER}")
 file(READ "${CMAKE_SOURCE_DIR}/src/native/shape_math.inl" GT4_SHAPE_MATH)
 string(REPLACE [=[#include "native/shape_math.inl"]=] "${GT4_SHAPE_MATH}" GT4_SHADER "${GT4_SHADER}")
 # Keep each literal below MSVC's 16 KiB limit.

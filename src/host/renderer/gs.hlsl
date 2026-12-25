@@ -157,6 +157,8 @@ float4 TexelHi(int2 tc, uint s) {
         return pal.Load(int3(gx, gy, 0));
     return tex.Load(int3(x, y, 0));
 }
+#include "bilinear.inl"
+
 // One step of the GS's bilinear filter, on bytes: a + ((b - a) * w >> 4), w in 1/16ths (colours;
 // alpha, kept in its own scale, mixes as before)
 float4 Lerp16(float4 a, float4 b, float w) {
@@ -228,9 +230,9 @@ float4 Sampled(float2 uv, float q) {
             return acc / float(n.x * n.y);
         }
         float2 f = uv * m6.xy - 0.5;
-        float2 i0 = floor(f + 1.0 / 64.0);
-        float2 w = floor((f - i0) * 16.0 + 1.0 / 64.0) / 16.0;
-        int2 a = int2(i0);
+        const BilinearTaps taps = Bilinear(f);
+        int2 a = int2(taps.base);
+        float2 w = taps.weight;
         return Lerp16(Lerp16(FbTexel(a), FbTexel(a + int2(1, 0)), w.x), Lerp16(FbTexel(a + int2(0, 1)), FbTexel(a + int2(1, 1)), w.x), w.y);
     }
     float2 size = m1.xy;
@@ -300,9 +302,9 @@ float4 Sampled(float2 uv, float q) {
         return Texel(int2(floor(uv * size + 1.0 / 64.0))); // GS UVs are exact fixed point: a texel edge must not round down
     // (precise: no fused multiply-adds, which the driver picks shader by shader: PLAIN's texels and weights are ps's)
     precise float2 f = uv * size - 0.5;
-    precise float2 i0 = floor(f + 1.0 / 64.0);
-    precise float2 w = floor((f - i0) * 16.0 + 1.0 / 64.0) / 16.0;
-    int2 a = int2(i0);
+    const BilinearTaps taps = Bilinear(f);
+    int2 a = int2(taps.base);
+    float2 w = taps.weight;
     return Lerp16(Lerp16(Texel(a), Texel(a + int2(1, 0)), w.x), Lerp16(Texel(a + int2(0, 1)), Texel(a + int2(1, 1)), w.x), w.y);
 #endif
 }
