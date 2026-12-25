@@ -74,12 +74,17 @@ class Race(unittest.TestCase):
         self.g.clear_inputs()
         return n
 
-    def picture(self, name, d=740.0):
-        """The course there, once the picture's shaders are ready."""
-        end = time.monotonic() + 15
-        while time.monotonic() < end and not logged(self.g, "envlight: shaders"):
+    def shaders(self):
+        """Waits for the picture's: before them it is GT4's own, without a shadow."""
+        end = time.monotonic() + 60  # (after a change to them they are compiled first: 15 s on a computer that is busy)
+        while not logged(self.g, "envlight: shaders"):
+            self.assertLess(time.monotonic(), end, "the picture's shaders are not ready")
             self.g.step(1)
             time.sleep(0.2)
+
+    def picture(self, name, d=740.0):
+        """The course there, once the picture's shaders are ready."""
+        self.shaders()
         self.lap()
         self.g.step(120)  # (the screen has faded in)
         if self.cars > 1:
@@ -587,8 +592,9 @@ class TestShadowsKeepTheirLight(Race):
         super().setUpClass()
 
     def test_the_road(self):
+        self.shaders()
         self.track.put(150)
-        self.g.step(90)
+        self.g.step(240)  # (the screen has faded in)
         def at(d):
             a, b, f = *(self.track.points[int(d // 5) + i] for i in (0, 1)), d % 5 / 5
             return [a[c] * (1 - f) + b[c] * f for c in "xyz"]
@@ -603,6 +609,49 @@ class TestShadowsKeepTheirLight(Race):
             seen[d] = mean(SHOTS / f"street_{d}.png", (320 - half, 224 - half // 4, 320 + half, 224 + half // 4))[0]
         self.assertLess(seen[236], 70, seen)  # (it lies in the shade: 50; 90 in the sun)
         self.assertAlmostEqual(seen[210] / seen[236], 1, delta=.08, msg=seen)  # (1.00; 0.80 when it jumped)
+
+
+class TestTheRoadAheadKeepsItsLight(Race):
+    """A place on the road is as bright from afar as from near. The sun's shine on a dry road ended just below the horizon: the road past that
+    looked as if it lay in a shade that was taken away ahead of the car (the player's picture of the old Fuji)."""
+    settings, cars = {"course": "fisco"}, 1
+    MINUTE, PLACES = 850, {3440: (40, 8)}  # where, and from how far: 77 and 125 there before
+    WHEN = ROOT / "build" / "rygar" / "weather" / "ahead_fisco.txt"
+    env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(WHEN))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.WHEN.parent.mkdir(parents=True, exist_ok=True)
+        cls.WHEN.write_text(f"{cls.MINUTE} 0 0 0 0")
+        super().setUpClass()
+
+    def test_the_road(self):
+        self.picture("ahead", min(self.PLACES) - 150)
+        def at(d):
+            a, b, f = *(self.track.points[int(d // 5) + i] for i in (0, 1)), d % 5 / 5
+            return [a[c] * (1 - f) + b[c] * f for c in "xyz"]
+        for d, ways in self.PLACES.items():
+            self.track.put(d - 150)
+            x, y, z = at(d)
+            seen = []
+            for way in ways:
+                eye, half = at(d - way), min(500 // way, 40)
+                self.g.set_camera((eye[0], eye[1] + 1.6, eye[2]), (x, y + .05, z), fov=60)
+                self.g.step(4)
+                shot = SHOTS / f"{type(self).__name__}_{d}_{way}.png"
+                self.g.screenshot(str(shot))
+                seen.append(mean(shot, (320 - half, 224 - max(half // 5, 1), 320 + half, 225 + max(half // 5, 1)))[0])
+            with self.subTest(place=d):
+                self.assertAlmostEqual(seen[0] / seen[1], 1, delta=.12, msg=seen)
+
+
+class TestTheShadeAheadKeepsItsLight(TestTheRoadAheadKeepsItsLight):
+    """The same at Trial Mountain: in the sun (33 and 61 before), and in the shade before a tunnel, which was lighter from more than 60 m
+    away, where the map of what is overhead ended (18 and 13)."""
+    settings = {"course": "trialmt"}
+    MINUTE, PLACES = 660, {1970: (80, 40), 1710: (80, 40)}
+    WHEN = ROOT / "build" / "rygar" / "weather" / "ahead_trialmt.txt"
+    env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(WHEN))
 
 
 class TestACloudBeforeTheSun(Race):

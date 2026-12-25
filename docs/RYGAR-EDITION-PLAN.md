@@ -521,6 +521,9 @@ on the road and the walls, and stay there at noon and at night.
   flicker at each crossing of New York (`TestShadowsKeepTheirLight`). At GT4's own hour the 32 asphalt courses are as bright as GT4 has them (`TestShadowsOfTheSun`).
 - GT4's shine on a dry road towards its sun (`RacePS2Base::render_reflection`) has holes where the painted shadows are. Ours is laid in its
   place: a glow about the sun's bearing, exp(-(angle / 42 degrees)²), as strong as the course's number says (`Shine`).
+- Nothing of the light on the road may end at a distance from the camera or a height in the picture: the end goes along with the car and looks
+  like a shadow that is taken away ahead of it. The shine ended just below the horizon, and the map from above at 60 m, now at 180
+  (`TestTheRoadAheadKeepsItsLight`, `TestTheShadeAheadKeepsItsLight`: a place on the road is as bright from afar as from near).
 
 **The night** is as dark as GT4's own night courses, so that what lights it are lamps. A beam is a narrow core and a weak wide light, less
 with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). A course painted as a night gets a

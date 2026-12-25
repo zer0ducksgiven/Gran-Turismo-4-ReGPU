@@ -19,7 +19,9 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
 using hal::rygar::Casters;
-constexpr float kHalf[castshadow::kMaps] = { 26, 110, 460, 70 }; // metres from a map's middle to its edge
+constexpr float kHalf[castshadow::kMaps] = { 26, 110, 460, 200 }; // metres from a map's middle to its edge
+// (the sky's, too, goes on until the road is a few lines of the picture: past its edge all counts as open, and at 70 m a road in the shade
+// was seen to grow dark ahead of the car)
 constexpr float kDepth = 1200;                                    // metres from its nearest place to its farthest
 constexpr float kTurned[castshadow::kMaps] = { .0003f, .0008f, .002f, 9 }; // how far the sun goes before one is drawn again (radians)
 const char kShader[] = R"(

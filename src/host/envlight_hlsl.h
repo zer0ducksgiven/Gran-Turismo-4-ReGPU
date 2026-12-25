@@ -886,12 +886,13 @@ float2 RainRipples(float2 p, float t, float intensity)
 }
 
 // The sun's shine on a dry road, by the way one looks: GT4's own is a glow round the bearing of its sun, as wide as this and hardly less
-// far away or near
+// far away or near. (Nothing here may end by how far away the road is or how high in the picture: such an end goes along with the camera,
+// and what lies past it looks like a shadow that is taken away ahead of the car. Only the road shines: its mask sees to the sky)
 float Shine(float3 dir)
 {
     const float2 a = dir.xz, b = sun.xz;
     const float off = acos(clamp(dot(a, b) / max(length(a) * length(b), 1e-4), -1, 1));
-    return exp(-off * off * 1.85) * smoothstep(1.6, 1.1, off) * smoothstep(0, -.02, dir.y) * lerp(1, .7, saturate((-dir.y - .25) * 3));
+    return exp(-off * off * 1.85) * smoothstep(1.6, 1.1, off) * lerp(1, .7, saturate((-dir.y - .25) * 3));
 }
 
 struct Air { float4 lit : SV_Target0, shine : SV_Target1, glow : SV_Target2; };
