@@ -1,7 +1,7 @@
 // What stands in for the launcher behind its page (Bridge.cs) in the page's tests: it keeps the settings it is given and
 // answers as the launcher does. first: a player who has chosen nothing yet, with no disc and no save.
 const settings = {
-  profile: "enhanced", lookCamera: true, nativeLines: true, sharpTextures: false, msaa: 0, sceneLines: 1, resolution: "1920x1080", fullscreen: false, vsync: true, maxFps: 0, frameInterpolation: false, physicsHz: 360, aspect: "native", renderScale: 0,
+  profile: "enhanced", lookCamera: true, nativeLines: true, sharpTextures: false, msaa: 0, sceneLines: 1, resolution: "1920x1080", fullscreen: false, vsync: true, maxFps: 0, menuFps: 180, frameInterpolation: false, physicsHz: 360, aspect: "native", renderScale: 0,
   clarity: true, oldRenderer: false, legacySpecII: false, launcherMusic: 60, launcherSounds: 80, launcherWindow: "auto", launcherSetup: true, texturePacks: true, carDetail: "high", ultrawide: true, deflicker: false, tonemap: false, hdr: false, hdrPeak: 0, hdrHighlights: 4,
   hdrPaperWhite: 250, vibrance: 0.3, wideGamut: 0.6, ssLighting: false, ssLightingStrength: 1.5, ssShadows: true, paintCoat: 0, rtShadows: false, triggerEffects: true, controllerBackground: true, showroomRotate: true, stickDeadzoneLeft: -1, stickDeadzoneRight: -1,
   clearSound: true, sharpUi: true, uiUpscale: "off", uiFont: "", gt3Camera: false, chaseCamera: true, gridCars: 6, lapMultiplier: 1, startType: "original", skipMissionWait: false, padLayout: "", padButtons: "", wheelButtons: "", drivingAids: "original", damageDriving: false,
@@ -10,16 +10,16 @@ const settings = {
   tripleGapMm: 0, tripleAngleLeft: 0, tripleAngleRight: 0, tripleCarSize: 100, telemetry: false, telemetryTarget: "127.0.0.1:5300", telemetryFormat: "fm7", discordStatus: true, vrMode: "stereo", vrResolution: "same", vrScreenWidth: 2.2, vrScreenDistance: 2.5, vrIpd: 0, vrEyeScale: 1,
   vrHudDistance: 1.5, vrHudSize: 50, disc: "/games/gt4.iso", memoryCard: "",
 }
-const KEYS = ["profile", "physicsHz", "frameInterpolation", "aspect", "renderScale", "nativeLines", "sceneLines", "clarity", "sharpTextures", "msaa", "texturePacks", "carDetail", "ultrawide", "deflicker", "tonemap", "hdr", "ssLighting", "paintCoat", "rtShadows", "sharpUi", "uiUpscale", "clearSound", "triggerEffects", "showroomRotate", "lookCamera", "gt3Camera", "chaseCamera"]
+const KEYS = ["profile", "physicsHz", "menuFps", "frameInterpolation", "aspect", "renderScale", "nativeLines", "sceneLines", "clarity", "sharpTextures", "msaa", "texturePacks", "carDetail", "ultrawide", "deflicker", "tonemap", "hdr", "ssLighting", "paintCoat", "rtShadows", "sharpUi", "uiUpscale", "clearSound", "triggerEffects", "showroomRotate", "lookCamera", "gt3Camera", "chaseCamera"]
 const enhanced = Object.fromEntries(KEYS.map((k) => [k, settings[k]]))
-const old = { ...enhanced, physicsHz: 60, aspect: "4:3", carDetail: "original", sharpUi: false, ultrawide: false, texturePacks: false, clarity: false, deflicker: true, clearSound: false, triggerEffects: false, lookCamera: false, showroomRotate: false, chaseCamera: false }
+const old = { ...enhanced, physicsHz: 60, menuFps: 60, aspect: "4:3", carDetail: "original", sharpUi: false, ultrawide: false, texturePacks: false, clarity: false, deflicker: true, clearSound: false, triggerEffects: false, lookCamera: false, showroomRotate: false, chaseCamera: false }
 const experiences = [
   { key: "original", patch: { ...old, profile: "original", nativeLines: false, renderScale: 1, vspec: false } }, { key: "original_hd", patch: { ...old, profile: "original_hd", vspec: false } },
   { key: "enhanced", patch: { ...enhanced, vspec: false } }, { key: "ztune", patch: { ...enhanced, vspec: true } },
 ]
 const named = (...a) => a.map(([value, name]) => ({ value, name }))
 const options = {
-  experiences, profiles: [], resolutions: ["1280x720", "1920x1080", "2560x1440"], aspects: named(["native", "Fill the screen"], ["16:9", "16:9"], ["4:3", "4:3 (PS2)"]), fps: [0, 60, 120, 144, 165, 240], physicsHz: [60, 120, 180, 240, 360], gridCars: [6, 12, 24], lapMultipliers: [1, 1.5, 2],
+  experiences, profiles: [], resolutions: ["1280x720", "1920x1080", "2560x1440"], aspects: named(["native", "Fill the screen"], ["16:9", "16:9"], ["4:3", "4:3 (PS2)"]), fps: [0, 60, 120, 144, 165, 240], physicsHz: [60, 120, 180, 240, 360], menuFps: [60, 120, 180, 240], gridCars: [6, 12, 24], lapMultipliers: [1, 1.5, 2],
   startTypes: named(["original", "Original (by course)"], ["rolling", "Rolling"], ["standing", "Standing"]), drivingAids: named(["original", "Each car's own"], ["tcs", "TCS only"], ["off", "Off"]), padLayouts: named(["modern", "Modern"], ["forza", "Forza"], ["shoulder", "Bumpers"], ["original", "Original"]),
   raceGauges: [["original", "Original", "GT4's own"], ["arc", "Open arc", "Bent round the gear"], ["sweep", "Sweep", "A bar, no needle"], ["heritage", "Heritage", "A painted clock"], ["ring", "Gear ring", "A thin line"]].map(([value, name, about]) => ({ value, name, about })),
   renderScale: named([0, "Native"], [1, "1x (PS2)"], [2, "2x"], [3, "3x"]), carDetails: named(["original", "Original (PS2)"], ["high", "High"], ["ultra", "Ultra"]), uiUpscale: [{ value: "off", name: "Off", scale: 1 }], fonts: [], tripleFov: named([0, "Auto"]), tripleResolutions: [], vrModes: named(["stereo", "Stereo"], ["screen", "Virtual screen"]),
@@ -45,6 +45,7 @@ export const fake = (platform, { first = false } = {}) => `(() => {
     if (cmd === "sound.menu") return {}
     if (cmd === "music.list") return []
     if (cmd === "update.check") return test.update
+    if (cmd === "update.apply") { test.update = { ...test.update, installed: test.update.latest, available: false }; return { files: 3, launcherChanged: false, update: test.update, state: told() } }
     if (cmd === "saves.list") return { cards: ${JSON.stringify(cards)}, backups: [], running: test.running, folder: "/games/gt4/app/memcard", speciiInstalled: false }
     if (cmd === "wheel.bindings") return { bindings: {}, names: {}, running: false }
     if (cmd === "wheel.saveBindings") { test.bindings = copy(a.bindings); return { running: false } }

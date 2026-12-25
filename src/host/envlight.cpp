@@ -29,6 +29,7 @@
 #include "log.h"
 #include "presenter.h"
 #include "settings.h"
+#include "shader_cache.h"
 #include "sslight.h"
 
 using Microsoft::WRL::ComPtr;
@@ -426,7 +427,7 @@ bool Make(ID3D12Device* device)
         }
     ComPtr<ID3DBlob> full, groundVs, groundPs, dropVs, dropPs, heldPs, envPs, airPs, err, sig;
     const auto compile = [&](const char* entry, const char* target, ComPtr<ID3DBlob>& out) {
-        if (SUCCEEDED(D3DCompile(source, length, "envlight", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &err)))
+        if (CompileShaderCached("envlight", source, length, entry, target, out, err))
             return true;
         Log("envlight: shader %s: %s", entry, err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
         return false;
@@ -1208,7 +1209,8 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     Fill(made, *p, t, cam, w, h);
     if (made.quality < 2 && !AirFor(device, w, h))
         made.quality = 2; // (no room for it: pixel by pixel)
-    if (getenv("GT4_ENV_DEBUG") && g.next % 60 == 0 && !p->cars.empty())
+    static const bool debug = getenv("GT4_ENV_DEBUG") != nullptr;
+    if (debug && g.next % 60 == 0 && !p->cars.empty())
         Log("envlight: car 0 at %.3f %.3f %.3f, up %.3f %.3f %.3f, eye %.3f %.3f %.3f, view up %.4f %.4f %.4f", p->cars[0].at.x, p->cars[0].at.y, p->cars[0].at.z, p->cars[0].up.x, p->cars[0].up.y, p->cars[0].up.z, p->eye.x, p->eye.y, p->eye.z, p->to[0][1], p->to[1][1], p->to[2][1]);
     made.lights = uint32_t(lights.size()), made.skyKept = g.skyOf == picture ? 1.0f : 0.0f;
     memcpy(l, lights.data(), lights.size() * sizeof(Light));
@@ -1235,7 +1237,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     list->DrawInstanced(3, 1, 0, 0);
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     static int told = 0;
-    if (told < 3 || (getenv("GT4_ENV_DEBUG") && g.next % 60 == 0))
+    if (told < 3 || (debug && g.next % 60 == 0))
         told++, Log("envlight: view %d%s: %ux%u, %02d:%02d, night %.2f, %zu cars, %zu lights, %u corners of the course; camera %.3f %.3f %.3f %.3f, depth %.5f %.7f", t.view, p->mirror ? " mirror" : "", w, h, int(p->shown.plan.now.minute) % 1440 / 60, int(p->shown.plan.now.minute) % 60, made.night,
             p->cars.size(), lights.size(), g.cornerCount, cam[0], cam[1], cam[2], cam[3], p->depthK, p->depthBase);
     return true;

@@ -1072,6 +1072,8 @@ void WriteReport(uint32_t socket)
         if (g_resultsAt >= 0 && ScriptNow() < g_resultsAt + 0.25)
             pressed &= uint16_t(~((1u << 10) | (1u << 11))), sticks[0] = sticks[1] = 0x80;
     }
+    if (pressed || std::any_of(sticks, sticks + 4, [](uint8_t s) { return s < 0x60 || s > 0xA0; }))
+        GpuWarmTouched();
     const uint16_t buttons = uint16_t(~pressed); // (the report's bits are set when released)
     if (socket == 0)
     {
