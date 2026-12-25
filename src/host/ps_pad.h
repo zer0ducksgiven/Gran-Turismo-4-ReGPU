@@ -15,9 +15,12 @@ struct PsPadInput
     uint8_t l2 = 0, r2 = 0;                             // the triggers' travel
 };
 
-// The first such controller's latest report; false when there is none. Starts the thread. Never one in a
+constexpr int kPadTriggerRest = 8; // a trigger's travel up to here is one let go
+
+// The first such controller's latest report, with what was pressed only between the last call and this one (pad_latch.h):
+// for one caller; used: the game used what the last call gave. False when there is none. Starts its threads. Never one in a
 // hidden test run, unless GT4_PSPAD_TEST=1 (PsPadTest).
-bool PsPadRead(PsPadInput& in);
+bool PsPadRead(PsPadInput& in, bool used = true);
 bool PsPadTest();
 // Its motors, 0-255 each: the big one (left) and the small one (right). Sent when they change.
 void PsPadRumble(uint8_t big, uint8_t small);
@@ -36,6 +39,12 @@ void PsPadDriveStop(); // the triggers free again
 
 // Before the process ends (it is terminated, so nothing else runs): motors still, triggers free.
 void PsPadStop();
+
+// GT4_PADLOG=file (test runs): what became of the player's inputs, a line each: the time (QueryPerformanceCounter, us), then
+// d a controller's report arrived, w it was put into GT4's report, s a race step begins, u the step reads GT4's report; and
+// the left stick's horizontal (0-255) and the buttons as of there (u: those with a pressure, a bit each in the report's order).
+bool PadLogOn();
+void PadLog(char what, int leftX, unsigned buttons);
 
 // The reports themselves, apart from any device.
 namespace pspad

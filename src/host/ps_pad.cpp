@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "host/log.h"
+#include "host/pad_latch.h"
 
 #pragma comment(lib, "hid.lib")
 #pragma comment(lib, "setupapi.lib")
@@ -162,8 +164,10 @@ namespace
 {
 using namespace pspad;
 
-std::mutex g_mutex; // the four below
+std::mutex g_mutex; // the seven below
 PsPadInput g_input;
+ButtonLatch<uint16_t> g_buttons;
+TravelLatch g_travel[2];
 bool g_present = false;
 Output g_want;
 bool g_stop = false, g_stopped = false;
@@ -171,11 +175,23 @@ HANDLE g_wake = nullptr; // something to send, or the end
 
 struct Device
 {
+    // Several reads wait at the driver, so that a report is always expected: with one, each report cost a round trip to the
+    // driver (on Wine to another process) before the next could come, and on a busy computer the reports queued up behind
+    // it: the player's inputs came a third of a second late, and the oldest never.
+    static constexpr int kReads = 16;
+    struct Read
+    {
+        OVERLAPPED ov{};
+        std::vector<uint8_t> in;
+    };
     HANDLE file = INVALID_HANDLE_VALUE;
+    HANDLE direct = INVALID_HANDLE_VALUE; // the kernel's own device, on Wine (OpenDirect): read instead of `file`
+    std::vector<uint8_t> report;          // from it
     Kind kind;
     std::string name;
-    std::vector<uint8_t> in, out;
-    OVERLAPPED reading{};
+    Read reads[kReads];
+    int next = 0; // the oldest read: reports come in the order of the reads
+    std::vector<uint8_t> out;
     HANDLE wrote = nullptr;
     uint8_t sequence = 0;
 
@@ -183,22 +199,46 @@ struct Device
     {
         if (file != INVALID_HANDLE_VALUE)
         {
-            DWORD n;
-            if (CancelIoEx(file, &reading) || GetLastError() != ERROR_NOT_FOUND)
-                GetOverlappedResult(file, &reading, &n, TRUE); // (the buffer is the driver's until then)
+            CancelIoEx(file, nullptr);
+            for (Read& r : reads)
+            {
+                DWORD n;
+                if (r.ov.hEvent && !HasOverlappedIoCompleted(&r.ov))
+                    GetOverlappedResult(file, &r.ov, &n, TRUE); // (the buffer is the driver's until then)
+            }
             CloseHandle(file);
         }
         file = INVALID_HANDLE_VALUE;
-        if (reading.hEvent)
-            CloseHandle(reading.hEvent);
+        if (direct != INVALID_HANDLE_VALUE)
+            CloseHandle(direct);
+        direct = INVALID_HANDLE_VALUE;
+        for (Read& r : reads)
+        {
+            if (r.ov.hEvent)
+                CloseHandle(r.ov.hEvent);
+            r.ov = {};
+        }
         if (wrote)
             CloseHandle(wrote);
-        reading = {}, wrote = nullptr;
+        wrote = nullptr, next = 0;
     }
-    bool StartRead()
+    bool StartRead(Read& r)
     {
-        ResetEvent(reading.hEvent);
-        return ReadFile(file, in.data(), DWORD(in.size()), nullptr, &reading) || GetLastError() == ERROR_IO_PENDING;
+        const HANDLE event = r.ov.hEvent;
+        r.ov = {}, r.ov.hEvent = event;
+        ResetEvent(event);
+        return ReadFile(file, r.in.data(), DWORD(r.in.size()), nullptr, &r.ov) || GetLastError() == ERROR_IO_PENDING;
+    }
+    bool StartReads(size_t size)
+    {
+        for (Read& r : reads)
+        {
+            r.in.assign(size, 0);
+            r.ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            if (!StartRead(r))
+                return false;
+        }
+        return true;
     }
     bool Send(const Output& o)
     {
@@ -216,6 +256,12 @@ struct Device
     }
 };
 
+std::mutex g_sending;               // held while a report is sent: the controller is opened and closed only without it
+Device g_device;                    // opened, read and closed by ReadLoop
+std::atomic<bool> g_fresh{ false }; // just opened: what it was left doing is not known
+std::atomic<bool> g_lost{ false };  // a send failed
+std::atomic<ULONGLONG> g_heardAt{ 0 }; // its last report
+
 struct Model
 {
     uint16_t pid;
@@ -229,6 +275,60 @@ constexpr Model kModels[] = {
     { 0x0CE6, "DualSense", true, false },
     { 0x0DF2, "DualSense Edge", true, false },
 };
+
+std::string ReadText(const wchar_t* path)
+{
+    char b[1024];
+    DWORD n = 0;
+    const HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return {};
+    if (!ReadFile(f, b, sizeof b, &n, nullptr))
+        n = 0;
+    CloseHandle(f);
+    return std::string(b, n);
+}
+
+// On Linux a report comes to a Windows program through a process of Wine's and its server, some eight threads waking one after
+// the other. With other programs busy that takes longer than the controller takes to send the next: the reports queue up, a
+// third of a second of them (100 at 250 a second), and past that they are lost. The kernel gives the same reports to whoever
+// opens its device (Wine does too, as the same user), so the game reads them there: one thread wakes, this one. The rest
+// (finding it, its features, the motors) stays with Wine. GT4_HIDRAW=0: the reports by Wine as well.
+void OpenDirect(Device& d, uint16_t vid, uint16_t pid)
+{
+    static const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+    const char* e = getenv("GT4_HIDRAW");
+    if (!wine || (e && e[0] == '0'))
+        return;
+    // which one: the same maker, model and address (HID_UNIQ, Wine's serial number); without an address the only one of its model
+    char id[32];
+    snprintf(id, sizeof id, ":%08X:%08X", vid, pid);
+    wchar_t serial[128] = {};
+    std::string address;
+    if (HidD_GetSerialNumberString(d.file, serial, sizeof serial - sizeof *serial))
+        for (const wchar_t* c = serial; *c; c++)
+            address += char(*c);
+    int found = -1, same = 0;
+    for (int k = 0; k < 64; k++)
+    {
+        const std::string about = ReadText((L"\\\\?\\unix\\sys\\class\\hidraw\\hidraw" + std::to_wstring(k) + L"\\device\\uevent").c_str());
+        if (about.find(id) == std::string::npos)
+            continue;
+        if (!address.empty() && about.find("HID_UNIQ=" + address + "\n") != std::string::npos)
+        {
+            found = k, same = 1;
+            break;
+        }
+        found = k, same++;
+    }
+    if (same != 1)
+        return;
+    d.direct = CreateFileW((L"\\\\?\\unix\\dev\\hidraw" + std::to_wstring(found)).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (d.direct == INVALID_HANDLE_VALUE)
+        Log("pad: /dev/hidraw%d could not be opened (error %lu): its reports come through Wine", found, GetLastError());
+    else
+        Log("pad: its reports are read from /dev/hidraw%d", found);
+}
 
 bool Open(const wchar_t* path, Device& d)
 {
@@ -261,7 +361,6 @@ bool Open(const wchar_t* path, Device& d)
     }
     d.kind = { model->dualsense, caps.InputReportByteLength != 64, model->dongle, false };
     d.name = std::string(model->name) + (d.kind.bluetooth ? " by Bluetooth" : " by USB");
-    d.in.assign(caps.InputReportByteLength, 0);
     // a report of the length the driver expects, zeros past ours
     d.out.assign(std::max<size_t>(caps.OutputReportByteLength, d.kind.bluetooth ? 78 : d.kind.dualsense ? 48 : 32), 0);
     const auto feature = [&](uint8_t id, size_t size) {
@@ -279,12 +378,13 @@ bool Open(const wchar_t* path, Device& d)
     }
     if (d.kind.bluetooth)
         feature(0x05, 41); // (reading this turns on the full reports, and the motors)
-    d.reading.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     d.wrote = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     d.sequence = 0;
-    if (!d.StartRead())
-        return fail("it cannot be read");
     Log("pad: %s connected", d.name.c_str());
+    d.report.assign(caps.InputReportByteLength, 0);
+    OpenDirect(d, a.VendorID, a.ProductID);
+    if (d.direct == INVALID_HANDLE_VALUE && !d.StartReads(caps.InputReportByteLength))
+        return fail("it cannot be read");
     return true;
 }
 
@@ -322,15 +422,91 @@ bool Find(Device& d)
     return found;
 }
 
-void Loop()
+void Gone()
+{
+    std::lock_guard lock(g_mutex);
+    g_present = false, g_input = {}, g_buttons = {}, g_travel[0] = g_travel[1] = {};
+}
+
+// Reads the controller, and nothing else: whatever else is done with it has a thread of its own (SendLoop)
+void ReadLoop()
 {
     SetThreadDescription(GetCurrentThread(), L"gt4 pad");
-    Device d;
-    Output sent;
-    bool fresh = false;                // just opened: what it was left doing is not known
-    ULONGLONG sentAt = 0, heardAt = 0; // a send, a report
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL); // (asleep but for some microseconds a report)
+    Device& d = g_device;
+    const auto report = [&d](const uint8_t* r, DWORD n) {
+        PsPadInput in;
+        if (!Parse(d.kind, r, n, in))
+            return;
+        PadLog('d', in.lx, in.buttons);
+        g_heardAt = GetTickCount64();
+        std::lock_guard lock(g_mutex);
+        g_input = in, g_present = true;
+        const uint32_t now = PressClock();
+        g_buttons.Note(in.buttons, now), g_travel[0].Note(in.l2, now), g_travel[1].Note(in.r2, now);
+    };
     for (;;)
     {
+        if (d.file == INVALID_HANDLE_VALUE)
+        {
+            bool found;
+            {
+                std::lock_guard sending(g_sending);
+                found = Find(d);
+            }
+            if (!found)
+            {
+                Sleep(2000);
+                continue;
+            }
+            g_heardAt = GetTickCount64(), g_lost = false, g_fresh = true;
+            SetEvent(g_wake);
+        }
+        bool lost = false;
+        if (d.direct != INVALID_HANDLE_VALUE)
+        {
+            DWORD n = 0;
+            if (ReadFile(d.direct, d.report.data(), DWORD(d.report.size()), &n, nullptr) && n) // (waits for one)
+                report(d.report.data(), n);
+            else
+                lost = true;
+        }
+        // every report there is, not one a turn: only the last says where the sticks are
+        else if (WaitForSingleObject(d.reads[d.next].ov.hEvent, 250) == WAIT_OBJECT_0)
+            for (int k = 0; k < Device::kReads && !lost && HasOverlappedIoCompleted(&d.reads[d.next].ov); k++)
+            {
+                Device::Read& r = d.reads[d.next];
+                DWORD n = 0;
+                if (GetOverlappedResult(d.file, &r.ov, &n, FALSE))
+                    report(r.in.data(), n);
+                else
+                    lost = true;
+                lost = lost || !d.StartRead(r);
+                d.next = (d.next + 1) % Device::kReads;
+            }
+        if (lost || g_lost)
+        {
+            Gone();
+            Log("pad: %s disconnected", d.name.c_str());
+            std::lock_guard sending(g_sending);
+            d.Close();
+        }
+    }
+}
+
+// Sends the motors and triggers what they are to do. A send can take a while (by Bluetooth, on a busy computer)
+void SendLoop()
+{
+    SetThreadDescription(GetCurrentThread(), L"gt4 pad out");
+    Output sent;
+    ULONGLONG sentAt = 0;
+    DWORD wait = 500;
+    for (;;)
+    {
+        WaitForSingleObject(g_wake, wait);
+        wait = 500;
+        if (GetTickCount64() - g_heardAt > 1000)
+            Gone(); // (silent: the adapter's controller is off, or out of reach)
         Output want;
         bool stop;
         {
@@ -338,55 +514,28 @@ void Loop()
             stop = g_stop;
             want = stop ? Output{} : g_want;
         }
-        if (d.file == INVALID_HANDLE_VALUE)
         {
-            if (!stop && Find(d))
-                fresh = true, heardAt = GetTickCount64();
-            else if (!stop)
-                WaitForSingleObject(g_wake, 2000);
-        }
-        bool lost = false;
-        if (d.file != INVALID_HANDLE_VALUE)
-        {
-            if (!d.kind.dualsense)
-                want.left = want.right = Output{}.left;
-            const ULONGLONG now = GetTickCount64();
-            const bool running = want.big || want.small; // (sent again each second: a lost report, a motor's own time-out)
-            DWORD wait = 500;
-            if (fresh || stop || want != sent || (running && now - sentAt >= 1000))
+            std::lock_guard sending(g_sending);
+            if (g_device.file != INVALID_HANDLE_VALUE && !g_lost)
             {
-                if (fresh || stop || now - sentAt >= 10)
+                if (!g_device.kind.dualsense)
+                    want.left = want.right = Output{}.left;
+                const ULONGLONG now = GetTickCount64();
+                const bool running = want.big || want.small; // (sent again each second: a lost report, a motor's own time-out)
+                const bool fresh = g_fresh;
+                if (fresh || stop || want != sent || (running && now - sentAt >= 1000))
                 {
-                    lost = !d.Send(want);
-                    sent = want, sentAt = now, fresh = false;
+                    if (fresh || stop || now - sentAt >= 10)
+                    {
+                        g_fresh = false;
+                        if (!g_device.Send(want))
+                            g_lost = true;
+                        sent = want, sentAt = now;
+                    }
+                    else
+                        wait = 10;
                 }
-                else
-                    wait = 10;
             }
-            const HANDLE events[] = { d.reading.hEvent, g_wake };
-            if (!stop && !lost && WaitForMultipleObjects(2, events, FALSE, wait) == WAIT_OBJECT_0)
-            {
-                DWORD n = 0;
-                PsPadInput in;
-                if (!GetOverlappedResult(d.file, &d.reading, &n, FALSE))
-                    lost = true;
-                else if (Parse(d.kind, d.in.data(), n, in))
-                {
-                    heardAt = GetTickCount64();
-                    std::lock_guard lock(g_mutex);
-                    g_input = in, g_present = true;
-                }
-                lost = lost || !d.StartRead();
-            }
-            if (lost || stop || GetTickCount64() - heardAt > 1000) // (silent: the adapter's controller is off, or out of reach)
-            {
-                std::lock_guard lock(g_mutex);
-                g_present = false, g_input = {};
-            }
-            if (lost && !stop)
-                Log("pad: %s disconnected", d.name.c_str());
-            if (lost || stop)
-                d.Close();
         }
         if (stop)
         {
@@ -404,7 +553,8 @@ bool Start()
         if ((e && e[0] == '0') || (getenv("GT4_HIDDEN") && !PsPadTest()))
             return false;
         g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        std::thread(Loop).detach();
+        std::thread(ReadLoop).detach();
+        std::thread(SendLoop).detach();
         return true;
     }();
     return on;
@@ -422,18 +572,40 @@ template <class F> void Want(F change)
 }
 }
 
+bool PadLogOn()
+{
+    static const bool on = getenv("GT4_PADLOG") != nullptr;
+    return on;
+}
+
+void PadLog(char what, int leftX, unsigned buttons)
+{
+    if (!PadLogOn())
+        return;
+    static std::mutex mutex;
+    static FILE* const f = fopen(getenv("GT4_PADLOG"), "w");
+    static const int64_t hz = [] { LARGE_INTEGER v; QueryPerformanceFrequency(&v); return v.QuadPart; }();
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    std::lock_guard lock(mutex);
+    if (f)
+        fprintf(f, "%lld %c %d %x\n", (long long)(now.QuadPart / hz * 1000000 + now.QuadPart % hz * 1000000 / hz), what, leftX, buttons), fflush(f);
+}
+
 bool PsPadTest()
 {
     static const bool test = [] { const char* e = getenv("GT4_PSPAD_TEST"); return e && e[0] == '1'; }();
     return test;
 }
 
-bool PsPadRead(PsPadInput& in)
+bool PsPadRead(PsPadInput& in, bool used)
 {
     if (!Start())
         return false;
     std::lock_guard lock(g_mutex);
     in = g_input;
+    const uint32_t now = PressClock();
+    in.buttons = g_buttons.Take(now, used), in.l2 = g_travel[0].Take(kPadTriggerRest, now, used), in.r2 = g_travel[1].Take(kPadTriggerRest, now, used);
     return g_present;
 }
 

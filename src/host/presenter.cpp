@@ -101,6 +101,7 @@ Presenter g_p;
 // Mouse state for the pad, written by the window thread and read by the IOP pad service.
 std::atomic<int> g_wheel[2]{};       // [0] vertical, [1] horizontal, in notches
 std::atomic<unsigned> g_mouseButtons{};
+std::atomic<uint32_t> g_keyPressed[256][4]{}; // PresenterTakeKeyPress
 // The cursor over the client area (physical pixels), bumped on every move, for the game's own pointer;
 // and when the game last drew that pointer (GetTickCount64), to hide the Windows cursor meanwhile.
 std::atomic<uint32_t> g_mouseXY{}, g_mouseMoves{};
@@ -684,6 +685,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         break;
     case WM_KEYDOWN:
+        if (wp < 256 && !(lp & (1 << 30))) // (not a repeat)
+            for (auto& press : g_keyPressed[wp])
+                if (uint32_t none = 0; press.compare_exchange_strong(none, std::max<uint32_t>(uint32_t(GetMessageTime()), 1)))
+                    break;
         if (wp == VK_F5 && !(lp & (1 << 30)) && !OldRenderer()) // the scene's lines: 2, 1.5, 1 in turn, kept in gt4.ini
         {
             float& v = GetSettings().sceneLines;
@@ -988,6 +993,13 @@ int PresenterTakeWheel(bool horizontal) { return g_wheel[horizontal ? 1 : 0].exc
 void* PresenterWindow() { return g_p.window; }
 extern "C" void GT4_GAME_ABI gt4_quit_game() { PostMessageW(g_p.window, WM_CLOSE, 0, 0); } // the title menu's Quit: as the window's close button
 bool PresenterTakeCapture() { return g_captures.exchange(0) != 0; }
+uint32_t PresenterTakeKeyPress(int vk)
+{
+    for (auto& press : g_keyPressed[vk & 255])
+        if (press.load(std::memory_order_relaxed))
+            return press.exchange(0);
+    return 0;
+}
 unsigned PresenterMouseButtons()
 {
     bool a = false; float u = 0, v = 0; uint32_t seq = 0; unsigned btn = 0;
