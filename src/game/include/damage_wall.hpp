@@ -8,17 +8,20 @@ extern "C" float func_0057D1F0(float);
 extern "C" float func_0057D2B8(float) throw();
 struct GT4DamageWallProbe {
     char *it;
-    int car, idx;
+    int car, idx, corner;
     float vx, vy;
-    GT4DamageWallProbe(void *item, int c) : it((char *)item), car(c), idx(-1), vx(0.0f), vy(0.0f) {
+    GT4DamageWallProbe(void *item, int c) : it((char *)item), car(c), idx(-1), corner(-1), vx(0.0f), vy(0.0f) {
         if (gt4_damage_on()) {
-            idx = *(int *)(it + 0x42C);
+            /* a corner of the car on a wall (+0x3F4, resolved by func_0045E028) keeps its own index at +0x41C; +0x42C and the entity
+               it picks are then left from an earlier hit, or never set: 1.0 read as the pointer crashed the game */
+            if (*(int *)(it + 0x3F4)) corner = *(int *)(it + 0x41C);
+            else idx = *(int *)(it + 0x42C);
             vx = *(float *)(it + 0x3c4);
             vy = *(float *)(it + 0x3c8);
         }
     }
     ~GT4DamageWallProbe() {
-        if (!gt4_damage_on() || idx < 0 || idx >= 5)
+        if (!gt4_damage_on() || (corner < 0 && (idx < 0 || idx >= 5)) || corner >= 8)
             return;
         float h = *(float *)(it + 0x39c);
         const float s = func_0057D1F0(h), c = func_0057D2B8(h);
@@ -27,8 +30,11 @@ struct GT4DamageWallProbe {
            its +0x18 pointer holds. func_0045E570 takes d = (p[0]-f390, -p[2]-f394), the offset from the car in world axes, so
            rotate that into the car's frame the way func_0045F340 does (la = [s*x + c*y, -c*x + s*y]). Read after the resolver
            ran (the pointer may only be set during it); an unset or implausible point leaves (0,0). */
-        const float *p = *(float **)(it + 0x238 + idx * 0x2C + 0x18);
-        if (p) {
+        const float *p = corner >= 0 ? 0 : *(float **)(it + 0x238 + idx * 0x2C + 0x18);
+        if (corner >= 0) { /* the corner is already in the car's frame (func_0045E028's cross(e->a, local)) */
+            cx = *(float *)(it + 0x228 + corner * 0x2C);
+            cy = *(float *)(it + 0x228 + corner * 0x2C + 4);
+        } else if (p) {
             const float dx = p[0] - *(float *)(it + 0x390), dy = -p[2] - *(float *)(it + 0x394);
             if (dx * dx + dy * dy < 100.0f) {
                 cx = s * dx + c * dy;
