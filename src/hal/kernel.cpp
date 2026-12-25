@@ -1599,8 +1599,10 @@ const arch::Policy& arch::Scheduling()
 #if GT4_MACOS
 // macOS: no CPU sets; the busy threads ask for the fast cores through their QoS class
 void BusyThread() { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0); }
+void BackgroundThread() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
 void OwnCore(int) {}
 #else
+void BackgroundThread() {}
 void BusyThread()
 {
     static const std::vector<ULONG> first = [] {

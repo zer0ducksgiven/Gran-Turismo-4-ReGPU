@@ -750,3 +750,18 @@ every 5 s; GT4_MAC_JIT_AT=ms: a fixed set point.
 - Discord status works (a stand-in socket: connected, then the course and car).
 - **0.10.8** (the launcher's fix for a patch unpacked into its own folder) came in on top. It never triggers here (the app has no
   `launcher` folder), but the version has to match. `release_mac.sh` stamps the launcher with the version, as `build-release.ps1` does.
+
+## Full-screen stutter (2026-12-25, after 0.10.8)
+- **Full screen needs three drawables.** With VSync on, the screen lock had set two, measured only in a window. In full screen macOS hands
+  the pictures to the screen itself, and with two each came back only every second refresh, for seconds at a time and with nothing to
+  draw: 451 and 516 pictures over 25 ms in runs of 24 and 14 s at Tsukuba (2x), 24 and 23 with three (14 s each), 3 with VSync off. A
+  window is fine with two (5 and 8). `DrawablesFor` (d3d12_sdl.cpp) looks with every present, so it follows full screen as it comes and
+  goes, and starts at three when full screen is asked for. `GT4_SDL_DRAWABLES=2` or `3` fixes the number.
+- **New drawing surfaces are cleared together,** before the next lists run (`zeroing`): each had a command buffer of its own, and a race's
+  first pictures make some 120. Target work in those pictures, six pairs without a window: 13.6 ms on average before, 2.9 after.
+  `GT4_SDL_ZERO_EACH=1`: as it was.
+- **Threads that ask for less than normal priority get it** (`SetThreadPriority`: QoS utility), and the ones that draw the dials, the course
+  map and the lettering ask (`hal::BackgroundThread`, nothing on Windows). `GT4_MAC_BACKGROUND=0`: as it was.
+- The log says what the drawing thread did in each gap over 25 ms (the first 200), its processor time included.
+- **Measuring full screen:** only with nobody at the Mac. A game behind another window waits up to a second for each drawable and its
+  pictures get no screen times; count those (the csv's last column) before believing a run. `GT4_FULLSCREEN_EVERY=s` goes in and out.

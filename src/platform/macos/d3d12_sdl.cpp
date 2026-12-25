@@ -40,6 +40,7 @@ extern "C" void* objc_getClass(const char*);
 extern "C" void* sel_registerName(const char*);
 extern "C" void objc_msgSend(void);
 bool ScreenLockOn(); // (sdl_host.cpp)
+bool FullscreenOrGoing(); // (sdl_host.cpp)
 bool RaceRunning(); // (hal/iop_pad.cpp)
 #include "host/settings.h"
 #include "host/ab_test.h"
@@ -109,8 +110,25 @@ inline void Gap()
         const uint64_t d = now - g.last;
         g.worst = std::max(g.worst, d), g.n++, g.sum += double(d), g.sum2 += double(d) * double(d);
         g.over25 += d > 25000000ull, g.over50 += d > 50000000ull;
-        if (d > 100000000ull)
-            Log("sdl perf: a %.0f ms gap between pictures", double(d) / 1e6);
+        // (what the drawing thread did in a gap over 25 ms, the first 200; the rest of it is none of these)
+        static uint64_t was[12];
+        static unsigned told = 0;
+        Counts& c = C();
+        const uint64_t cpuNow = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+        static uint64_t cpuWas = cpuNow;
+        const double cpu = double(cpuNow - cpuWas) / 1e6;
+        cpuWas = cpuNow;
+        const uint64_t is[12] = { c.idleNs, c.recordNs, c.replayNs, c.stageNs, c.submitNs, c.fenceWaitNs, c.acquireNs, c.texNs, c.texMade, c.pipeNs, c.lists, c.draws };
+        if (d > 25000000ull && told < 200)
+        {
+            double v[12];
+            for (int i = 0; i < 12; i++)
+                v[i] = is[i] >= was[i] ? double(is[i] - was[i]) : double(is[i]); // (Tick sets them to 0)
+            told++;
+            Log("sdl perf: a %.0f ms gap between pictures (%.1f on the processor): waiting for a picture %.1f, recording %.1f, replay %.1f (staging %.1f), submit %.1f, fences %.1f, drawable %.1f; %.0f textures %.1f, pipelines %.1f; %.0f lists, %.0f draws",
+                double(d) / 1e6, cpu, v[0] / 1e6, v[1] / 1e6, v[2] / 1e6, v[3] / 1e6, v[4] / 1e6, v[5] / 1e6, v[6] / 1e6, v[8], v[7] / 1e6, v[9] / 1e6, v[10], v[11]);
+        }
+        memcpy(was, is, sizeof was);
         // GT4_SDL_GAPLOG=t: every gap from t seconds on, 300 of them in lines of 30
         static const double gapFrom = getenv("GT4_SDL_GAPLOG") ? atof(getenv("GT4_SDL_GAPLOG")) : -1;
         static uint64_t t0 = now;
@@ -381,6 +399,7 @@ std::vector<Resource*> g_byId(1, nullptr); // buffers by id: a buffer's GPU addr
 std::vector<uint32_t> g_freeIds;
 constexpr int kVaShift = 40;
 
+namespace zeroing { void Drop(Resource* r); }
 struct Resource final : Com<ID3D12Resource>
 {
     D3D12_RESOURCE_DESC desc{};
@@ -398,6 +417,7 @@ struct Resource final : Com<ID3D12Resource>
     SDL_GPUTexture* tex = nullptr;
     SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
     bool external = false; // (a texture SDL owns: not released here)
+    bool toZero = false;   // (its first clear is still to come: zeroing)
 
     HRESULT Map(UINT, const D3D12_RANGE*, void** data) override
     {
@@ -438,12 +458,84 @@ struct Resource final : Com<ID3D12Resource>
                 SDL_UnmapGPUTransferBuffer(g_dev, down);
             SDL_ReleaseGPUTransferBuffer(g_dev, down);
         }
+        if (toZero)
+            zeroing::Drop(this);
         if (tex && !external)
             ForgetPartner(tex), SDL_ReleaseGPUTexture(g_dev, tex);
         free(cpu);
     }
     bool IsBuffer() const { return desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER; }
 };
+
+// New drawing surfaces wait here for their first clear, and get it together before the next lists run (nothing reads or draws
+// them sooner). Each had a command buffer of its own, submitted by itself: a race's first pictures make some 120 at once, and
+// that was 12-24 ms of them. GT4_SDL_ZERO_EACH=1: as it was.
+namespace zeroing
+{
+std::mutex g_m;
+std::vector<Resource*> g_wait;
+void Clear(SDL_GPUCommandBuffer* cb, Resource* r)
+{
+    const bool depth = (r->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) != 0;
+    const UINT layers = std::max<UINT>(r->desc.DepthOrArraySize, 1), mips = std::max<UINT>(r->desc.MipLevels, 1);
+    for (UINT layer = 0; layer < layers; layer++)
+        for (UINT mip = 0; mip < mips; mip++)
+        {
+            SDL_GPUColorTargetInfo ct{};
+            SDL_GPUDepthStencilTargetInfo dt{};
+            SDL_GPURenderPass* rp = nullptr;
+            if (depth)
+            {
+                // (SDL clears depth targets of mip 0, layer 0 only)
+                if (mip || layer)
+                    continue;
+                dt.texture = r->tex, dt.clear_depth = 0.0f, dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.store_op = SDL_GPU_STOREOP_STORE;
+                dt.stencil_load_op = SDL_GPU_LOADOP_CLEAR, dt.stencil_store_op = SDL_GPU_STOREOP_STORE;
+                rp = SDL_BeginGPURenderPass(cb, nullptr, 0, &dt);
+            }
+            else
+            {
+                ct.texture = r->tex, ct.mip_level = mip, ct.layer_or_depth_plane = layer;
+                ct.load_op = SDL_GPU_LOADOP_CLEAR, ct.store_op = SDL_GPU_STOREOP_STORE;
+                rp = SDL_BeginGPURenderPass(cb, &ct, 1, nullptr);
+            }
+            if (rp)
+                SDL_EndGPURenderPass(rp);
+        }
+}
+void Add(Resource* r)
+{
+    static const bool each = getenv("GT4_SDL_ZERO_EACH") != nullptr;
+    if (each)
+    {
+        if (SDL_GPUCommandBuffer* cb = SDL_AcquireGPUCommandBuffer(g_dev))
+            Clear(cb, r), SDL_SubmitGPUCommandBuffer(cb);
+        return;
+    }
+    std::lock_guard lock(g_m);
+    r->toZero = true;
+    g_wait.push_back(r);
+}
+void Drop(Resource* r)
+{
+    std::lock_guard lock(g_m);
+    g_wait.erase(std::remove(g_wait.begin(), g_wait.end(), r), g_wait.end());
+}
+// before any list runs
+void Flush()
+{
+    std::lock_guard lock(g_m);
+    if (g_wait.empty())
+        return;
+    SDL_GPUCommandBuffer* cb = SDL_AcquireGPUCommandBuffer(g_dev);
+    if (!cb)
+        return; // (they wait for the next)
+    for (Resource* r : g_wait)
+        Clear(cb, r), r->toZero = false;
+    g_wait.clear();
+    SDL_SubmitGPUCommandBuffer(cb);
+}
+}
 
 // the buffer and offset at a GPU address
 Resource* AtVa(D3D12_GPU_VIRTUAL_ADDRESS va, uint64_t& off)
@@ -3095,6 +3187,8 @@ struct Queue final : Com<ID3D12CommandQueue>
     {
         if (const uint64_t f = perf::g_firstCmd.exchange(0, std::memory_order_relaxed))
             perf::C().recordNs += perf::Now() - f;
+        if (!copies) // (the copy queue touches no drawing surface)
+            zeroing::Flush();
         for (UINT i = 0; i < n; i++)
         {
             CommandList& l = *static_cast<CommandList*>(static_cast<ID3D12GraphicsCommandList*>(lists[i]));
@@ -3396,34 +3490,7 @@ struct Device final : Com<ID3D12Device>
         // part showed it: the Driving Options popup's striped boxes). Targets are cleared to 0 here. GT4_SDL_NOZERO=1: not.
         static const bool noZero = getenv("GT4_SDL_NOZERO") != nullptr;
         if (!noZero && (ti.usage & (SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)))
-            if (SDL_GPUCommandBuffer* cb = SDL_AcquireGPUCommandBuffer(g_dev))
-            {
-                for (UINT layer = 0; layer < ti.layer_count_or_depth; layer++)
-                    for (UINT mip = 0; mip < ti.num_levels; mip++)
-                    {
-                        SDL_GPUColorTargetInfo ct{};
-                        SDL_GPUDepthStencilTargetInfo dt{};
-                        SDL_GPURenderPass* rp = nullptr;
-                        if (depth)
-                        {
-                            // (SDL clears depth targets of mip 0, layer 0 only)
-                            if (mip || layer)
-                                continue;
-                            dt.texture = r->tex, dt.clear_depth = 0.0f, dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.store_op = SDL_GPU_STOREOP_STORE;
-                            dt.stencil_load_op = SDL_GPU_LOADOP_CLEAR, dt.stencil_store_op = SDL_GPU_STOREOP_STORE;
-                            rp = SDL_BeginGPURenderPass(cb, nullptr, 0, &dt);
-                        }
-                        else
-                        {
-                            ct.texture = r->tex, ct.mip_level = mip, ct.layer_or_depth_plane = layer;
-                            ct.load_op = SDL_GPU_LOADOP_CLEAR, ct.store_op = SDL_GPU_STOREOP_STORE;
-                            rp = SDL_BeginGPURenderPass(cb, &ct, 1, nullptr);
-                        }
-                        if (rp)
-                            SDL_EndGPURenderPass(rp);
-                    }
-                SDL_SubmitGPUCommandBuffer(cb);
-            }
+            zeroing::Add(r);
         // GT4_SDL_ZEROALL=1: other textures too, mip 0 of layer 0 (a test: a texture drawn before its upload lands shows black)
         static const bool zeroAll = getenv("GT4_SDL_ZEROALL") != nullptr;
         if (zeroAll && !(ti.usage & (SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)))
@@ -3793,6 +3860,21 @@ static void SetDrawables(SDL_Window* window, int n)
 }
 
 
+// The screen lock (sdl_host.cpp) makes 2 the count for a window with vsync on: each picture is ready in the refresh it is
+// shown after, so a third only ever held a queue. In full screen it must be 3: macOS hands the pictures to the screen
+// itself there, and with 2 each came back only every second refresh, for seconds at a time (races at 30 fps, 150 ms from
+// a step to the screen; 50-66 with 3). Looked at with every present, as full screen comes and goes.
+static void DrawablesFor(SDL_Window* window)
+{
+    static const int fixed = [] { const char* e = getenv("GT4_SDL_DRAWABLES"); const int n = e ? atoi(e) : 0; return n == 2 || n == 3 ? n : 0; }();
+    static int now = 0; // (0: macOS's own, 3)
+    const int want = fixed ? fixed : !GetSettings().vsync || !ScreenLockOn() || FullscreenOrGoing() || (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) ? 3 : 2;
+    if (want == (now ? now : 3))
+        return;
+    now = want;
+    SetDrawables(window, want);
+}
+
 // ---- for the Mac's presenter (d3d12_sdl.h) ----
 
 namespace gpu_shim
@@ -3818,12 +3900,7 @@ bool Start(SDL_Window* window, bool debug)
     }
     // GT4_SDL_DRAWABLES=2|3: the window layer's drawables (CAMetalLayer maximumDrawableCount; macOS's default 3).
     // With vsync on, each picture waited behind two others shown or queued: 2 takes a refresh off the latency.
-    // The screen lock (sdl_host.cpp) makes 2 the default with vsync on: each picture is ready in the refresh it is
-    // shown after, so a third only ever held a queue.
-    if (const char* e = getenv("GT4_SDL_DRAWABLES"); window && e && (atoi(e) == 2 || atoi(e) == 3))
-        SetDrawables(window, atoi(e));
-    else if (window && GetSettings().vsync && ScreenLockOn())
-        SetDrawables(window, 2);
+    // (the presents set it: DrawablesFor)
     // GT4_SDL_INFLIGHT=n: frames the CPU may run ahead of the GPU (SDL's default 2, at most 3)
     if (const char* e = getenv("GT4_SDL_INFLIGHT"); e && atoi(e) >= 1 && atoi(e) <= 3)
         SDL_SetGPUAllowedFramesInFlight(g_dev, Uint32(atoi(e)));
@@ -4060,6 +4137,7 @@ bool Present(SDL_Window* window, ID3D12Resource* picture, int back)
 {
     if (g_presentsMade % 60 == 0)
         ahead::Save(false);
+    DrawablesFor(window);
     const bool threaded = pt::On() && (RaceRunning() || getenv("GT4_SDL_PRESENT_THREAD"));
     if (pt::On() && !threaded)
         pt::Drain();

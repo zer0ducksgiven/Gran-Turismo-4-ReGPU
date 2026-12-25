@@ -614,7 +614,15 @@ DWORD GetThreadId(HANDLE h)
     return o && o->kind == kThread ? static_cast<Thread*>(o)->id : 0;
 }
 BOOL SwitchToThread(void) { sched_yield(); return TRUE; }
-BOOL SetThreadPriority(HANDLE, int) { return TRUE; }
+// Only a thread that asks for less, for itself: macOS then keeps it off the fast cores while the game wants them
+// (GT4_MAC_BACKGROUND=0: not). The busy threads ask for more through hal::BusyThread.
+BOOL SetThreadPriority(HANDLE h, int priority)
+{
+    static const bool on = !(getenv("GT4_MAC_BACKGROUND") && atoi(getenv("GT4_MAC_BACKGROUND")) == 0);
+    if (on && priority < 0 && h == GetCurrentThread())
+        pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+    return TRUE;
+}
 int GetThreadPriority(HANDLE) { return 0; }
 HRESULT SetThreadDescription(HANDLE h, LPCWSTR name)
 {

@@ -21,6 +21,7 @@ void OwnCore(int rank);
 // cores for a whole run with the rest idle (a Ryzen 5800X: 145 pictures a second for 206). They stay free to
 // move, so another program's busy core is left alone. With fewer than 6 cores nothing is set. GT4_SPREAD=0: off.
 void BusyThread();
+void BackgroundThread(); // the calling thread draws or makes something no picture waits for (macOS: off the fast cores; elsewhere nothing)
 void KernelPoll(); // a game thread busy on a device: take pending interrupts now, as the EE would
 bool IntcEnabled(int cause); // the cause's INTC mask bit (EnableIntc / DisableIntc)
 bool DmacPending(); // a DMAC interrupt raised and not handled yet

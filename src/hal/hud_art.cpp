@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "hal/kernel.h"
 #include "host/log.h"
 
 namespace
@@ -1888,6 +1889,7 @@ std::atomic<size_t> g_ready{ 0 }; // how many of them are drawn
 // all but the later ones, once, on a thread of their own (40 ms at a race's first picture otherwise)
 void DrawAll()
 {
+    hal::BackgroundThread();
     const auto t0 = std::chrono::steady_clock::now();
     for (size_t i = 0; i < std::size(kKnown); i++)
     {
@@ -1941,6 +1943,7 @@ template <class Get> const GsTexture* Later(uint64_t hash, uint32_t tw, uint32_t
     LaterOne& one = g_later.emplace_front();
     one.hash = hash;
     std::thread([&one, tw, th, name, draw = get()] {
+        hal::BackgroundThread();
         try
         {
             const auto t0 = std::chrono::steady_clock::now();

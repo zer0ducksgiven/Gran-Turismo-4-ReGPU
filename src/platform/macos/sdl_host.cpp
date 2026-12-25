@@ -533,6 +533,13 @@ bool PresenterPump()
         default:
             break;
         }
+    // GT4_FULLSCREEN_EVERY=s (a test): full screen on or off every s seconds
+    if (static const double every = getenv("GT4_FULLSCREEN_EVERY") ? atof(getenv("GT4_FULLSCREEN_EVERY")) : 0.0; every > 0.0)
+    {
+        static uint64_t last = SDL_GetTicks();
+        if (double(SDL_GetTicks() - last) >= every * 1000.0)
+            last = SDL_GetTicks(), g_fullscreenWanted = !g_fullscreen;
+    }
     if (g_fullscreenWanted != g_fullscreen)
     {
         g_fullscreen = g_fullscreenWanted.load();
@@ -692,6 +699,7 @@ int64_t PresenterClockNudgeNs(int64_t vblankDueNs)
 int PresenterTakeWheel(bool horizontal) { return (horizontal ? g_wheelH : g_wheelV).exchange(0); }
 void* PresenterWindow() { return g_window; }
 bool PresenterIsFullscreen() { return g_fullscreen; }
+bool FullscreenOrGoing() { return g_fullscreen || g_fullscreenWanted; } // (the drawables: d3d12_sdl.cpp)
 void PresenterSetFullscreen(bool on) { g_fullscreenWanted = on; }
 unsigned PresenterMouseButtons() { return g_mouseButtons; }
 PresenterPerf PresenterGetPerf()
