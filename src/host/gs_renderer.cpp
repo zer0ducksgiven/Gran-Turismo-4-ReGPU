@@ -5028,75 +5028,131 @@ void StartReadbacks(ID3D12GraphicsCommandList* list, const hal::GsFrame& f)
     }
 }
 
+bool ReadbackPixels(Renderer::Readback& rb);
+// The light flares' test (hal::GsReadbackRect::Lamp) doesn't wait for its slot: that was kFrames pictures, and a flare
+// coming into view (a look back, a brake light) showed some 100 ms late at 60 a second. The GPU is mostly through with a
+// picture as the next one is drawn, so the GS back end takes the newest one done as it answers the game
+// (RendererLampCollect), and never waits for one. GT4_FLARE_EARLY=0: with the slot, as before.
+const bool g_lampEarly = !getenv("GT4_FLARE_EARLY") || atoi(getenv("GT4_FLARE_EARLY")) != 0;
+std::mutex g_lampMutex; // g_lampSent and the lamp readbacks in it. Never held into GsReadbackDrawn: the renderer would wait for whoever has the GS back end's
+struct LampSent { UINT slot; uint64_t fence; };
+std::vector<LampSent> g_lampSent; // tests on the GPU, the oldest first
+
+// the slot's picture has gone to the GPU, with this fence value
+void SlotSent()
+{
+    g_slotFence[g_r.frame] = PresenterLastFence();
+    if (!g_lampEarly || MultiviewCount() > 1) // (triple screen, VR: the newest may be another screen's test; those keep their slot's turn)
+        return;
+    std::lock_guard lock(g_lampMutex);
+    for (const Renderer::Readback& rb : g_r.readbacks[g_r.frame])
+        if (rb.pending && rb.r.Lamp())
+            g_lampSent.push_back({ g_r.frame, g_slotFence[g_r.frame] });
+}
+
+// the newest test the GPU is through with, to the GS back end; older ones are dropped
+void RendererLampCollect()
+{
+    if (!g_lampEarly)
+        return;
+    hal::GsReadbackRect r{};
+    std::vector<uint32_t> px;
+    std::vector<float> at;
+    {
+        std::lock_guard lock(g_lampMutex);
+        size_t n = g_lampSent.size();
+        while (n > 0 && !PresenterFenceDone(g_lampSent[n - 1].fence))
+            n--;
+        for (size_t i = 0; i < n; i++)
+            for (Renderer::Readback& rb : g_r.readbacks[g_lampSent[i].slot])
+                if (rb.pending && rb.r.Lamp())
+                {
+                    if (i + 1 == n && ReadbackPixels(rb))
+                        r = rb.r, px = std::move(rb.px), at = std::move(rb.lampAt);
+                    rb.pending = false;
+                }
+        g_lampSent.erase(g_lampSent.begin(), g_lampSent.begin() + n);
+    }
+    if (r.w)
+        hal::GsReadbackDrawn(r, px, at);
+}
+
 // This slot's readbacks, from kFrames frames ago: to GS pixels (the target holds alpha 0x80 as
 // 1.0, so alpha comes back as 0..0x80) for the GS back end
 void FinishReadbacks()
 {
+    if (g_lampEarly)
+        RendererLampCollect(); // (this slot's picture is done: its test goes now at the latest, before it is filled again)
     for (Renderer::Readback& rb : g_r.readbacks[g_r.frame])
+        if (rb.pending && ReadbackPixels(rb))
+        {
+            if (rb.car)
+                KeepCar(rb);
+            hal::GsReadbackDrawn(rb.r, rb.px, rb.lampAt);
+        }
+}
+
+// a readback the GPU is through with, into its px
+bool ReadbackPixels(Renderer::Readback& rb)
+{
+    rb.pending = false;
+    void* m = nullptr;
+    const D3D12_RANGE range{ 0, SIZE_T(rb.pitch) * rb.r.h * rb.sy };
+    if (FAILED(rb.buf->Map(0, &range, &m)))
+        return false;
+    // the target's alpha byte (0x80 = 1.0 stored as 255) back to GS units: (A * 128 + 127) / 255
+    static const struct AlphaLut
     {
-        if (!rb.pending)
-            continue;
-        rb.pending = false;
-        void* m = nullptr;
-        const D3D12_RANGE range{ 0, SIZE_T(rb.pitch) * rb.r.h * rb.sy };
-        if (FAILED(rb.buf->Map(0, &range, &m)))
-            continue;
-        // the target's alpha byte (0x80 = 1.0 stored as 255) back to GS units: (A * 128 + 127) / 255
-        static const struct AlphaLut
-        {
-            uint32_t a[256];
-            AlphaLut() { for (uint32_t i = 0; i < 256; i++) a[i] = ((i * 128 + 127) / 255) << 24; }
-        } lut;
-        std::vector<uint32_t>& px = rb.px; // (every pixel is written below)
-        if (px.size() != size_t(rb.r.w) * rb.r.h)
-            px.resize(size_t(rb.r.w) * rb.r.h);
-        const uint8_t* base = static_cast<const uint8_t*>(m);
-        const size_t rowStep = size_t(rb.sy) * rb.pitch, colStep = size_t(rb.s) * 4;
-        uint32_t* o = px.data();
-        if (rb.r.psm == 2 || rb.r.psm == 0x0A) // PSMCT16(S): 5:5:5:1, the alpha bit set where A is 0x80 (stored 255) or more
-            for (uint32_t y = 0; y < rb.r.h; y++)
-                for (const uint8_t *c = base + y * rowStep, *e = c + rb.r.w * colStep; c != e; c += colStep)
-                {
-                    uint32_t v;
-                    memcpy(&v, c, 4);
-                    *o++ = ((v & 0xF8) >> 3) | ((v & 0xF800) >> 6) | ((v & 0xF80000) >> 9) | uint32_t((v >> 24) == 255) << 15;
-                }
-        else if (colStep == 4) // (four at a time: (A * 128 + 127) / 255 is (A * 128 + 127) * 0x8081 >> 23 for every A)
-        {
-            const __m128i rgb = _mm_set1_epi32(0xFFFFFF), m = _mm_set1_epi32(0x8081), r = _mm_set1_epi32(127);
-            for (uint32_t y = 0; y < rb.r.h; y++)
+        uint32_t a[256];
+        AlphaLut() { for (uint32_t i = 0; i < 256; i++) a[i] = ((i * 128 + 127) / 255) << 24; }
+    } lut;
+    std::vector<uint32_t>& px = rb.px; // (every pixel is written below)
+    if (px.size() != size_t(rb.r.w) * rb.r.h)
+        px.resize(size_t(rb.r.w) * rb.r.h);
+    const uint8_t* base = static_cast<const uint8_t*>(m);
+    const size_t rowStep = size_t(rb.sy) * rb.pitch, colStep = size_t(rb.s) * 4;
+    uint32_t* o = px.data();
+    if (rb.r.psm == 2 || rb.r.psm == 0x0A) // PSMCT16(S): 5:5:5:1, the alpha bit set where A is 0x80 (stored 255) or more
+        for (uint32_t y = 0; y < rb.r.h; y++)
+            for (const uint8_t *c = base + y * rowStep, *e = c + rb.r.w * colStep; c != e; c += colStep)
             {
-                const uint8_t* c = base + y * rowStep;
-                uint32_t x = 0;
-                for (; x + 4 <= rb.r.w; x += 4, o += 4)
-                {
-                    const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(c + size_t(x) * 4));
-                    const __m128i t = _mm_add_epi32(_mm_slli_epi32(_mm_srli_epi32(v, 24), 7), r); // (under 2^15: a 16-bit lane's)
-                    const __m128i q = _mm_srli_epi32(_mm_mulhi_epu16(t, m), 7);
-                    _mm_storeu_si128(reinterpret_cast<__m128i*>(o), _mm_or_si128(_mm_and_si128(v, rgb), _mm_slli_epi32(q, 24)));
-                }
-                for (; x < rb.r.w; x++)
-                {
-                    uint32_t v;
-                    memcpy(&v, c + size_t(x) * 4, 4);
-                    *o++ = (v & 0xFFFFFF) | lut.a[v >> 24];
-                }
+                uint32_t v;
+                memcpy(&v, c, 4);
+                *o++ = ((v & 0xF8) >> 3) | ((v & 0xF800) >> 6) | ((v & 0xF80000) >> 9) | uint32_t((v >> 24) == 255) << 15;
+            }
+    else if (colStep == 4) // (four at a time: (A * 128 + 127) / 255 is (A * 128 + 127) * 0x8081 >> 23 for every A)
+    {
+        const __m128i rgb = _mm_set1_epi32(0xFFFFFF), m = _mm_set1_epi32(0x8081), r = _mm_set1_epi32(127);
+        for (uint32_t y = 0; y < rb.r.h; y++)
+        {
+            const uint8_t* c = base + y * rowStep;
+            uint32_t x = 0;
+            for (; x + 4 <= rb.r.w; x += 4, o += 4)
+            {
+                const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(c + size_t(x) * 4));
+                const __m128i t = _mm_add_epi32(_mm_slli_epi32(_mm_srli_epi32(v, 24), 7), r); // (under 2^15: a 16-bit lane's)
+                const __m128i q = _mm_srli_epi32(_mm_mulhi_epu16(t, m), 7);
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(o), _mm_or_si128(_mm_and_si128(v, rgb), _mm_slli_epi32(q, 24)));
+            }
+            for (; x < rb.r.w; x++)
+            {
+                uint32_t v;
+                memcpy(&v, c + size_t(x) * 4, 4);
+                *o++ = (v & 0xFFFFFF) | lut.a[v >> 24];
             }
         }
-        else
-            for (uint32_t y = 0; y < rb.r.h; y++)
-                for (const uint8_t *c = base + y * rowStep, *e = c + rb.r.w * colStep; c != e; c += colStep)
-                {
-                    uint32_t v;
-                    memcpy(&v, c, 4);
-                    *o++ = (v & 0xFFFFFF) | lut.a[v >> 24];
-                }
-        const D3D12_RANGE none{ 0, 0 };
-        rb.buf->Unmap(0, &none);
-        if (rb.car)
-            KeepCar(rb);
-        hal::GsReadbackDrawn(rb.r, px, rb.lampAt);
     }
+    else
+        for (uint32_t y = 0; y < rb.r.h; y++)
+            for (const uint8_t *c = base + y * rowStep, *e = c + rb.r.w * colStep; c != e; c += colStep)
+            {
+                uint32_t v;
+                memcpy(&v, c, 4);
+                *o++ = (v & 0xFFFFFF) | lut.a[v >> 24];
+            }
+    const D3D12_RANGE none{ 0, 0 };
+    rb.buf->Unmap(0, &none);
+    return true;
 }
 
 // A frame the GS back end closed early for a readback of what it drew (hal::GsFrame::sync): its
@@ -8035,7 +8091,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 Transition(list, *tt, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 PresenterEndFrame();
-                g_slotFence[g_r.frame] = PresenterLastFence();
+                SlotSent();
                 PresenterWaitIdle();
                 SyncReadbacksDone(f);
                 rgba.resize(size_t(w) * h * 4);
@@ -8146,7 +8202,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 Transition(list, *tt, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 PresenterEndFrame();
-                g_slotFence[g_r.frame] = PresenterLastFence();
+                SlotSent();
                 PresenterWaitIdle();
                 SyncReadbacksDone(f);
                 std::vector<uint8_t> rgba(size_t(w) * h * 4);
@@ -8371,7 +8427,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     DrawTripleOverlay(list);
     PhaseMark("shown picture");
     PresenterEndFrame();
-    g_slotFence[g_r.frame] = PresenterLastFence();
+    SlotSent();
     SeqCollect();
     if (!shadow)
         SyncReadbacksDone(f);

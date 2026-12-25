@@ -49,6 +49,7 @@
 #include "hal/gs_dependencies.h"
 #include "hal/gif.h"
 #include "hal/kernel.h"
+#include "host/gs_renderer.h"
 #include "host/log.h"
 #include "host/presenter.h"
 #include "host/settings.h"
@@ -1795,6 +1796,8 @@ void GsReadback(uint8_t* dst, uint32_t qwc)
 }
 void ReadbackRect(uint8_t* dst, uint32_t qwc, uint64_t bb, uint64_t pos, uint64_t reg)
 {
+    if (LampRect(bb, reg))
+        RendererLampCollect(); // (before g_mutex: it hands over through GsReadbackDrawn)
     std::unique_lock lock(g_mutex);
     const uint32_t sbp = uint32_t(bb & 0x3FFF), sbw = uint32_t((bb >> 16) & 0x3F), spsm = uint32_t((bb >> 24) & 0x3F);
     const uint32_t sx = uint32_t(pos & 0x7FF), sy = uint32_t((pos >> 16) & 0x7FF);
