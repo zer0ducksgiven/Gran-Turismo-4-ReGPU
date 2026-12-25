@@ -15,8 +15,8 @@ struct SunPlace
     float strength = 0;     // of its light: how much there is for shadows to take away, 0..1
 };
 constexpr float kSunRise = 370, kSunSet = 1100; // minutes
-// own: towards the course's own sun, a unit vector; all 0: it has none
-inline SunPlace SunAt(const float own[3], const RygarWeatherRow& now)
+// own: towards the course's own sun, a unit vector; all 0: it has none.
+inline SunPlace SunAt(const float own[3], const RygarWeatherRow& now, int way = 0)
 {
     constexpr float pi = 3.14159265f;
     SunPlace s;
@@ -37,7 +37,7 @@ inline SunPlace SunAt(const float own[3], const RygarWeatherRow& now)
     at(std::clamp(a, -.5f, pi + .5f), x, y, z);
     s.to[0] = x * turnCos - z * turnSin, s.to[1] = y, s.to[2] = x * turnSin + z * turnCos;
     const float low = std::clamp((y - .03f) / .12f, 0.0f, 1.0f);
-    s.strength = rygar_weather_sun(&now) * low * low * (3 - 2 * low);
+    s.strength = (way >= 4 ? rygar_weather_sun_at(&now, kSunRise, kSunSet) : rygar_weather_sun(&now)) * low * low * (3 - 2 * low);
     return s;
 }
 }

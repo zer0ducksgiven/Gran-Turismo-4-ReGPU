@@ -43,14 +43,21 @@ cbuffer C : register(b0)
     float3 roadShine; float shineCell;   // how bright a dry road shines towards the sun; the map of where (casters.h): metres a place,
     float2 shineAt, shineSize;        // its corner, how many places
     float3 shadeAt; float shadeNew;   // the middle of the sun's maps; how much of what ShadePS finds there is new
+    float wetOut, wetIn, coverOut, coverIn; // way >= 4: pre-existing vs shower-driven ground shares
+    float way4, snowMost, pad0, pad1;       // way4: 1 for way >= 4; snowMost: peak snowfall on the course
 };
 #ifdef DRY // (nothing falls and nothing lies on the ground: Dry in envlight.cpp. Code for it costs time even where it isn't run)
 #define wet 0.0
 #define white 0.0
 #define wetSoak 0.0
+#define wetOut 0.0
+#define wetIn 0.0
+#define coverOut 0.0
+#define coverIn 0.0
 #define rain 0.0
 #define snow 0.0
 #define rainMost 0.0
+#define snowMost 0.0
 #define fieldSide 0.0
 #endif
 Texture2D<float4> scene : register(t0);
@@ -67,7 +74,7 @@ Texture2D<float> held : register(t11);   // a pixel a light: whether what it han
 Texture2D<float4> nearLit : register(t14);   // what AirPS worked out, a pixel of it for four: the lamps' light, and how misty it is before it
 Texture2D<float4> nearShine : register(t15); // what a wet road makes of them, and how open the way there
 Texture2D<float4> nearGlow : register(t16);  // the glow of the lamps themselves, and how far away this was (60000: the sky)
-Buffer<float> field : register(t12);     // the rain
+Buffer<float2> field : register(t12);    // x: rain or snow rate, y: shower mask
 Texture2D<float4> rough : register(t13); // 256 x 256 random numbers, each with its three neighbours' (Soft)
 Texture2D<float2> maskDep : register(t8); // and the ground's slope (SlopeIn), beside the depth the mask was made with: what has come before it since is no road
 Texture2D<float> eyes : register(t19);   // one pixel: how much shade there is around here, all told (ShadePS)
@@ -148,26 +155,31 @@ float Open(float3 w) // the same with a soft edge
     return 1 - lerp(lerp(s.x, s.y, f.x), lerp(s.z, s.w, f.x), f.y);
 }
 
-// How hard it rains there
-float RainAt(float2 p)
+// How hard it rains or snows there (x: rate, y: shower mask)
+float2 FieldAt(float2 p)
 {
     if (fieldSide <= 0)
-        return rain;
+        return float2(max(rain, snow), 1);
     const float2 q = clamp((p - fieldAt) / fieldCell - .5, 0, fieldSide - 1.001), a = floor(q), f = q - a;
     const uint2 c = uint2(a);
     const uint n = uint(fieldSide), k = c.y * n + c.x;
     return lerp(lerp(field[k], field[k + 1], f.x), lerp(field[k + n], field[k + n + 1], f.x), f.y);
 }
-// What the air keeps back over that way: x the rain wherever the way goes through it, y how much of the way is under the open sky (no
+float RainAt(float2 p) { return rainMost > 0 ? (fieldSide <= 0 ? rain : FieldAt(p).x) : 0; }
+float PrecipAt(float2 p) { return max(rainMost, snowMost) > 0 ? (fieldSide <= 0 ? max(rain, snow) : FieldAt(p).x) : 0; }
+float ShowerFieldAt(float2 p) { return fieldSide <= 0 ? 1 : FieldAt(p).y; }
+// What the air keeps back over that way: x the rain or snow wherever the way goes through it, y how much of the way is under the open sky (no
 // rain and next to no fog hang in a tunnel)
 float2 Veil(float3 dirW, float way)
 {
-    if (fieldSide <= 0 && (fog <= 0 || !roofX))
+    const bool hasPrecip = fieldSide > 0 && max(rainMost, snowMost) > 0;
+    if (!hasPrecip && (fog <= 0 || !roofX))
         return float2(0, 1);
     const float far = min(way, min(700, 160 / max(dirW.y, 1e-3))); // (it falls from the clouds)
     const uint steps = clamp(uint(far / 12) + 1, 2, quality > 1 ? 14 : quality > 0 ? 9 : 5);
     const float3 from = float3(toWorld[0].w, toWorld[1].w, toWorld[2].w);
-    const float2 blown = lean * 8.5 * clock; // (Drops: 8.5 metres a second)
+    const bool flakes = snowMost > rainMost;
+    const float2 blown = lean * (flakes ? 1.5 : 8.5) * clock;
     float sum = 0, open = roofX ? 0 : 1;
     bool dry = roofX && ShutAir(from);
     [loop] for (uint k = 0; k < steps; k++)
@@ -199,19 +211,20 @@ float2 Veil(float3 dirW, float way)
         const float3 w = from + dirW * (far * (k + .5) / steps);
         // it comes in sheets that stand in the world, slant as the drops do and drift with the wind
         const float2 sheet = w.xz - lean * w.y + blown;
-        const float r = fieldSide > 0 ? RainAt(w.xz) * (.5 + .65 * Soft(sheet / 34, 61) + .35 * Soft(sheet / 13, 62)) : 0;
-        sum += part * (r * .0026 + saturate(r * 8) * .0017); // (a light one is seen from afar too)
+        const float r = hasPrecip ? FieldAt(w.xz).x * (.5 + .65 * Soft(sheet / 34, 61) + .35 * Soft(sheet / 13, 62)) : 0;
+        sum += part * (flakes ? r * .0052 + saturate(r * 6) * .0022 : r * .0026 + saturate(r * 8) * .0017);
     }
     if (sum <= 0)
         return float2(0, open);
     return float2(sum / steps * far, open);
 }
 
-// Something seen through so much fog and so much of that rain (which is grey, where the fog is bright)
+// Something seen through so much fog and so much of that rain or snow
 float3 Through(float3 c, float misty, float2 veil)
 {
     const float wet_ = veil.x, all = misty * lerp(.1, 1, veil.y) + wet_;
-    return lerp(c, fogColour * lerp(1, lerp(1.1, .9, night), wet_ / max(all, 1e-6)), saturate(1 - exp(-all)));
+    const float shade = snowMost > rainMost ? lerp(1.22, 1.05, night) : lerp(1.1, .9, night);
+    return lerp(c, fogColour * lerp(1, shade, wet_ / max(all, 1e-6)), saturate(1 - exp(-all)));
 }
 
 float4 FullVS(uint id : SV_VertexID) : SV_Position
@@ -253,21 +266,45 @@ float4 GroundPS(GroundOut i, out float2 made : SV_Target1) : SV_Target
         discard;
     const float round_ = frac(i.along + (groundSeed & 65535) * (1.0 / 65536));
     float4 o = float4(0, 0, 1, (i.what & 1) ? 1 : 0); // (blue: the ground, road or not)
-    if (white > 0)
+    if (way4 > .5)
     {
-        const float w = wetMode == 1 ? round_ : Noise(i.xz * .015625, groundSeed);
-        o.g = Ramp(w, white, min((1 - white) * .125 + .01, white * .5)); // (as wide as the grip's own edge is told)
-    }
-    if (wet > 0 || wetSoak > 0)
-    {
-        const float w = wetMode == 1 ? round_ : Noise(i.xz * (wetMode == 2 ? .125 : .015625), groundSeed);
-        float share = wet;
-        if (wetSoak > 0)
+        float s = 1;
+        if (showerLength < .999)
         {
             const float a = frac(i.along - showerStart + 2);
-            share = max(share, a < showerLength ? saturate(min(a, showerLength - a) / .015) * wetSoak : 0);
+            s = a < showerLength ? saturate(min(a, showerLength - a) / .015) : 0;
         }
-        o.r = Ramp(w, share, wetMode == 1 ? .004 : .12);
+        const float cs = max(coverOut, coverIn * s);
+        if (cs > 0)
+        {
+            const float w = Noise(i.xz * .015625, groundSeed);
+            o.g = Ramp(w, cs, min((1 - cs) * .125 + .01, cs * .5));
+        }
+        const float ws = max(wetOut, wetIn * s);
+        if (ws > 0)
+        {
+            const float w = Noise(i.xz * (wetMode >= .5 ? .125 : .015625), groundSeed);
+            o.r = Ramp(w, ws, .12);
+        }
+    }
+    else
+    {
+        if (white > 0)
+        {
+            const float w = wetMode == 1 ? round_ : Noise(i.xz * .015625, groundSeed);
+            o.g = Ramp(w, white, min((1 - white) * .125 + .01, white * .5)); // (as wide as the grip's own edge is told)
+        }
+        if (wet > 0 || wetSoak > 0)
+        {
+            const float w = wetMode == 1 ? round_ : Noise(i.xz * (wetMode == 2 ? .125 : .015625), groundSeed);
+            float share = wet;
+            if (wetSoak > 0)
+            {
+                const float a = frac(i.along - showerStart + 2);
+                share = max(share, a < showerLength ? saturate(min(a, showerLength - a) / .015) * wetSoak : 0);
+            }
+            o.r = Ramp(w, share, wetMode == 1 ? .004 : .12);
+        }
     }
     if (o.r + o.g > 0)
         o.rg *= Open(World(i.view));
@@ -292,10 +329,11 @@ float Heaps(float2 p, int parts, float wide)
     }
     return n / max(all, 1e-3);
 }
-// 0 open, 1 cloud; light: how much of the sun gets to what one sees of it
-float Clouds(float3 dir, bool lit_, out float light)
+// 0 open, 1 cloud; light: how much of the sun gets to what one sees of it; thin: powder / optical edge boost
+float Clouds(float3 dir, bool lit_, out float light, out float thin)
 {
     light = 1;
+    thin = 0;
     if (clouds <= 0)
         return 0;
     const float2 p = CloudPlace(dir);
@@ -306,6 +344,7 @@ float Clouds(float3 dir, bool lit_, out float light)
         const float2 to = CloudPlace(normalize(sun + float3(0, .05, 0))) - p, step_ = to * (.16 / max(length(to), .4));
         const float before = max(Heaps(p + step_, 4, wide) - from, 0) + max(Heaps(p + step_ * 2.4, 3, wide) - from, 0) * .6;
         light = exp(-before * 3.2 - max(thick, 0) * 1.5);
+        thin = saturate(1 - exp(-max(thick, 0) * 3.2)) * exp(-max(thick, 0) * 2.0);
     }
     const float c = smoothstep(0, soft_, thick);
     return lerp(cover * cover, c, smoothstep(0, .09, dir.y)); // (at the horizon they lie behind one another)
@@ -313,17 +352,27 @@ float Clouds(float3 dir, bool lit_, out float light)
 float3 Sky(float3 dir, float3 day)
 {
     const float up = saturate(dir.y);
-    float light;
-    const float c = Clouds(dir, night < 1, light);
+    float light, thin;
+    const float c = Clouds(dir, night < 1, light, thin);
     if (own > 0) // painted as a night or an evening: by day a sky of our own
         day = lerp(day, lerp(float3(.105, .135, .155), float3(.010, .032, .095), pow(up, .42)), own * (1 - night));
-    // by day GT4's own sky behind clouds as bright as its painted ones: white where the sun is on them, a grey blue where not, all
-    // grey under a closed cover, brightest at the edges before the sun
-    const float shut_ = saturate(clouds - 1), towards = pow(saturate(dot(dir, sun)), 14);
-    const float3 shady = lerp(float3(.070, .082, .105), float3(.062, .067, .076), shut_), bright = lerp(float3(.215, .212, .205), float3(.115, .121, .132), shut_);
-    const float3 cloud = lerp(shady, bright, light * lerp(.55, 1, cloudSun)) + float3(.10, .09, .07) * (towards * (1 - shut_) * light);
+    // by day GT4's own sky behind clouds: Henyey-Greenstein forward scattering (silver lining), powder edges,
+    // warm sunlit cloud faces against cool violet-slate undersides at dawn/dusk, and darker bases in storms
+    const float shut_ = saturate(clouds - 1), storm_ = saturate(max(rainMost, snowMost) * 1.1);
+    const float cosT = dot(dir, sun), g = .72, g2 = g * g;
+    const float hg = (1 - g2) / (4 * 3.14159 * pow(max(1 + g2 - 2 * g * cosT, .04), 1.5));
+    const float silver = saturate(hg * .35) * (1 - shut_ * .75) * (light + thin * .65);
+    float3 shady = lerp(float3(.070, .082, .105), float3(.056, .061, .070), shut_) * lerp(1, .76, storm_);
+    float3 bright = lerp(float3(.215, .212, .205), float3(.110, .116, .128), shut_) * lerp(1, .80, storm_);
+    if (warm > .01)
+    {
+        // at sunrise/sunset, direct light catches cloud sides & undersides in warm amber/coral while shadows stay cool violet-blue
+        shady = lerp(shady, shady * float3(.86, .76, 1.04), warm * .65);
+        bright = lerp(bright, bright * float3(1.52, .82, .46) + float3(.075, .024, .006) * (1 - shut_ * .5), warm * .85);
+    }
+    const float3 cloud = lerp(shady, bright, saturate(light * lerp(.55, 1, cloudSun) + thin * .12 * cloudSun)) + lerp(float3(.10, .09, .07), float3(.20, .10, .035), warm) * silver;
     float3 s = lerp(day, cloud, c);
-    s = lerp(s, s * float3(1.25, .72, .45) + float3(.20, .07, .02) * (1 - up) * (1 - up), warm * .8 * (1 - .6 * saturate(clouds * .5)));
+    s = lerp(s, s * float3(1.25, .72, .45) + float3(.20, .07, .02) * (1 - up) * (1 - up), warm * .8 * (1 - .6 * saturate(clouds * .5)) * (1 - c * .55));
     // the night: next to black overhead, a little lighter at the horizon, stars and the moon between the clouds. (GT4 shows a picture
     // twice as bright and then some, screen = (2 v)^0.8: what is .01 here is a third of the way to white there)
     float3 n = lerp(float3(.00105, .00125, .0018), float3(.00016, .00024, .0006), sqrt(up)) + moonOn * float3(.0002, .0003, .0006);
@@ -375,11 +424,12 @@ float CastOne(int k, float3 w, float3 N, float wide)
     const float z = q.z - (.02 + texel * .5) / CAST_DEPTH, step_ = 1 / CastSide();
     if (wide <= 0)
     {
-        // what is between it and the sun, and how far from here
+        // what is between it and the sun, and how far from here (search radius scaled so cascade 0 catches tall penumbras)
+        const float search = clamp(.18 / max(texel, .01), 2.0, 5.0);
         float sum = 0, n = 0;
         [unroll] for (int i = 0; i < 4; i++)
         {
-            const float4 d = castMap.GatherRed(nearest_, float3(q.xy + float2(i & 1 ? 2 : -2, i & 2 ? 2 : -2) * step_, k));
+            const float4 d = castMap.GatherRed(nearest_, float3(q.xy + float2(i & 1 ? search : -search, i & 2 ? search : -search) * step_, k));
             const float4 near_ = d < z;
             sum += dot(d, near_), n += dot(near_, 1);
         }
@@ -620,22 +670,24 @@ bool Around(int2 tc, float3 P, float3 N, bool far, out float3 sum, out float3 sh
 struct DropOut { float4 pos : SV_Position; float2 at : TEXCOORD0; nointerpolation float4 how : TEXCOORD1; nointerpolation float3 centre : TEXCOORD2; };
 DropOut DropVS(uint corner : SV_VertexID, uint id : SV_InstanceID)
 {
-    const bool flakes = snow > rainMost;
+    const bool flakes = snowMost > rainMost;
     const uint part = id % 96;
     const float box = part < 2 ? 8 : part < 12 ? 16 : part < 32 ? 32 : part < 56 ? 128 : 384; // metres; the nearest has the most of them
     const float great = part < 32 ? 1 : part < 56 ? 3 : 7;
     const float3 room = float3(box, part < 32 ? box : part < 56 ? 48 : 96, box);
     const float3 place = float3(Rand((int)id, 1, 31), Rand((int)id, 2, 32), Rand((int)id, 3, 33));
     const float size = Rand((int)id, 4, 34);
-    const float3 rel = (frac(place - dropAt / room + .5) - .5) * room + float3(0, great > 1 ? room.y * .3 : 0, 0); // from the camera, along the world's axes
+    float3 rel = (frac(place - dropAt / room + .5) - .5) * room + float3(0, great > 1 ? room.y * .3 : 0, 0); // from the camera, along the world's axes
+    if (flakes)
+        rel.xz += float2(sin(clock * (1.2 + size * .9) + float(id) * 1.7), cos(clock * (1.0 + size * .7) + float(id) * 2.3)) * (.22 * (1 + size * .5) * (great > 1 ? 1.5 : 1));
     const float away = length(rel);
     DropOut o;
     o.pos = float4(0, 0, -1, 1), o.at = 0, o.how = 0, o.centre = 0;
     const float seen = smoothstep(great > 1 ? box * .09 : .5, great > 1 ? box * .16 : 1.1, away) * smoothstep(box * .5, box * .4, away);
     if (seen <= 0)
         return o;
-    // it rains there, or it doesn't
-    const float amount = flakes ? snow : RainAt(float2(toWorld[0].w, toWorld[2].w) + rel.xz), most = max(rainMost, snow);
+    // it rains or snows there, or it doesn't
+    const float amount = PrecipAt(float2(toWorld[0].w, toWorld[2].w) + rel.xz), most = max(rainMost, snowMost);
     if (Rand((int)id, 5, 35) * (.12 + .85 * most) >= (.12 * saturate(amount * 40) + .85 * amount) * (great > 1 ? 3 : 1))
         return o;
     // a streak along its own fall: the camera's movement has no part in it
@@ -797,13 +849,50 @@ float Hills(int2 tc, float height)
     return max(self * smoothstep(.1, .3, round_), smoothstep(.3, .5, round_));
 }
 
+// Domain-warped, rotated multi-octave noise for puddles (no axis-aligned grid artifacts at grazing angles)
+float PuddleNoise(float2 p)
+{
+    float2 q = p * .16;
+    q += (float2(Soft(q * .7 + 19, 5), Soft(q * .7 + 53, 6)) - .5) * .85;
+    float n = Soft(q, 5) * .55;
+    q = float2(q.x * .8 + q.y * .6, q.y * .8 - q.x * .6) * 2.15 + 3.7;
+    n += Soft(q, 6) * .30;
+    q = float2(q.x * .8 + q.y * .6, q.y * .8 - q.x * .6) * 2.25 + 7.1;
+    n += Soft(q, 7) * .15;
+    return n;
+}
+// Procedural expanding concentric raindrop ripples (normal perturbation in world XZ)
+float2 RainRippleLayer(float2 p, float t, uint seed)
+{
+    const float2 cell = floor(p), f = p - cell;
+    const float4 r = rough.Load(int3((int2(cell) + int2(seed * 73, seed * 151)) & 255, 0));
+    const float2 center = .2 + .6 * r.xy;
+    const float age = frac(t + r.z);
+    const float2 d = f - center;
+    const float dist_ = length(d);
+    const float radius = age * .48;
+    const float ring = dist_ - radius;
+    const float env = exp(-ring * ring * 180) * (1 - age) * (1 - age) * smoothstep(0, .06, age) * smoothstep(.5, .36, dist_);
+    const float wave = cos(ring * 38) * env;
+    return d * (wave / max(dist_, .02));
+}
+float2 RainRipples(float2 p, float t, float intensity)
+{
+    const float rate = t * (1.2 + intensity * .9);
+    float2 n = RainRippleLayer(p * 1.85, rate, 41) + RainRippleLayer(p * 2.55 + float2(7.3, 4.1), rate * 1.17 + .37, 43);
+    if (intensity > .35)
+        n += RainRippleLayer(p * 3.4 + float2(13.7, 9.2), rate * 1.31 + .63, 47) * saturate((intensity - .35) * 1.6);
+    return n;
+}
+
 // The sun's shine on a dry road, by the way one looks: GT4's own is a glow round the bearing of its sun, as wide as this and hardly less
-// far away or near
+// far away or near. (Nothing here may end by how far away the road is or how high in the picture: such an end goes along with the camera,
+// and what lies past it looks like a shadow that is taken away ahead of the car. Only the road shines: its mask sees to the sky)
 float Shine(float3 dir)
 {
     const float2 a = dir.xz, b = sun.xz;
     const float off = acos(clamp(dot(a, b) / max(length(a) * length(b), 1e-4), -1, 1));
-    return exp(-off * off * 1.85) * smoothstep(1.6, 1.1, off) * smoothstep(0, -.02, dir.y) * lerp(1, .7, saturate((-dir.y - .25) * 3));
+    return exp(-off * off * 1.85) * smoothstep(1.6, 1.1, off) * lerp(1, .7, saturate((-dir.y - .25) * 3));
 }
 
 struct Air { float4 lit : SV_Target0, shine : SV_Target1, glow : SV_Target2; };
@@ -903,22 +992,37 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         rains = RainAt(PW.xz);
         wetness = on.r * (1 - on.g);
         level = saturate(NW.y);
-        // on a road that is being rained on: puddles where the noise is low
+        // on a wet road: organic puddles on level ground, merging into a continuous glossy water film in full wetness
         // (which way is up there: a road on banking or a hill mirrors along its own slope, and no water stands on it)
         const float3 ground_up = wetness > 0 ? SlopeOf(maskDep.Load(int3(tc, 0)).y) : float3(0, 1, 0);
-        pool = wetness > 0 ? smoothstep(.985, .998, ground_up.y) * smoothstep(.45, .8, Soft(PW.xz * .23, 5) * .65 + Soft(PW.xz * .9, 6) * .35 + (wetness - .5) * .5) : 0;
-        gloss = wetness * (.45 + .55 * pool) * smoothstep(.6, .85, ground_up.y) * smoothstep(.3, .6, level);
+        const float openRoad = wetness > 0 && rains > .01 ? Open(PW) : 1;
+        pool = wetness > 0 ? smoothstep(.985, .998, ground_up.y) * smoothstep(.36, .76, PuddleNoise(PW.xz) + (wetness - .42) * .62) : 0;
+        const float film = lerp(.52, .74, smoothstep(.45, 1.0, wetness));
+        gloss = wetness * lerp(film, 1.0, pool) * smoothstep(.6, .85, ground_up.y) * smoothstep(.3, .6, level);
         wetN = N;
         if (wetness > 0)
         {
-            // the road's ripples: many and small in the rain, none in a still pool
-            const float2 q = PW.xz * 9;
             const float across = dist * 2 / (fx * area.z);
             seen_ = saturate(.11 / max(across / sqrt(max(dot(ViewDir(ground_up), V), .004)), 1e-4));
-            const float amp = (lerp(.045, .008, pool) + rains * .02) * seen_;
-            const float e = .35;
-            const float n0 = Soft(q + clock * rains * 5, 41);
-            wetN = normalize(ViewDir(ground_up) + ViewDir(float3(Soft(q + float2(e, 0) + clock * rains * 5, 41) - n0, 0, Soft(q + float2(0, e) + clock * rains * 5, 41) - n0)) * amp);
+            float2 pert = 0;
+            if (seen_ > .02)
+            {
+                // subtle rotated centered-difference micro-roughness on damp asphalt (calm on puddles)
+                const float roughAmp = lerp(.022, .002, pool) * seen_;
+                if (roughAmp > .001)
+                {
+                    const float2 q = float2(PW.x * .8 + PW.z * .6, PW.z * .8 - PW.x * .6) * 7.5;
+                    const float e = .3;
+                    const float gx = Soft(q + float2(e, 0), 41) - Soft(q - float2(e, 0), 41);
+                    const float gz = Soft(q + float2(0, e), 41) - Soft(q - float2(0, e), 41);
+                    pert += float2(gx * .8 - gz * .6, gx * .6 + gz * .8) * roughAmp;
+                }
+                // expanding concentric raindrop ripples where rain is actively falling on open road
+                const float dropAmp = rains * openRoad * (.35 + .65 * pool) * .045 * seen_;
+                if (dropAmp > .0008)
+                    pert += RainRipples(PW.xz, clock, rains) * dropAmp;
+            }
+            wetN = normalize(ViewDir(ground_up) + ViewDir(float3(pert.x, 0, pert.y)));
         }
     }
 #ifdef DRY
@@ -971,7 +1075,10 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         float S = 1;
         [branch] if (castOn > 0 && !flat_)
         {
-            const float3 SHADE = lerp(float3(.17, .245, .32), float3(.48, .52, .55), shut); // (as dark and as blue as the painted ones were: measured at Seattle)
+            // clear midday shadows are sky-blue; partial clouds soften/desaturate them and golden hour shifts skylight subtly violet-warm
+            const float3 clearShade = lerp(float3(.17, .245, .32), float3(.22, .225, .285), warm * .65);
+            const float3 cloudShade = lerp(clearShade, float3(.30, .325, .36), saturate(clouds * .7) * .55);
+            const float3 SHADE = lerp(cloudShade, float3(.48, .52, .55), shut); // (as dark and as blue as the painted ones were: measured at Seattle)
             const bool car = dark && most ? carNear : OfCar(P, at);
             S = sun_ <= 0 ? 1 : !car && dot(NW, sun) <= -.05 ? 0 : Sunny(PW, NW); // (what looks away from it has none anyhow)
             const float now_ = S * (car ? 1 : smoothstep(-.05, .22, dot(NW, sun))), was_ = car || !any(sunOwn) ? 1 : smoothstep(-.12, .25, dot(NW, sunOwn));
@@ -999,14 +1106,15 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
             base = lerp(day, up_ * .8, (1 - night) * saturate(own * 1.2));
         }
         base *= lerp(1, .52, wetness);
-        const float open = rains > 0 || white > 0 ? Open(PW) : 1;
+        const float localWhite = way4 > .5 ? max(coverOut, coverIn * ShowerFieldAt(PW.xz)) : white;
+        const float open = rains > 0 || localWhite > 0 ? Open(PW) : 1;
         if (rains > 0)
             base *= lerp(1, .86, saturate(rains * 2) * (1 - wetness) * open);
         float cover = max(on.g, 0);
-        // the scenery whitens as the course does, where it faces the sky
+        // the scenery whitens as the course does, where it faces the sky (only where snow fell in way >= 4)
         cover *= smoothstep(.3, .6, level);
         const bool ours = on.b > 0;
-        float ground_ = ours ? 0 : saturate((white - .35) / .5) * smoothstep(.55, .8, level) * open;
+        float ground_ = ours ? 0 : saturate((localWhite - .35) / .5) * smoothstep(.55, .8, level) * open;
         if (ground_ > 0 && OnCar(P, at))
             ground_ = 0;
         const float speck = Soft(PW.xz * 1.7, 9) * .6 + Soft(PW.xz * 6.1, 10) * .4;
@@ -1030,40 +1138,72 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
             // the world upside down in the road
             const float3 R = reflect(dirV, wetN);
             const float cosV = saturate(dot(wetN, V));
-            const float fresnel = .03 + .97 * pow(1 - max(cosV, (1 - seen_) * .2), 5);
+            const float fresnel = .02 + .98 * pow(1 - max(cosV, (1 - seen_) * .2), 5);
             const float3 RW = WorldDir(R);
-            float3 mirror = Sky(normalize(float3(RW.x, max(RW.y, 0) + .02, RW.z)), skyDay) * lerp(1, .3, smoothstep(0, -.12, RW.y)); // (below the horizon: some land)
+            float3 mirror = Sky(normalize(float3(RW.x, max(RW.y, 0) + .02, RW.z)), skyDay) * lerp(1, .35, smoothstep(.02, -.18, RW.y)); // (below the horizon: some land)
             if (ThroughCar(P, R, at))
                 mirror = ambient * .012;
             if (quality > 0)
             {
-                const uint steps = quality > 1 ? 28 : 14;
-                float s = .4 + dist * .02, was_ = 0;
+                const uint steps = quality > 1 ? 32 : 18;
+                const float grow = quality > 1 ? 1.18 : 1.32;
+                // Interleaved Gradient Noise jitter breaks up discrete raymarch rings without temporal flicker
+                const float jitter = frac(52.9829189 * frac(dot(float2(tc), float2(.06711056, .00583715))));
+                const float3 origin = P + wetN * .04;
+                float s = (.35 + dist * .015) * lerp(.80, 1.0, jitter), was_ = 0;
                 [loop] for (uint k = 0; k < steps; k++)
                 {
-                    const float3 q = P + R * s;
+                    const float3 q = origin + R * s;
                     if (q.z < .1)
                         break;
                     float2 p = PixelOf(q);
                     if (p.y < area.y || p.y >= area.y + area.w)
                         break;
-                    p.x = clamp(p.x, area.x, area.x + area.z - 1); // (what stands beside the picture is taken to be as at its edge)
-                    const float dq = dep.Load(int3(p, 0));
+                    const float2 pc = float2(clamp(p.x, area.x, area.x + area.z - 1), p.y);
+                    const float dq = dep.Load(int3(pc, 0));
                     const float wq = dq > 0 ? WOf(dq) : 1e6;
-                    if (wq < q.z && q.z - wq < max(s - was_, .3) * 1.8)
+                    if (wq < q.z)
                     {
-                        const float3 m = Lin(scene.Load(int3(p, 0)).rgb) * ambient;
-                        const float edge = saturate(min(p.y - area.y, area.y + area.w - p.y) / (area.w * .06));
-                        const float3 mp = ViewPos(p, dq);
-                        const float3 ml = (bare > 0 ? 0 : nearLit.Load(int3(p / 2, 0)).rgb) * Lin(scene.Load(int3(p, 0)).rgb) * albedo;
-                        mirror = lerp(mirror, m + ml, edge);
-                        break;
+                        // Binary refinement inside [was_, s] eliminates horizontal stepping bands on walls, hills and bridges
+                        float lo = was_, hi = s;
+                        float2 bestP = pc;
+                        float bestErr = q.z - wq;
+                        [unroll] for (uint b = 0; b < 4; b++)
+                        {
+                            const float mid = (lo + hi) * .5;
+                            const float3 qm = origin + R * mid;
+                            const float2 pm = PixelOf(qm);
+                            if (pm.y >= area.y && pm.y < area.y + area.w)
+                            {
+                                const float2 pmc = float2(clamp(pm.x, area.x, area.x + area.z - 1), pm.y);
+                                const float dm = dep.Load(int3(pmc, 0));
+                                const float wm = dm > 0 ? WOf(dm) : 1e6;
+                                if (wm < qm.z)
+                                    hi = mid, bestP = pmc, bestErr = qm.z - wm;
+                                else
+                                    lo = mid;
+                            }
+                            else
+                                lo = mid;
+                        }
+                        const float span = max(s - was_, .35);
+                        const float thick = 1 - smoothstep(span * 1.2, span * 3.0, bestErr);
+                        if (thick > .01)
+                        {
+                            const float3 sc = Lin(scene.Load(int3(bestP, 0)).rgb);
+                            const float3 m = sc * ambient;
+                            const float edgeY = saturate(min(bestP.y - area.y, area.y + area.w - bestP.y) / (area.w * .06));
+                            const float edgeX = 1 - smoothstep(area.z * .04, area.z * .22, max(area.x - p.x, p.x - (area.x + area.z - 1)));
+                            const float3 ml = (bare > 0 ? 0 : nearLit.Load(int3(bestP / 2, 0)).rgb) * sc * albedo;
+                            mirror = lerp(mirror, m + ml, edgeY * edgeX * thick);
+                            break;
+                        }
                     }
                     was_ = s;
-                    s *= quality > 1 ? 1.22 : 1.45;
+                    s *= grow;
                 }
             }
-            c = lerp(c, mirror, saturate(fresnel * gloss * (.55 + .45 * pool)));
+            c = lerp(c, mirror, saturate(fresnel * gloss));
         }
         c = Through(c, fog * (painted ? 900 * exp(-max(dirW.y, 0) * 9) : max(dist - 2, 0)), veil);
         c += flash * day * .8;
@@ -1076,11 +1216,11 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
     // in the air: lit by the sky and by the car's own beams
     const float3 fallLight = lerp(fogColour * 1.2 + .06 * (1 - night), float3(.0025, .0027, .0032), night) * 1.1;
     const float beam = dot(dirV, onward) > 0 ? exp(-pow((dirV.y + .02) / .16, 2)) * exp(-pow(dot(dirV, aside) / .5, 2)) : 0;
-    if (max(rainMost, snow) > 0)
+    if (max(rainMost, snowMost) > 0)
     {
         const float2 fallen = drops.Load(int3(tc, 0));
-        c = lerp(c, fogColour * (snow > rainMost ? 1.25 : lerp(.5, 1.2, night)) + .0012 * night, min(fallen.y, .7)); // (from afar it is grey, not bright)
-        c += min(fallen.x, snow > rainMost ? .8 : 1) * (fallLight + float3(.32, .32, .30) * beam);
+        c = lerp(c, fogColour * (snowMost > rainMost ? 1.25 : lerp(.5, 1.2, night)) + .0012 * night, min(fallen.y, .7)); // (from afar it is grey, not bright)
+        c += min(fallen.x, snowMost > rainMost ? .8 : 1) * (fallLight + float3(.32, .32, .30) * beam);
     }
     // (the night's dark shades are few in 8 bits: a fine grain between them)
     const float grain = Rand(tc.x, tc.y, asuint(clock)) + Rand(tc.y, tc.x, asuint(clock) + 1) - 1;

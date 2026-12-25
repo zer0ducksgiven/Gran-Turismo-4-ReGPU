@@ -505,8 +505,10 @@ to 17 times as long as the race's views: how far a car seems, not how far it is,
 its two headlights stay two for as long as they are a pixel apart.
 
 **The sun goes round** ([sun.h](../src/hal/rygar/sun.h)). GT4 has painted each course for one place of its sun. The day's way across the
-sky is turned so that it goes through that very place in the afternoon: at that hour the picture is GT4's own. Its disc, its rays
-(scene flag 0x400) and the cars' shadows go with it (`gt4_rygar_env_sun`, `rygar_weather_sun`, `TestSunByDay`, `TestNoSunAtNight`,
+sky is turned so that it goes through that very place in the afternoon: at that hour the picture is GT4's own. Since weather version 4,
+twilight lasts a realistic ~115 minutes and golden-hour warmth peaks right at sunrise (06:10) and sunset (18:20), while the moon rises,
+sets and brightens by its phase (dark at new moon, opposition surge at full). Its disc, its rays
+(scene flag 0x400) and the cars' shadows go with it (`gt4_rygar_env_sun`, `rygar_weather_sun_at`, `TestSunByDay`, `TestNoSunAtNight`,
 `TestNoSunBehindClouds`). A test of the rays needs a race that runs: stepped, they blink.
 
 **Shadows** ([casters.h](../src/hal/rygar/casters.h), [castshadow.cpp](../src/host/castshadow.cpp)). GT4's shadows are flat dark shapes painted
@@ -530,6 +532,9 @@ on the road and the walls, and stay there at noon and at night.
   flicker at each crossing of New York (`TestShadowsKeepTheirLight`). At GT4's own hour the 32 asphalt courses are as bright as GT4 has them (`TestShadowsOfTheSun`).
 - GT4's shine on a dry road towards its sun (`RacePS2Base::render_reflection`) has holes where the painted shadows are. Ours is laid in its
   place: a glow about the sun's bearing, exp(-(angle / 42 degrees)²), as strong as the course's number says (`Shine`).
+- Nothing of the light on the road may end at a distance from the camera or a height in the picture: the end goes along with the car and looks
+  like a shadow that is taken away ahead of it. The shine ended just below the horizon, and the map from above at 60 m, now at 180
+  (`TestTheRoadAheadKeepsItsLight`, `TestTheShadeAheadKeepsItsLight`: a place on the road is as bright from afar as from near).
 
 **The night** is as dark as GT4's own night courses, so that what lights it are lamps. A beam is a narrow core and a weak wide light, less
 with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). A course painted as a night gets a
@@ -578,15 +583,19 @@ endlessly, so the camera moves among the drops and none moves with it. A streak 
 the camera goes (`TestRainInTheWorld`). They are drawn as quads into a picture of their own, against
 the course's depth, and that is laid over the scene (`DropVS`, `DropPS` in [envlight_hlsl.h](../src/host/envlight_hlsl.h)).
 
-**A shower is seen from outside it.** The renderer has a map of how hard it rains over the whole course, 128 cells square, made from
-the lap's plan whenever that changes (`MakeField`, `RainAt`). A drop is drawn when it rains where the drop is, not where the camera is,
-and the rain between the camera and what it looks at greys the view with the distance (`Veil`, `TestShowerFromAfar`), in sheets that stand in the world and drift with the wind. Under a
-roof there is neither rain nor mist in the way (`TestTunnel`). It snows
-all over the lap or nowhere, so snow needs no map.
+**A shower is seen from outside it.** The renderer has a map of how hard it rains or snows over the whole course, 128 cells square, made from
+the lap's plan whenever that changes (`MakeField`, `FieldAt`). A drop or flake is drawn when it falls where the particle is, not where the
+camera is, and the precipitation between the camera and what it looks at greys the view with the distance (`Veil`, `TestShowerFromAfar`),
+in sheets that stand in the world and drift with the wind. Under a roof there is neither rain nor mist in the way (`TestTunnel`).
+Since weather version 4, new puddles and snow cover form only where rain or snow actually falls (`TestNoPuddlesWithoutRain`,
+`TestLocalizedSnow`); pre-existing puddles or snow from the start of a race remain and gradually dry outside any shower. Snowflakes flutter
+gently as they fall.
 
 **What the wet road mirrors** it mirrors along its own slope: the collision mesh's normals, smooth over the triangles that meet, are drawn
 beside the mask's depths (`Slopes`, `SlopeIn`). Taken as level, High Speed Ring's banking had a dark wedge across it
-(`TestBankedMirror`). No puddles stand on a slope. The ripples fade where a pixel is larger than they are, and the mirror dulls there.
+(`TestBankedMirror`). No puddles stand on a slope. Puddle shapes use domain-warped rotated noise (no axis-aligned grid blotches),
+active rainfall draws procedural expanding concentric ripples on open road, and screen-space reflections use per-pixel jitter plus
+binary refinement to eliminate horizontal stepping bands. The ripples fade where a pixel is larger than they are, and the mirror dulls there.
 Beside the picture, the scenery is taken to go on as at its edge.
 
 **The hands feel the road.** How loose it is under the wheels (`gt4_rygar_weather_loose`: 0 dry, 1 ice) goes to the controller with
