@@ -1,6 +1,7 @@
 #pragma once
 // What Rygar Edition keeps for a player: rygar.ini beside the memory cards, outside the game's own save. It is written when
-// the game saves (iop_mc.cpp), so that it says what the save says: leave without saving and neither has changed.
+// the game saves (iop_mc.cpp), so that it says what the save says: leave without saving and neither has changed. Extended
+// Grid's championships (hal/champ_grid.cpp) use it too, with the mod on or off.
 #include <map>
 #include <string>
 

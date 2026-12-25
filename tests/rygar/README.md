@@ -11,6 +11,7 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `test_start_e2e.py` | The standing and the rolling start | the same |
 | `test_weather_e2e.py` | Rain, snow, night, grip, tunnels, forecasts, wet replays, exhaust flames at night | the same |
 | `test_career_e2e.py` | Qualifying, championships, what is paid, replays, through GT Mode's menus | the same |
+| `test_championship_grid_e2e.py` | A championship with Extended Grid left and gone on with another day: without mods, with them, and with mods that are gone since | the same |
 | `test_dealer_e2e.py` | The used car dealer, Buy Used, an event's rules | the same |
 | `test_auction_e2e.py` | Z-tune's Auction in the dealer's cards, and as Z-tune draws it with the dealer or the edition off | the same |
 | `test_circuit_e2e.py` | Every open trial of the Circuit Experience driven, cups, prizes, restarting, records | the same |
