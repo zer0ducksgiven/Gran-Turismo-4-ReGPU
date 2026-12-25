@@ -7,6 +7,12 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // a patch unpacked into the launcher folder: back to one install (Misplaced.cs)
+        if (!Misplaced.Mend())
+        {
+            Platform.Error(Title, "The game is still running. Close it, then open the launcher again: the launcher has to move your saves and settings to the right folder first.");
+            return 1;
+        }
         // mods <command>: the mods, for scripts and AI agents (ModsCli.cs)
         if (args.Length > 0 && args[0] == "mods") return ModsCli.Run(args[1..]);
         // --apply <patch.zip>: install a downloaded patch (as the Updates tab does) and report how it went

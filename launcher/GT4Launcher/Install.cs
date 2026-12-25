@@ -46,6 +46,7 @@ public static class Paths
     {
         var env = Environment.GetEnvironmentVariable("GT4_LAUNCHER_EXE");
         if (!string.IsNullOrEmpty(env)) return Path.GetFullPath(env);
+        if (Misplaced.InstallAbove() is { } above) return Path.Combine(above, "gt4pc.exe");
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
             if (File.Exists(Path.Combine(dir.FullName, "gt4pc.exe"))) return Path.Combine(dir.FullName, "gt4pc.exe");
@@ -919,6 +920,9 @@ public static class Game
     /// <summary>The VR tab works: the 64-bit OpenXR loader is beside gt4pc.exe (src/host/xr.cpp).</summary>
     public static bool VrBuilt => !Platform.Linux && Is64(Path.Combine(Paths.GameDir, "openxr_loader.dll")); // (Linux: no OpenXR runtime under Wine)
 
+    /// <summary>A game runs from one of these folders (Misplaced.cs).</summary>
+    public static bool RunningAt(params string[] dirs) => RunningIn(dirs);
+
     static bool RunningIn(params string[] dirs) => Platform.Linux ? WineGames().Any(g => !g.Helper && dirs.Any(d => SameDir(g.Dir, d))) : Process.GetProcesses().Any(p =>
     {
         try
@@ -962,11 +966,12 @@ public static class Game
     /// <summary>Ends every helper run of this install. The helpers are hidden games: one that outlived its launcher (its
     /// window closed while the garage's picture was taken) ran on unseen, and the next launcher took it for the player's
     /// game and would not update. Called when the launcher starts (the only one: Program.cs) and when it closes.</summary>
-    public static void EndHelpers()
+    public static void EndHelpers(string? of = null)
     {
+        var folder = of ?? Paths.GameDir;
         if (Platform.Linux)
         {
-            foreach (var g in WineGames().Where(g => g.Helper && SameDir(g.Dir, Paths.GameDir)).ToList())
+            foreach (var g in WineGames().Where(g => g.Helper && SameDir(g.Dir, folder)).ToList())
                 try { using var p = Process.GetProcessById(g.Pid); p.Kill(); } catch { }
             return;
         }
@@ -975,7 +980,7 @@ public static class Game
                 try
                 {
                     if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!string.Equals(Path.GetDirectoryName(p.MainModule?.FileName), Paths.GameDir, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(Path.GetDirectoryName(p.MainModule?.FileName), folder, StringComparison.OrdinalIgnoreCase)) continue;
                     var line = CommandLine(p);
                     if (!IsHelper(line)) continue;
                     p.Kill();
@@ -1169,7 +1174,7 @@ public static class Game
         }
         var runnerLog = Path.Combine(Path.GetDirectoryName(exe)!, "proton.log");
         var psi = Command(exe, ["--boot", Platform.WinePath(disc)], env, runnerLog);
-        LauncherLog.Note($"launch: {exe} --boot \"{disc}\" (launcher {Updater.InstalledVersion()}{(Platform.Linux ? ", through " + (Proton() ?? Wine()) : "")})");
+        LauncherLog.Note($"launch: {exe} --boot \"{disc}\" (game {Updater.InstalledVersion()}, launcher {Updater.LauncherVersion} in {AppContext.BaseDirectory}{(Platform.Linux ? ", through " + (Proton() ?? Wine()) : "")})");
         var started = DateTime.Now;
         Process? p;
         try { p = Process.Start(psi); }

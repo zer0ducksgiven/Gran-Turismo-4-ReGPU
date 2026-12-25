@@ -47,6 +47,9 @@ public static class Updater
         catch { return "0.0.0"; }
     }
 
+    /// <summary>The launcher's own version (installer/build-release.ps1 sets it): in an install gone wrong it isn't the game's.</summary>
+    public static string LauncherVersion => typeof(Updater).Assembly.GetName().Version?.ToString(3) ?? "?";
+
     public static async Task<Release> LatestAsync()
     {
         using var response = await Http.GetAsync($"https://api.github.com/repos/{Repo}/releases/latest");

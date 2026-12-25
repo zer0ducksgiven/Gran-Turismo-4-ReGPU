@@ -40,11 +40,11 @@ Copy-Item "$root\third_party\openxr\LICENSE" "$payload\docs\LICENSE-openxr.txt" 
 # The launcher, self-contained (no .NET to install). A framework-dependent publish beside it says which of its files are
 # the launcher's own: only those go in the patch (the .NET runtime files stay as the installer put them).
 $proj = "$root\launcher\GT4Launcher\GT4Launcher.csproj"
-dotnet publish $proj -c Release -o "$payload\launcher" -p:SelfContained=true --nologo -v q
+dotnet publish $proj -c Release -o "$payload\launcher" -p:SelfContained=true "-p:Version=$Version" --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish (self-contained) failed with $LASTEXITCODE" }
 $fd = Join-Path $env:TEMP "gt4-launcher-fd"
 Remove-Item -Recurse -Force $fd -ErrorAction SilentlyContinue
-dotnet publish $proj -c Release -o $fd -p:SelfContained=false --nologo -v q
+dotnet publish $proj -c Release -o $fd -p:SelfContained=false "-p:Version=$Version" --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish (framework-dependent) failed with $LASTEXITCODE" }
 Get-ChildItem "$payload\launcher" -Recurse -Filter *.pdb | Remove-Item
 $own = Get-ChildItem $fd -Recurse -File | Where-Object Extension -ne ".pdb" | ForEach-Object { $_.FullName.Substring($fd.Length + 1) }
