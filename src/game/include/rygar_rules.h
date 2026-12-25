@@ -87,6 +87,25 @@ static inline double rygar_impact(RygarImpact *w, const float pos[3])
     return (speed2 - dot) / rygar_root((float)speed2) * (60.0 / RYGAR_DQ_WINDOW / 9.80665);
 }
 
+/* The course's movable objects (pylons) that a car has run into, whoever drove it: they no longer stand where the course has them, so
+ * hitting one again is nobody's fault. GT4 has room for 160 on a course */
+#define RYGAR_OBJECTS 160
+typedef struct RygarKnocked
+{
+    const void *object[RYGAR_OBJECTS];
+    int count;
+} RygarKnocked;
+static inline int rygar_knocked(RygarKnocked *k, const void *object) /* it is hit now. 1: not for the first time */
+{
+    int i;
+    for (i = 0; i < k->count; i++)
+        if (k->object[i] == object)
+            return 1;
+    if (k->count < RYGAR_OBJECTS)
+        k->object[k->count++] = object;
+    return 0;
+}
+
 /* The rules of the race being set up, fixed when it starts (a championship's when the championship does) */
 typedef struct Gt4RygarRules
 {
