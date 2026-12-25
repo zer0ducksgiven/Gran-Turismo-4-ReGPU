@@ -290,8 +290,8 @@ the right stick available for GT4's own controls. Changing individual choices sh
 | Original HD | Window resolution, 4:3 | Same as Original |
 | Enhanced | Window aspect, high car detail, Sharp UI, Clarity and texture packs | 360 Hz, extra camera and right-stick controls, trigger effects and clear sound |
 
-Presets leave the disc, saves, bindings, wheel setup, display mode and race rules alone. Additional
-lighting, paint, HDR and anti-aliasing are opt-in. The Original presets target the PS2 look. The
+Presets leave the disc, saves, bindings, wheel setup, display mode and race rules alone. GT7 tone
+mapping, sharper textures and anti-aliasing are opt-in. The Original presets target the PS2 look. The
 PC still presents a progressive image and small rasterization differences remain.
 
 Existing installations keep their settings. For a minimal new `gt4.ini`, use `settings_version = 4`
@@ -322,9 +322,7 @@ their order. Use the launcher to replace the preset's values together in a fully
 - **New renderer** (0.8.0, by [braaap-stututu](https://github.com/braaap-stututu)): cars and tracks are drawn on the
   graphics card instead of being worked out on the processor first. **Older renderer** in the launcher (Options,
   Graphics, Advanced, **Fixes**) draws races the way 0.7.3 did.
-- **Optional effects,** all off by default, in the launcher under Options, Graphics: screen-space lighting (contact shadows),
-  ray-traced car shadows (needs a DirectX Raytracing card), clear-coat paint, GT7 tone mapping, and HDR output with a
-  highlight roll-off and paper-white setting. In the game, F6 sharpens textures and F5 trades smoother 3D edges for
+- **GT7 tone mapping,** off by default, in the launcher under Options, Graphics, Advanced, **Colour**. In the game, F6 sharpens textures and F5 trades smoother 3D edges for
   speed; `msaa` in `gt4.ini` (2, 4 or 8) smooths the race scene's edges.
 - **Widescreen by default:** GT4's own 16:9 option follows the shape of your window, so new games and old saves are
   16:9 without visiting GT4's Options. Pick 4:3 under Aspect ratio to play it the PS2's way.
@@ -570,8 +568,15 @@ which is the table's, so it needs no full read. The port reads it through
 
 **On a Mac** with Apple Silicon, download `GT4-ReGPU-Mac-<version>.zip` instead and follow [Mac](#mac).
 
+**Portable:** `GT4-ReGPU-Portable-<version>.zip` holds the same files with nothing to install. Unpack it anywhere you
+can write to (not `Program Files`) and run `launcher\GT4Launcher.exe`, which asks for your disc image. Saves
+(`memcard`), settings (`gt4.ini`), mods and logs stay in that folder, so you can move it to another drive or PC. Keep
+the disc image in the folder too and it moves along: its path is then kept relative to the folder. A folder the
+installer made can be moved the same way (its shortcuts and uninstaller stay behind).
+
 The Windows version needs 64-bit Windows 10 or 11 and a Direct3D 12 GPU. The launcher uses Microsoft Edge WebView2, which the
-installer downloads if it is missing.
+installer downloads if it is missing (with the portable zip, Windows 10 may need it from
+[Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/)).
 
 Updates: the launcher's **Update** page checks this repository's releases and installs the newest
 `GT4-<version>-patch.zip` over your install. Your saves (`memcard`) and settings (`gt4.ini`) are kept, and
@@ -768,14 +773,14 @@ before starting the game, and set it up in the launcher under Options, Controls.
 `GT4-ReGPU-Mac-<version>.zip` on the release page is a native build for Apple Silicon Macs (M1 or newer, macOS 14 or
 later), new and still a beta: it has only been run on one MacBook Air M1. It isn't signed by Apple, so macOS needs one
 Terminal command before it opens; `README-MAC.md` in the folder has the steps and what isn't there yet (wheels, the mouse
-in menus, texture packs, mp3 songs, screen-space lighting, tone mapping, HDR, ray-traced shadows, VR, triple screens).
+in menus, texture packs, mp3 songs, tone mapping, VR, triple screens).
 The launcher's Updates tab updates it. `tools/macos` builds it: see [docs/MACOS-PLAN.md](docs/MACOS-PLAN.md).
 
 ### Linux
 
 A beta since 0.8.0: `GT4-ReGPU-Linux-<version>.tar.gz` on the release page holds the same 64-bit game, run through
 Proton (or Wine), and the launcher built for Linux. `README-LINUX.md` inside says what it needs and what is Windows
-only (HDR, ray-traced shadows, VR, triple screens, Discord status). It has run menus and
+only (VR, triple screens, Discord status). It has run menus and
 races under Wine with VKD3D-Proton in WSL2, on a software Vulkan driver; it hasn't been tried on a real Linux graphics
 driver yet. `tools/make_linux.py` builds the package; `tools/wine/setup.sh` and `tools/wine/run.sh` run a build in a
 Wine prefix.

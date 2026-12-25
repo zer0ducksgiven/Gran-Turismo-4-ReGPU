@@ -107,30 +107,18 @@ public sealed class GameSettings
     public string LauncherWindow { get; set; } = "auto";
     /// <summary>The questions of the first start have been answered (launcher_setup).</summary>
     public bool LauncherSetup { get; set; }
+    /// <summary>The last reset of everyone's settings this file has had (settings_reset; ResetOnce), and what the page
+    /// still has to say at its start, "reset" (launcher_notice).</summary>
+    public int SettingsReset { get; set; } = Resets;
+    public string LauncherNotice { get; set; } = "";
     public bool TexturePacks { get; set; } = true;
     /// <summary>Graphics, Car detail: how far away race cars keep their detailed models (car_detail; src/host/settings.h).</summary>
     public string CarDetail { get; set; } = "high";
     public bool Ultrawide { get; set; } = true;
     public bool Deflicker { get; set; }
     public bool PerfOverlay { get; set; }
-    /// <summary>Graphics, GT7 tone mapping (tonemap, src/host/tonemap.h) and HDR10 out (hdr; hdr_peak: the display's peak in
-    /// nits, 0 as Windows reports it; hdr_highlights: how far the brightest parts are pushed up).</summary>
+    /// <summary>Graphics, GT7 tone mapping (tonemap, src/host/tonemap.h).</summary>
     public bool Tonemap { get; set; }
-    public bool Hdr { get; set; }
-    public double HdrPeak { get; set; }
-    public double HdrHighlights { get; set; } = 4;
-    public double HdrPaperWhite { get; set; } = 250;
-    /// <summary>Graphics, colour with tone mapping or HDR on (vibrance, wide_gamut; defaults: the GT7 look, Options.Gt7Look).</summary>
-    public double Vibrance { get; set; } = 0.3;
-    public double WideGamut { get; set; } = 0.6;
-    /// <summary>Graphics, screen-space lighting (src/host/sslight.h): ambient occlusion and contact shadows from the race's Z buffer.</summary>
-    public bool SsLighting { get; set; }
-    public double SsLightingStrength { get; set; } = 1.5;
-    public bool SsShadows { get; set; } = true;
-    /// <summary>Graphics, car paint's reflections as a GT7-like clear coat (paint_coat 0..1, 0: GT4's own).</summary>
-    public double PaintCoat { get; set; }
-    /// <summary>Graphics, ray-traced car shadows (rt_shadows; DXR tier 1.1, else GT4's own).</summary>
-    public bool RtShadows { get; set; }
     /// <summary>Enhancements, Trigger effects: a DualSense's triggers in races (trigger_effects; src/host/settings.h).</summary>
     public bool TriggerEffects { get; set; } = true;
     /// <summary>Enhancements, Controller: it works while another window is in front (controller_background).</summary>
@@ -272,7 +260,7 @@ public sealed class GameSettings
         {
             s.Profile, s.PhysicsHz, s.MenuFps, s.FrameInterpolation, s.Aspect, s.RenderScale, s.NativeLines, s.SceneLines,
             s.Clarity, s.SharpTextures, s.Msaa, s.TexturePacks, s.CarDetail, s.Ultrawide, s.Deflicker,
-            s.Tonemap, s.Hdr, s.SsLighting, s.PaintCoat, s.RtShadows, s.SharpUi, s.UiUpscale,
+            s.Tonemap, s.SharpUi, s.UiUpscale,
             s.ClearSound, s.TriggerEffects, s.ShowroomRotate, s.LookCamera, s.Gt3Camera, s.ChaseCamera
         };
     }
@@ -308,7 +296,34 @@ public sealed class GameSettings
         var s = settings.Deserialize<GameSettings>(json) ?? throw new ArgumentException("No settings.");
         s.Disc = on.Disc; // picked with disc.pick only
         s.MemoryCard = on.MemoryCard; // picked on the Saves page only
+        s.SettingsReset = on.SettingsReset; // ResetOnce's only
         return s;
+    }
+
+    /// <summary>How many times everyone's settings have been reset (settings_reset). 1: with the lighting, ray tracing and
+    /// HDR options taken out (Retired).</summary>
+    public const int Resets = 1;
+    /// <summary>Options the launcher had and the game no longer takes from gt4.ini (src/host/settings.cpp): Save takes their lines out.</summary>
+    static readonly HashSet<string> Retired =
+        ["hdr", "hdr_peak", "hdr_highlights", "hdr_paper_white", "vibrance", "wide_gamut", "ss_lighting", "ss_lighting_strength", "ss_lighting_radius",
+         "ss_shadows", "paint_coat", "rt_shadows"];
+
+    /// <summary>Settings from before the last reset go back to what their preset has, once, and the page says so at its
+    /// start. As with a preset: the display, saves, disc, controls, wheel, mods and race rules stay the player's. The file as
+    /// it was is kept beside it (gt4.ini.before-reset). True when there was something to reset.</summary>
+    public static bool ResetOnce(JsonSerializerOptions json, string? file = null)
+    {
+        file ??= Paths.SettingsFile;
+        var was = Load(file);
+        if (was.SettingsReset >= Resets) return false;
+        File.Copy(file, file + ".before-reset", true);
+        var now = JsonSerializer.SerializeToNode(was, json)!.AsObject();
+        foreach (var (key, value) in JsonSerializer.SerializeToNode(ProfilePatch(was.Profile), json)!.AsObject()) now[key] = value?.DeepClone();
+        var s = now.Deserialize<GameSettings>(json)!;
+        s.SettingsReset = Resets;
+        s.LauncherNotice = "reset";
+        s.Save(file);
+        return true;
     }
 
     /// <summary>gt4.ini, or another game's (Spec II's, beside gt4pc-specii.exe).</summary>
@@ -322,6 +337,7 @@ public sealed class GameSettings
         var s = ForProfile(profile ?? "enhanced");
         // settings from before the first start's questions (no launcher_setup among them): a player who has been here before
         s.LauncherSetup = entries.Any(k => k.Key is not ("disc" or "memory_card" or "settings_version" or "profile"));
+        s.SettingsReset = s.LauncherSetup ? 0 : Resets; // (nothing chosen yet: nothing to reset)
         string w = "1920", h = "1080";
         foreach (var (k, v) in entries)
             switch (k)
@@ -350,23 +366,14 @@ public sealed class GameSettings
                 case "launcher_sounds": s.LauncherSounds = (int)Num(v, 0, 100, 80); break;
                 case "launcher_window": s.LauncherWindow = v is "full" or "window" ? v : "auto"; break;
                 case "launcher_setup": s.LauncherSetup = Bool(v); break;
+                case "settings_reset": s.SettingsReset = int.TryParse(v, out var had) ? had : 0; break;
+                case "launcher_notice": s.LauncherNotice = v == "reset" ? v : ""; break;
                 case "texture_packs": s.TexturePacks = Bool(v); break;
                 case "car_detail": s.CarDetail = Options.CarDetailOf(v); break;
                 case "ultrawide": s.Ultrawide = Bool(v); break;
                 case "deflicker": s.Deflicker = Bool(v); break;
                 case "perf_overlay": s.PerfOverlay = Bool(v); break;
                 case "tonemap": s.Tonemap = Bool(v); break;
-                case "hdr": s.Hdr = Bool(v); break;
-                case "hdr_peak": s.HdrPeak = Num(v, 0, 10000, 0); break;
-                case "hdr_highlights": s.HdrHighlights = Num(v, 0, 20, 4); break;
-                case "hdr_paper_white": s.HdrPaperWhite = Num(v, 80, 1000, 250); break;
-                case "vibrance": s.Vibrance = Num(v, 0, 1, 0.3); break;
-                case "wide_gamut": s.WideGamut = Num(v, 0, 1, 0.6); break;
-                case "ss_lighting": s.SsLighting = Bool(v); break;
-                case "ss_lighting_strength": s.SsLightingStrength = Num(v, 0, 2, 1.5); break;
-                case "ss_shadows": s.SsShadows = Bool(v); break;
-                case "paint_coat": s.PaintCoat = Num(v, 0, 1, 0); break;
-                case "rt_shadows": s.RtShadows = Bool(v); break;
                 case "trigger_effects": s.TriggerEffects = Bool(v); break;
                 case "controller_background": s.ControllerBackground = Bool(v); break;
                 case "showroom_rotate": s.ShowroomRotate = Bool(v); break;
@@ -436,7 +443,7 @@ public sealed class GameSettings
                 case "vr_eye_scale": s.VrEyeScale = Num(v, 0.5, 2, 1); break;
                 case "vr_hud_distance": s.VrHudDistance = Num(v, 0.3, 20, 1.5); break;
                 case "vr_hud_size": s.VrHudSize = Num(v, 15, 100, 50); break;
-                case "disc": s.Disc = v; break;
+                case "disc": s.Disc = DiscFrom(v, file ?? Paths.SettingsFile); break;
                 case "memory_card": s.MemoryCard = v; break;
             }
         // before settings_version 2 the defaults were 60 Hz physics with high frame rate races (written out
@@ -458,7 +465,8 @@ public sealed class GameSettings
         int w = parts.Length == 2 && int.TryParse(parts[0], out var pw) ? Math.Clamp(pw, 320, 16384) : 1920;
         int h = parts.Length == 2 && int.TryParse(parts[1], out var ph) ? Math.Clamp(ph, 240, 16384) : 1080;
         // The game cuts a line at '#': a disc path with one is passed on the command line only (Game.Launch).
-        var disc = Disc.Contains('#') || Disc.Any(char.IsControl) ? null : Disc.Trim();
+        var disc = DiscFor(Disc.Trim(), file);
+        if (disc.Contains('#') || disc.Any(char.IsControl)) disc = null;
         var values = new List<(string Key, string Value)>
         {
             ("settings_version", "4"),
@@ -485,23 +493,14 @@ public sealed class GameSettings
             ("launcher_sounds", Math.Clamp(LauncherSounds, 0, 100).ToString(CultureInfo.InvariantCulture)),
             ("launcher_window", LauncherWindow is "full" or "window" ? LauncherWindow : "auto"),
             ("launcher_setup", B(LauncherSetup)),
+            ("settings_reset", SettingsReset.ToString(CultureInfo.InvariantCulture)),
+            ("launcher_notice", LauncherNotice == "reset" ? "reset" : ""),
             ("texture_packs", B(TexturePacks)),
             ("car_detail", Options.CarDetailOf(CarDetail)),
             ("ultrawide", B(Ultrawide)),
             ("deflicker", B(Deflicker)),
             ("perf_overlay", B(PerfOverlay)),
             ("tonemap", B(Tonemap)),
-            ("hdr", B(Hdr)),
-            ("hdr_peak", N(Math.Clamp(HdrPeak, 0, 10000))),
-            ("hdr_highlights", N(Math.Clamp(HdrHighlights, 0, 20))),
-            ("hdr_paper_white", N(Math.Clamp(HdrPaperWhite, 80, 1000))),
-            ("vibrance", N(Math.Clamp(Vibrance, 0, 1))),
-            ("wide_gamut", N(Math.Clamp(WideGamut, 0, 1))),
-            ("ss_lighting", B(SsLighting)),
-            ("ss_lighting_strength", N(Math.Clamp(SsLightingStrength, 0, 2))),
-            ("ss_shadows", B(SsShadows)),
-            ("paint_coat", N(Math.Clamp(PaintCoat, 0, 1))),
-            ("rt_shadows", B(RtShadows)),
             ("trigger_effects", B(TriggerEffects)),
             ("controller_background", B(ControllerBackground)),
             ("showroom_rotate", B(ShowroomRotate)),
@@ -590,6 +589,7 @@ public sealed class GameSettings
         {
             var key = KeyOf(lines[i]);
             if (key is null) continue;
+            if (Retired.Contains(key)) { lines.RemoveAt(i--); continue; }
             int at = values.FindIndex(v => v.Key == key);
             if (at < 0 && key.StartsWith("rygar_")) { lines.RemoveAt(i--); continue; } // (an option back at its normal value)
             if (at < 0) continue;
@@ -599,6 +599,19 @@ public sealed class GameSettings
         foreach (var (k, v) in values)
             if (!written.Contains(k)) lines.Add($"{k} = {v}");
         File.WriteAllText(file, string.Join("\n", lines).TrimEnd('\n') + "\n");
+    }
+
+    /// <summary>The disc line's path in full: one that isn't is from the settings file's folder (as src/host/settings.cpp has it).</summary>
+    static string DiscFrom(string v, string file) => v.Length == 0 || Path.IsPathRooted(v) || (v.Length > 1 && v[1] == ':') ? v
+        : Path.GetFullPath(v.Replace('\\', '/'), Path.GetDirectoryName(Path.GetFullPath(file))!);
+
+    /// <summary>The disc line for an image: from the settings file's folder when it is in there, so the folder can be moved
+    /// with the image in it (forward slashes: Windows and Linux both take them); in full anywhere else.</summary>
+    static string DiscFor(string disc, string file)
+    {
+        if (!Path.IsPathFullyQualified(disc)) return disc;
+        var from = Path.GetRelativePath(Path.GetDirectoryName(Path.GetFullPath(file))!, disc);
+        return Path.IsPathRooted(from) || from == ".." || from.StartsWith(".." + Path.DirectorySeparatorChar) ? disc : from.Replace('\\', '/');
     }
 
     static string B(bool b) => b ? "true" : "false";

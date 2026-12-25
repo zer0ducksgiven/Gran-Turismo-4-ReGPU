@@ -34,7 +34,7 @@
 <div class="xlist" id="xp-list"></div><p class="hint">It changes how the game looks and feels, and which additions are on. Your save, your disc and your controls stay as they are.</p>
 </section>
 <section class="panel " data-at="options/graphics" data-title="Graphics" hidden>
-<label class="field" data-tip="How finely the game is drawn. High suits most graphics cards. Advanced sets each part on its own."><span>Quality</span><select id="quality"></select></label><label class="field" data-tip="A window, or the whole screen without changing its resolution."><span>Display</span><select data-same="display"></select></label><label class="field" data-tip="The window's size. Fullscreen always uses the display's own size."><span>Resolution</span><select data-same="resolution"></select></label><label class="field" data-tip="The most pictures a second. The game itself always runs at 60 steps a second, so this changes only how smooth it looks."><span>Frame rate</span><select data-same="maxFps"></select></label><label class="field not-mac" data-tip="Soft shadows where surfaces meet, contact shadows under cars, and, with ray tracing, real shadows from the sun. Original keeps the PlayStation 2's."><span>Lighting and shadows</span><select id="lights"></select></label><div class="win-only"><label class="field" data-tip="Real highlights on an HDR display: sky, sun, lights and paint. Turn on Use HDR in Windows first."><span>HDR</span><select data-same="hdr"></select></label></div><div class="bt"><button class="pill" id="gfx-reset" data-tip="Puts every graphics option back to what your experience uses. Display and resolution stay.">Reset</button><button class="pill" data-go="options/graphics/picture" data-tip="Every graphics option on its own: the picture, lighting, colour and HDR, frame rate, the race display, cameras, textures, three screens and VR.">Advanced…</button></div>
+<label class="field" data-tip="How finely the game is drawn. High suits most graphics cards. Advanced sets each part on its own."><span>Quality</span><select id="quality"></select></label><label class="field" data-tip="A window, or the whole screen without changing its resolution."><span>Display</span><select data-same="display"></select></label><label class="field" data-tip="The window's size. Fullscreen always uses the display's own size."><span>Resolution</span><select data-same="resolution"></select></label><label class="field" data-tip="The most pictures a second. The game itself always runs at 60 steps a second, so this changes only how smooth it looks."><span>Frame rate</span><select data-same="maxFps"></select></label><div class="bt"><button class="pill" id="gfx-reset" data-tip="Puts every graphics option back to what your experience uses. Display and resolution stay.">Reset</button><button class="pill" data-go="options/graphics/picture" data-tip="Every graphics option on its own: the picture, colour, frame rate, the race display, cameras, textures, three screens and VR.">Advanced…</button></div>
 </section>
 <section class="panel " data-at="options/sound" data-way="cols2 under" data-title="Sound" hidden>
 <div class="sub-head">This launcher</div><label class="field range-field" data-tip="The songs of GT4's own menus, played from your disc while this launcher is open. 0 turns them off."><span>Menu music <b id="launcherMusic-v"></b></span><input type="range" id="launcherMusic" min="0" max="100" step="5"></label><label class="field range-field" data-tip="The sounds of GT4's own menus, read from your disc. 0 turns them off."><span>Menu sounds <b id="launcherSounds-v"></b></span><input type="range" id="launcherSounds" min="0" max="100" step="5"></label><label class="field" data-tip="The song that plays now. When it ends, the next one starts."><span>Song</span><select id="song"></select></label>
@@ -145,7 +145,7 @@
 <div class="about-head"><img src="icon.png" alt=""><div><b>Gran Turismo 4 ReGPU</b><div class="about-ver" id="about-version"></div></div></div><p>Gran Turismo 4 (NTSC-U, SCUS-97328) as a native PC game. The game's own code, rebuilt from the gt4-decomp
 project's decompiled C and C++, runs as PC code, with the PS2's hardware replaced rather than emulated.</p>
 <p>On top of the original it adds any resolution and ultrawide, high frame rate races with 360 Hz physics,
-HDR, triple screens and VR, wheels with force feedback, texture packs and file mods, and Z-tune, its own GT
+triple screens and VR, wheels with force feedback, texture packs and file mods, and Z-tune, its own GT
 Mode overhaul. It runs on Windows, on Linux through Proton,
 and on Apple Silicon Macs, where some of these are still to come.</p>
 <h3>How it was made</h3>
@@ -210,61 +210,11 @@ Digital.</p>
 <button class="switch" id="deflicker" role="switch"></button>
 </div>
 </section>
-<section class="panel not-mac" data-at="options/graphics/lighting" data-title="Lighting" hidden>
-<div class="toggle-row new-renderer-only" data-tip="Soft shadows where surfaces meet: the road under and around the cars, wheel arches, the foot of walls, barriers and trees. The HUD and menus stay as they are. Costs about a millisecond a frame.">
-<div><div class="toggle-title">Screen-space lighting</div><div class="toggle-sub">Ambient occlusion in races</div></div>
-<button class="switch" id="ssLighting" role="switch"></button>
-</div>
-<label class="field range-field sslight-only" data-tip="How dark the shading where surfaces meet gets. 1.5 is the default; 2 is strong.">
-<span>Lighting strength <b id="ssLightingStrength-v"></b></span>
-<input type="range" id="ssLightingStrength" min="0.25" max="2" step="0.25">
-</label>
-<div class="toggle-row sslight-only" data-tip="Short shadows under whatever overhangs a surface: under a car's body, a barrier's lip, a kerb's edge.">
-<div><div class="toggle-title">Contact shadows</div><div class="toggle-sub">Under bodywork and overhangs</div></div>
-<button class="switch" id="ssShadows" role="switch"></button>
-</div>
-<div class="win-only toggle-row sslight-only" data-tip="The cars' sun shadows ray traced against their real shapes: on the road, on other cars and on themselves (spoilers, mirrors, wheel arches). A car casts one while it is on screen. Needs a ray-tracing graphics card, and Screen-space lighting on.">
-<div><div class="toggle-title">Ray-traced car shadows</div><div class="toggle-sub">Real shadows from the sun</div></div>
-<button class="switch" id="rtShadows" role="switch"></button>
-</div>
-<label class="field range-field sslight-only" data-tip="Car paint with a clear coat, as in GT7: faint reflections where you look straight at it, strong ones where it curves away. Off: GT4's own even reflections. Needs Screen-space lighting on.">
-<span>Clear-coat paint <b id="paintCoat-v"></b></span>
-<input type="range" id="paintCoat" min="0" max="1" step="0.1">
-</label>
-</section>
-<section class="panel not-mac" data-at="options/graphics/colour" data-title="Colour and HDR" hidden>
+<section class="panel not-mac" data-at="options/graphics/colour" data-title="Colour" hidden>
 <div class="toggle-row" data-tip="Gran Turismo 7's tone mapping as the last step: its contrast curve, and highlights that roll off towards white instead of clipping. On an SDR screen it is a subtle grade.">
 <div><div class="toggle-title">GT7 tone mapping</div><div class="toggle-sub">GT7's contrast and highlight roll-off</div></div>
 <button class="switch" id="tonemap" role="switch"></button>
 </div>
-<div class="win-only toggle-row" data-tip="HDR10 output for an HDR display: GT4's brightest parts (sky, sun, lights, bright paint) are pushed up into real HDR highlights and GT7's tone mapping fits them to your display's peak. Needs Windows' Use HDR on for that display; without it the game uses GT7 tone mapping in SDR.">
-<div><div class="toggle-title">HDR output</div><div class="toggle-sub">HDR10, GT7 tone mapped</div></div>
-<button class="switch" id="hdr" role="switch"></button>
-</div>
-<label class="field range-field colour-only" data-tip="Makes muted colours richer, the way GT7's picture looks: grass, sky, dull paint. Grey stays grey and colours that are already strong are left alone, so nothing goes neon. Needs GT7 tone mapping or HDR output on.">
-<span>Vibrance <b id="vibrance-v"></b></span>
-<input type="range" id="vibrance" min="0" max="1" step="0.05">
-</label>
-<label class="field range-field hdr-only" data-tip="HDR only. Spreads the strongest colours (paint, kerbs, signs, sunsets) out past ordinary sRGB into your display's wider colour range, as GT7 does. Muted colours, skin, tarmac and grey stay as GT4 drew them.">
-<span>Wide colour gamut <b id="wideGamut-v"></b></span>
-<input type="range" id="wideGamut" min="0" max="1" step="0.05">
-</label>
-<div class="toggle-row colour-only" data-tip="Sets Vibrance and Wide colour gamut back to the GT7-like strength (vibrance 30%, wide gamut 60%).">
-<div><div class="toggle-title">GT7 colour look</div><div class="toggle-sub" id="gt7look-v"></div></div>
-<button class="ghost small" id="gt7look">Apply</button>
-</div>
-<label class="field range-field hdr-only" data-tip="How bright the brightest parts of the picture become, in multiples of the picture's white (HDR paper white). Higher: brighter skies and lights; 0: no highlights, the picture as SDR. Kept below what your display's peak can show, so they roll off instead of clipping.">
-<span>HDR highlights <b id="hdrHighlights-v"></b></span>
-<input type="range" id="hdrHighlights" min="0" max="10" step="0.5">
-</label>
-<label class="field range-field hdr-only" data-tip="How bright white is in HDR; everything below the highlights follows it. 250 nits is what GT7 uses, 203 the usual reference. Lower it if the game looks too bright next to your desktop.">
-<span>HDR paper white <b id="hdrPaperWhite-v"></b></span>
-<input type="range" id="hdrPaperWhite" min="100" max="400" step="10">
-</label>
-<label class="field hdr-only" data-tip="Your display's peak brightness. Auto uses what Windows reports for it (Windows HDR Calibration sets that). Set it to your display's real peak if highlights look clipped or dim.">
-<span>HDR peak brightness</span>
-<select id="hdrPeak"></select>
-</label>
 </section>
 <section class="panel " data-at="options/graphics/speed" data-title="Frame rate" hidden>
 <label class="field" data-tip="A cap on pictures a second. The game itself always runs at 60 steps a second, so this changes only how smooth it looks.">
@@ -442,7 +392,7 @@ Digital.</p>
 </div>
 </section>
 <section class="panel not-mac" data-at="options/graphics/fixes" data-title="Fixes" hidden>
-<div class="toggle-row" data-tip="Draws races the way version 0.7.3 and earlier did. Turn it on only if races crash, flicker or look wrong. Slower, and without screen-space lighting, ray tracing, clear coat and sharper textures. From the next start.">
+<div class="toggle-row" data-tip="Draws races the way version 0.7.3 and earlier did. Turn it on only if races crash, flicker or look wrong. Slower, and without sharper textures. From the next start.">
 <div><div class="toggle-title">Older renderer</div><div class="toggle-sub">Only if races have problems</div></div>
 <button class="switch" id="oldRenderer" role="switch"></button>
 </div><p class="hint">If a race flickers, crashes or looks wrong, try this first, then send a report from Options.</p>

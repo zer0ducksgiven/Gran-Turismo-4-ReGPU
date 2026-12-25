@@ -75,6 +75,8 @@ internal static class Program
         }
         Game.EndHelpers(); // left by a launcher that crashed, or by one up to 0.10.5
         Updater.CleanUp();
+        try { if (GameSettings.ResetOnce(new(System.Text.Json.JsonSerializerDefaults.Web))) LauncherLog.Note("settings: reset to the preset's (the file as it was: gt4.ini.before-reset)"); }
+        catch (Exception x) { LauncherLog.Note($"settings: could not be reset: {x.GetType().Name}: {x.Message}"); } // (tried again at the next start; the game leaves the options out itself)
         if (Platform.Linux) Platform.PageOnTheProcessor();
         if (Platform.Linux) Platform.DesktopEntry();
         // macOS: an app run from its quarantined download is moved somewhere random first, away from the game

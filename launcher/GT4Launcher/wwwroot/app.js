@@ -163,7 +163,7 @@ function render() {
   const other = set.padLayout === "custom" ? [{ value: "custom", name: "My own (set in the game)" }] : o.padLayouts.some((l) => l.value === set.padLayout) ? [] : [{ value: set.padLayout, name: "As in the save" }]
   fill($("padLayout"), [...o.padLayouts, ...other], set.padLayout)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
-  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
+  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
   renderEvo(set)
   renderModules()
   const oldSpecII = state.checks.specii && set.legacySpecII // the old Spec II build: only where it is installed already
@@ -174,31 +174,9 @@ function render() {
   blockRows("#telemetryFormat-field, #telemetryTarget-field", !set.telemetry && "This is part of Telemetry out. Turn Telemetry out on first.")
   const old = set.oldRenderer && "The older renderer can't draw this. Turn Older renderer off first: it is under Graphics, Advanced, Fixes."
   blockRows(".new-renderer-only", old)
-  blockRows(".sslight-only", old || !set.ssLighting && "This is part of Screen-space lighting. Turn Screen-space lighting on first.")
   document.body.classList.toggle("linux", state.platform === "linux")
   document.body.classList.toggle("mac", state.platform === "mac")
   if (state.platform === "mac") macWords()
-  if (document.activeElement !== $("ssLightingStrength")) $("ssLightingStrength").value = set.ssLightingStrength
-  $("ssLightingStrength-v").textContent = set.ssLightingStrength.toFixed(2).replace(/0$/, "")
-  if (document.activeElement !== $("paintCoat")) $("paintCoat").value = set.paintCoat
-  $("paintCoat-v").textContent = set.paintCoat ? Math.round(set.paintCoat * 100) + "%" : "Off (GT4's)"
-  const linux = state.platform === "linux", flat = !set.tonemap && !set.hdr && `This is part of GT7's tone mapping. Turn GT7 tone mapping${linux ? "" : " or HDR output"} on first.`
-  blockRows(".hdr-only", !set.hdr && (linux ? "This is for HDR output, which the game has only on Windows." : "This is for HDR output. Turn HDR output on first."))
-  blockRows(".colour-only", flat)
-  for (const k of ["vibrance", "wideGamut"]) {
-    if (document.activeElement !== $(k)) $(k).value = set[k]
-    $(k + "-v").textContent = set[k] ? Math.round(set[k] * 100) + "%" : "Off"
-  }
-  const gt7 = Math.abs(set.vibrance - 0.3) < 0.01 && Math.abs(set.wideGamut - 0.6) < 0.01
-  $("gt7look-v").textContent = gt7 ? "On: GT7-like vibrance and gamut" : "Custom"
-  block($("gt7look"), flat || gt7 && "Vibrance and Wide colour gamut are at this strength already.")
-  if (document.activeElement !== $("hdrHighlights")) $("hdrHighlights").value = set.hdrHighlights
-  $("hdrHighlights-v").textContent = set.hdrHighlights ? `${set.hdrHighlights}x white` : "Off"
-  if (document.activeElement !== $("hdrPaperWhite")) $("hdrPaperWhite").value = set.hdrPaperWhite
-  $("hdrPaperWhite-v").textContent = `${set.hdrPaperWhite} nits`
-  const peaks = [0, 400, 600, 800, 1000, 1400, 2000, 4000]
-  if (!peaks.includes(set.hdrPeak)) peaks.push(set.hdrPeak)
-  if (document.activeElement !== $("hdrPeak")) fill($("hdrPeak"), peaks.sort((x, y) => x - y).map((p) => ({ value: p, name: p ? p + " nits" : "Auto (as the system reports)" })), set.hdrPeak)
   block($("frameInterpolation"), free && `Races already draw as many pictures as they can, because the physics run at ${set.physicsHz} Hz. This option is for physics at 60 Hz.`)
   if (free) $("frameInterpolation").classList.remove("on")
   $("hfr-sub").textContent = free ? `Off: races run uncapped at ${set.physicsHz} Hz physics` : "Pictures between the game's steps"
@@ -348,17 +326,9 @@ $("stickDeadzones").onclick = () => {
 }
 for (const k of ["stickDeadzoneLeft", "stickDeadzoneRight"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
 $("display").onchange = (e) => change({ fullscreen: e.target.value === "1" })
-for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("telemetryFormat").onchange = (e) => change({ telemetryFormat: e.target.value })
 $("telemetryTarget").onchange = (e) => change({ telemetryTarget: e.target.value })
-$("ssLightingStrength").oninput = (e) => change({ ssLightingStrength: +e.target.value })
-$("paintCoat").oninput = (e) => change({ paintCoat: +e.target.value })
-$("hdrHighlights").oninput = (e) => change({ hdrHighlights: +e.target.value })
-$("hdrPaperWhite").oninput = (e) => change({ hdrPaperWhite: +e.target.value })
-$("vibrance").oninput = (e) => change({ vibrance: +e.target.value })
-$("wideGamut").oninput = (e) => change({ wideGamut: +e.target.value })
-$("gt7look").onclick = () => change({ vibrance: 0.3, wideGamut: 0.6 })
-$("hdrPeak").onchange = (e) => change({ hdrPeak: +e.target.value })
 
 // ---- the Z-tune page's features (evo_features.js; gt4.ini evo_off lists those turned off)
 

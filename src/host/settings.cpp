@@ -259,7 +259,12 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "showroom_rotate") s.showroomRotate = ParseBool(value);
         else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "ui_font") s.uiFont = value;
-        else if (key == "disc") s.disc = value;
+        else if (key == "disc")
+        {
+            s.disc = value;
+            if (!value.empty() && !s.disc.has_root_path()) // from gt4.ini's folder, wherever the game is started from
+                s.disc = ini.parent_path() / s.disc;
+        }
         else if (key == "old_renderer") {} // read before the renderer starts (old_renderer.cpp)
         else if (key == "game_32bit") {} // the launcher's, up to 0.9.9: which build it started (releases had a 32-bit one too)
         else if (key == "telemetry") s.telemetry = ParseBool(value);
@@ -350,6 +355,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "triple_angle_left") s.triple.angleLeft = ParseFloat(value, 0.0f, 89.0f, s.triple.angleLeft);
         else if (key == "triple_angle_right") s.triple.angleRight = ParseFloat(value, 0.0f, 89.0f, s.triple.angleRight);
         else if (key == "triple_resolution" || key == "triple_fullscreen" || key == "vr_resolution" || key == "vr_mode") {} // the launcher's (a Triple screens / VR run's window: GT4_RESOLUTION, GT4_FULLSCREEN)
+        else if (key == "settings_reset" || key == "launcher_notice") {} // the launcher's: its reset of everyone's settings (GameSettings.ResetOnce)
         else if (key == "legacy_specii" || key == "use_specii_image") {} // the launcher's: its Spec II tab (legacy), its Spec II content switch (it writes specii_image)
         else if (key == "aspect")
             s.aspect = value == "16:9" ? AspectMode::Wide : value == "4:3" ? AspectMode::Classic : AspectMode::Native;
@@ -376,6 +382,8 @@ void LoadSettings(const std::filesystem::path& ini)
     // not on the Mac yet (host_stubs.cpp), whatever a gt4.ini from Windows says: left on, some only turn fast paths off
     s.ssLighting = s.rtShadows = s.texturePacks = s.discordStatus = false;
 #endif
+    if (const char* e = getenv("GT4_LIGHTING_DEV"); (!e || atoi(e) == 0) && LeaveOutUnfinished(s))
+        Log("settings: screen-space lighting, ray-traced shadows, clear-coat paint and HDR are left out of this version: off");
     if (OldRenderer())
     {
         s.nativeLines = s.sharpTextures = s.ssLighting = s.rtShadows = false, s.paintCoat = 0.0f, s.msaa = 0, s.sceneLines = 2.0f;
