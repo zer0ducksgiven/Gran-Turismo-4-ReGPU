@@ -542,6 +542,14 @@ try {
   await js(`driveDone()`); await wait(400); same(await js(`return [place, ${kept}]`), ["home", 4, "", true], "nor are the buttons")
   await js(`go("start/xp", true)`); await wait(60); await js(`[...$("xp-seg").children].find((b) => b.dataset.xp === "enhanced").click()`); await wait(400)
   same(await js(`return [test.settings.msaa, test.settings.vspec]`), [0, false], "another one: its own")
+  // on Windows an update is installed from its page (report 121: its button was off in the page itself, which nothing took back)
+  await comeBack("")
+  const button = `[$("update-apply").disabled, $("update-apply").dataset.why || ""]`
+  await js(`go("update", true)`); same(await js(`return ${button}`), [false, "You have the latest version."], "no update: its button says why not")
+  await js(`test.update = { installed: "1.3.2", latest: "1.4.0", available: true, hasPatch: true, patchBytes: 2e7 }; await checkUpdates(true)`)
+  same(await js(`return ${button}`), [false, ""], "an update: its button can be pressed")
+  await js(`$("update-apply").click()`); await wait(100); await js(`$("confirm-yes").click()`); await wait(200)
+  same(await js(`return [test.calls.includes("update.apply"), $("update-status").textContent, ...${button}]`), [true, "Installed 3 files.", false, "You have the latest version."], "it is installed")
   same(errors, [], "errors by the end")
 } finally {
   try { process.kill(-browser.pid) } catch { browser.kill() } // (Windows has no process groups)

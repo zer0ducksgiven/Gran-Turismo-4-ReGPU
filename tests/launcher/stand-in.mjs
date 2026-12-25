@@ -45,6 +45,7 @@ export const fake = (platform, { first = false } = {}) => `(() => {
     if (cmd === "sound.menu") return {}
     if (cmd === "music.list") return []
     if (cmd === "update.check") return test.update
+    if (cmd === "update.apply") { test.update = { ...test.update, installed: test.update.latest, available: false }; return { files: 3, launcherChanged: false, update: test.update, state: told() } }
     if (cmd === "saves.list") return { cards: ${JSON.stringify(cards)}, backups: [], running: test.running, folder: "/games/gt4/app/memcard", speciiInstalled: false }
     if (cmd === "wheel.bindings") return { bindings: {}, names: {}, running: false }
     if (cmd === "wheel.saveBindings") { test.bindings = copy(a.bindings); return { running: false } }
