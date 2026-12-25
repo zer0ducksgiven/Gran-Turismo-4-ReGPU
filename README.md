@@ -7,7 +7,7 @@ renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes 
 overhaul of GT Mode.
 
 **Latest release: [0.10.7 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.7-beta)**
-(25 December 2026), which fixes an update button that could stay grey after closing the launcher.
+(25 December 2026), with new computer drivers, a big update to Rygar Edition and seven player reports fixed.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -418,6 +418,8 @@ update keeps your settings and saves, and asks none of it again.
   Up to 63 songs, read when the game starts; a song whose file goes leaves the playlists.
 - **Telemetry for SimHub:** revs, gear, speed, pedals, G-forces and more in Forza's Data Out layout, for dashboards
   and motion rigs (Options, Connections, **Telemetry out (SimHub)**).
+- **New computer drivers:** they see you and each other, leave room, and slow down for rain and snow. They come on with
+  [Rygar Edition](#rygar-edition), or by themselves in the game under Options, ReGPU ([how they work](docs/AI-DRIVERS.md)).
 - **Discord status:** your Discord profile shows the menu you're in, or the course, car, lap and place in a race
   (Options, Connections turns it off).
 - **Mods that add cars, makers and rims,** in GT4 Revisited's form, installed from the Mods page.
