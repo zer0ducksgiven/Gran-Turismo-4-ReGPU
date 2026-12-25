@@ -4,6 +4,7 @@ leave GT4's own as they were where those are asked for.
 
   tools/dev test ai      tools/dev test TestWhiteRoad      python3 tests/ai/test_drivers_e2e.py -v [Class…]
 """
+import math
 import os
 import struct
 import sys
@@ -30,6 +31,22 @@ def points(g):
     line = g.get_ai_line()
     step = g.get_race_state()["course_length"] / len(line)
     return [dict(zip(("x", "z", "y", "minus", "plus", "curve"), p), s=i * step) for i, p in enumerate(line)]
+
+
+def put_lane6(g, spline, pts, length, s, d_right, speed, car):
+    """Place car at station s with offset d_right to the right of lane 6, aligned with lane 6."""
+    s = s % length
+    sp = min(spline, key=lambda p: abs(p["d"] - s))
+    step = length / len(pts)
+    i = int(s / step) % len(pts)
+    p, q = pts[i], pts[(i + 1) % len(pts)]
+    dx, dz = q["x"] - p["x"], q["z"] - p["z"]
+    n = math.hypot(dx, dz) or 1.0
+    rx, rz = -dz / n, dx / n
+    g.teleport_car(car=car, distance=s, speed=0)
+    g.step(1)
+    y = g.get_race_state()["cars"][car]["pos"][1]
+    g.teleport_car(car=car, x=p["x"] + rx * d_right, y=y, z=p["z"] + rz * d_right, heading=sp["heading"], speed=speed)
 
 
 class Races(unittest.TestCase):
@@ -185,6 +202,73 @@ class TestSame(unittest.TestCase):
             self.assertEqual((len(one), len(four)), (1500, 1500))
             self.assertNotEqual(one[0], one[-1])
             self.assertIsNone(next((i for i, (a, b) in enumerate(zip(one, four)) if a != b), None), "the frame from which the two races differ")
+
+
+class TestInsideTurn(unittest.TestCase):
+    """Side by side with the player on the inside of a turn: the computer's driver holds the outside instead of turning in."""
+
+    def test_leaves_inside_room(self):
+        with game(2, "autumn", opponents=["nsx_r_02"]) as g:
+            still(g, 2)
+            g.step(60 * 5)
+            pts = points(g)
+            length = g.get_race_state()["course_length"]
+            spline = g.sample_course_spline(lane=6, step_m=5.0)["points"]
+            # A clear left turn with room on both entry and outside (Autumn Ring's s ~ 713 bend)
+            corner = next(p for p in pts if p["s"] > 550 and p["curve"] > .015 and p["minus"] + p["plus"] > 10)
+            s_start = (corner["s"] - 55.0) % length
+            put_lane6(g, spline, pts, length, s_start, -2.5, 26.0, car=0)
+            put_lane6(g, spline, pts, length, s_start, 0.0, 26.0, car=1)
+            g.step(2)
+            before = g.get_race_state()["ai"]["contact_count"]
+            g.set_spline(spline, car=0, max_speed=40.0, max_lat_accel=8.0, max_brake_decel=7.5)
+            max_ai_out = 0.0
+            for _ in range(45):
+                g.step(6)
+                st = g.get_race_state()
+                max_ai_out = max(max_ai_out, st["ai"]["cars"][1]["d"])
+            hits = [h for h in st["ai"]["contacts"][before:] if 0 in (h["a"], h["b"])]
+            self.assertEqual(hits, [], f"bumped the inside player through the turn: {hits}")
+            self.assertGreater(max_ai_out, 2.0, f"did not open an outside line (max d {max_ai_out:.2f} m)")
+            self.assertEqual(st["rygar"]["penalties"], 0)
+
+
+class TestYieldFaster(unittest.TestCase):
+    """A faster player approaching from behind: the slower AI moves smoothly off the racing line."""
+
+    def test_yields_racing_line(self):
+        with game(2, "suzuka", opponents=["today_g_85"]) as g:
+            still(g, 2)
+            g.step(60 * 5)
+            pts = points(g)
+            length = g.get_race_state()["course_length"]
+            spline = g.sample_course_spline(lane=6, step_m=5.0)["points"]
+            straight = next(pts[i]["s"] for i in range(50, len(pts) - 60)
+                            if all(abs(pts[i + k]["curve"]) < .002 and pts[i + k]["minus"] + pts[i + k]["plus"] > 9 for k in range(55)))
+            put_lane6(g, spline, pts, length, straight + 50.0, 0.0, 22.0, car=1)
+            put_lane6(g, spline, pts, length, straight, 0.0, 40.0, car=0)
+            g.step(2)
+            before = g.get_race_state()["ai"]["contact_count"]
+            g.set_spline(spline, car=0, max_speed=55.0, max_lat_accel=8.5, max_brake_decel=8.0)
+            max_ai_d, passed = 0.0, False
+            for _ in range(50):
+                g.step(6)
+                st = g.get_race_state()
+                a0, a1 = st["ai"]["cars"][0], st["ai"]["cars"][1]
+                ds = a1["s"] - a0["s"]
+                if ds > length * .5:
+                    ds -= length
+                if ds < -length * .5:
+                    ds += length
+                max_ai_d = max(max_ai_d, abs(a1["d"]))
+                if ds < -10.0:
+                    passed = True
+                    break
+            hits = [h for h in st["ai"]["contacts"][before:] if 0 in (h["a"], h["b"])]
+            self.assertTrue(passed, "the faster player did not get past")
+            self.assertGreaterEqual(max_ai_d, 2.0, f"AI stayed on the racing line (max |d| {max_ai_d:.2f} m)")
+            self.assertEqual(hits, [], f"contact while yielding: {hits}")
+            self.assertEqual(st["rygar"]["penalties"], 0)
 
 
 class TestWho(unittest.TestCase):

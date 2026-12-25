@@ -51,17 +51,21 @@ their own and vary a little from lap to lap. What the brakes can do comes from t
 
 **Traffic** (`ai_plan`), once a frame for each car:
 
-1. How far may it go to each side: the road for the next two seconds, and the cars beside it. Two cars that share a corner share its
-   road: the one outside leaves room for the one inside if that one's nose is up to its doors. Where there is no room for both, the one
-   behind lifts; where there is none for three, the one in the middle.
-2. Where to: the line, where it is now, or past a car ahead on either side. Each is weighed: the time lost behind the slower car, the
-   longer way, whether the road is wide enough until it is past, whether there is time to cross. It keeps to the side it has chosen, and
-   gives up for a while if it gets no nearer.
+1. How far may it go to each side: the road for the next two seconds, and the cars beside it or diving up alongside before
+   turn-in. Two cars that share a corner share its road: the one outside reserves the inside car's apex corridor ahead of time,
+   keeps a small grip reserve instead of inflating outside corner speed, and steers out urgently without overshoot. Where there
+   is no room for both, the one behind lifts; where there is none for three, the one in the middle.
+2. Where to: the line, where it is now, past a car ahead on either side, or smoothly off the racing line when a clearly faster
+   or lapping car closes from behind (committing to one clear side without moving under braking or crossing the faster car's
+   path). Each is weighed: the time lost behind the slower car, the longer way, whether the road is wide enough until it is
+   past, whether there is time to cross, and avoiding late dive-bombs into sharp corners. It keeps to the side it has chosen,
+   and gives up for a while if it gets no nearer.
 3. How fast: never faster than it can stop behind the car before it, should that one brake as hard as it can. Behind one that stands it
    stops far enough back to drive round it, at walking pace if it has to.
 
 The player gets 30 cm more room, a longer gap and more patience than another computer's car: nobody can tell what they will do.
-A car about to be lapped goes off the leader's way.
+A car about to be lapped — or clearly outpaced on a straight or gentle bend — moves smoothly off the racing line and holds a
+predictable side until the faster car is past.
 
 **Slippery roads.** All limits scale with the ground's grip. The pedals are felt for as well: throttle and brake come back as soon as a
 wheel turns, or stands, more than its tyre likes, and a slide is caught off the throttle. More room is kept beside others.
@@ -74,7 +78,8 @@ the wall, the grass or the impact in the two seconds after it. A player who is, 
 
 A replay holds the player's inputs, and the computer's cars drive again. The word that says whose drivers they were and how strong is
 kept in the upper bytes of the physics rate's tag (`func_0034DB30.cpp`), where older replays have 0: GT4's own. When the drivers change in a way that
-makes them drive otherwise, `VERSION` in `ai_driver.c` goes up; a replay of drivers this build doesn't have is driven by GT4's.
+makes them drive otherwise, `VERSION` in `ai_driver.c` goes up; a replay of drivers this build doesn't have is driven by GT4's. The drivers of 0.10.7
+and 0.10.8 (`VERSION` 1) are kept in `include/ai_driver_1.h` for the replays of then; `GT4_AI_VERSION=1` races with them (tests).
 
 ## Looking at it
 
