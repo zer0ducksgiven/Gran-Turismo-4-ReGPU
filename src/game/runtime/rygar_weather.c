@@ -125,7 +125,8 @@ void gt4_rygar_weather_scene(void *conductor, const char *label, int mode, int o
         plan_of(&w.race);
         look(w.racing ? 0 : w.end_ms);
         if (P(conductor, 0xCBD8))
-            w.road = gt4_rygar_weather_road(func_004472A0(P(P(conductor, 0), 0x70)), CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), w.plan.now.ground_mode, w.plan.now.ground_seed, &w.triangles);
+            w.road = gt4_rygar_weather_road(func_004472A0(P(P(conductor, 0), 0x70)), CourseData__getRunway(P(P(conductor, 0xCBD8), 4)),
+                w.plan.way >= 4 && w.plan.now.ground_mode == RW_SECTOR ? RW_PATCHES : w.plan.now.ground_mode, w.plan.now.ground_seed, &w.triangles);
     }
     gt4_rygar_weather_picture();
 }
@@ -273,9 +274,19 @@ float gt4_rygar_weather_loose(void *car, int wheels, float *snow)
 }
 
 int gt4_rygar_weather_lamps(void) { return w.on ? w.plan.lamps : -1; } /* the cars': on, off, -1 as GT4 has them */
+static float plan_sun(void)
+{
+    if (w.plan.way >= 4)
+    {
+        float rise, set;
+        rygar_weather_daylight(w.plan.month, w.plan.day, &rise, &set);
+        return rygar_weather_sun_at(&w.plan.now, rise, set);
+    }
+    return rygar_weather_sun(&w.plan.now);
+}
 /* its disc, its rays and the cars' shadows: 1 as GT4 has them, 0 none */
-float gt4_rygar_weather_sun(void) { return w.on ? rygar_weather_sun(&w.plan.now) * gt4_rygar_env_sunlight() : 1; }
-int gt4_rygar_weather_sunless(void) { return w.on && rygar_weather_sun(&w.plan.now) < .4f; } /* too weak for shadows, but for a while */
+float gt4_rygar_weather_sun(void) { return w.on ? plan_sun() * gt4_rygar_env_sunlight() : 1; }
+int gt4_rygar_weather_sunless(void) { return w.on && plan_sun() < .4f; } /* too weak for shadows, but for a while */
 
 void gt4_rygar_weather_picture(void) { gt4_rygar_weather_shown(w.on, w.racing, w.ms, w.on ? &w.plan : 0); }
 

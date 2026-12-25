@@ -9,7 +9,7 @@
 #ifndef GT4_RYGAR_WEATHER_H
 #define GT4_RYGAR_WEATHER_H
 
-#define RYGAR_WEATHER_VERSION 3 /* 3: some skies without a cloud (rygar_weather_clear); 2: a wet road is GT4's own wet road, a white one its snow; 1: the tyres' grip alone, coming slowly */
+#define RYGAR_WEATHER_VERSION 4 /* 4: rain and snow form only where it falls, seasonal daylight and twilight; 3: some skies without a cloud (rygar_weather_clear); 2: a wet road is GT4's own wet road, a white one its snow; 1: the tyres' grip alone, coming slowly */
 #define RW_MAX_ROWS 24
 /* RW_LIGHT: Professional and regional cups without a licence or with B. A raises the odds of rain and snow, IB changes during the
  * race, IA has a little more of both and more weather in a part of the lap only. */
@@ -32,6 +32,7 @@ typedef struct RygarWeatherPlan
     int way;       /* RYGAR_WEATHER_VERSION it is driven by */
     float heavy_rain, heavy_loss; /* the second half of the lap: more rain, and at once less grip */
     RygarWeatherRow rows[RW_MAX_ROWS], now;
+    float wet_out, wet_in, cover_out, cover_in; /* way >= 4: outside vs inside the shower (rygar_weather_at) */
 } RygarWeatherPlan;
 
 static inline float rw_unit(float a) { return a < 0 ? 0 : a > 1 ? 1 : a; }
@@ -229,12 +230,108 @@ static inline void rw_fronts(RygarWeatherPlan *p, unsigned *s, int snow, int mod
     }
 }
 
+/* Seasonal sunrise and sunset (minutes of the day) at mid-latitudes (~40 deg N): ~04:50..19:30 in June, ~07:20..17:00 in December,
+ * ~06:10..18:20 at the equinoxes (and when month is 0). */
+static inline void rygar_weather_daylight(int month, int day, float *rise, float *set)
+{
+    static const short first[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+    if (month < 1 || month > 12 || day < 1 || day > 31)
+    {
+        *rise = 370.0f;
+        *set = 1100.0f;
+        return;
+    }
+    {
+        /* sin(2*pi*(doy - 80)/365) via Bhaskara/cubic approximation (no <math.h> dependency in C game runtime) */
+        const int doy = first[month - 1] + day - 1;
+        float x = (float)(doy - 80) * (1.0f / 365.0f);
+        float s, shift;
+        x -= (int)x;
+        if (x < 0)
+            x += 1.0f;
+        if (x < 0.5f)
+        {
+            const float t = x * 2.0f;
+            s = 4.0f * t * (1.0f - t);
+            s = s * (0.225f * s + 0.775f);
+        }
+        else
+        {
+            const float t = (x - 0.5f) * 2.0f;
+            s = 4.0f * t * (1.0f - t);
+            s = -(s * (0.225f * s + 0.775f));
+        }
+        shift = s * 75.0f; /* +/- 75 minutes around equinox */
+        *rise = 370.0f - shift;
+        *set = 1100.0f + shift;
+    }
+}
+
+/* Where precipitation falls for way >= 4: fixed stretch of the lap for the race, shared by rain, snow, puddles and cover.
+ * Returns 1 if localized (start, length in 0..1), 0 if whole-lap. */
+static inline int rygar_weather_shower_span(const RygarWeatherPlan *p, float *start, float *length)
+{
+    const RygarWeatherRow *r = &p->now;
+    float place, size;
+    if (!r->air_seed || p->heavy_rain > 0)
+    {
+        *start = 0.0f;
+        *length = 1.0f;
+        return 0;
+    }
+    place = (r->air_seed & 65535) * (1.0f / 65536);
+    size = (r->air_seed >> 16) * (1.0f / 65536);
+    if (r->ground_mode == RW_PATCHES)
+    {
+        *start = place;
+        *length = .20f + .20f * size;
+        return 1;
+    }
+    {
+        const float share = size < .5f ? 1.0f : .45f + .7f * (size - .5f);
+        if (r->ground_mode == RW_SECTOR)
+        {
+            float peak = 0.0f;
+            int i;
+            for (i = 0; i < p->count; ++i)
+            {
+                const float g = p->rows[i].wet > p->rows[i].cover ? p->rows[i].wet : p->rows[i].cover;
+                if (g > peak)
+                    peak = g;
+            }
+            if (peak <= 0.0f)
+                peak = r->wet > r->cover ? r->wet : r->cover;
+            if (peak >= 1.0f && share >= 1.0f)
+            {
+                *start = 0.0f;
+                *length = 1.0f;
+                return 0;
+            }
+            *length = share * peak;
+            *start = place * (1.0f - share) * peak - (r->ground_seed & 65535) * (1.0f / 65536);
+            *start -= (int)(*start);
+            if (*start < 0.0f)
+                *start += 1.0f;
+            return 1;
+        }
+        if (share >= 1.0f)
+        {
+            *start = 0.0f;
+            *length = 1.0f;
+            return 0;
+        }
+        *start = place;
+        *length = share;
+        return 1;
+    }
+}
+
 /* The moment elapsed_ms into the race: p->now. The clock runs evenly between two rows; the rest changes over the transition before the
  * second one, rain and snow in its first half, the road in its second (snow falls before the road whitens and stops before it melts). */
 static inline void rygar_weather_at(RygarWeatherPlan *p, unsigned elapsed_ms)
 {
     int i, k;
-    float t = 0, along = 0, minute, sm;
+    float t = 0, along = 0, minute, sm, u_ground;
     const RygarWeatherRow *a, *b;
     if (p->count < 1 || p->count > RW_MAX_ROWS)
         return;
@@ -252,14 +349,124 @@ static inline void rygar_weather_at(RygarWeatherPlan *p, unsigned elapsed_ms)
             t = rw_unit(1 - left / (float)fade);
     }
     sm = t * t * (3 - 2 * t);
+    u_ground = rw_unit(2 * t - 1);
+    u_ground = u_ground * u_ground * (3 - 2 * u_ground);
     for (k = 0; k < 10; ++k)
     {
         const float x = (&a->minute)[k], u = rw_unit(k == 4 || k == 5 ? 2 * t : k == 6 || k == 7 ? 2 * t - 1 : t);
         (&p->now.minute)[k] = x + ((&b->minute)[k] - x) * (k == 0 ? along : k < 4 || k > 7 ? sm : u * u * (3 - 2 * u));
     }
+    /* way >= 4: track pre-existing ground moisture/snow outside the shower (can start with puddles/snow and dry, never grow where it
+     * doesn't fall) separately from inside-shower accumulation. */
+    if (p->way >= 4)
+    {
+        float wo[RW_MAX_ROWS], co[RW_MAX_ROWS], wi[RW_MAX_ROWS], ci[RW_MAX_ROWS];
+        float peak_w = 0.0f, peak_c = 0.0f, s0, sl;
+        const int local = rygar_weather_shower_span(p, &s0, &sl);
+        int j, rained = 0, snowed = 0;
+        for (j = 0; j < p->count; ++j)
+        {
+            if (p->rows[j].wet > peak_w)
+                peak_w = p->rows[j].wet;
+            if (p->rows[j].cover > peak_c)
+                peak_c = p->rows[j].cover;
+        }
+        for (j = 0; j < p->count; ++j)
+        {
+            const RygarWeatherRow *rj = p->rows + j;
+            if (rj->rain > 0.0f)
+                rained = 1;
+            if (rj->snow > 0.0f)
+                snowed = 1;
+            /* Pre-existing puddles/snow at row 0 (when sky is dry, or full-course December/July week) may sit outside the shower,
+             * and only dry/melt over subsequent rows -- never increase outside the shower. In RW_SECTOR all ground belongs to the sector. */
+            if (j == 0)
+            {
+                const int dec_week = p->month == 12 && (unsigned)p->day - 22 <= 6 && rj->ground_mode == RW_ALL && rj->cover >= .99f;
+                wo[0] = (!local || (rj->rain <= 0.0f && rj->ground_mode != RW_SECTOR)) ? rj->wet : 0.0f;
+                co[0] = (!local || dec_week || (rj->snow <= 0.0f && rj->ground_mode != RW_SECTOR)) ? rj->cover : 0.0f;
+            }
+            else if (!local)
+            {
+                wo[j] = rj->wet;
+                co[j] = rj->cover;
+            }
+            else
+            {
+                if (rj->rain <= 0.0f && rj->wet >= .99f && wo[j - 1] >= .99f)
+                    wo[j] = 1.0f; /* July wet week */
+                else if (rj->wet < wo[j - 1])
+                    wo[j] = rj->wet;
+                else
+                    wo[j] = wo[j - 1] > 0.0f ? rw_unit(wo[j - 1] * .70f - .02f) : 0.0f;
+                if (rj->snow <= 0.0f && rj->cover >= .99f && co[j - 1] >= .99f)
+                    co[j] = 1.0f; /* December white week */
+                else if (rj->cover < co[j - 1])
+                    co[j] = rj->cover;
+                else
+                    co[j] = co[j - 1] > 0.0f ? rw_unit(co[j - 1] * .80f - .015f) : 0.0f;
+            }
+            /* Inside the shower: before any precipitation falls, matches outside (no telepathic pre-soaking). Once precipitation
+             * falls, RW_SECTOR/RW_PATCHES accumulate smoothly across the shower and dry/melt gradually after it stops. */
+            if (local && rj->ground_mode == RW_PATCHES)
+            {
+                if (!rained)
+                    wi[j] = wo[j];
+                else if (rj->rain > 0.0f)
+                {
+                    const float base = peak_w > 0.0f ? rw_unit(rj->wet / peak_w) : 0.0f;
+                    const float soak = .35f + .65f * rw_unit(rj->rain * 2.5f);
+                    wi[j] = soak > base ? soak : base;
+                }
+                else
+                    wi[j] = j > 0 ? rw_unit(wi[j - 1] * .65f - .05f) : wo[0];
+                if (!snowed)
+                    ci[j] = co[j];
+                else if (rj->snow > 0.0f)
+                {
+                    const float base = peak_c > 0.0f ? rw_unit(rj->cover / peak_c) : 0.0f;
+                    const float soak = .35f + .65f * rw_unit(rj->snow * 2.5f);
+                    ci[j] = soak > base ? soak : base;
+                }
+                else
+                    ci[j] = j > 0 ? rw_unit(ci[j - 1] * .75f - .04f) : co[0];
+            }
+            else if (local && rj->ground_mode == RW_SECTOR)
+            {
+                wi[j] = peak_w > 0.0f ? rw_unit(rj->wet / peak_w) : 0.0f;
+                ci[j] = peak_c > 0.0f ? rw_unit(rj->cover / peak_c) : 0.0f;
+            }
+            else
+            {
+                wi[j] = rj->wet;
+                ci[j] = rj->cover;
+            }
+        }
+        {
+            const int j1 = i + 1 < p->count ? i + 1 : i;
+            p->wet_out = wo[i] + (wo[j1] - wo[i]) * u_ground;
+            p->wet_in = wi[i] + (wi[j1] - wi[i]) * u_ground;
+            p->cover_out = co[i] + (co[j1] - co[i]) * u_ground;
+            p->cover_in = ci[i] + (ci[j1] - ci[i]) * u_ground;
+        }
+    }
+    else
+    {
+        p->wet_out = p->wet_in = p->now.wet;
+        p->cover_out = p->cover_in = p->now.cover;
+    }
     minute = p->now.minute;
     minute -= (int)(minute / 1440) * 1440;
-    if (minute >= 1080 || minute <= 360 || p->now.fog > .35f)
+    if (p->way >= 4)
+    {
+        float rise, set;
+        rygar_weather_daylight(p->month, p->day, &rise, &set);
+        if (minute >= set - 15.0f || minute <= rise + 15.0f || p->now.fog > .35f)
+            p->lamps = 1;
+        else if (p->now.fog < .30f)
+            p->lamps = 0;
+    }
+    else if (minute >= 1080 || minute <= 360 || p->now.fog > .35f)
         p->lamps = 1;
     else if (p->now.fog < .30f)
         p->lamps = 0;
@@ -484,6 +691,21 @@ static inline float rygar_weather_shower(const RygarWeatherRow *r, float along)
         return 0;
     return rw_unit((along < length - along ? along : length - along) / .015f);
 }
+/* Way >= 4 shower mask (0..1) along the lap for both rain and snow; way < 4 keeps rygar_weather_shower. */
+static inline float rygar_weather_precip_shower(const RygarWeatherPlan *p, float along)
+{
+    float start, length;
+    if (p->way < 4)
+        return rygar_weather_shower(&p->now, along);
+    if (!rygar_weather_shower_span(p, &start, &length))
+        return 1.0f;
+    if (length <= 0.0f)
+        return 0.0f;
+    along = rw_wrap(along - start);
+    if (!(along < length))
+        return 0.0f;
+    return rw_unit((along < length - along ? along : length - along) / .015f);
+}
 static inline float rygar_weather_rain_level(float rain) { return rw_unit(rain * (1.0f / .075f)); }
 /* The share of wet road there; with patches the shower soaks its stretch as well */
 static inline float rygar_weather_wet_at(const RygarWeatherRow *r, float along)
@@ -526,6 +748,34 @@ static inline float rygar_weather_region(float x, float z, float along, int mode
     b = rw_noise(ix, iz + 1, seed);
     b += (rw_noise(ix + 1, iz + 1, seed) - b) * t;
     return a + (b - a) * u;
+}
+
+/* Seasonal twilight (way >= 4): ~115 min across civil/nautical/astronomical twilight (1 at rise-80..set+80, 0 from rise+35..set-35) */
+static inline float rygar_weather_night_at(float minute, float rise, float set)
+{
+    const float mid = (rise + set) * 0.5f;
+    minute -= (int)(minute / 1440) * 1440;
+    if (minute < 0)
+        minute += 1440;
+    return rw_unit(minute < mid ? ((rise + 35.0f) - minute) / 115.0f : (minute - (set - 35.0f)) / 115.0f);
+}
+/* Seasonal golden-hour warmth (way >= 4): peaks right at sunrise and sunset */
+static inline float rygar_weather_warm_at(float minute, float rise, float set)
+{
+    minute -= (int)(minute / 1440) * 1440;
+    if (minute < 0)
+        minute += 1440;
+    if (minute >= rise - 55.0f && minute < rise + 70.0f)
+        return minute < rise ? rw_unit((minute - (rise - 55.0f)) / 55.0f) : 1.0f - rw_unit((minute - rise) / 70.0f);
+    if (minute >= set - 70.0f && minute < set + 55.0f)
+        return minute < set ? rw_unit((minute - (set - 70.0f)) / 70.0f) : 1.0f - rw_unit((minute - set) / 55.0f);
+    return 0.0f;
+}
+static inline float rygar_weather_sun_at(const RygarWeatherRow *r, float rise, float set)
+{
+    const float night = rygar_weather_night_at(r->minute, rise, set);
+    const float less = rw_unit((night - .30f) * 3.5f) + rw_unit((r->clouds - .7f) * 2.5f) + rw_unit((r->fog - .1f) * 2.5f) + rw_unit((r->rain + r->snow) * 10);
+    return 1 - rw_unit(less);
 }
 
 /* 1 until 04:00 and from 20:00, 0 from 08:00 to 17:00 */
@@ -594,6 +844,17 @@ static inline int rygar_weather_ground(const RygarWeatherPlan *p, const RygarGri
     const RygarWeatherRow *r = &p->now;
     if (p->way >= 2 && roofed & RYGAR_ROOF)
         return RYGAR_DRY;
+    if (p->way >= 4)
+    {
+        const float s = rygar_weather_precip_shower(p, along);
+        const float cs = p->cover_in * s > p->cover_out ? p->cover_in * s : p->cover_out;
+        const float ws = p->wet_in * s > p->wet_out ? p->wet_in * s : p->wet_out;
+        if (cs > 0 && white < cs)
+            return white < cs * g->ice_cover ? RYGAR_ICE : RYGAR_SNOW;
+        if (ws <= 0)
+            return RYGAR_DRY;
+        return weight < ws ? RYGAR_WET : RYGAR_DRY;
+    }
     if (r->cover > 0 && white < r->cover)
         return white < r->cover * g->ice_cover ? RYGAR_ICE : RYGAR_SNOW;
     if (r->wet <= 0 && r->rain <= 0)

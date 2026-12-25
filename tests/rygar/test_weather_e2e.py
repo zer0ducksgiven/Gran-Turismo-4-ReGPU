@@ -1024,6 +1024,36 @@ class TestNothingMadeWhileDrawnSharp(TestNothingMadeWhileDrawn):
     settings = {"course": "route5", "ini": ("rygar = true", "rygar_off = penalties,disqualification", "msaa = 4", "sharp_textures = true", "clarity = true")}
 
 
+class TestNoPuddlesWithoutRain(Race):
+    """A localized rain shower (RW_ALL with partial shower span) wets only the stretch where it rains, not the dry part of the lap."""
+    settings, cars = {"course": "tsukuba", "race": "pr_clubman_0001"}, 1
+    env = sky(seed=72, GT4_RYGAR_MONTH="5", GT4_RYGAR_DAY="1")  # shower [0.252..0.754]
+
+    def test_dry_outside_shower(self):
+        self.picture("localized_rain", self.track.length * .02)
+        self.track.put(self.track.length * .02, 0, 25)
+        self.g.step(20)
+        self.assertEqual(self.weather()["splash"], 0)
+        self.track.put(self.track.length * .50, 0, 25)
+        self.g.step(20)
+        self.assertEqual(self.weather()["splash"], 4)
+
+
+class TestLocalizedSnow(Race):
+    """A localized snow shower puts snow on the road only where it snows, keeping the rest of the lap dry."""
+    settings, cars = {"course": "tsukuba", "race": "pr_clubman_0001"}, 1
+    env = sky(seed=22, GT4_RYGAR_MONTH="1", GT4_RYGAR_DAY="15")  # shower [0.138..0.729]
+
+    def test_dry_outside_snow_shower(self):
+        self.picture("localized_snow", self.track.length * .93)
+        self.track.put(self.track.length * .93, 0, 25)
+        self.g.step(20)
+        self.assertEqual(self.weather()["on_snow"], 0)
+        self.track.put(self.track.length * .43, 0, 25)
+        self.g.step(20)
+        self.assertGreaterEqual(self.weather()["on_snow"], 3)
+
+
 class TestReplayOfAStorm(menus.TestReplay):
     """Every car where it was, on the same wet road."""
     env = {"GT4_RYGAR_START": "1", **sky(DUSK, STORM)}

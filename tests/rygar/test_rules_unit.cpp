@@ -391,6 +391,78 @@ static void Weathers()
     CHECK(rygar_weather_ground(&a, &g, 0, .4f, 0, RYGAR_ROOF) == RYGAR_DRY); // under a roof of the course: dry
     a.now.cover = 1;
     CHECK(rygar_weather_ground(&a, &g, 0, .4f, .5f, 0) == RYGAR_SNOW && rygar_weather_ground(&a, &g, 0, .4f, .5f, RYGAR_ROOF) == RYGAR_DRY);
+    // Way 4: puddles and snow only form where precipitation actually falls; pre-existing puddles/snow at t=0 may sit outside the shower and only dry
+    {
+        for (const int is_snow : { 0, 1 })
+        {
+            for (const int mode : { RW_ALL, RW_SECTOR, RW_PATCHES })
+            {
+                // 1) Starts dry, then localized rain/snow starts in row 1: outside the shower stays strictly dry!
+                a = {};
+                a.way = 4, a.count = 2, a.month = is_snow ? 1 : 6, a.day = 15;
+                a.rows[0].at_ms = 0, a.rows[0].minute = 720, a.rows[0].ground_mode = mode, a.rows[0].air_mode = mode;
+                a.rows[0].ground_seed = 0x12345678u, a.rows[0].air_seed = 0xA0004000u; // size = 0.625 (>= 0.5: localized in RW_ALL too)
+                a.rows[1] = a.rows[0];
+                a.rows[1].at_ms = 60000, a.rows[1].transition_ms = 60000;
+                if (is_snow)
+                    a.rows[1].snow = .5f, a.rows[1].cover = mode == RW_ALL ? 1.0f : mode == RW_SECTOR ? .5f : .15f;
+                else
+                    a.rows[1].rain = .5f, a.rows[1].wet = mode == RW_ALL ? 1.0f : mode == RW_SECTOR ? .5f : .15f;
+                rygar_weather_at(&a, 60000);
+                rygar_weather_grip(&a, 60000, &g);
+                float s0 = 0, sl = 1;
+                CHECK(rygar_weather_shower_span(&a, &s0, &sl) == 1 && sl > .1f && sl < .9f);
+                const float inside = rw_wrap(s0 + sl * .5f), outside = rw_wrap(s0 + sl + (1 - sl) * .5f);
+                CHECK(rygar_weather_precip_shower(&a, inside) > .99f && rygar_weather_precip_shower(&a, outside) == 0.0f);
+                CHECK(rygar_weather_ground(&a, &g, inside, .30f, .30f, 0) == (is_snow ? RYGAR_SNOW : RYGAR_WET));
+                if (is_snow)
+                    CHECK(rygar_weather_ground(&a, &g, inside, .05f, .05f, 0) == RYGAR_ICE);
+                CHECK(rygar_weather_ground(&a, &g, outside, .01f, .01f, 0) == RYGAR_DRY);
+
+                // 2) Starts with pre-existing puddles/snow (dry sky) in RW_PATCHES/RW_ALL, then localized shower begins:
+                //    pre-existing puddles/snow exist at t=0, and outside the shower they never increase!
+                if (mode != RW_SECTOR)
+                {
+                    a.rows[0].wet = is_snow ? 0.0f : .18f;
+                    a.rows[0].cover = is_snow ? .18f : 0.0f;
+                    rygar_weather_at(&a, 0);
+                    const float out0 = is_snow ? a.cover_out : a.wet_out;
+                    const float in0 = is_snow ? a.cover_in : a.wet_in;
+                    CHECK(std::abs(out0 - .18f) < 1e-4f);
+                    CHECK(mode != RW_PATCHES || std::abs(in0 - .18f) < 1e-4f); // no telepathic pre-soaking before rain falls
+                    rygar_weather_at(&a, 60000);
+                    const float out1 = is_snow ? a.cover_out : a.wet_out;
+                    const float in1 = is_snow ? a.cover_in : a.wet_in;
+                    CHECK(out1 <= out0 + 1e-5f); // never grows where it is not raining/snowing
+                    CHECK(in1 > out0);           // accumulates inside the shower
+                }
+            }
+        }
+        // Row-0 localized RW_ALL snow stays dry outside the shower outside December week, and stays full-course during Dec 22..28
+        for (const int dec : { 0, 1 })
+        {
+            a = {};
+            a.way = 4, a.count = 1, a.month = dec ? 12 : 1, a.day = dec ? 25 : 15;
+            a.rows[0].minute = 720, a.rows[0].ground_mode = RW_ALL, a.rows[0].air_mode = RW_ALL;
+            a.rows[0].ground_seed = 0x12345678u, a.rows[0].air_seed = 0xA0004000u;
+            a.rows[0].snow = .4f, a.rows[0].cover = 1.0f;
+            rygar_weather_at(&a, 0);
+            rygar_weather_grip(&a, 0, &g);
+            float s0 = 0, sl = 1;
+            CHECK(rygar_weather_shower_span(&a, &s0, &sl) == 1);
+            const float out = rw_wrap(s0 + sl + (1 - sl) * .5f);
+            CHECK((rygar_weather_ground(&a, &g, out, .3f, .3f, 0) >= RYGAR_SNOW) == (dec != 0));
+        }
+        // Seasonal daylight & twilight alignment (way 4)
+        float sr_jun, ss_jun, sr_dec, ss_dec, sr_eq, ss_eq;
+        rygar_weather_daylight(6, 21, &sr_jun, &ss_jun);
+        rygar_weather_daylight(12, 21, &sr_dec, &ss_dec);
+        rygar_weather_daylight(0, 0, &sr_eq, &ss_eq);
+        CHECK(sr_jun < sr_eq - 50.0f && ss_jun > ss_eq + 50.0f);
+        CHECK(sr_dec > sr_eq + 50.0f && ss_dec < ss_eq - 50.0f);
+        CHECK(rygar_weather_warm_at(sr_eq, sr_eq, ss_eq) > .99f && rygar_weather_warm_at(ss_eq, sr_eq, ss_eq) > .99f);
+        CHECK(rygar_weather_night_at(750.0f, sr_dec, ss_dec) == 0.0f && rygar_weather_night_at(1380.0f, sr_jun, ss_jun) == 1.0f);
+    }
     // the game's surfaces for it: asphalt, kerbs, paint; grass and gravel stay what they are, a wet course's road too
     CHECK(rygar_weather_surface(0, RYGAR_WET) == 20 && rygar_weather_surface(1, RYGAR_WET) == 21 && rygar_weather_surface(9, RYGAR_WET) == 22);
     for (const int ground : { RYGAR_DRY, RYGAR_WET, RYGAR_SNOW, RYGAR_ICE })

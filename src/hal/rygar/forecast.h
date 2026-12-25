@@ -26,7 +26,10 @@ inline ForecastShown Forecast(RygarWeatherPlan p)
     snprintf(hour, sizeof hour, "%02d:%02d", minute / 60, minute % 60);
     f.hour = hour;
     const float worst = std::max(now.rain, p.heavy_rain);
-    const bool night = rygar_weather_night(now.minute) > .5f;
+    float rise = 370, set = 1100;
+    if (p.way >= 4)
+        rygar_weather_daylight(p.month, p.day, &rise, &set);
+    const bool night = (p.way >= 4 ? rygar_weather_night_at(now.minute, rise, set) : rygar_weather_night(now.minute)) > .5f;
     f.sky = now.snow > 0 ? "snow" : worst > .7f && now.clouds > 1.5f ? "storm" : worst > 0 ? "rain" : now.fog > .35f ? "fog" : now.clouds > 1.4f ? "clouds" : now.clouds > .6f ? night ? "night_clouds" : "sun_clouds" : night ? "night" : "clear";
     f.road = now.cover > .02f ? "road_snow" : now.wet > .02f ? "road_wet" : "road_dry";
     // later: how many of the rows after the first it falls in
