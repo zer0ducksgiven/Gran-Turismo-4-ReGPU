@@ -6298,10 +6298,13 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             const bool wideNow = needW >= 512 || (needW >= 256 && ((p0.test >> 16) & 1) && (((p0.test >> 17) & 3) > 1 || !((p0.zbuf >> 32) & 1)));
             // At 1x, classify the scene by its dimensions on both geometry
             // paths. A VU1 frame has no shape command to identify it by.
-            const bool fixedScene = original && needH > 288 &&
+            // (No scene is over 640 lines: the clear of all the memory at boot is. Taken for one it had a display buffer drawn
+            // with half the lines of the other for 600 pictures: the first page's lettering shimmered.)
+            const bool sceneTall = needH > 288 && needH <= 640;
+            const bool fixedScene = original && sceneTall &&
                 fbp != uint32_t(f.displayFb & 0x1FF) * 32;
             if (wideNow && (fixedScene || NativeNow()))
-                g_makeGrid = needH > 288 ? GridsNow().scene : GridsNow().wide;
+                g_makeGrid = sceneTall ? GridsNow().scene : GridsNow().wide;
             const uint32_t ownInto = g_own.empty() ? 0 : uint32_t(p0.frame >> 9) & 0x7F; // (OwnReflections)
             Target& t = ownInto ? OwnPicture(ownInto, list) : TargetFor(fbp, list, needW, needH);
             g_makeGrid = {};
@@ -6322,7 +6325,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (needH > 288 && p0.type == native::kPrimShape && fbp != uint32_t(f.displayFb & 0x1FF) * 32)
                     t.tallAt = g_r.number;
                 if (wideNow)
-                    (fixedScene || (needH > 288 && g_native.h) ? t.tallAt : t.wideAt) = g_r.number;
+                    (fixedScene || (sceneTall && g_native.h) ? t.tallAt : t.wideAt) = g_r.number;
                 if (((p0.prim >> 4) & 1) && p0.Mem() && (p0.memIdxFbp >= 0 || p0.memClutFbp >= 0))
                     t.wholeAt = g_r.number;
                 if (const Grid want = GridFor(t); Grid{ t.sx, t.sy } != want)
