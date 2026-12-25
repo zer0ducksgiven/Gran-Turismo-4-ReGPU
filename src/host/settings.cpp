@@ -258,7 +258,12 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "showroom_rotate") s.showroomRotate = ParseBool(value);
         else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "ui_font") s.uiFont = value;
-        else if (key == "disc") s.disc = value;
+        else if (key == "disc")
+        {
+            s.disc = value;
+            if (!value.empty() && !s.disc.has_root_path()) // from gt4.ini's folder, wherever the game is started from
+                s.disc = ini.parent_path() / s.disc;
+        }
         else if (key == "old_renderer") {} // read before the renderer starts (old_renderer.cpp)
         else if (key == "game_32bit") {} // the launcher's, up to 0.9.9: which build it started (releases had a 32-bit one too)
         else if (key == "telemetry") s.telemetry = ParseBool(value);

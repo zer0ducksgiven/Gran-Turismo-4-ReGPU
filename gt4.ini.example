@@ -149,6 +149,7 @@ ffb_damper = 100
 ffb_spring = 100
 # true: the road and tyre forces push the other way (for a wheel that pulls away from the centre)
 ffb_invert = false
+# The disc image. A path that isn't a full one is from this file's folder (disc = gt4.iso: beside gt4pc.exe).
 disc = C:\Games\GT4\SCUS-97328 (1.01).iso
 # The memory card played: a folder in memcard beside gt4pc.exe (the launcher's Saves page picks it).
 memory_card = port0

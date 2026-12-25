@@ -564,8 +564,15 @@ the port is compiled from this disc's code. Your image stays where it is; the po
 which is the table's, so it needs no full read. The port reads it through
 [libchdr](https://github.com/rtissera/libchdr) (BSD-3-Clause). Spec II still needs `.iso` images.
 
+**Portable:** `GT4-ReGPU-Portable-<version>.zip` holds the same files with nothing to install. Unpack it anywhere you
+can write to (not `Program Files`) and run `launcher\GT4Launcher.exe`, which asks for your disc image. Saves
+(`memcard`), settings (`gt4.ini`), mods and logs stay in that folder, so you can move it to another drive or PC. Keep
+the disc image in the folder too and it moves along: its path is then kept relative to the folder. A folder the
+installer made can be moved the same way (its shortcuts and uninstaller stay behind).
+
 Needs 64-bit Windows 10 or 11 and a Direct3D 12 GPU. The launcher uses Microsoft Edge WebView2, which the
-installer downloads if it is missing.
+installer downloads if it is missing (with the portable zip, Windows 10 may need it from
+[Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/)).
 
 Updates: the launcher's **Update** page checks this repository's releases and installs the newest
 `GT4-<version>-patch.zip` over your install. Your saves (`memcard`) and settings (`gt4.ini`) are kept, and

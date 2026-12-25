@@ -437,7 +437,7 @@ public sealed class GameSettings
                 case "vr_eye_scale": s.VrEyeScale = Num(v, 0.5, 2, 1); break;
                 case "vr_hud_distance": s.VrHudDistance = Num(v, 0.3, 20, 1.5); break;
                 case "vr_hud_size": s.VrHudSize = Num(v, 15, 100, 50); break;
-                case "disc": s.Disc = v; break;
+                case "disc": s.Disc = DiscFrom(v, file ?? Paths.SettingsFile); break;
                 case "memory_card": s.MemoryCard = v; break;
             }
         // before settings_version 2 the defaults were 60 Hz physics with high frame rate races (written out
@@ -459,7 +459,8 @@ public sealed class GameSettings
         int w = parts.Length == 2 && int.TryParse(parts[0], out var pw) ? Math.Clamp(pw, 320, 16384) : 1920;
         int h = parts.Length == 2 && int.TryParse(parts[1], out var ph) ? Math.Clamp(ph, 240, 16384) : 1080;
         // The game cuts a line at '#': a disc path with one is passed on the command line only (Game.Launch).
-        var disc = Disc.Contains('#') || Disc.Any(char.IsControl) ? null : Disc.Trim();
+        var disc = DiscFor(Disc.Trim(), file);
+        if (disc.Contains('#') || disc.Any(char.IsControl)) disc = null;
         var values = new List<(string Key, string Value)>
         {
             ("settings_version", "4"),
@@ -591,6 +592,19 @@ public sealed class GameSettings
         foreach (var (k, v) in values)
             if (!written.Contains(k)) lines.Add($"{k} = {v}");
         File.WriteAllText(file, string.Join("\n", lines).TrimEnd('\n') + "\n");
+    }
+
+    /// <summary>The disc line's path in full: one that isn't is from the settings file's folder (as src/host/settings.cpp has it).</summary>
+    static string DiscFrom(string v, string file) => v.Length == 0 || Path.IsPathRooted(v) || (v.Length > 1 && v[1] == ':') ? v
+        : Path.GetFullPath(v.Replace('\\', '/'), Path.GetDirectoryName(Path.GetFullPath(file))!);
+
+    /// <summary>The disc line for an image: from the settings file's folder when it is in there, so the folder can be moved
+    /// with the image in it (forward slashes: Windows and Linux both take them); in full anywhere else.</summary>
+    static string DiscFor(string disc, string file)
+    {
+        if (!Path.IsPathFullyQualified(disc)) return disc;
+        var from = Path.GetRelativePath(Path.GetDirectoryName(Path.GetFullPath(file))!, disc);
+        return Path.IsPathRooted(from) || from == ".." || from.StartsWith(".." + Path.DirectorySeparatorChar) ? disc : from.Replace('\\', '/');
     }
 
     static string B(bool b) => b ? "true" : "false";

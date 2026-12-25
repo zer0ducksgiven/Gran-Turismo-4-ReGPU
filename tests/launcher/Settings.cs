@@ -62,6 +62,32 @@ static class Tests
         Same("", Line(file, "pad_layout"), "no layout chosen: the save's own is kept");
     }
 
+    // The disc image: from gt4.ini's folder when it is in there (the folder moves with it), in full anywhere else.
+    static void DiscPath()
+    {
+        var top = Directory.CreateTempSubdirectory("gt4disc").FullName;
+        string game = Path.Combine(top, "game"), moved = Path.Combine(top, "moved"), beside = Path.Combine(top, "game2", "gt4.iso");
+        var file = Path.Combine(game, "gt4.ini");
+        Directory.CreateDirectory(game);
+        foreach (var (disc, line) in new[] { (Path.Combine(game, "gt4 (1.01).iso"), "gt4 (1.01).iso"), (Path.Combine(game, "discs", "gt4.iso"), "discs/gt4.iso"),
+            (Path.Combine(game, "..gt4.iso"), "..gt4.iso"), (beside, beside), (Path.Combine(top, "gt4.iso"), Path.Combine(top, "gt4.iso")) })
+        {
+            File.WriteAllText(file, "");
+            var s = GameSettings.Load(file);
+            s.Disc = disc;
+            s.Save(file);
+            Same("disc = " + line, Line(file, "disc"), "the disc's line");
+            Same(disc, GameSettings.Load(file).Disc, "the disc read back");
+        }
+        File.WriteAllText(file, "disc = discs\\gt4.iso\n");
+        Same(Path.Combine(game, "discs", "gt4.iso"), GameSettings.Load(file).Disc, "written by hand");
+        Directory.Move(game, moved);
+        Same(Path.Combine(moved, "discs", "gt4.iso"), GameSettings.Load(Path.Combine(moved, "gt4.ini")).Disc, "the folder moved");
+        File.WriteAllText(Path.Combine(moved, "gt4.ini"), "look_camera = true\n");
+        Same("", GameSettings.Load(Path.Combine(moved, "gt4.ini")).Disc, "no disc yet");
+        Directory.Delete(top, true);
+    }
+
     static int Main(string[] args)
     {
         if (OperatingSystem.IsLinux()) PageVariables(); // (first of all: before .NET has its copy of the variables)
@@ -98,6 +124,7 @@ static class Tests
         GameSettings.Load(file).Save(file);
         Same(again, File.ReadAllText(file), "saved twice");
         FromPage(file, web);
+        DiscPath();
         StartTests.Run(web, Same);
         File.Delete(file);
         Console.WriteLine(_bad == 0 ? "settings: all right" : $"settings: {_bad} wrong");
