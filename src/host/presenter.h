@@ -9,6 +9,8 @@ struct ID3D12Device;
 struct ID3D12CommandQueue;
 struct ID3D12GraphicsCommandList;
 struct ID3D12Resource;
+struct ID3D12Object;
+struct ID3D12Fence;
 
 bool PresenterInit();
 // Pumps window messages; false once the window is closed.
@@ -34,6 +36,11 @@ void PresenterWaitIdle();
 uint64_t PresenterLastFence();
 void PresenterWaitFence(uint64_t value); // until the GPU has done the work signalled with that value
 bool PresenterFenceDone(uint64_t value);
+// Any fence of this device's, until it says value. A lost device, or a GPU that is stuck, ends the game with the log saying why
+void PresenterFenceWait(ID3D12Fence* fence, uint64_t value, const char* what);
+// Takes over a reference (ComPtr::Detach) to something the GPU may still use, also in the list being written: let go when it
+// has done all of that
+void PresenterRetire(ID3D12Object* object);
 // How many pictures a game frame (1/59.94 s) the screen can show: 0 when there is no limit
 // (vsync off: pictures tear in as they come), else its refresh over the PS2's, at least 1.
 unsigned PresenterPicturesPerFrame();

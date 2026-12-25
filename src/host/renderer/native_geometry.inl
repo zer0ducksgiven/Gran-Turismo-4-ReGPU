@@ -20,7 +20,9 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
         D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_DEFAULT };
         D3D12_RESOURCE_DESC rd{};
         rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        rd.Width = native::kMeshRing;
+        // (and as far past its end as the shader can ask, whatever the index, a second set of vertices after the first: it has the
+        // buffer's bare address, and past the memory there the GPU would hang)
+        rd.Width = native::kMeshRing + (65536 + 128) * native::kVertexBytes;
         rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1;
         rd.SampleDesc.Count = 1;
         rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;

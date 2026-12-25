@@ -19,10 +19,13 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `test_newsave_e2e.py` | A new career's first hour: no car, no licence, the first cup, the first car bought | the same |
 | `test_synth_e2e.py` | Z-tune's Event Synthesizer and Championship Builder with the edition on | the same |
 
-`GT4_DISC` names the disc image. The tests with Spec II's content also need `GT4_SPECII_IMAGE`; without it they are skipped.
+The disc image is the one `tools/dev setup --disc` was given, or `GT4_DISC`. The tests with Spec II's content also need its
+image (`--specii`, `GT4_SPECII_IMAGE`); without it they are skipped.
 
-`side_by_side.sh <file> [at once] [Class…]` runs a file's classes each in a game of its own. The games are hidden, silent
-and run at low priority. No more than two are open at once however many tests are started (`common.py`), and none outlives
+`tools/dev test rygar`, `tools/dev test test_race_e2e` or `tools/dev test TestWall` runs them all, a file's classes or a
+class, each in a game of its own, on a copy of the build ([docs/DEVELOPING.md](../../docs/DEVELOPING.md));
+`side_by_side.sh <file> [at once] [Class…]` a file's classes on the build itself. The games are hidden, silent
+and run at low priority. No more than two are open at once however many tests are started (`tools/gt4_games.py`), and none outlives
 its test. They run at 12 times real time, races through the menus at 16 (`GT4_TEST_SPEED=1`: to watch one): waits count on the
 game's clock (`Career.wait`), and a race that is measured stands and goes on by `step` (`common.still`). The first run makes a memory card in `build/rygar_card`.
 

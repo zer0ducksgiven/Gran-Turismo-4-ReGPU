@@ -415,10 +415,13 @@ struct Bound
             SetConsts(l, c, kConsts, 0), memcpy(consts, c, sizeof c), g_cnt.setConsts++;
         constants = true;
     }
-    void Pso(ID3D12GraphicsCommandList* l, ID3D12PipelineState* s)
+    // False: none, a pipeline the driver refused. Nothing may be drawn then: with the last one, made for other targets and
+    // another vertex layout, a draw is undefined, up to a hung GPU
+    bool Pso(ID3D12GraphicsCommandList* l, ID3D12PipelineState* s)
     {
-        if (pso != s && s) // (none: a pipeline the driver refused; the draw keeps the last one rather than crash in D3D12)
+        if (pso != s && s)
             l->SetPipelineState(pso = s), g_cnt.setPso++;
+        return s != nullptr;
     }
 } g_bound;
 
@@ -1917,6 +1920,7 @@ Target& RealTargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list, UINT w = 0,
         Target& t = g_r.targets.insert(std::move(node)).position->second;
         const float black[4] = { 0, 0, 0, 1 }, none[4] = {};
         TransitionBoth(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        list->OMSetRenderTargets(0, nullptr, FALSE, nullptr); // (it may still be bound, beside a smaller Z buffer: see the fills as clears)
         Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr), Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
         t.msLive = t.msSynced = false; // (cleared: the copy starts again from it)
         t.writeNum = ~0ull, t.writeView = -1, t.usedW = t.usedH = t.lateW = t.lateH = 0, t.usedAt = 0, t.tallAt = t.wideAt = t.wholeAt = 0, t.pages = 0, t.pagesAt = 0;
@@ -2735,8 +2739,9 @@ void PlainPsoThread()
         PlainReady(PlainOf(key));
         ComPtr<ID3D12PipelineState> pso = MakePso(key, loaded);
         std::lock_guard lock(g_sc.m);
-        if (pso)
-            g_r.pso[key] = pso;
+        // (never in place of one there already: the drawing thread and the GPU use that one, and letting it go under them hangs the GPU)
+        if (ComPtr<ID3D12PipelineState>& have = g_r.pso[key]; pso && !have)
+            have = pso;
         if (g_sc.keys.insert(key).second || !loaded) // (made at boot from the next start on)
             g_sc.dirty = true, g_sc.lastNew = std::chrono::steady_clock::now();
         static unsigned told = 0;
@@ -6116,12 +6121,15 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         {
                             SetConsts(list, gr.consts, kConsts, 0);
                             uint32_t cull = ~0u;
+                            bool drawable = false;
                             for (size_t k = gr.from; k < gr.to; k++)
                             {
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
                                 if (sd.cull != cull)
-                                    cull = sd.cull, list->SetPipelineState(PsoFor(0, gr.ztst, true, 0, NativeKey(cull)));
+                                    cull = sd.cull, drawable = g_bound.Pso(list, PsoFor(0, gr.ztst, true, 0, NativeKey(cull)));
+                                if (!drawable)
+                                    continue;
                                 list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
                                 g_cnt.draws++, Noted(list, __LINE__)->DrawIndexedInstanced(sd.indices, 1, sd.index, 0, 0);
                             }
@@ -6129,7 +6137,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         }
                         D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(gr.first) * sizeof(Vertex), gr.count * UINT(sizeof(Vertex)), sizeof(Vertex) };
                         list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
-                        list->SetPipelineState(PsoFor(0, gr.ztst, true, 0));
+                        if (!g_bound.Pso(list, PsoFor(0, gr.ztst, true, 0)))
+                            continue;
                         SetConsts(list, gr.consts, kConsts, 0);
                         g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(gr.count, 1, 0, 0);
                     }
@@ -7054,6 +7063,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         // all but the margin: all of it, the fast way, and the margin black again
                         const D3D12_RESOURCE_DESC td = t.tex->GetDesc();
                         const LONG uw = Rows(float(std::min(t.usedW, t.w)), s), uh = Rows(float(std::min(t.usedH, t.h)), sy);
+                        // (neither is bound while they are cleared, where they differ in size: vkd3d-proton clears within the pass that is open,
+                        // which reaches as far as the smaller of the two, and Vulkan leaves a clear past that undefined)
+                        const D3D12_RESOURCE_DESC zd = zb.tex->GetDesc();
+                        const bool apart = td.Width != zd.Width || td.Height != zd.Height;
+                        if (apart)
+                            list->OMSetRenderTargets(0, nullptr, FALSE, nullptr), g_bound.target = false;
                         if (mask == 15 && !whole(t.tex.Get()) && fillRect.left <= 0 && fillRect.top <= 0 && fillRect.right >= uw && fillRect.bottom >= uh && uw > 256 && uh > 256)
                         {
                             const float black[4] = { 0, 0, 0, 1 }, none[4] = {};
@@ -7077,6 +7092,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             const UINT n = whole(zb.tex.Get()) || (fillRect.left <= 0 && fillRect.top <= 0 && fillRect.right >= Rows(float(std::min(zb.usedW, 8192u)), s) && fillRect.bottom >= Rows(float(std::min(zb.usedH, 8192u)), sy)) ? 0 : 1;
                             g_cnt.worked = true, Noted(list, __LINE__)->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, U32ToFloat(p0.v[1].z) * (1.0f / zmax), 0, n, n ? &fillRect : nullptr);
                         }
+                        if (apart)
+                            g_bound.Targets(list, rtvs, dsv);
                         if (static const bool log = getenv("GT4_CLEAR_LOG") != nullptr; log && fillRect.right >= 2560 && hal::GameSeconds() > 15)
                         {
                             static int told = 0;
@@ -7109,8 +7126,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         if (std::fabs(u) * fb->sx <= std::fabs(p0.v[1].x - p0.v[0].x) * t.sx * 1.005f && std::fabs(w) * fb->sy <= std::fabs(p0.v[1].y - p0.v[0].y) * t.sy * 1.005f && p0.v[0].q == p0.v[1].q)
                             psoKinds += 8;
                     }
-                    if (!shapes)
-                        g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, msBit));
+                    bool drawable = shapes || g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, msBit));
                     // GT4_SMOOTH_SHINE=0: the shine on the road in whole levels, as the GS has it; 2: every other second
                     static const int shineMode = getenv("GT4_SMOOTH_SHINE") ? atoi(getenv("GT4_SMOOTH_SHINE")) : 1;
                     const bool smoothShine = shineMode && (shineMode != 2 || (int(hal::GameSeconds()) & 1));
@@ -7189,7 +7205,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             list->IASetIndexBuffer(&mibv);
                             UINT64 groupAt = mergedUsed;
                             const auto flush = [&] {
-                                if (mergedUsed > groupAt)
+                                if (mergedUsed > groupAt && drawable)
                                     g_cnt.draws++, Noted(list, __LINE__)->DrawIndexedInstanced(UINT(mergedUsed - groupAt), 1, UINT(groupAt), 0, 0);
                                 groupAt = mergedUsed;
                             };
@@ -7198,7 +7214,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
                                 if (sd.cull != cull)
-                                    flush(), cull = sd.cull, g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | kMergedBit | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                    flush(), cull = sd.cull, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | kMergedBit | msBit | noTest | (sharp ? kSharpBit : 0)));
                                 appendMerged(at, sd);
                             }
                             flush();
@@ -7213,14 +7229,16 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
                                 if (sd.cull != cull)
-                                    cull = sd.cull, g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                    cull = sd.cull, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                if (!drawable)
+                                    continue;
                                 list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
                                 Noted(list, __LINE__)->DrawIndexedInstanced(sd.indices, 1, sd.index, 0, 0);
                             }
                             g_cnt.worked = true, g_cnt.draws += j - i;
                         }
                     }
-                    else
+                    else if (drawable)
                         g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(used - first, 1, viewEach ? 0 : UINT(first), 0);
                     // the ground (depth-tested, opaque, no depth written) into the world: kept to draw its depths for
                     // the screen-space lighting (SsLightDepthCopy)

@@ -248,6 +248,30 @@ follows the window when it changes (`NativeSize`; `GT4_RENDER_SCALE=0`). The log
 
 Checked one to one: 1366x768, 1707x961, 1920x1080, 2560x1440, 3440x1440 ultrawide, 1600x1200, 3840x2160 (picture only), 7680x1440 triple.
 
+## A hung GPU: what to keep to
+
+What can hang a GPU, on Windows as on Linux, is work that breaks the rules only sometimes: nothing shows in a test, and one
+player's driver resets. Found and put right on 23 December, none of it seen to hang by itself:
+
+- **Memory freed too soon.** Never by the clock ("a second later"): a list that took longer than that to write, or a GPU that far
+  behind, still uses it. `PresenterRetire(old.Detach())` lets it go once the GPU is done, `g_r.uploads[g_r.frame]` with the frame slot.
+- **Waits.** Every wait for the GPU goes through `PresenterFenceWait`, which notices a lost device. No time limit after which the
+  memory is used again all the same (the headset's copies did that after a second).
+- **Bare addresses.** What a shader finds the place of by itself (a list of lights, say) is read through a view with a size: past its end
+  it reads 0. A buffer bound by its address in the root has no end. The mesh ring is one, and is larger than any index can reach.
+- **Pipelines.** The drawing thread keeps plain pointers to them, so one in `g_r.pso` is never replaced. One the driver refused means
+  no draw, not a draw with the last one.
+- **Rays.** No ray with a NaN or an infinite number in it, no triangle either: `normalize(0)` on a picture's edge made one a picture.
+- **Clears** of a target and a Z buffer of different sizes: with neither bound.
+- **Wine's own Direct3D 12** breaks Vulkan's rules with this renderer (framebuffers larger than their images). The game does not
+  start with it: Proton's vkd3d-proton, or one installed into the prefix. (`GT4_WINE_D3D12=1`: all the same, only with the CPU's Vulkan.)
+
+To look for more: `GT4_D3D12_DEBUG=1` or `2` on Windows, with `GT4_WARP=1` where the GPU is not to be risked; on Linux the Khronos
+validation layers on lavapipe (`VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`, `tools/dev test --cpu`'s driver). When it does
+happen: `gt4_gpu_hang` beside the exe (made by the first hang, or `GT4_DRAW_MARKS=1`) has the GPU note its draws, and the log names
+those it was at. `GT4_TEST_GPU_LOSS=n` (Windows) and `GT4_TEST_GPU_STUCK=n` play a loss at the nth picture, without hanging anything;
+`GT4_GPU_WAIT=seconds` ends a game whose GPU finishes nothing for that long (test games: 20).
+
 ## Speed, the night of 14 December (triple 7680x1440, `render_scale = native`)
 
 | track | before | after |

@@ -12,21 +12,30 @@ Exercises all autonomous agent capabilities against real compiled gt4pc.exe inst
   6. Free camera override + screenshot + hot race switching (launch_race without restarting exe).
   7. Autonomous closed-loop menu navigation using UI widget-tree introspection + live pad input.
   8. Parallel multi-instance spawn (2 isolated headless instances running simultaneously).
+  9. A GPU that is stuck ends the game with a log that says where, instead of a game that stands still.
 
 Usage:
   python3 tests/automation/test_e2e_automation.py [-v] [TestName...]
 """
 import json
 import math
+import os
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import gt4_auto  # noqa: E402
+
+
+def lit_screenshot(gt4):
+    """A picture of a race that is past its fade in from black (its first 30 steps)."""
+    gt4.wait_until(lambda: gt4.get_race_state().get("race_step", 0) >= 40, timeout=20.0)
+    return gt4.screenshot()
 
 
 def assert_non_black_png(png_bytes: bytes) -> None:
@@ -130,7 +139,7 @@ class TestRaceAutomationE2E(unittest.TestCase):
         raw_speed = self.gt4.read_mem(car0_addr + 0x640, 4)
         self.assertEqual(len(raw_speed), 4)
 
-        png, w, h = self.gt4.screenshot()
+        png, w, h = lit_screenshot(self.gt4)
         self.assertGreaterEqual(w, 320)
         self.assertGreaterEqual(h, 200)
         assert_non_black_png(png)
@@ -429,7 +438,7 @@ class TestAutonomousMenuNavigationE2E(unittest.TestCase):
             self.assertTrue(entered_race, f"autonomous menu navigation did not reach a live race (saw {sorted(seen_screens)})")
             self.assertIn("TopRoot", seen_screens, f"expected to observe TopRoot (saw {sorted(seen_screens)})")
             self.assertIn("ArcadeRoot", seen_screens, f"expected to observe ArcadeRoot (saw {sorted(seen_screens)})")
-            png, w, h = gt4.screenshot()
+            png, w, h = lit_screenshot(gt4)
             assert_non_black_png(png)
 
 
@@ -460,6 +469,30 @@ class TestParallelInstancesE2E(unittest.TestCase):
                 inst2.close()
         finally:
             inst1.close()
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestStuckGpuE2E(unittest.TestCase):
+    """A GPU that never finishes a picture (it is made to wait, not hung) ends the game, whose log says where it was."""
+
+    def test_a_stuck_gpu_ends_the_game(self) -> None:
+        marker = gt4_auto.find_default_exe().parent / "gt4_gpu_hang"
+        had = marker.exists()
+        with mock.patch.dict(os.environ, GT4_TEST_GPU_GUARD="0"):  # (this is no fault of the driver's)
+            inst = gt4_auto.GT4Instance.launch(
+                direct_race={"course": "tsukuba", "car": "ka_01", "grid_cars": 2, "skip_countdown": True},
+                extra_env={"GT4_TEST_GPU_STUCK": "300", "GT4_GPU_WAIT": "3", "GT4_DRAW_MARKS": "1"},
+            )
+        try:
+            inst.proc.wait(timeout=60)
+            log = inst.log_path.read_text(errors="replace")
+            self.assertIn("the GPU has finished nothing for 3 s", log)
+            self.assertRegex(log, r"the GPU began \d+ of its \d+ draws")
+            self.assertIn("FATAL: the graphics driver stopped responding", log)
+        finally:
+            inst.close()
+            if not had:
+                marker.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

@@ -17,10 +17,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
-#include <deque>
 #include <mutex>
 
 #include "log.h"
+#include "presenter.h"
 #include "settings.h"
 #include "shader_cache.h"
 #include "sslight_rt_ps.h"
@@ -254,7 +254,6 @@ struct State
     UINT64 blasSize = 0, tlasSize = 0, scratchSize = 0, uploadSize[8] = {}, uploadOff = 0;
     UINT lastSlot = ~0u;
     UINT occW = 0, occH = 0;
-    std::deque<std::pair<int64_t, ComPtr<ID3D12Resource>>> dead; // grown out of, freed a second later
     bool failed = false;
 };
 constexpr UINT kRing = 256; // SRV slots, two a draw
@@ -351,7 +350,7 @@ bool MakeOcc(ID3D12Device* device, UINT w, UINT h)
     if (g.occ && g.occW >= w && g.occH >= h)
         return true;
     if (g.occ)
-        g.dead.emplace_back(NowNs(), std::move(g.occ));
+        PresenterRetire(g.occ.Detach());
     w = std::max(w, g.occW), h = std::max(h, g.occH);
     D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_DEFAULT };
     D3D12_RESOURCE_DESC rd{};
@@ -397,13 +396,13 @@ ComPtr<ID3D12Resource> RtBuffer(ID3D12Device* device, UINT64 size, D3D12_HEAP_TY
     return r;
 }
 
-// a buffer at least `need` bytes (grown by half again; the old one let go a second later: the GPU may still read it)
+// a buffer at least `need` bytes (grown by half again; the old one let go once the GPU is done with it)
 bool RtGrow(ID3D12Device* device, ComPtr<ID3D12Resource>& b, UINT64& size, UINT64 need, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES state, D3D12_RESOURCE_FLAGS flags)
 {
     if (b && size >= need)
         return true;
     if (b)
-        g.dead.emplace_back(NowNs(), std::move(b));
+        PresenterRetire(b.Detach());
     const UINT64 n = std::max<UINT64>(need + need / 2, 65536);
     b = RtBuffer(device, n, heap, state, flags);
     size = b ? n : 0;
@@ -483,8 +482,8 @@ D3D12_GPU_VIRTUAL_ADDRESS RtBuild(ID3D12Device* device, ID3D12GraphicsCommandLis
     const UINT64 vbytes = UINT64(n) * 36, need = g.uploadOff + ((vbytes + 255) & ~255ull) + 256;
     if (g.upload[us] && g.uploadSize[us] < need)
     {
-        // grown mid-slot: what this slot already holds is in use this frame, so the old one is kept a while
-        g.dead.emplace_back(NowNs(), std::move(g.upload[us]));
+        // grown mid-slot: what this slot already holds is in use this frame, so the old one is kept until that is done
+        PresenterRetire(g.upload[us].Detach());
         g.uploadSize[us] = 0, g.uploadOff = 0;
     }
     if (!RtGrow(device, g.upload[us], g.uploadSize[us], std::max(need, UINT64(1) << 20), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE))
@@ -494,13 +493,23 @@ D3D12_GPU_VIRTUAL_ADDRESS RtBuild(ID3D12Device* device, ID3D12GraphicsCommandLis
     if (FAILED(g.upload[us]->Map(0, &none, reinterpret_cast<void**>(&mapped))))
         return 0;
     const UINT64 vOff = g.uploadOff, iOff = vOff + ((vbytes + 255) & ~255ull);
-    memcpy(mapped + vOff, tris, size_t(vbytes));
+    // (only what is a triangle: a corner that is no number, or as good as infinitely far away, makes a structure the GPU's
+    // walk through it may never leave)
+    UINT kept = 0;
+    for (UINT t = 0; t < n; t++)
+    {
+        const float* v = tris + size_t(t) * 9;
+        if (std::all_of(v, v + 9, [](float x) { return std::fabs(x) < 1e5f; }))
+            memcpy(mapped + vOff + size_t(kept++) * 36, v, 36);
+    }
+    if (!kept)
+        return g.upload[us]->Unmap(0, &none), 0;
     const D3D12_GPU_VIRTUAL_ADDRESS ub = g.upload[us]->GetGPUVirtualAddress();
     D3D12_RAYTRACING_GEOMETRY_DESC gd{};
     gd.Type = D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
     gd.Flags = D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
     gd.Triangles.VertexBuffer = { ub + vOff, 12 };
-    gd.Triangles.VertexCount = n * 3;
+    gd.Triangles.VertexCount = kept * 3;
     gd.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT;
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS bin{};
     bin.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
@@ -688,7 +697,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12Graphic
         at = oldest;
         auto& c = copies[at];
         if (c.tex)
-            g.dead.emplace_back(NowNs(), std::move(c.tex));
+            PresenterRetire(c.tex.Detach());
         c.w = 0;
         D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_DEFAULT };
         D3D12_CLEAR_VALUE cv{};
@@ -736,8 +745,6 @@ void SsLightDraw(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Re
     const UINT ox = std::clamp(UINT(f.sx), 1u, 2u), oy = std::clamp(UINT(f.sy), 1u, 2u), ow = f.gsW * ox, oh = f.gsH * oy; // the occlusion's size
     if (!tw || !th || !MakeOcc(device, ow, oh))
         return;
-    while (!g.dead.empty() && NowNs() - g.dead.front().first > 1'000'000'000)
-        g.dead.pop_front();
     const UINT slot = (g.next++ % (kRing / 2)) * 2;
     D3D12_CPU_DESCRIPTOR_HANDLE cpu = g.srvHeap->GetCPUDescriptorHandleForHeapStart();
     D3D12_GPU_DESCRIPTOR_HANDLE gpu = g.srvHeap->GetGPUDescriptorHandleForHeapStart();

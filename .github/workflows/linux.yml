@@ -20,12 +20,13 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
       - name: Shell scripts
-        run: shellcheck -x -S warning linux/build.sh linux/play.sh
-      - name: Linux build tests (tests/linux)
-        run: python3 tests/linux/test_linux_build.py
-      - name: Shader compiler identity (tests/shadercompiler)
-        run: bash tests/shadercompiler/build_shader_compiler.sh
+        run: shellcheck -x -S warning linux/build.sh linux/play.sh tools/dev
+      - name: tools/dev and the unit tests (tools/dev test)
+        run: python3 -m pip install -q -r tools/requirements.txt && tools/dev test
       - name: Launcher's d3dcompiler check (tests/launcher)
         run: bash tests/launcher/run.sh
 

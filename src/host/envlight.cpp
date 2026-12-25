@@ -11,7 +11,6 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -28,6 +27,7 @@
 #include "hal/rygar/light_data.h"
 #include "hal/rygar/weather.h"
 #include "log.h"
+#include "presenter.h"
 #include "settings.h"
 #include "shader_cache.h"
 #include "sslight.h"
@@ -383,13 +383,12 @@ struct Pass
     float fieldX = 0, fieldZ = 0, fieldCell = 1;
     uint32_t course = 0;
     UINT cornerCount = 0;
-    std::deque<std::pair<double, ComPtr<ID3D12Resource>>> dead; // let go of a second later
 };
 Pass g;
 constexpr int kField = 128; // the rain's map: places a side
 constexpr UINT kHeld = 1024; // lamps
 std::atomic<uint32_t> g_lit{ 0 }, g_unlit{ 0 }, g_cars{ 0 }; // (Counted)
-constexpr UINT kViews = 14, kRing = 256 * kViews; // descriptors, fourteen a pass, two passes a world
+constexpr UINT kViews = 17, kRing = 256 * kViews; // descriptors, seventeen a pass, two passes a world
 
 void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to)
 {
@@ -435,18 +434,17 @@ bool Make(ID3D12Device* device)
     };
     if (!compile("FullVS", "vs_5_0", full) || !compile("GroundVS", "vs_5_0", groundVs) || !compile("GroundPS", "ps_5_0", groundPs) || !compile("DropVS", "vs_5_0", dropVs) || !compile("DropPS", "ps_5_0", dropPs) || !compile("HeldPS", "ps_5_0", heldPs) || !compile("EnvPS", "ps_5_0", envPs) || !compile("AirPS", "ps_5_0", airPs))
         return false;
-    // b0 the constants; t0..t2 the scene, its depth, the mask; t3 the lights, t4 the tiles, t5 the course; t6, t7 its roofs (views with a size: what
-    // is read past them is 0), t8 the depths of the mask, t9 the drops, t10 the sky alone,
+    // b0 the constants; t0..t2 the scene, its depth, the mask; t3 the lights, t4 the tiles, t5 the course; t6, t7 its roofs (all of them views
+    // with a size: what is read past them is 0, where a bare address in the root lets the GPU read on into memory that isn't there, and
+    // hang), t8 the depths of the mask, t9 the drops, t10 the sky alone,
     // t11 which lamps hang on something, t12 the rain's map, t13 random numbers,
     // t14..t16 the lamps and the mist at half the width and height (AirPS)
-    const D3D12_DESCRIPTOR_RANGE ranges[]{ { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 0, 0, 0 }, { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 11, 6, 0, 3 } };
-    D3D12_ROOT_PARAMETER params[5]{};
+    const D3D12_DESCRIPTOR_RANGE range{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kViews, 0, 0, 0 };
+    D3D12_ROOT_PARAMETER params[2]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    params[1].DescriptorTable = { 2, ranges };
-    for (UINT k = 2; k < 5; k++)
-        params[k].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV, params[k].Descriptor.ShaderRegister = k + 1;
-    const D3D12_ROOT_SIGNATURE_DESC rd{ 5, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE };
+    params[1].DescriptorTable = { 1, &range };
+    const D3D12_ROOT_SIGNATURE_DESC rd{ 2, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE };
     if (FAILED(D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &sig, &err)) ||
         FAILED(device->CreateRootSignature(0, sig->GetBufferPointer(), sig->GetBufferSize(), IID_PPV_ARGS(&g.root))))
         return Log("envlight: root signature failed"), false;
@@ -509,7 +507,7 @@ uint8_t* Take(ID3D12Device* device, const envlight::Target& t, UINT64 size, D3D1
     if (u.used + size > u.size)
     {
         if (u.memory)
-            g.dead.emplace_back(Seconds(), std::move(u.memory));
+            PresenterRetire(u.memory.Detach());
         u.size = std::max(u.size * 2, std::max(size, UINT64(1) << 19)), u.used = 0, u.at = nullptr;
         u.memory = Buffer(device, u.size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
         const D3D12_RANGE none{ 0, 0 };
@@ -528,7 +526,7 @@ bool MaskFor(ID3D12Device* device, UINT w, UINT h)
     g.grounded = g.skyOf = 0;
     for (ComPtr<ID3D12Resource>* old : { std::addressof(g.mask), std::addressof(g.maskDepth), std::addressof(g.falling), std::addressof(g.sky), std::addressof(g.held) })
         if (*old)
-            g.dead.emplace_back(Seconds(), std::move(*old));
+            PresenterRetire(old->Detach());
     D3D12_HEAP_PROPERTIES hp{};
     hp.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC rd{};
@@ -568,7 +566,7 @@ bool AirFor(ID3D12Device* device, UINT w, UINT h)
     for (UINT k = 0; k < 3; k++)
     {
         if (g.air[k])
-            g.dead.emplace_back(Seconds(), std::move(g.air[k]));
+            PresenterRetire(g.air[k].Detach());
         if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(g.air[k].ReleaseAndGetAddressOf()))))
             return g.air[k].Reset(), false;
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
@@ -688,9 +686,9 @@ void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal:
     g.course = ground->serial, g.cornerCount = 0, g.roofTiles = g.roofTops = 0;
     for (ComPtr<ID3D12Resource>* old : { std::addressof(g.corners), std::addressof(g.roofs) })
         if (*old)
-            g.dead.emplace_back(Seconds(), std::move(*old));
+            PresenterRetire(old->Detach());
     if (g.staging)
-        g.dead.emplace_back(Seconds(), std::move(g.staging));
+        PresenterRetire(g.staging.Detach());
     MakeField(*ground);
     const size_t n = std::min(ground->places.places.size() * 3, ground->indices.size());
     if (!n)
@@ -952,16 +950,23 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
         c.roofAt[0] = r.x0, c.roofAt[1] = r.z0, c.roofLow = r.low, c.roofX = uint32_t(r.nx), c.roofZ = uint32_t(r.nz);
     }
     // a metre up, how far back to where a drop or a flake was
-    c.lean[0] = p.fall.x / p.fall.y, c.lean[1] = p.fall.z / p.fall.y;
+    if (p.fall.y < -.01f) // (else nothing comes down)
+        c.lean[0] = p.fall.x / p.fall.y, c.lean[1] = p.fall.z / p.fall.y;
     c.skyDay = Times(Mix({ .34f, .48f, .72f }, { .42f, .45f, .50f }, grey), day);
     static const float debug = getenv("GT4_ENV_DEBUG") ? float(atof(getenv("GT4_ENV_DEBUG"))) : 0;
     c.aside = { p.axes[0].x, p.axes[1].x, p.axes[2].x }, c.onward = { p.axes[0].z, p.axes[1].z, p.axes[2].z };
     c.debug = debug, c.flash = p.flash * (.10f + .30f * n), c.own = p.own;
 }
 
-// Where on the course it rains how hard (RygarWeatherPlan's shower and heavy half, by the nearest road): places in this frame's memory
-struct FieldPart { ID3D12Resource* memory = nullptr; UINT64 at = 0; };
-FieldPart FieldFor(ID3D12Device* device, const envlight::Target& t, const Picture& p, Constants& c)
+// Places in this frame's memory: Take's last piece
+struct Piece { ID3D12Resource* memory = nullptr; UINT64 at = 0; };
+Piece PieceAt(const envlight::Target& t, D3D12_GPU_VIRTUAL_ADDRESS gpu)
+{
+    ID3D12Resource* memory = g.uploads[t.slot % 8].memory.Get();
+    return { memory, gpu - memory->GetGPUVirtualAddress() };
+}
+// Where on the course it rains how hard (RygarWeatherPlan's shower and heavy half, by the nearest road)
+Piece FieldFor(ID3D12Device* device, const envlight::Target& t, const Picture& p, Constants& c)
 {
     const RygarWeatherPlan& plan = p.shown.plan;
     c.rainMost = p.rain;
@@ -989,12 +994,13 @@ FieldPart FieldFor(ID3D12Device* device, const envlight::Target& t, const Pictur
     c.fieldAt[0] = g.fieldX, c.fieldAt[1] = g.fieldZ, c.fieldCell = g.fieldCell, c.fieldSide = float(kField);
     c.fog -= (p.rain * .0018f) * (1 - p.shelter * .7f); // (the rain's own share comes from the map)
     c.fog = std::max(c.fog, 0.0f);
-    ID3D12Resource* memory = g.uploads[t.slot % 8].memory.Get();
-    return { memory, gpu - memory->GetGPUVirtualAddress() };
+    return PieceAt(t, gpu);
 }
+// A camera nothing can be drawn with: every drop of the rain would be as large as the picture
+bool Odd(const float cam[4], float depthK) { return !(std::fabs(cam[0]) > 1e-3f && std::fabs(cam[0]) < 1e4f && std::fabs(cam[2]) > 1e-3f && std::fabs(cam[2]) < 1e4f && std::fabs(cam[1]) < 1e4f && std::fabs(cam[3]) < 1e4f && std::isfinite(depthK)); }
 
 // What both passes are drawn with: the constants, the views, the part of the picture. False: no memory for it
-bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight::Target& t, const Constants& made, UINT w, UINT h, D3D12_GPU_VIRTUAL_ADDRESS lights, D3D12_GPU_VIRTUAL_ADDRESS tiles, const FieldPart& field = {})
+bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight::Target& t, const Constants& made, UINT w, UINT h, const Piece& lights = {}, const Piece& tiles = {}, const Piece& field = {})
 {
     D3D12_GPU_VIRTUAL_ADDRESS constants;
     uint8_t* c = Take(device, t, sizeof made, constants);
@@ -1013,6 +1019,15 @@ bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight:
         sd.Format = format, device->CreateShaderResourceView(r, &sd, cpu), cpu.ptr += g.srvStep;
     };
     picture(t.scene, DXGI_FORMAT_R8G8B8A8_UNORM), picture(t.depth, DXGI_FORMAT_R32_FLOAT), picture(g.mask.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
+    const auto rows = [&](ID3D12Resource* r, UINT64 from, UINT n, UINT size) {
+        D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+        sd.ViewDimension = D3D12_SRV_DIMENSION_BUFFER, sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, sd.Format = DXGI_FORMAT_UNKNOWN;
+        sd.Buffer.FirstElement = from / size, sd.Buffer.NumElements = std::max(n, 1u), sd.Buffer.StructureByteStride = size; // (Take's pieces start at multiples of 256)
+        device->CreateShaderResourceView(n ? r : nullptr, &sd, cpu), cpu.ptr += g.srvStep;
+    };
+    static_assert(256 % sizeof(Light) == 0);
+    rows(lights.memory, lights.at, lights.memory ? made.lights : 0, sizeof(Light)), rows(tiles.memory, tiles.at, tiles.memory ? kTilesX * kTilesY * kTile : 0, 4);
+    rows(g.corners.Get(), 0, g.corners ? g.cornerCount : 0, sizeof(Corner));
     for (const bool tops : { false, true })
     {
         D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
@@ -1037,9 +1052,6 @@ bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight:
     list->SetGraphicsRootSignature(g.root.Get());
     list->SetGraphicsRootConstantBufferView(0, constants);
     list->SetGraphicsRootDescriptorTable(1, gpu);
-    list->SetGraphicsRootShaderResourceView(2, lights ? lights : constants);
-    list->SetGraphicsRootShaderResourceView(3, tiles ? tiles : constants);
-    list->SetGraphicsRootShaderResourceView(4, g.corners ? g.corners->GetGPUVirtualAddress() : constants);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     const float* a = made.area;
     const D3D12_VIEWPORT vp{ a[0], a[1], a[2], a[3], 0, 1 };
@@ -1140,12 +1152,12 @@ void envlight::DrawGround(ID3D12Device* device, ID3D12GraphicsCommandList* list,
 {
     const auto p = Of(picture);
     const UINT w = UINT(std::lround(t.gsW * t.sx)), h = UINT(std::lround(t.gsH * t.sy));
-    if (!p || !Ready(device) || !w || !h || !MaskFor(device, w, h) || !RoughFor(device, list))
+    if (!p || Odd(p->camera, p->depthK) || !Ready(device) || !w || !h || !MaskFor(device, w, h) || !RoughFor(device, list))
         return;
     CourseFor(device, list, p->ground.get());
     Constants made;
     Fill(made, *p, t, p->camera, w, h);
-    if (!Bind(device, list, t, made, w, h, 0, 0))
+    if (!Bind(device, list, t, made, w, h))
         return;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     Road(device, list, made);
@@ -1175,11 +1187,9 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         // (the game can be many pictures ahead; one in between two pictures is drawn from the last ones again)
         g_pictures.erase(g_pictures.begin(), g_pictures.lower_bound(picture > 64 ? picture - 64 : 0));
     }
-    if (!p || !Ready(device))
+    if (!p || Odd(p->camera, p->depthK) || !Ready(device))
         return false;
     const float* cam = p->camera;
-    while (!g.dead.empty() && Seconds() - g.dead.front().first > 1)
-        g.dead.pop_front();
     const UINT w = UINT(std::lround(t.gsW * t.sx)), h = UINT(std::lround(t.gsH * t.sy));
     if (!w || !h || !MaskFor(device, w, h) || !RoughFor(device, list))
         return false;
@@ -1190,9 +1200,11 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     LightsOf(*p, float(p->mirror ? p->rect[2] * t.sx : w), lights);
     D3D12_GPU_VIRTUAL_ADDRESS lightsAt, tilesAt;
     auto* l = Take(device, t, std::max<size_t>(lights.size(), 1) * sizeof(Light), lightsAt);
+    const Piece lightRows = l ? PieceAt(t, lightsAt) : Piece{};
     auto* tiles = reinterpret_cast<uint32_t*>(Take(device, t, sizeof(uint32_t) * kTilesX * kTilesY * kTile, tilesAt));
     if (!l || !tiles)
         return false;
+    const Piece tileRows = PieceAt(t, tilesAt);
     Constants made;
     Fill(made, *p, t, cam, w, h);
     if (made.quality < 2 && !AirFor(device, w, h))
@@ -1205,8 +1217,8 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     static std::vector<uint32_t> table(size_t(kTilesX) * kTilesY * kTile); // (not worked out in the upload memory, which is slow to read)
     TilesOf(lights, cam, table.data());
     memcpy(tiles, table.data(), table.size() * 4);
-    const FieldPart field = FieldFor(device, t, *p, made);
-    if (!Bind(device, list, t, made, w, h, lightsAt, tilesAt, field))
+    const Piece field = FieldFor(device, t, *p, made);
+    if (!Bind(device, list, t, made, w, h, lightRows, tileRows, field))
         return false;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     if (g.grounded != picture)
