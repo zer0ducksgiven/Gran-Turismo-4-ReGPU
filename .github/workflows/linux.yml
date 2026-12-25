@@ -24,6 +24,8 @@ jobs:
         run: shellcheck -x -S warning linux/build.sh linux/play.sh
       - name: Linux build tests (tests/linux)
         run: python3 tests/linux/test_linux_build.py
+      - name: Discord status' relay (tests/linux)
+        run: python3 tests/linux/test_discord_relay.py TestRelay
       - name: Shader compiler identity (tests/shadercompiler)
         run: bash tests/shadercompiler/build_shader_compiler.sh
       - name: Launcher's d3dcompiler check (tests/launcher)

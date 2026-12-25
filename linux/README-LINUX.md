@@ -82,10 +82,15 @@ Add `gt4pc.exe` as a non-Steam game, then in its Properties:
 - Compatibility: force **Proton Experimental**.
 - Launch options: `WINEDLLOVERRIDES="d3dcompiler_47=n" %command% --boot "Z:/path/to/your/GT4.iso"`
 
-## Controllers
+## Discord status
 
-Discord status (Windows) is left out: the game under Proton can't reach Linux Discord's socket by itself. With a
-Wine Discord IPC bridge in the prefix, `discord_status = 1` in `gt4.ini` turns it on.
+What you are doing shows under your name in Discord, as on Windows (the launcher's Connections page, or
+`discord_status` in `gt4.ini`). Under Proton the game can't open Linux Discord's socket itself, so it starts a small
+relay with `python3` (Proton needs it too), which ends with the game. Discord as a package, a Flatpak or a Snap is
+looked for; `gt4.log` says `discord: connected` once it is found. A Wine Discord IPC bridge in the prefix is used
+instead when there is one.
+
+## Controllers
 
 Xbox-style pads and keyboards work as on Windows. A DualSense's trigger effects need Proton to hand the pad
 over as a raw HID device: `PROTON_ENABLE_HIDRAW=0x054C/0x0CE6` (DualSense; `0x054C/0x0DF2` for the Edge) and

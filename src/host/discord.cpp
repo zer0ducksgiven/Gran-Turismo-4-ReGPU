@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "discord_relay.h"
 #include "log.h"
 #include "settings.h"
 
@@ -26,7 +27,8 @@
 namespace
 {
 // Test switches: GT4_DISCORD = 0 | 1 (over discord_status), GT4_DISCORD_APP (over discord_app_id), GT4_DISCORD_PIPE (a
-// pipe's whole name, tried alone: a test's stand-in for Discord)
+// pipe's whole name, tried alone: a test's stand-in for Discord), GT4_DISCORD_SOCKET (the same for the Unix socket under
+// Wine or Proton: there, with no pipe in the prefix (a bridge's), Linux Discord is reached through discord_relay.h)
 std::string EnvOr(const char* name, const std::string& otherwise)
 {
     const char* v = getenv(name);
@@ -512,7 +514,7 @@ std::string ShortCar(std::string n)
     return code.empty() ? j : j + " " + code;
 }
 
-// --- the pipe
+// --- the pipe (or the relay)
 class Pipe
 {
 public:
@@ -520,7 +522,8 @@ public:
     bool Open(const std::string& app)
     {
         const std::string one = EnvOr("GT4_DISCORD_PIPE", "");
-        for (int n = 0; n < 10 && h_ == INVALID_HANDLE_VALUE; n++)
+        const std::string socket = UnderWine() ? EnvOr("GT4_DISCORD_SOCKET", "") : "";
+        for (int n = 0; n < 10 && socket.empty() && h_ == INVALID_HANDLE_VALUE; n++)
         {
             char name[64];
             snprintf(name, sizeof name, "\\\\.\\pipe\\discord-ipc-%d", n);
@@ -529,7 +532,7 @@ public:
             if (!one.empty())
                 break;
         }
-        if (h_ == INVALID_HANDLE_VALUE)
+        if (h_ == INVALID_HANDLE_VALUE && !(one.empty() && UnderWine() && relay_.Open(socket)))
             return false;
         if (!Write(0, "{\"v\":1,\"client_id\":" + Json(app) + "}"))
             return Close(), false;
@@ -550,9 +553,10 @@ public:
         if (h_ != INVALID_HANDLE_VALUE)
             CloseHandle(h_);
         h_ = INVALID_HANDLE_VALUE;
+        relay_.Close();
         in_.clear();
     }
-    bool IsOpen() const { return h_ != INVALID_HANDLE_VALUE; }
+    bool IsOpen() const { return h_ != INVALID_HANDLE_VALUE || relay_.IsOpen(); }
     bool Refused() const { return refused_; }
     bool Write(uint32_t op, const std::string& json)
     {
@@ -561,6 +565,8 @@ public:
         memcpy(&frame[0], &op, 4);
         memcpy(&frame[4], &len, 4);
         frame += json;
+        if (relay_.IsOpen())
+            return relay_.Write(frame.data(), frame.size());
         DWORD done = 0;
         return WriteFile(h_, frame.data(), DWORD(frame.size()), &done, nullptr) && done == frame.size();
     }
@@ -583,12 +589,22 @@ public:
                     return true;
                 }
             }
+            char buf[4096];
+            if (relay_.IsOpen())
+            {
+                const int n = relay_.Read(buf, sizeof buf);
+                if (n < 0)
+                    return Close(), false;
+                if (!n)
+                    return false;
+                in_.append(buf, size_t(n));
+                continue;
+            }
             DWORD avail = 0;
             if (!PeekNamedPipe(h_, nullptr, 0, nullptr, &avail, nullptr))
                 return Close(), false;
             if (!avail)
                 return false;
-            char buf[4096];
             DWORD got = 0;
             if (!ReadFile(h_, buf, std::min<DWORD>(avail, sizeof buf), &got, nullptr))
                 return Close(), false;
@@ -598,6 +614,7 @@ public:
 
 private:
     HANDLE h_ = INVALID_HANDLE_VALUE;
+    DiscordRelay relay_;
     std::string in_;
     bool refused_ = false;
 };
