@@ -2,8 +2,8 @@
 """Regression test: a player's inputs come on time, every one of them (Linux: the controllers are virtual, tools/virtual_pads.py).
 
 They came late and some never: GT4 took a new report from the port only every other frame; a press between two frames was not
-seen at all, nor one in a report that no simulation step used; and on a busy computer a DualSense's reports queued up on their way through Wine, up to half a second of them,
-behind a thread that also waited for its rumble to be sent.
+seen at all, nor one in a report that no simulation step used; and on a busy computer a DualSense's reports queued up on
+their way through Wine, up to half a second of them, behind a thread that also waited for its rumble to be sent.
 
 Each scenario drives a race with the throttle held, throws the stick from side to side and taps a button for a few
 milliseconds, and follows both to the simulation step that uses them (GT4_PADLOG):
