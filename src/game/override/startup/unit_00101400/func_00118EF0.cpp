@@ -90,23 +90,24 @@ void func_0042FC98(char *,const char *) throw();
 /* GT4 port: grid > 6 cars. The championship information keeps one 0x188-byte driver slot per car for
    the whole series (0xAB0 = 0x180 + 6 slots), so it is allocated for the grid. The count rises above
    six after set-up, as for single GT events (func_001140C0): only where the first round's course has a
-   six-car start and its race row allows six. A resumed series grows only when its extra drivers were
-   kept (func_00119AE8); the memory card holds six. */
+   six-car start and its race row allows six. A resumed series grows to the drivers that were kept for it
+   (func_00119AE8). */
 struct GRow { char pad[62]; unsigned char count; };
 struct GV { short delta, index; void *fn; };
 extern "C" int func_00447F48(unsigned long long, void *);
-extern "C" int gt4_champ_resumed(void); /* func_00119AE8: the extra drivers came back */
+extern "C" int gt4_champ_resumed(void); /* func_00119AE8: a resumed series' drivers */
 static GV *gslot(Info *self, int off) { return (GV *)(self->vtbl + off); }
 static void *gself(Info *self, GV *e) { return (char *)self + e->delta; }
 static void champ_grow(Info *info, int resumed) {
- if (gt4_champ_slots <= 6 || (resumed && !gt4_champ_resumed())) return;
+ int drivers = resumed ? gt4_champ_resumed() : gt4_champ_slots;
+ if (drivers <= 6) return;
  char sp[0x20];
  GV *c = gslot(info, 0x18);
  func_00447F48(((long long (*)(void *))c->fn)(gself(info, c)), sp);
  GV *r = gslot(info, 0x98);
  if (*(unsigned char *)(sp + 0x11) < 6 || ((GRow *(*)(void *))r->fn)(gself(info, r))->count < 6) return;
  GV *e = gslot(info, 0x50);
- ((void (*)(void *, s32))e->fn)(gself(info, e), gt4_champ_slots);
+ ((void (*)(void *, s32))e->fn)(gself(info, e), drivers);
 }
 struct Guard { int x; u32 a,b; Guard() {func_001103C8(this);a=0;b=0;} ~Guard(){func_001103E0(this,2);} };
 #define CAR(c) ((c)->p60->p8->p0)
