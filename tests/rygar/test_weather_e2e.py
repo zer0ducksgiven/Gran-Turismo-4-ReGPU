@@ -768,12 +768,45 @@ class TestLampsWithoutTheirMasts(Race):
 
 
 class TestStreetLamps(Race):
-    """The street lamps beside Tsukuba's back straight, two heads on a mast, are lit (the player's picture)."""
+    """The street lamps beside Tsukuba's back straight, two heads on a mast, are lit, and at their heads: the glows hung on the arms, short
+    of them (the players' pictures)."""
     settings, env, cars = {"course": "tsukuba"}, sky(NIGHT, CLOUDS), 1
 
-    def test_they_shine(self):
-        for x in (478, 521):
-            self.assertGreater(self.brightest(1330, (x, 138, x + 18, 156)), 230, x)  # (28 without)
+    def test_they_shine_at_the_heads(self):
+        from PIL import Image
+        self.picture("street_lamps", 1330)
+        im = Image.open(SHOTS / "street_lamps.png").convert("L").resize((640, 448))
+        at = []
+        for x in (465, 509):  # (the mast is at 509)
+            spot = im.crop((x, 135, x + 44, 160))
+            lit = [k % 44 for k, v in enumerate(spot.getdata()) if v > 230]
+            self.assertTrue(lit, x)  # (28 without)
+            at.append(x + sum(lit) / len(lit))
+        self.assertGreater(at[1] - at[0], 49, at)  # (54; on the arms 43)
+
+
+class TestLoudspeakersAreDark(Race):
+    """The author's list hangs a light on the loudspeakers of Kashiwa's masts too: only the two lamps below them shine."""
+    settings, env, cars = {"course": "kashiwa"}, sky(NIGHT, CLOUDS), 1
+
+    def test_only_the_lamps_shine(self):
+        self.assertGreater(self.brightest(465, (160, 132, 196, 158)), 230)
+        self.assertLess(self.brightest(465, (160, 78, 196, 102)), 150)  # (they shone, at 255)
+
+
+class TestLampsOfATower(Race):
+    """A tower beside Motegi has rows of lamps, and one light in the author's list: each lamp shines by itself, and none is left out where
+    a part of the picture has a hundred of them (there was room for 63)."""
+    settings, env, cars = {"course": "motegi"}, {**sky(NIGHT, CLOUDS), "GT4_ENV_DEBUG": "0"}, 1
+
+    def test_there_is_room_for_all(self):
+        self.picture("tower")
+        for k in range(45):
+            self.track.put(k * self.track.length / 45, 0, 0)
+            self.g.step(2)
+        most, room = re.search(r"(\d+) lights in a tile, of \d+ \(room for (\d+)\)", logged(self.g, "lights in a tile")[-1]).groups()
+        self.assertGreater(int(most), 63)  # (105)
+        self.assertLess(int(most), int(room))
 
 
 class TestShowerFromAfar(Race):

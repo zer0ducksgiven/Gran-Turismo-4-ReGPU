@@ -102,30 +102,55 @@ struct Pictures
         loaded = set;
         return true;
     }
-    // number: as a packet has it, which counts them from 1 (0: none) and has something else in its upper bits. black: whether what there
-    // is of it has no light at all, whatever the colour it is drawn with
-    bool Alpha(uint32_t set, uint32_t number, uint8_t* to, bool* black = nullptr)
+    struct One
+    {
+        uint32_t bp, bw, format, w, h, colours;
+    };
+    bool Find(uint32_t set, uint32_t number, One& o)
     {
         number = (number & 0x1FF) - 1;
         if (!Load(set) || number >= Read<uint16_t>(d, set + 0x14))
             return false;
         const uint64_t t = Read<uint64_t>(d, set + Read<uint32_t>(d, set + 0x18) + number * 0x28);
-        const uint32_t bp = uint32_t(t & 0x3FFF), bw = uint32_t(t >> 14) & 63, format = uint32_t(t >> 20) & 63, w = 1u << std::min(10u, uint32_t(t >> 26) & 15), h = 1u << std::min(10u, uint32_t(t >> 30) & 15), colours = uint32_t(t >> 37) & 0x3FFF;
-        if (format != 0 && format != 0x13 && format != 0x14)
+        o = { uint32_t(t & 0x3FFF), uint32_t(t >> 14) & 63, uint32_t(t >> 20) & 63, 1u << std::min(10u, uint32_t(t >> 26) & 15), 1u << std::min(10u, uint32_t(t >> 30) & 15), uint32_t(t >> 37) & 0x3FFF };
+        return o.format == 0 || o.format == 0x13 || o.format == 0x14;
+    }
+    uint32_t Texel(const One& o, uint32_t x, uint32_t y) const
+    {
+        uint32_t c = gsmem::ReadPixel(memory.data(), o.format, o.bp, o.bw, x, y);
+        if (!o.format)
+            return c;
+        if (o.format == 0x13)
+            c = (c & 0xE7) | (c & 8) << 1 | (c & 16) >> 1;
+        return gsmem::Load32(memory.data(), gsmem::Addr32(o.colours, 1, o.format == 0x13 ? c & 15 : c & 7, o.format == 0x13 ? c >> 4 : c >> 3));
+    }
+    // A picture's check value, the same on every course that has it; 0: none
+    uint32_t Check(uint32_t set, uint32_t number)
+    {
+        One o;
+        if (!Find(set, number, o))
+            return 0;
+        uint32_t h = 2166136261u;
+        for (uint32_t y = 0; y < 32; y++)
+            for (uint32_t x = 0; x < 32; x++)
+                h = (h ^ Texel(o, x * o.w / 32, y * o.h / 32)) * 16777619u;
+        return h ? h : 1;
+    }
+    // number: as a packet has it, which counts them from 1 (0: none) and has something else in its upper bits. black: whether what there
+    // is of it has no light at all, whatever the colour it is drawn with
+    bool Alpha(uint32_t set, uint32_t number, uint8_t* to, bool* black = nullptr)
+    {
+        One o;
+        if (!Find(set, number, o))
             return false;
+        const uint32_t w = o.w, h = o.h;
         constexpr uint32_t side = Casters::kSide;
         std::array<uint32_t, side * side> sum{}, count{};
         uint64_t light = 0, all = 0;
         for (uint32_t y = 0; y < h; y++)
             for (uint32_t x = 0; x < w; x++)
             {
-                uint32_t c = gsmem::ReadPixel(memory.data(), format, bp, bw, x, y);
-                if (format)
-                {
-                    if (format == 0x13)
-                        c = (c & 0xE7) | (c & 8) << 1 | (c & 16) >> 1;
-                    c = gsmem::Load32(memory.data(), gsmem::Addr32(colours, 1, format == 0x13 ? c & 15 : c & 7, format == 0x13 ? c >> 4 : c >> 3));
-                }
+                const uint32_t c = Texel(o, x, y);
                 const size_t i = size_t(y * side / h) * side + x * side / w;
                 const uint32_t there = std::min(255u, (c >> 24) * 2);
                 sum[i] += there, count[i]++;

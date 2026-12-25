@@ -7,7 +7,7 @@
 #include "hal/rygar/roofs.h"
 #include "hal/rygar/casters.h"
 #include "hal/rygar/head_lamps.h"
-#include "hal/rygar/street_lamps.h"
+#include "hal/rygar/lamp_heads.h"
 #include "hal/rygar/sun.h"
 #include "hal/rygar/dealer_list.h"
 #include "hal/rygar/forecast.h"
@@ -1007,21 +1007,6 @@ static void Shadows(const std::string& folder)
                 CHECK(!"a leaf without a picture");
                 break;
             }
-        // each street lamp hangs on a mast of the course's
-        if (name == "tsukuba")
-        {
-            int lamps = 0;
-            LightsBeside(0x9DABF0C7u, [&](const TrackLight& l) {
-                if (l.pitch != -90)
-                    return;
-                float nearest = 1e9f;
-                for (const roofs::Point& p : c.solid)
-                    nearest = std::min(nearest, std::hypot(p.x - l.x, p.y - l.y, p.z - l.z));
-                lamps++;
-                CHECK(nearest < .5f || printf("a street lamp at %.1f %.1f: %.1f m from the course\n", l.x, l.z, nearest) < 0);
-            });
-            SAME(lamps, 10);
-        }
         // each painted corner's colour is what the file has, and another one takes its place
         size_t wrong = 0;
         for (const Casters::Paint& p : c.paint)
@@ -1042,6 +1027,66 @@ static void Shadows(const std::string& folder)
         for (size_t cut = 0; cut < d.size(); cut += d.size() / 12 + 1) // a file that ends early is no crash
             MakeCasters(std::span(d).first(cut));
         printf("%s: %zu solid, %zu leaves, %u pictures, %zu painted corners in %zu pictures, shine %.2f\n", name.c_str(), c.solid.size() / 3, c.leaves.size() / 3, c.pictureCount, c.paint.size(), c.paintedTextures, c.shine[0]);
+    }
+}
+
+// What shines beside a track are the lamps the course is drawn with, not the places its author's list has
+static void Lamps(const std::string& folder)
+{
+    using namespace hal::rygar;
+    CHECK(MakeCourseLights({}, 0x9DABF0C7u).lights.size() == 44 && MakeCourseLights({}, 0x9DABF0C7u).heads.empty());
+    struct Has
+    {
+        const char* name;
+        uint32_t course;
+        size_t lights, heads;
+        int dark, alone; // lights that others' lamps stand for; lights whose lamp isn't known: they shine where they are
+    };
+    // (kashiwa's list has lights on loudspeakers and at the feet of masts; grandvalley's street lamps are right as they are)
+    for (const Has& h : { Has{ "tsukuba", 0x9DABF0C7u, 44, 107, 0, 0 }, Has{ "kashiwa", 0x879E99CAu, 67, 42, 42, 0 }, Has{ "fisco", 0x1EDF87BBu, 14, 14, 0, 0 }, Has{ "grandvalley", 0xC4C04908u, 65, 432, 0, 33 }, Has{ "highspeedring", 0x114F534Eu, 10, 135, 0, 0 } })
+    {
+        const std::vector<uint8_t> d = File(folder + "/whole_" + h.name);
+        const CourseLights c = MakeCourseLights(d, h.course);
+        SAME(c.lights.size(), h.lights), SAME(c.heads.size(), h.heads);
+        int dark = 0, alone = 0, street = 0;
+        size_t heads = 0;
+        for (const CourseLight& l : c.lights)
+        {
+            CHECK(l.first == int(heads) && (l.shines || !l.count));
+            heads += size_t(l.count), dark += !l.shines, alone += l.shines && !l.count;
+            // the two-headed street lamps: one lamp each, at the end of its arm and not on the way there (1.8 m)
+            if (l.light.strength == 1 && l.light.pitch == -90 && l.light.colour == 0xFFD9A0 && h.name != std::string("grandvalley") && h.name != std::string("kashiwa"))
+            {
+                float mast = 1e9f;
+                for (const StreetLamp& s : kStreetLamps)
+                    mast = std::min(mast, std::hypot(l.light.x - s.x, l.light.z - s.z));
+                street++;
+                CHECK(l.count == 1 && mast > 2.1f && mast < 2.5f);
+            }
+        }
+        SAME(heads, c.heads.size()), SAME(dark, h.dark), SAME(alone, h.alone);
+        SAME(street, h.name == std::string("tsukuba") ? 10 : h.name == std::string("fisco") ? 14 : 0);
+        // each lamp is on something the course draws
+        std::vector<roofs::Triangle> all;
+        for (const roofs::Drawn& s : roofs::DrawnShapes(roofs::CourseModels(d)))
+        {
+            const size_t first = all.size();
+            roofs::ShapeTriangles(roofs::CourseModels(d), s.shape, all);
+            for (size_t i = first; s.placed && i < all.size(); i++)
+                for (roofs::Point& p : all[i].p)
+                    p = s.at.At(p);
+        }
+        for (const LampHead& head : c.heads)
+        {
+            float nearest = 1e9f;
+            for (const roofs::Triangle& t : all)
+                for (const roofs::Point& p : t.p)
+                    nearest = std::min(nearest, std::hypot(p.x - head.at.x, p.y - head.at.y, p.z - head.at.z));
+            CHECK(nearest < .5f || printf("%s: a lamp at %.1f %.1f %.1f: %.1f m from the course\n", h.name, head.at.x, head.at.y, head.at.z, nearest) < 0);
+        }
+        for (size_t cut = 0; cut < d.size(); cut += d.size() / 25 + 1) // a file that ends early is no crash
+            MakeCourseLights(std::span(d).first(cut), h.course);
+        printf("%s: %zu lights, %zu lamps\n", h.name, c.lights.size(), c.heads.size());
     }
 }
 
@@ -1099,7 +1144,7 @@ int main(int argc, char** argv)
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)
-        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]);
+        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]), Lamps(argv[2]);
     printf("%d checks, %d failed\n", g_done, g_bad);
     return g_bad != 0;
 }

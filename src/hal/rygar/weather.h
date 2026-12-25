@@ -7,6 +7,7 @@
 
 #include "game/include/rygar_weather.h"
 #include "hal/rygar/casters.h"
+#include "hal/rygar/lamp_heads.h"
 #include "hal/rygar/road_place.h"
 #include "hal/rygar/roofs.h"
 
@@ -32,6 +33,7 @@ struct CourseGround
     std::vector<uint32_t> indices;  // three a triangle
     RoofMap roofs;                  // what it has overhead
     Casters casters;                // what throws shadows, and the ones GT4 has painted
+    CourseLights lights;            // beside the track, with their lamps
 };
 std::shared_ptr<const CourseGround> Ground();
 // What is heard at the camera: once a picture of a race (the sound dies away when none comes)
