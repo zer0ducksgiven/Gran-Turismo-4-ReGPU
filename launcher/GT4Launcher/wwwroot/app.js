@@ -150,10 +150,14 @@ function render() {
   const hzName = (h) => h === 60 ? "60 Hz (PS2)" : h + " Hz"
   const hz = o.physicsHz.includes(set.physicsHz) ? o.physicsHz : [...o.physicsHz, set.physicsHz].sort((x, y) => x - y) // a rate set by hand
   fill($("physicsHz"), hz.map((h) => ({ value: h, name: hzName(h) })), set.physicsHz)
+  fill($("menuFps"), o.menuFps.map((f) => ({ value: f, name: f === 60 ? "60 fps (GT4's own)" : f + " fps" })), set.menuFps)
   fill($("gridCars"), o.gridCars.map((n) => ({ value: n, name: n === 6 ? "6 cars (GT4's own)" : n + " cars" })), set.gridCars)
   const laps = o.lapMultipliers.includes(set.lapMultiplier) ? o.lapMultipliers : [...o.lapMultipliers, set.lapMultiplier].sort((x, y) => x - y) // one set by hand
   fill($("lapMultiplier"), laps.map((m) => ({ value: m, name: m === 1 ? "1x (GT4's own laps)" : m + "x" })), set.lapMultiplier)
   fill($("startType"), o.startTypes, set.startType)
+  fill($("aiDrivers"), o.aiDrivers, set.aiDrivers)
+  const paces = o.aiStrengths.includes(set.aiStrength) ? o.aiStrengths : [...o.aiStrengths, set.aiStrength].sort((x, y) => x - y) // one set by hand
+  fill($("aiStrength"), paces.map((p) => ({ value: p, name: p + "%" })), set.aiStrength)
   fill($("drivingAids"), o.drivingAids, set.drivingAids)
   // (custom: what was set on the game's own Controller page; nothing yet: whatever the save has)
   const other = set.padLayout === "custom" ? [{ value: "custom", name: "My own (set in the game)" }] : o.padLayouts.some((l) => l.value === set.padLayout) ? [] : [{ value: set.padLayout, name: "As in the save" }]
@@ -269,6 +273,7 @@ function renderUpdate() {
     // Linux: no patch to install from here (it is the Windows install's), the release page has the Linux package
     us.textContent = state && state.platform === "linux" ? `Version ${u.latest} is available: download GT4-ReGPU-Linux from the release page and unpack it over this folder.`
       : state && state.platform === "mac" && !u.hasPatch ? `Version ${u.latest} is out, but it has no Mac version yet.` : `Version ${u.latest} is available.`
+    if (u.hasPatch && state && state.checks.running) us.textContent += " The game is running: close it to install."
     us.className = "update-state new"
   }
   else { us.textContent = "You're on the latest version."; us.className = "update-state ok" }
@@ -327,11 +332,14 @@ $("aspect").onchange = (e) => change({ aspect: e.target.value })
 $("renderScale").onchange = (e) => change({ renderScale: +e.target.value })
 $("carDetail").onchange = (e) => change({ carDetail: e.target.value })
 $("maxFps").onchange = (e) => change({ maxFps: +e.target.value })
+$("menuFps").onchange = (e) => change({ menuFps: +e.target.value })
 $("physicsHz").onchange = (e) => change({ physicsHz: +e.target.value })
 $("raceGauge").onclick = (e) => { const b = e.target.closest("button"); if (b) change({ raceGauge: b.dataset.value }) }
 $("gridCars").onchange = (e) => change({ gridCars: +e.target.value })
 $("lapMultiplier").onchange = (e) => change({ lapMultiplier: +e.target.value })
 $("startType").onchange = (e) => change({ startType: e.target.value })
+$("aiDrivers").onchange = (e) => change({ aiDrivers: e.target.value })
+$("aiStrength").onchange = (e) => change({ aiStrength: +e.target.value })
 $("padLayout").onchange = (e) => change({ padLayout: e.target.value })
 $("drivingAids").onchange = (e) => change({ drivingAids: e.target.value })
 $("stickDeadzones").onclick = () => {

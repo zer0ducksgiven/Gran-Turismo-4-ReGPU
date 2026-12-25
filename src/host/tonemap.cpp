@@ -23,6 +23,7 @@
 #include "tonemap.h"
 
 #include <d3dcompiler.h>
+#include <mutex>
 #include <windows.h>
 #include <wrl/client.h>
 
@@ -32,6 +33,7 @@
 
 #include "log.h"
 #include "settings.h"
+#include "shader_cache.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -162,14 +164,17 @@ State g;
 
 bool Init(ID3D12Device* device)
 {
+    // (at the start one thread makes it while the boot screen may want it)
+    static std::mutex m;
+    std::lock_guard lock(m);
     if (g.root || g.failed)
         return !g.failed;
     g.failed = true;
     ComPtr<ID3DBlob> vs, ps, mk, lk, err;
-    if (FAILED(D3DCompile(kShader, sizeof kShader - 1, "tonemap", nullptr, nullptr, "VSMain", "vs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &vs, &err)) ||
-        FAILED(D3DCompile(kShader, sizeof kShader - 1, "tonemap", nullptr, nullptr, "PSMain", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &err)) ||
-        FAILED(D3DCompile(kShader, sizeof kShader - 1, "tonemap", nullptr, nullptr, "TableMain", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &mk, &err)) ||
-        FAILED(D3DCompile(kShader, sizeof kShader - 1, "tonemap", nullptr, nullptr, "LookMain", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &lk, &err)))
+    if (!CompileShaderCached("tonemap", kShader, sizeof kShader - 1, "VSMain", "vs_5_0", vs, err) ||
+        !CompileShaderCached("tonemap", kShader, sizeof kShader - 1, "PSMain", "ps_5_0", ps, err) ||
+        !CompileShaderCached("tonemap", kShader, sizeof kShader - 1, "TableMain", "ps_5_0", mk, err) ||
+        !CompileShaderCached("tonemap", kShader, sizeof kShader - 1, "LookMain", "ps_5_0", lk, err))
     {
         Log("tonemap: shader: %s", err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
         return false;
@@ -243,6 +248,12 @@ float GreyUcs(float nits)
     return powf((C1 + C2 * gg) / (1 + C3 * gg), M); // (L = M = S, and I = (L + M) / 2)
 }
 } // namespace
+
+void TonemapPrepare(ID3D12Device* device)
+{
+    if (GetSettings().tonemap || GetSettings().hdr)
+        Init(device);
+}
 
 // The table for output format k and constants c, when they have been the same for a while: made into this list when it is
 // not there yet (256 small draws, once). False: each pixel is worked out, as without it. GT4_TONE_TABLE=0: never, 2: in turn

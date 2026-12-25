@@ -1917,7 +1917,7 @@ uint64_t HashPart(const GsTexture& tx, int w, int h, uint32_t mask = ~0u)
 // kept, within a budget that a race's own (some 75 MB, the lettering as it ends included), the results' (80 MB) and the
 // menus' (140 MB: all the letterings) fit in. Found and dropped on the renderer's thread, filled on one
 // of their own
-struct LaterOne { uint64_t hash; GsTexture picture; std::atomic<bool> ready{ false }; };
+struct LaterOne { uint64_t hash; GsTexture picture; std::atomic<bool> ready{ false }; std::atomic<int> held{ 0 }; };
 std::list<LaterOne>& g_later = *new std::list<LaterOne>; // (never freed: a thread may still be at one as the game ends)
 
 // (get(): the function that draws it, with a copy of whatever that needs)
@@ -1934,7 +1934,7 @@ template <class Get> const GsTexture* Later(uint64_t hash, uint32_t tw, uint32_t
     size_t held = size_t(tw) * N * th * N;
     for (auto it = g_later.begin(); it != g_later.end();)
     {
-        const bool ready = it->ready.load(std::memory_order_acquire);
+        const bool ready = it->ready.load(std::memory_order_acquire) && !it->held.load(std::memory_order_acquire); // (nor one being read)
         held += ready ? it->picture.pixels.size() : 0;
         it = ready && held > kTexels ? g_later.erase(it) : std::next(it);
     }
@@ -1965,17 +1965,39 @@ template <class Get> const GsTexture* Later(uint64_t hash, uint32_t tw, uint32_t
 const GsTexture* hal::HudArt(const GsTexture& tx, uint64_t clamp, float& room, int& some, const GsTexture*& live)
 {
     static const bool started = [] { std::thread(DrawAll).detach(); return true; }();
-    if (!started || !g_ready.load(std::memory_order_acquire))
+    static bool allReady = false;
+    const size_t ready = allReady ? std::size(kKnown) : g_ready.load(std::memory_order_acquire);
+    if (ready >= std::size(kKnown))
+        allReady = true;
+    if (!started || !ready)
         return nullptr;
-    const int w = int((clamp >> 14) & 0x3FF) + 1, h = int((clamp >> 34) & 0x3FF) + 1;
     if ((clamp & 15) != 10 || (clamp & 0x3FF0) || ((clamp >> 24) & 0x3FF)) // (a region from 0, 0)
         return nullptr;
+    // Small direct-mapped fast path (single-threaded renderer): avoids kKnown scan and unordered_map lookup on repeats.
+    const uint64_t fastKey = (tx.hash ^ clamp * 0x9E3779B97F4A7C15ull) ^ (uint64_t(tx.w) << 48) ^ (uint64_t(tx.h) << 32);
+    struct FastSlot { uint64_t key = 0; size_t ready = 0; const GsTexture* tex = nullptr; float room = 0; int some = 0; bool valid = false; };
+    static FastSlot fast[64];
+    FastSlot& slot = fast[(fastKey ^ (fastKey >> 17) ^ (fastKey >> 37)) & 63];
+    if (slot.valid && slot.key == fastKey && slot.ready == ready)
+    {
+        if (slot.tex)
+            room = slot.room, some = slot.some;
+        return slot.tex;
+    }
+    const int w = int((clamp >> 14) & 0x3FF) + 1, h = int((clamp >> 34) & 0x3FF) + 1;
     bool size = false;
     for (const Known& k : kKnown)
-        size = size || (k.w == w && k.h == h && k.tw == tx.w && k.th == tx.h);
+        if (k.w == w && k.h == h && k.tw == tx.w && k.th == tx.h)
+        {
+            size = true;
+            break;
+        }
     const bool map = tx.w == 256 && tx.h == 256 && w >= 120 && w <= 248 && h >= 120 && h <= 248; // (180 x 180, or near it)
     if (!size && !map)
+    {
+        slot = { fastKey, ready, nullptr, 0, 0, true };
         return nullptr;
+    }
     // (by the whole texture's hash: what lies past the part drawn is whatever local memory held)
     static bool told[std::size(kKnown)];
     constexpr int kMap = -2;
@@ -1997,11 +2019,14 @@ const GsTexture* hal::HudArt(const GsTexture& tx, uint64_t clamp, float& room, i
     if (what == kMap)
         return Later(it->second.hash, tx.w, tx.h, "course map", [&] { return [px = tx.pixels, tw = int(tx.w), w, h](GsTexture& t) { CourseMap(px, tw, w, h, t); }; });
     if (what < 0)
+    {
+        slot = { fastKey, ready, nullptr, 0, 0, true };
         return nullptr;
+    }
     const Known& known = kKnown[what];
     if (first && !told[what])
         told[what] = true, Log("hud art: %s found", known.name);
-    if (size_t(what) >= g_ready.load(std::memory_order_acquire))
+    if (size_t(what) >= ready)
         return nullptr;
     room = known.room, some = known.some;
     if (known.live)
@@ -2012,7 +2037,23 @@ const GsTexture* hal::HudArt(const GsTexture& tx, uint64_t clamp, float& room, i
             MonitorColours(tx, colours), of = tx.hash;
         live = &colours;
     }
-    return known.later ? Later(known.hash, known.tw, Rows(known), known.name, [&] { return known.draw; }) : &g_made[what];
+    const GsTexture* res = known.later ? Later(known.hash, known.tw, Rows(known), known.name, [&] { return known.draw; }) : &g_made[what];
+    if (!known.live && res)
+        slot = { fastKey, ready, res, known.room, known.some, true };
+    return res;
+}
+
+// (Hold on the renderer's thread, the only one that drops them; the list's nodes stay where they are)
+void hal::HudArtHold(const GsTexture* art)
+{
+    for (LaterOne& one : g_later)
+        if (&one.picture == art)
+            one.held++;
+}
+void hal::HudArtFree(const GsTexture* art)
+{
+    if (art < g_made || art >= g_made + std::size(kKnown)) // (one of g_later's, held: not dropped)
+        reinterpret_cast<LaterOne*>(reinterpret_cast<uintptr_t>(art) - offsetof(LaterOne, picture))->held--;
 }
 
 bool hal::HudArtHas(int some, float u0, float v0, float u1, float v1)

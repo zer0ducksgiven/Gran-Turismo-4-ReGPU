@@ -49,6 +49,7 @@ public static class Paths
     {
         var env = Environment.GetEnvironmentVariable("GT4_LAUNCHER_EXE");
         if (!string.IsNullOrEmpty(env)) return Path.GetFullPath(env);
+        if (Misplaced.InstallAbove() is { } above) return Path.Combine(above, "gt4pc.exe");
         // (macOS: the launcher is GT4 ReGPU.app/Contents/MacOS in the game's folder, so this walks up out of the app)
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
@@ -88,6 +89,7 @@ public sealed class GameSettings
     public bool Fullscreen { get; set; }
     public bool Vsync { get; set; } = true;
     public int MaxFps { get; set; }
+    public int MenuFps { get; set; } = 180;
     public bool FrameInterpolation { get; set; }
     /// <summary>Race physics steps a second: 60 (the PS2's) or a multiple up to 960 (physics_hz, src/host/settings.h).</summary>
     public int PhysicsHz { get; set; } = 360;
@@ -158,6 +160,10 @@ public sealed class GameSettings
     public double LapMultiplier { get; set; } = 1;
     /// <summary>Enhancements, race options: how ordinary races start, original, rolling or standing (start_type).</summary>
     public string StartType { get; set; } = "original";
+    /// <summary>The computer's drivers: auto (the port's own with Rygar Edition), modern or original (ai_drivers).</summary>
+    public string AiDrivers { get; set; } = "auto";
+    /// <summary>How fast the port's own drivers are, in percent of what the event asks of them (ai_strength).</summary>
+    public int AiStrength { get; set; } = 100;
     /// <summary>Enhancements, race options: missions that hold the player's car run that wait at speed (skip_mission_wait).</summary>
     public bool SkipMissionWait { get; set; }
     /// <summary>What the controller's buttons do in a race (pad_layout; pad_buttons for custom), and the wheel's (wheel_buttons).
@@ -250,7 +256,7 @@ public sealed class GameSettings
         "original" or "original_hd" => new()
         {
             Profile = name, NativeLines = name == "original_hd", RenderScale = name == "original" ? 1 : 0,
-            PhysicsHz = 60, Aspect = "4:3", CarDetail = "original",
+            PhysicsHz = 60, MenuFps = 60, Aspect = "4:3", CarDetail = "original",
             SharpUi = false, Ultrawide = false, TexturePacks = false, Clarity = false, Deflicker = true,
             ClearSound = false, TriggerEffects = false, LookCamera = false, ShowroomRotate = false, ChaseCamera = false
         },
@@ -264,7 +270,7 @@ public sealed class GameSettings
         var s = ForProfile(name);
         return new
         {
-            s.Profile, s.PhysicsHz, s.FrameInterpolation, s.Aspect, s.RenderScale, s.NativeLines, s.SceneLines,
+            s.Profile, s.PhysicsHz, s.MenuFps, s.FrameInterpolation, s.Aspect, s.RenderScale, s.NativeLines, s.SceneLines,
             s.Clarity, s.SharpTextures, s.Msaa, s.TexturePacks, s.CarDetail, s.Ultrawide, s.Deflicker,
             s.Tonemap, s.Hdr, s.SsLighting, s.PaintCoat, s.RtShadows, s.SharpUi, s.UiUpscale,
             s.ClearSound, s.TriggerEffects, s.ShowroomRotate, s.LookCamera, s.Gt3Camera, s.ChaseCamera
@@ -330,6 +336,7 @@ public sealed class GameSettings
                 case "fullscreen": s.Fullscreen = Bool(v); break;
                 case "vsync": s.Vsync = Bool(v); break;
                 case "max_fps": s.MaxFps = int.TryParse(v, out var f) ? Math.Max(0, f) : 0; break;
+                case "menu_fps": s.MenuFps = Options.MenuFpsOf(v); break;
                 case "frame_interpolation": s.FrameInterpolation = Bool(v); break;
                 case "physics_hz": s.PhysicsHz = Options.PhysicsHzOf(v); break;
                 case "aspect": s.Aspect = v is "16:9" or "4:3" ? v : "native"; break;
@@ -375,6 +382,8 @@ public sealed class GameSettings
                 case "grid_cars": s.GridCars = (int)Num(v, 6, Options.GridCarsMax, 6); break;
                 case "lap_multiplier": s.LapMultiplier = Num(v, 1, Options.LapMultiplierMax, 1); break;
                 case "start_type": s.StartType = Options.OneOf(Options.StartTypes, v); break;
+                case "ai_drivers": s.AiDrivers = Options.OneOf(Options.AiDrivers, v); break;
+                case "ai_strength": s.AiStrength = (int)Num(v, 80, 110, 100); break;
                 case "skip_mission_wait": s.SkipMissionWait = Bool(v); break;
                 case "damage_driving": s.DamageDriving = Bool(v); break;
                 case "pad_layout": s.PadLayout = Options.LayoutOf(v); break;
@@ -464,6 +473,7 @@ public sealed class GameSettings
             ("fullscreen", B(Fullscreen)),
             ("vsync", B(Vsync)),
             ("max_fps", Math.Clamp(MaxFps, 0, 1000).ToString(CultureInfo.InvariantCulture)),
+            ("menu_fps", Options.MenuFpsOf(MenuFps.ToString(CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)),
             ("frame_interpolation", B(FrameInterpolation)),
             ("physics_hz", Options.PhysicsHzOf(PhysicsHz.ToString(CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture)),
             ("aspect", Aspect is "16:9" or "4:3" ? Aspect : "native"),
@@ -508,6 +518,8 @@ public sealed class GameSettings
             ("grid_cars", Math.Clamp(GridCars, 6, Options.GridCarsMax).ToString(CultureInfo.InvariantCulture)),
             ("lap_multiplier", N(Math.Clamp(LapMultiplier, 1, Options.LapMultiplierMax))),
             ("start_type", Options.OneOf(Options.StartTypes, StartType)),
+            ("ai_drivers", Options.OneOf(Options.AiDrivers, AiDrivers)),
+            ("ai_strength", N(Math.Clamp(AiStrength, 80, 110))),
             ("skip_mission_wait", B(SkipMissionWait)),
             ("damage_driving", B(DamageDriving)),
             ("driving_aids", Options.OneOf(Options.DrivingAids, DrivingAids)),
@@ -675,6 +687,7 @@ public static partial class Options
     }
     /// <summary>Race physics rates offered: the game steps the cars a whole number of times each 60 Hz frame.</summary>
     public static readonly int[] PhysicsHz = [60, 120, 180, 240, 360];
+    public static readonly int[] MenuFps = [60, 120, 180, 240];
     /// <summary>Race grid sizes offered (Extended Grid): 6 is GT4's own; 16 the most for now.</summary>
     public const int GridCarsMax = 64;
     public static readonly int[] GridCars = Enumerable.Range(6, GridCarsMax - 5).ToArray();
@@ -682,6 +695,8 @@ public static partial class Options
     public const double LapMultiplierMax = 10;
     public static readonly double[] LapMultipliers = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, LapMultiplierMax];
     /// <summary>How far away race cars keep their detailed models (car_detail).</summary>
+    public static readonly (string Value, string Name)[] AiDrivers = [("auto", "Automatic"), ("modern", "Modern"), ("original", "Original")];
+    public static readonly int[] AiStrengths = [80, 85, 90, 95, 100, 105, 110];
     public static readonly (string Value, string Name)[] StartTypes = [("original", "Original (by course)"), ("rolling", "Rolling"), ("standing", "Standing")];
     public static readonly (string Value, string Name)[] PadLayouts =
         [("modern", "Modern"), ("forza", "Forza"), ("shoulder", "Bumpers"), ("original", "Original")];
@@ -716,6 +731,9 @@ public static partial class Options
     /// <summary>As the game reads physics_hz: the nearest multiple of 60, 60 to 960.</summary>
     public static int PhysicsHzOf(string v) =>
         int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hz) ? Math.Clamp((hz + 30) / 60, 1, 16) * 60 : 60;
+    /// <summary>As the game reads menu_fps: the nearest of 60, 120, 180 and 240 (nothing it can read: 60).</summary>
+    public static int MenuFpsOf(string v) =>
+        int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var fps) ? Math.Clamp((Math.Clamp(fps, 0, 1000) + 30) / 60, 1, 4) * 60 : 60;
     public static readonly (string Value, string Name)[] Aspects =
         [("native", "Fill the screen (widescreen)"), ("16:9", "16:9"), ("4:3", "4:3 (as on the PS2)")];
     // render_scale: native (0), the window's own resolution, or the PS2's 640x448 picture times this, per axis.
@@ -935,15 +953,17 @@ public static class Game
     /// <summary>The VR tab works: the 64-bit OpenXR loader is beside gt4pc.exe (src/host/xr.cpp).</summary>
     public static bool VrBuilt => !Platform.Linux && Is64(Path.Combine(Paths.GameDir, "openxr_loader.dll")); // (Linux: no OpenXR runtime under Wine)
 
+    /// <summary>A game runs from one of these folders (Misplaced.cs).</summary>
+    public static bool RunningAt(params string[] dirs) => RunningIn(dirs);
+
     static bool RunningIn(params string[] dirs) => Platform.Linux ? WineGames().Any(g => !g.Helper && dirs.Any(d => SameDir(g.Dir, d))) : Process.GetProcesses().Any(p =>
     {
         try
         {
             if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) return false;
             if (p.Id == WheelWatch.Pid) return false; // the wheel's live inputs, not a game
-            if (Garage.Since is { } since && p.StartTime >= since) return false; // the garage's picture being taken
             var dir = Path.GetDirectoryName(p.MainModule?.FileName);
-            return dirs.Any(d => string.Equals(dir, d, StringComparison.OrdinalIgnoreCase));
+            return dirs.Any(d => string.Equals(dir, d, StringComparison.OrdinalIgnoreCase)) && !IsHelper(CommandLine(p));
         }
         catch { return true; } // can't look inside: assume it is ours
         finally { p.Dispose(); }
@@ -973,6 +993,57 @@ public static class Game
             yield return (pid, exe.Contains('/') ? exe[..exe.LastIndexOf('/')] : "", args.Any(a => HelperArgs.Contains(a)), args);
         }
     }
+
+    static bool IsHelper(string commandLine) => HelperArgs.Any(a => commandLine.Contains(" " + a, StringComparison.Ordinal));
+
+    /// <summary>Ends every helper run of this install. The helpers are hidden games: one that outlived its launcher (its
+    /// window closed while the garage's picture was taken) ran on unseen, and the next launcher took it for the player's
+    /// game and would not update. Called when the launcher starts (the only one: Program.cs) and when it closes.</summary>
+    public static void EndHelpers(string? of = null)
+    {
+        var folder = of ?? Paths.GameDir;
+        if (Platform.Linux)
+        {
+            foreach (var g in WineGames().Where(g => g.Helper && SameDir(g.Dir, folder)).ToList())
+                try { using var p = Process.GetProcessById(g.Pid); p.Kill(); } catch { }
+            return;
+        }
+        foreach (var p in Process.GetProcesses())
+            using (p)
+                try
+                {
+                    if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(Path.GetDirectoryName(p.MainModule?.FileName), folder, StringComparison.OrdinalIgnoreCase)) continue;
+                    var line = CommandLine(p);
+                    if (!IsHelper(line)) continue;
+                    p.Kill();
+                    LauncherLog.Note("ended a helper left running: " + HelperArgs.First(a => line.Contains(" " + a, StringComparison.Ordinal)));
+                }
+                catch { } // gone already, or not ours to look into
+    }
+
+    /// <summary>Windows and the Mac: a process's command line ("" when it can't be read).</summary>
+    static string CommandLine(Process p)
+    {
+        if (Platform.Mac)
+            try
+            {
+                var ask = new ProcessStartInfo("/bin/ps", ["-ww", "-o", "command=", "-p", p.Id.ToString(CultureInfo.InvariantCulture)]) { RedirectStandardOutput = true };
+                using var ps = Process.Start(ask)!;
+                return ps.StandardOutput.ReadToEnd();
+            }
+            catch { return ""; }
+        var buffer = Marshal.AllocHGlobal(0x10010); // a UNICODE_STRING and the longest text one holds
+        try
+        {
+            if (NtQueryInformationProcess(p.Handle, 60 /* ProcessCommandLineInformation */, buffer, 0x10010, out _) != 0) return "";
+            return Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, IntPtr.Size), (ushort)Marshal.ReadInt16(buffer) / 2) ?? "";
+        }
+        catch { return ""; }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryInformationProcess(IntPtr process, int what, IntPtr buffer, int size, out int needed);
 
     /// <summary>Linux: ends the wine processes left by a helper run that was stopped (killing the proton or wine
     /// process does not always take the Windows program with it).</summary>
@@ -1146,7 +1217,7 @@ public static class Game
         }
         var runnerLog = Path.Combine(Path.GetDirectoryName(exe)!, "proton.log");
         var psi = Command(exe, ["--boot", Platform.WinePath(disc)], env, runnerLog);
-        LauncherLog.Note($"launch: {exe} --boot \"{disc}\" (launcher {Updater.InstalledVersion()}{(Platform.Linux ? ", through " + (Proton() ?? Wine()) : "")})");
+        LauncherLog.Note($"launch: {exe} --boot \"{disc}\" (game {Updater.InstalledVersion()}, launcher {Updater.LauncherVersion} in {AppContext.BaseDirectory}{(Platform.Linux ? ", through " + (Proton() ?? Wine()) : "")})");
         var started = DateTime.Now;
         Process? p;
         try { p = Process.Start(psi); }

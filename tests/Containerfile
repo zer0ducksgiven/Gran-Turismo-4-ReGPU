@@ -1,0 +1,3 @@
+# A C++ compiler for the unit tests, on a computer without one: tests/host.sh makes the image gt4regpu-tests of this.
+FROM registry.fedoraproject.org/fedora:42
+RUN dnf -y --setopt=install_weak_deps=False install clang compiler-rt && dnf clean all

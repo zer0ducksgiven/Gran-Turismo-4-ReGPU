@@ -168,6 +168,13 @@ struct GsFrame
     uint32_t pose = 0;       // VR stereo: the eye pose snapshot it was drawn with (src/host/xr.h)
     int64_t readyAt = 0, pickedAt = 0; // GT4_FRAMELOG, before and after the frame queue (steady clock ns)
     uint64_t racePic = 0;    // an uncapped race's picture: its number (RacePicture), else 0
+    uint32_t step = 0;       // the newest race step drawn when it closed (gt4_race_step_wait)
+    bool prepared = false;   // the renderer's first passes over it are done (GsPrepareWith)
+    bool shineFirst = false; // the glare's picture is drawn before the scene (the renderer's ShineFirst, the Mac)
+    // the cars' own reflections in it (the renderer's OwnReflections), by number; 0: GT4's buffer (empty: none). box: the car
+    // on the screen, in GS pixels of the target `into`
+    struct OwnPic { float box[4] = { 1e9f, 1e9f, -1e9f, -1e9f }; uint32_t into = 0; };
+    std::vector<OwnPic> own;
 };
 
 // The last complete frame (the GS back end closes a frame at each VBLANK).
@@ -175,6 +182,9 @@ void GsTiles(uint64_t hash, uint32_t count, bool first); // the front thread: co
 void GsTilesQuiet(bool on);                              // (registers only, no primitives)
 void TilesLearned(uint64_t hash);                        // the renderer: a set it can do with the first tile alone
 bool GsTakeFrame(GsFrame& out);
+// An uncapped race's picture that waits while the renderer draws the one before it gets its first passes meanwhile, on a
+// thread of its own (they were a sixth of the renderer's time with 32 cars in view). GT4_PREPARE=0: never.
+void GsPrepareWith(void (*passes)(GsFrame&));
 void GsRendererAlive(); // the renderer is starting (no frame taken yet): the GS is held back for it as for a running one
 void GsRecycle(GsFrame& done); // its empty arrays go back for a later frame (capacity kept)
 bool GsWaitFrame(unsigned ms); // waits until a finished frame is there to take; false on timeout
@@ -187,9 +197,15 @@ enum class GsClose { Vblank, Tick, Mid };
 uint32_t GsVblanksBehind(); // VBLANKs whose frame the GS thread has not handed to the renderer yet
 void GsEndFrame(GsClose why = GsClose::Vblank, int64_t afterVblankNs = 0, int view = -1, uint32_t pose = 0); // queued to the GS thread (src/hal/gif.cpp); view: GsFrame::view
 struct RacePic { int64_t start = 0, end = 0, world = 0, closed = 0; bool first = false; }; // (steady_clock ns)
+void RacePicShown(uint64_t n, int64_t presented, int64_t done); // the GPU finished it (src/host/presenter.cpp's watcher)
 RacePic RacePicture(uint64_t n); // an uncapped race's picture n: the EE's start and end, the race's moment in it (VBLANK time), its close
+uint32_t RaceStepsDrawn(); // race steps whose picture the EE has drawn (gt4_race_step_wait)
+// menu_fps: the pictures a menu's frame is shown as (1: the game's own alone), as the setting, the screen and max_fps
+// have it; and whether frames are matched with the one before for them now (menus, not races)
+unsigned MenuPictures();
+bool InBetweens();
 int64_t HfrRaceAt(); // when the race's high frame rate loop last showed a picture (steady_clock ns; 0: never)
-void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt = 0, int view = -1, uint32_t pose = 0); // the GS thread's end of frame
+void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt = 0, int view = -1, uint32_t pose = 0, uint32_t step = 0); // the GS thread's end of frame
 void GifLampRecord(); // queues GsLampRecord behind what VIF1 has sent so far (src/hal/gif.cpp)
 void GsDrain(); // waits until the GS thread has processed everything queued
 void GsBusyPause(); // the calling render thread waits (src/hal/gif.cpp: its busy time stops)

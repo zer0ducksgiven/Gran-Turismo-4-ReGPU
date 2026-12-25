@@ -1,6 +1,7 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 #include "grid_ext.h"
 #include "damage.h"
+#include "ai_race.h"
 #define F(p,o) (*(float *)((p)+(o)))
 #define I(p,o) (*(int *)((p)+(o)))
 #define P(p,o) (*(char **)((p)+(o)))
@@ -46,6 +47,7 @@ extern "C" void func_0045F340(char *p) {
         *restitution = e0 * 0.06f * (1.0f - 0.5f * cr); /* 0.03: the cars stop dead against each other, the heavier / faster one wins */
         gt4_damage_note_restitution(e0, *restitution, cr);
     }
+    const float va[2] = { F(p,0x3c4), F(p,0x3c8) }, vb[2] = { F(q,0x3c4), F(q,0x3c8) }; /* GT4 port: before it */
     float t = func_0045F5F8(p, &impulse, a, b);
     *restitution = e0;
     float amount = (t < 0.0f ? -t : t) / 15000.0f;
@@ -97,6 +99,7 @@ extern "C" void func_0045F340(char *p) {
             }
         }
     }
+    gt4_ai_contact(P(p,0x450), P(q,0x450), impulse.x, impulse.y, va[0], va[1], vb[0], vb[1], amount); /* GT4 port: whose fault it was */
     gt4_damage_lift(p, amount, F(p,0x414), F(p,0x418));
     gt4_damage_lift(q, amount, F(r,0), F(r,4));
     func_00350530(P(p,0x450),1,I(p,0x408)+8,amount);

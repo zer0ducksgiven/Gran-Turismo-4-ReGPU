@@ -368,6 +368,8 @@ BOOL FlushFileBuffers(HANDLE);
 DWORD GetFileAttributesW(LPCWSTR);
 DWORD GetFileAttributesA(LPCSTR);
 BOOL GetFileAttributesExW(LPCWSTR, GET_FILEEX_INFO_LEVELS, LPVOID);
+BOOL GetFileAttributesExA(LPCSTR, GET_FILEEX_INFO_LEVELS, LPVOID);
+LONG CompareFileTime(const FILETIME*, const FILETIME*);
 BOOL DeleteFileW(LPCWSTR);
 BOOL DeleteFileA(LPCSTR);
 BOOL MoveFileExW(LPCWSTR from, LPCWSTR to, DWORD flags);

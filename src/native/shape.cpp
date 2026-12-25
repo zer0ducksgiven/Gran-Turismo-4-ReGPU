@@ -34,7 +34,7 @@ struct Mesh
     bool used = false;
 };
 static_assert(sizeof(Mesh) == 64);
-constexpr uint32_t kSets = 1u << 14, kWays = 4;
+constexpr uint32_t kSets = 1u << 12, kWays = 4; // 16384 slots (1 MB, L2-resident; >3x live meshes in 16 MB ring)
 Mesh* g_mesh = new Mesh[size_t(kSets) * kWays];
 MeshWindow g_window(getenv("GT4_MESH_MB") ? uint32_t(std::clamp(atoi(getenv("GT4_MESH_MB")), 1, 64)) << 20 : kMeshRing);
 
@@ -50,7 +50,7 @@ struct HashLane
     __forceinline void Add(__m128i x)
     {
         const __m128i d = _mm_xor_si128(x, key);
-        a = _mm_add_epi64(a, _mm_add_epi64(_mm_mul_epu32(d, _mm_shuffle_epi32(d, _MM_SHUFFLE(2, 3, 0, 1))), _mm_shuffle_epi32(x, _MM_SHUFFLE(1, 0, 3, 2))));
+        a = _mm_add_epi64(_mm_xor_si128(a, x), _mm_mul_epu32(d, _mm_shuffle_epi32(d, _MM_SHUFFLE(2, 3, 0, 1))));
         key = _mm_add_epi32(key, step);
     }
 };
@@ -415,7 +415,7 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
             Log("native: mesh ring busy, keeping queued draws and running this shape on VU1");
         return g_n.left++, false;
     }
-    ShapeDraw s;
+    ShapeDraw s{}; // (the light's unused rows too: frames are compared, InBetweenPlan)
     bool behind = false;
     const bool visible = mesh && Box(c, *mesh, s, behind);
     // VU1 clips before calculating fog for the new vertices. A vertex at

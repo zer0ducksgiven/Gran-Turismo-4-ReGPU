@@ -53,6 +53,6 @@ again. Don't drag the new folder itself over the old one: Finder would replace t
 ## Not on the Mac yet
 
 Steering wheels, mouse control in the game's menus, texture packs, your own mp3 songs, screen-space lighting, GT7 tone
-mapping, HDR, ray-traced shadows, triple screens, VR and Discord status. Co-op isn't in any released version.
+mapping, HDR, ray-traced shadows, triple screens and VR. Co-op isn't in any released version.
 
 `licences` holds the licences of the libraries and code this version is built with.

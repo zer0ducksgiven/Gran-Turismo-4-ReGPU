@@ -141,12 +141,18 @@ uint8_t* FindNode(Volume& volume, const char* path, size_t* page = nullptr)
         for (size_t i = 0; i < volume.pages.size() && !node; i++)
         {
             std::vector<uint8_t>& p = volume.pages[i];
-            const auto same = [](uint8_t a, char b) { return a == uint8_t(b); };
-            for (auto at = std::search(p.begin(), p.end(), key.begin(), key.end(), same); at != p.end() && !node;
-                 at = std::search(at + 1, p.end(), key.begin(), key.end(), same))
+            // (entries start 4-aligned: four bytes at a time. Byte by byte a file took 0.6 ms to find, and the used
+            // car lots' hundred lists 64 as they first opened.)
+            uint32_t first;
+            memcpy(&first, key.data(), 4);
+            for (size_t at = 0; at + key.size() <= p.size() && !node; at += 4)
             {
-                const size_t off = size_t(at - p.begin()) + key.size();
-                if ((at - p.begin()) % 4 == 0 && off + (end ? 5 : 13) <= p.size() && (end || p[off] != 2 || off + 17 <= p.size())) // entries start 4-aligned
+                uint32_t here;
+                memcpy(&here, &p[at], 4);
+                if (here != first || memcmp(&p[at], key.data(), key.size()))
+                    continue;
+                const size_t off = at + key.size();
+                if (off + (end ? 5 : 13) <= p.size() && (end || p[off] != 2 || off + 17 <= p.size()))
                 {
                     node = &p[off];
                     if (page)

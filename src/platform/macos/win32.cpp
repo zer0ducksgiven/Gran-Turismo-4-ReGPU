@@ -867,10 +867,16 @@ DWORD GetFileAttributesA(LPCSTR name)
     return S_ISDIR(st.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
 }
 DWORD GetFileAttributesW(LPCWSTR name) { return GetFileAttributesA(gt4_narrow(name).c_str()); }
-BOOL GetFileAttributesExW(LPCWSTR name, GET_FILEEX_INFO_LEVELS, LPVOID out)
+BOOL GetFileAttributesExW(LPCWSTR name, GET_FILEEX_INFO_LEVELS l, LPVOID out) { return GetFileAttributesExA(gt4_narrow(name).c_str(), l, out); }
+LONG CompareFileTime(const FILETIME* a, const FILETIME* b)
+{
+    const uint64_t x = uint64_t(a->dwHighDateTime) << 32 | a->dwLowDateTime, y = uint64_t(b->dwHighDateTime) << 32 | b->dwLowDateTime;
+    return x < y ? -1 : x > y;
+}
+BOOL GetFileAttributesExA(LPCSTR name, GET_FILEEX_INFO_LEVELS, LPVOID out)
 {
     struct stat st;
-    if (stat(gt4_narrow(name).c_str(), &st)) { t_lastError = ErrnoToWin(errno); return FALSE; }
+    if (stat(name, &st)) { t_lastError = ErrnoToWin(errno); return FALSE; }
     auto* d = static_cast<WIN32_FILE_ATTRIBUTE_DATA*>(out);
     memset(d, 0, sizeof *d);
     d->dwFileAttributes = S_ISDIR(st.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;

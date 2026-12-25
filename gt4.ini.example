@@ -19,6 +19,8 @@ max_fps = 0
 # Above 60, races run uncapped (any frame rate, not a multiple of 60) and frame_interpolation is not used
 physics_hz = 360
 frame_interpolation = false
+# menus at 60 (the PS2's own), 120, 180 or 240 pictures a second, up to the screen's refresh with vsync on, and max_fps
+menu_fps = 180
 # the resolution races and menus are drawn at: native (the window's own pixels; each screen's or VR eye's), or a
 # number, times the PS2's 640 across (1 = 640x448, 2, 3, ... up to 8). The game must be restarted to apply it.
 render_scale = native
@@ -64,6 +66,11 @@ lap_multiplier = 1
 damage_driving = false
 # how ordinary races start: original (as the course has it), rolling or standing
 start_type = original
+# the computer's drivers in ordinary races: auto (modern with Rygar Edition, GT4's own without it), modern or original.
+# Modern drivers see the cars around them, leave room, pass where there is room, and drive to the ground's grip in rain
+# and snow. ai_strength: their pace in percent of what the event asks of them, 80 to 110
+ai_drivers = auto
+ai_strength = 100
 # run through the waits in missions 25 to 34, which hold your car while the others drive off
 skip_mission_wait = false
 # Vspec: new rules, cars and events for GT Mode. Its randomizer deals the events' prize cars and tracks out again by

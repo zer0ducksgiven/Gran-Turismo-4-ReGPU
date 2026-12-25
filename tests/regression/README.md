@@ -32,11 +32,12 @@ Each test runs once per combination; a test method per combination, named `test_
 |------|---------|--------|
 | `test_controls.py` | A new career with the launcher's button layout; the ghost's button changed on GT4's two button pages (controller, Driving Force Pro), and Default. A career under way given another layout, and one that keeps its own. Z-tune's modern layout on, off, and with a layout chosen in the launcher, which goes before it. W on the keyboard, with a layout where Cross is the handbrake. | The layout in gt4.ini and in the save being two different things |
 | `test_driving_aids.py` | `driving_aids` in an Arcade race and in GT Mode's Sunday Cup, from the car's physics. A career with two cars: the option turned on later, one car given aids of its own, the option back at original. | Aids off in the launcher, on in the race and on the cars' own pages |
-| `test_launcher_garage.py` | The launcher's `--garage` on a career under way (original, Z-tune) and with no save: the figures, the garage's picture and the menus' pictures, the player's card unchanged, nothing done twice. | The launcher's garage showing something else than the save |
+| `test_launcher_garage.py` | The launcher's `--garage` on a career under way (original, Z-tune) and with no save: the figures and the garage's picture, the player's card unchanged, nothing done twice. | The launcher's garage showing something else than the save |
 | `test_sunday_cup.py` | The Japanese used car lot: buy the first car the credits allow, get in it. Beginner Hall, Sunday Cup: its info dialog, the first race, Entry, Start. The race (the B-spec driver at the wheel, fast-forwarded) to the prize screen. OK, Exit, back to the GT Mode map. | 0.9.1 used car lots; the Sunday Cup's info dialog crashing automated runs |
 | `test_sunday_cup_win.py` | The same, won: the opponents are held on the grid, so the prize screen is a win's (the gold trophy). | 0.9.2: with Z-tune the prize screen after a win stayed on the loading screen (no heap for its model) |
 | `test_synthesizers.py` | On Z-tune, win a generated race, check the balance against the quote and inspect the car card, then start, exit and continue a championship. Existing saves also play both rounds, leaving between them and collecting the prize car. On original GT4, check both builders are absent. | Extra hall and Entry screens, overlapping car name and XP, estimated prizes on Random, lost championship progress and the trophy loading hang |
 | `test_used_cars_and_quick_menu.py` | Select on the map: Z-tune's Quick Menu, its Dealer button ("Please get in a car." without a car, the maker's dealer with one); the original game opens nothing. The three used car lots and a car's page in each. Buy a car; the Quick Menu's Dealer again. | 0.9.1: used car lots crashed on every visit; Select before the first car crashed (issue 80) |
+| `test_wheel_shop.py` | GT Auto's wheel shop: Maker Wheels (Z-tune: every maker, every Honda wheel, there and back, then quick steps), two rim makers' pages, a wheel bought. On the game's own wheels, with a mod's rims in the shop, and with a rim on the car whose mod was removed. After every list, nothing of it may be left in the scripts' lookup cache (`dead_answers()`). | Reports issue 122: a crash among the makers' wheels, a wheel's tile running the script of a tile that was gone |
 
 When a test is a release's hotfix, its docstring names the bug, and it was seen to fail on the release
 before the fix.
@@ -47,9 +48,15 @@ Needs a built `gt4pc.exe` (`linux/build.sh`, or `build64.cmd` on Windows), your 
 the Spec II rows, your Spec II 1.10 image. Wine or Proton on Linux, as for `tests/automation`.
 
 ```bash
-export GT4_EXE=$PWD/build/linux/gt4pc.exe          # default: build/linux, ../app, build/Release
-export GT4_DISC=/path/to/GT4.iso                   # default: the disc in ../app/gt4.ini
-export GT4_SPECII_IMAGE=/path/to/SpecII-1.10.iso   # default: specii_image in ../app/gt4.ini; else skipped
+tools/dev test regression                  # every test, two games at once, on a copy of the build
+tools/dev test test_sunday_cup             # one file's six
+tools/dev test regression -k ztune_new     # those with this in their name
+```
+
+The exe and the images are found as [docs/DEVELOPING.md](../../docs/DEVELOPING.md) says (`GT4_EXE`, `GT4_DISC`,
+`GT4_SPECII_IMAGE` name others). One test after another, in one process:
+
+```bash
 python3 -m unittest discover -s tests/regression -v           # every test, about 30 minutes
 python3 tests/regression/test_sunday_cup.py -v                 # one test's six, about 10 minutes
 python3 tests/regression/test_sunday_cup.py -v -k ztune_new    # one
@@ -78,6 +85,8 @@ the game with `gtmode.GTModeSession`:
   one), so that a test does the same at any speed and on any computer. While a tap goes down and up the game
   runs at 1.6x (a button takes the computer's time to get through to it). A screenshot of a race that stands (`pause`,
   `step`) is of where it stands.
+- `dead_answers()`: what the menus' scripts still remember of widgets that are gone; empty, or the next list made on the
+  page may run the old one's scripts. For any page of ours that makes a list anew.
 - `press(button)`, `wait_page(page, focus=...)`, `look()` (stay on a screen as a player would: some
   crashes only come a moment after a screen opens), `screenshot(label)`.
 

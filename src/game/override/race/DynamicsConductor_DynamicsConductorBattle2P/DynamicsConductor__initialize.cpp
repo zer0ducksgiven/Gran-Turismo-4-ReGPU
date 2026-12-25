@@ -180,6 +180,7 @@ static inline VEntry *ventry(Conductor *self, int off) {
    has no run-up). A replay starts as its race did: gt4port_start_used is what the race ran with, kept in the
    replay's header beside its physics rate (func_0034DB30.cpp). */
 #include "race_options.h"
+#include "ai_race.h"
 #include "rygar.h"
 extern char DynamicsConductorSinglePlayer__vtable[];
 extern "C" { int gt4port_start_used = GT4_START_GAME; }
@@ -363,4 +364,5 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
     for (i = 0; i < self->count; i++)
         func_003F71A0(func_0034C190(self, i), 0);
     gt4_rygar_race_begin(self); /* GT4 port */
+    gt4_ai_begin(self);
 }

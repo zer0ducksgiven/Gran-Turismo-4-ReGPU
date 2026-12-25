@@ -64,6 +64,7 @@ try {
   const said = await js(`return document.getElementById("toast").hidden ? "" : document.getElementById("toast").textContent`)
   same(said, "", "a message at the start")
   if (errors.length || said) throw new Error("the page does not start")
+  same(await js(`return !!document.getElementById("discordStatus").closest(".win-only")`), false, "Discord status hidden on Linux")
 
   // the arrow is there before anything is touched, on what is pointed at; it goes when the mouse is really moved, and comes back with a key
   const arrowOn = `const c = document.getElementById("cur").getBoundingClientRect(), r = document.activeElement.getBoundingClientRect(); return [document.getElementById("cur").drawn && c.width > 10 && c.left > r.left && c.left < r.right && c.top > r.top - 5 && c.top < r.bottom, document.activeElement !== document.body, getComputedStyle(document.body).cursor === "none"]`
@@ -557,6 +558,17 @@ try {
     same(await js(`return [...document.querySelectorAll("[data-tip], [data-help]")].filter((e) => !e.closest(".win-only, .not-mac")).flatMap((e) => [e.dataset.tip, e.dataset.help]).filter((t) => t && /gt4pc\\.exe|your PC|this PC/.test(t))`), [], "Mac: words of a Windows PC")
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier })
   }
+  // on Windows an update is installed from its page (report 121: its button was off in the page itself, which nothing took back)
+  await comeBack("")
+  const button = `[$("update-apply").disabled, $("update-apply").dataset.why || ""]`
+  await js(`go("update", true)`); same(await js(`return ${button}`), [false, "You have the latest version."], "no update: its button says why not")
+  await js(`test.update = { installed: "1.3.2", latest: "1.4.0", available: true, hasPatch: true, patchBytes: 2e7 }; await checkUpdates(true)`)
+  same(await js(`return ${button}`), [false, ""], "an update: its button can be pressed")
+  await js(`state.checks.running = true; renderUpdate()`)
+  same(await js(`return [$("update-apply").dataset.why, /close it to install/.test($("update-state").textContent)]`), ["The game is running. Close it first.", true], "the game running: the page says why the button waits")
+  await js(`state.checks.running = false; renderUpdate()`); same(await js(`return ${button}`), [false, ""], "the game closed: it can be pressed again")
+  await js(`$("update-apply").click()`); await wait(100); await js(`$("confirm-yes").click()`); await wait(200)
+  same(await js(`return [test.calls.includes("update.apply"), $("update-status").textContent, ...${button}]`), [true, "Installed 3 files.", false, "You have the latest version."], "it is installed")
   same(errors, [], "errors by the end")
 } finally {
   try { process.kill(-browser.pid) } catch { browser.kill() } // (Windows has no process groups)

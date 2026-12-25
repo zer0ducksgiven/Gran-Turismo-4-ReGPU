@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OBJ = ROOT / "build" / "game" / "obj"
-OBJDUMP = ROOT / "tools" / "llvm" / "bin" / "llvm-objdump.exe"
+OBJDUMP = ROOT / "tools" / "llvm" / "bin" / ("llvm-objdump.exe" if os.name == "nt" else "llvm-objdump")
 INS = re.compile(r"^\s*([0-9a-f]+):\s+(\S+)\s*(.*)$")
 REL = re.compile(r"IMAGE_REL_I386_REL32\s+(\S+)")
 FUNC = re.compile(r"^[0-9a-f]+ <(.+)>:$")

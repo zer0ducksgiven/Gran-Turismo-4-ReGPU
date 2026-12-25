@@ -23,6 +23,9 @@ with zero runtime overhead.
 
 ## Quickstart
 
+`tools/dev` ([DEVELOPING.md](DEVELOPING.md)) wraps what follows: `tools/dev test automation`, `tools/dev game`,
+`tools/dev py`. The scripts below stay what it runs.
+
 ### Run the full test suite
 
 ```bash
@@ -84,7 +87,11 @@ with gt4_auto.GT4Instance.launch(
 
 ### CLI usage (connecting to a running instance)
 
+The port is needed only when several test games are open (`tools/dev ps` lists them), or for one started by hand:
+
 ```bash
+python3 tools/gt4_auto.py status                              # the test game that is open
+python3 tools/gt4_auto.py py 'g.get_race_state()["phase"]'    # Python, g being the client
 GT4_CONTROL_PORT=19404 ./gt4pc.exe   # or via Proton/Wine
 python3 tools/gt4_auto.py --port 19404 status
 python3 tools/gt4_auto.py --port 19404 race-state
@@ -116,7 +123,9 @@ To keep automated test loops as fast as possible:
      multi-instance sweeps. Screenshots are unavailable in headless mode.
    - `hidden=True` (`GT4_HIDDEN=1`): full D3D12 GPU rendering in a hidden window — supports `screenshot()`,
      `get_camera()`, and visual checks without popping up windows or stealing input focus.
-5. **Run independent suites in parallel.** `GT4Instance.launch()` isolates `gt4.ini`, `memcard/`,
+5. **Run independent suites in parallel, two games at a time.** `launch()` waits for one of the places all test games on
+   the computer share (`GT4_TEST_GAMES`), and the game ends with the process that opened it (`tools/gt4_games.py`,
+   [DEVELOPING.md](DEVELOPING.md), Testing). `GT4Instance.launch()` isolates `gt4.ini`, `memcard/`,
    `gt4.log`, `gt4_shaders64.cache`, and binds an OS-assigned ephemeral port (`GT4_CONTROL_PORT=0`).
 6. **Use the in-process flight recorder (`start_recording` / `get_history`)** instead of polling
    `get_race_state` every frame over TCP. The engine automatically records the last 600 race frames (10 s
@@ -153,6 +162,9 @@ To keep automated test loops as fast as possible:
 | `GT4_CONTROL_PORT=<port>` | Enables the TCP automation server on `127.0.0.1:<port>`. Use `0` for an OS-assigned ephemeral port. |
 | `GT4_CONTROL_PORT_FILE=<path>` | Writes the bound TCP port number to `<path>` once listening (used with `GT4_CONTROL_PORT=0`). |
 | `GT4_DIRECT_RACE_SPEC=<json or @file>` | Queues one or more direct-race JSON specs at boot (works even without `GT4_CONTROL_PORT`). |
+| `GT4_TEST_GAMES=<n>` | `tools/gt4_auto.py`: how many test games may be open at once on this computer (2). |
+| `GT4_TEST_HEADLESS=1`, `GT4_TEST_CPU=1` | `tools/gt4_auto.py`: every game headless, or drawn by the CPU, whatever the test asks. |
+| `GT4_TEST_GPU_GUARD=0` | `tools/gt4_auto.py`: a fault of the graphics driver doesn't end test games and keep others from starting. |
 | `GT4_SHADER_CACHE_FILE=<path>` | Overrides the D3D12 shader cache file path for multi-instance isolation. |
 | `GT4_HIDDEN=1` | Runs with a real GPU swap chain in a hidden window (screenshots enabled, no focus steal). |
 | `GT4_HEADLESS=1` | Runs without GPU rendering or window creation (fastest for physics/AI/parallel runs; screenshots disabled). |
@@ -240,6 +252,7 @@ back in the response. Every response includes `"ok": true` or `{"ok": false, "er
 |---|---|---|
 | `get_race_state` | — | Full multi-car telemetry + race metadata + guest pointers (see schema below) |
 | `get_perf_stats` | — | FPS, rendered pictures, GPU frame/wait ms, `gpu_pending`, `gpu_bound`, output resolution, `render_scale`, `last_prims`, `last_merged`, DXGI VRAM local/shared usage & budget, physics step µs (`last`/`mean`/`max`/`samples`), process virtual/physical RAM MB |
+| `get_ai_line` | — | `points`: the racing line every 4 m or so: x, z, height, the road left and right of it (m), its bend (1/m), surface, piece, triangle |
 | `get_events` | `since=0` | `events: [{seq, tag, text, times, age_s}]`, `next_seq` from the structured event ring (`race`, `page`, `mode`, etc.) |
 | `get_threads` | — | EE kernel snapshot: `current_tid`, `intc_mask`, `pending_intc`, `dmac_pending`, `vsyncs`, `clock_waits`, `clock_holds`, `sema_count`, `threads: [{id, status, status_name, priority, wait_type, wait_id, func, host_tid}]` |
 | `get_logs` | `lines=200`, `since=0`, `filter=""` | `lines: [...]`, `entries: [{seq, line}]`, `next_seq` (lossless cursor over last 4,000 log lines) |
@@ -257,6 +270,8 @@ Top-level fields:
 - Race timing & state: `in_race`, `race_generation`, `paused`, `race_step`, `race_clock_ms`, `run_mode`, `countdown`, `total_laps`, `course_length`, `car_count`
 - Race identity & engine config: `course_code`, `race_label`, `start_type_used`, `phys_div`, `phys_ai_div`
 - Guest RAM pointers (for direct `read_mem`/`write_mem`): `race_base_addr`, `race_org_addr`, `conductor_addr`
+
+The computer's drivers (`ai`, [AI-DRIVERS.md](AI-DRIVERS.md)): `strength` (0: GT4's own), `frame`, `contact_count`, the last `contacts: [{frame, a, b, amount, blame, closing, s, da, db, speed}]` (`blame`: car a's part of the fault, 0 to 1) and, per car, `cars: [{s, d, offset, want, free, cap, need, brake, grip, drives, rival, held}]`
 
 Per-car fields (`cars[i]`):
 - Identity & pointer: `index`, `addr` (`Entrant*`), `car_name`, `driver_kind` (`0` human, `1` B-Spec, `2` AI), `drivetrain` (`0` FR, `1` FF, `2` 4WD/other), `layout_raw`

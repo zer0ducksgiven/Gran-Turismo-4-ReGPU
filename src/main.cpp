@@ -846,6 +846,8 @@ DWORD ProfCaller(const CONTEXT& c, DWORD eip)
         const DWORD r = DWORD(sp[j]);
         if (r < 0x60001005 || r >= 0x64000000 || IsBadReadPtr(reinterpret_cast<const void*>(uintptr_t(r - 6)), 6))
             continue;
+        if (ranged && r >= lo && r < hi) // (still inside it)
+            continue;
         const uint8_t* b = reinterpret_cast<const uint8_t*>(uintptr_t(r));
         if (b[-5] == 0xE8 || b[-6] == 0xFF || b[-2] == 0xFF || b[-3] == 0xFF)
             return r;

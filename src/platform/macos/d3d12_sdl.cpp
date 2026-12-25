@@ -484,6 +484,8 @@ struct View
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
     UINT mip = 0;
     uint64_t at = 0, bytes = 0; // a buffer's: the part of it the view shows
+    UINT layer = 0;     // a depth view's slice of a texture array
+    bool array = false; // a shader's view of an array
 };
 
 struct DescriptorHeap final : Com<ID3D12DescriptorHeap>
@@ -557,6 +559,9 @@ SDL_GPUSampler* MakeSampler(const D3D12_STATIC_SAMPLER_DESC& d)
     si.max_anisotropy = float(std::max<UINT>(d.MaxAnisotropy, 1));
     si.min_lod = d.MinLOD;
     si.max_lod = std::min(d.MaxLOD, 1000.0f);
+    si.enable_compare = (f & 0x180) == 0x80; // (D3D12_FILTER_COMPARISON_...)
+    if (si.enable_compare)
+        si.compare_op = CompareOp(d.ComparisonFunc);
     return SDL_CreateGPUSampler(g_dev, &si);
 }
 
@@ -616,6 +621,14 @@ uint64_t Hash(const void* p, size_t n)
         h = (h ^ static_cast<const uint8_t*>(p)[i]) * 0x100000001B3ull;
     return h;
 }
+// (SDL has Metal's own message in its log only: the text is left beside the program, for a compiler to be asked)
+void Failed(const std::string& name, const std::string& text)
+{
+    Log("d3d12 on sdl: shader %s did not build: %s (its text: failed_%s.metal)", name.c_str(), SDL_GetError(), name.c_str());
+    if (FILE* t = fopen(("failed_" + name + ".metal").c_str(), "wb"))
+        fwrite(text.data(), 1, text.size(), t), fclose(t);
+}
+
 
 std::shared_ptr<Shader> ShaderFor(const D3D12_SHADER_BYTECODE& code)
 {
@@ -629,7 +642,7 @@ std::shared_ptr<Shader> ShaderFor(const D3D12_SHADER_BYTECODE& code)
     }
     auto s = std::make_shared<Shader>();
     memcpy(&s->h, code.pShaderBytecode, sizeof s->h);
-    if (memcmp(s->h.magic, "GMS4", 4) || sizeof s->h + s->h.entryLen + s->h.srcLen + s->h.fetchLen[0] + s->h.fetchLen[1] > code.BytecodeLength)
+    if (memcmp(s->h.magic, "GMS5", 4) || sizeof s->h + s->h.entryLen + s->h.srcLen + s->h.fetchLen[0] + s->h.fetchLen[1] > code.BytecodeLength)
         return Warn("a shader that is not one of D3DCompile's"), nullptr;
     const char* entry = static_cast<const char*>(code.pShaderBytecode) + sizeof s->h;
     std::string name(entry, s->h.entryLen), text(entry + s->h.entryLen, s->h.srcLen);
@@ -660,7 +673,7 @@ std::shared_ptr<Shader> ShaderFor(const D3D12_SHADER_BYTECODE& code)
     }
     if (!s->gpu)
     {
-        Log("d3d12 on sdl: shader %s did not build: %s", name.c_str(), SDL_GetError());
+        Failed(name, text);
         return nullptr;
     }
     std::lock_guard lock(g_shaderMutex);
@@ -686,7 +699,7 @@ SDL_GPUShader* Shader::Fetch(int k)
     ci.num_samplers = h.samplers, ci.num_storage_buffers = h.nStorage, ci.num_uniform_buffers = h.nUniform;
     fetch[k] = SDL_CreateGPUShader(g_dev, &ci);
     if (!fetch[k])
-        Log("d3d12 on sdl: shader %s reading target %d did not build: %s", entry.c_str(), k, SDL_GetError());
+        Failed(entry + "_target" + std::to_string(k), fetchSrc[k]);
     return fetch[k];
 }
 
@@ -1190,6 +1203,7 @@ struct CommandList final : Com<ID3D12GraphicsCommandList>
 
 // the white texture a slot with no view samples (D3D12 would read zeros; the renderer always binds what it reads)
 SDL_GPUTexture* g_blank = nullptr;
+SDL_GPUTexture* g_blankArray = nullptr; // (for a shader that reads an array: four layers)
 SDL_GPUSampler* g_pointSampler = nullptr;
 SDL_GPUGraphicsPipeline* g_clearPipes[2][64]{}; // rect clears: [depth?][format]
 SDL_GPUShader *g_clearVs = nullptr, *g_clearPs = nullptr, *g_clearDepthPs = nullptr;
@@ -1452,7 +1466,7 @@ struct Replayer
     UINT nTargets = 0;
     SIZE_T rtv[4]{}, dsv = 0;
     // the open render pass's targets
-    struct PassTargets { SDL_GPUTexture* color[4]; UINT mip[4]; SDL_GPUTextureFormat fmt[4]; UINT n; SDL_GPUTexture* depth; UINT w, h; } open{};
+    struct PassTargets { SDL_GPUTexture* color[4]; UINT mip[4]; SDL_GPUTextureFormat fmt[4]; UINT n; SDL_GPUTexture* depth; UINT w, h; uint64_t layer; } open{}; // (layer: the depth's; 64 bits: compared as bytes, so no padding)
     SDL_GPUGraphicsPipeline* boundPipe = nullptr;
     // What the open pass has bound, so a draw binding the same again skips the call (each one makes SDL's Metal backend
     // set them on the encoder again at the next draw: about a third of a race picture's replay). GT4_SDL_REBIND=1: always.
@@ -1636,7 +1650,14 @@ struct Replayer
         perf::C().stages++, perf::C().stageBytes += total;
         // One transfer buffer for every list, mapped with cycling: SDL hands back one of its earlier copies the GPU is
         // done with (a new buffer each list cost an allocation in the driver every picture). Grown as needed.
-        if (!g_stageBuf || total > g_stageCap)
+        // (A copy queue's lists come from a thread of their own, the lettering's: a buffer each, let go after the submit.
+        // Sharing this one, the drawing thread's could grow meanwhile, and both let the old one go: a crash as a race loaded.)
+        if (ownStage)
+        {
+            const SDL_GPUTransferBufferCreateInfo ti{ SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, Uint32(std::min<uint64_t>(total, 0xFFFFFFF0u)), 0 };
+            stage = SDL_CreateGPUTransferBuffer(g_dev, &ti);
+        }
+        else if (!g_stageBuf || total > g_stageCap)
         {
             if (g_stageBuf)
                 SDL_ReleaseGPUTransferBuffer(g_dev, g_stageBuf), g_stageBuf = nullptr;
@@ -1646,8 +1667,9 @@ struct Replayer
             ti.size = Uint32(g_stageCap);
             g_stageBuf = SDL_CreateGPUTransferBuffer(g_dev, &ti);
         }
-        stage = g_stageBuf;
-        uint8_t* map = stage ? static_cast<uint8_t*>(SDL_MapGPUTransferBuffer(g_dev, stage, true)) : nullptr;
+        if (!ownStage)
+            stage = g_stageBuf;
+        uint8_t* map = stage ? static_cast<uint8_t*>(SDL_MapGPUTransferBuffer(g_dev, stage, !ownStage)) : nullptr;
         if (!map)
         {
             Warn("no transfer buffer for a list's uploads");
@@ -1681,6 +1703,7 @@ struct Replayer
         }
         return copy;
     }
+    bool ownStage = false;  // (Stage)
     bool splitOpen = false; // a render pass was ended for a copy: the next one counts as split (same targets again)
     PassTargets lastWant{};
     void EndPasses()
@@ -1749,7 +1772,7 @@ struct Replayer
             const View* v = ViewAt(depth);
             if (v && v->res && v->res->tex)
             {
-                want.depth = v->res->tex;
+                want.depth = v->res->tex, want.layer = v->layer;
                 const UINT w = UINT(v->res->desc.Width), h = v->res->desc.Height;
                 want.w = n ? std::min(want.w, w) : w, want.h = n ? std::min(want.h, h) : h;
             }
@@ -1830,7 +1853,7 @@ struct Replayer
                 const PendingClear& pc = pendingClears[k];
                 if (pc.rects.empty())
                     continue;
-                bool in = pc.depth && pc.tex == want.depth;
+                bool in = pc.depth && pc.tex == want.depth && pc.layer == want.layer;
                 for (UINT i = 0; i < n && !in; i++)
                     in = !pc.depth && want.color[i] == pc.tex && want.mip[i] == pc.mip;
                 if (!in)
@@ -1864,11 +1887,11 @@ struct Replayer
         SDL_GPUDepthStencilTargetInfo dt{};
         if (want.depth)
         {
-            dt.texture = want.depth;
+            dt.texture = want.depth, dt.layer = Uint8(want.layer);
             dt.load_op = clearDepth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
             dt.clear_depth = clearDepth ? *clearDepth : 0.0f;
             for (size_t k = 0; k < pendingClears.size(); k++)
-                if (pendingClears[k].tex == want.depth && pendingClears[k].depth && pendingClears[k].rects.empty())
+                if (pendingClears[k].tex == want.depth && pendingClears[k].depth && pendingClears[k].layer == want.layer && pendingClears[k].rects.empty())
                 {
                     dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.clear_depth = pendingClears[k].value;
                     pendingClears.erase(pendingClears.begin() + k);
@@ -1908,7 +1931,7 @@ struct Replayer
             for (size_t k = 0; k < pendingClears.size();)
             {
                 const PendingClear& pc = pendingClears[k];
-                const int slot = pc.rects.empty() ? -2 : SlotOf(pc.tex, pc.mip, pc.depth);
+                const int slot = pc.rects.empty() ? -2 : SlotOf(pc.tex, pc.mip, pc.depth, pc.layer);
                 if (slot == -2)
                 {
                     k++;
@@ -2126,7 +2149,7 @@ struct Replayer
             for (UINT i = 0; i < n; i++)
             {
                 const View* v = ViewFor(s.h.texReg[i]);
-                tb[i].texture = v && v->res && v->res->tex ? v->res->tex : g_blank;
+                tb[i].texture = v && v->res && v->res->tex ? v->res->tex : v && v->array ? g_blankArray : g_blank;
                 tb[i].sampler = root && root->samplers[i] ? root->samplers[i] : g_pointSampler;
             }
             if (Rebind() || bound.nTb[stage] != n || memcmp(bound.tb[stage], tb, sizeof(SDL_GPUTextureSamplerBinding) * n))
@@ -2280,16 +2303,17 @@ struct Replayer
         std::vector<D3D12_RECT> rects = {}; // a rect clear (drawn, not a load); empty: the whole target
         SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
         UINT w = 0, h = 0; // the target's size at mip
+        UINT layer = 0;    // a depth's
     };
     SDL_GPUTextureFormat openDepthFmt = SDL_GPU_TEXTUREFORMAT_INVALID;
     // GT4_SDL_FOLD_RECTS=0: rect clears in a pass of their own each, as before (a whole target loaded and stored
     // to clear a rectangle of it: about a third of a native race picture's passes)
     static bool FoldRects() { static const bool on = !getenv("GT4_SDL_FOLD_RECTS") || atoi(getenv("GT4_SDL_FOLD_RECTS")) != 0; return on; }
     // the open pass's slot holding tex at mip (-1: the depth, -2: not in it)
-    int SlotOf(SDL_GPUTexture* tex, UINT mip, bool depth) const
+    int SlotOf(SDL_GPUTexture* tex, UINT mip, bool depth, UINT layer) const
     {
         if (depth)
-            return open.depth == tex ? -1 : -2;
+            return open.depth == tex && open.layer == layer ? -1 : -2;
         for (UINT i = 0; i < open.n; i++)
             if (open.color[i] == tex && open.mip[i] == mip)
                 return int(i);
@@ -2362,7 +2386,7 @@ struct Replayer
             {
                 if (pc.depth)
                 {
-                    dt.texture = pc.tex, dt.load_op = SDL_GPU_LOADOP_LOAD, dt.store_op = SDL_GPU_STOREOP_STORE;
+                    dt.texture = pc.tex, dt.layer = Uint8(pc.layer), dt.load_op = SDL_GPU_LOADOP_LOAD, dt.store_op = SDL_GPU_STOREOP_STORE;
                     dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
                     rp = SDL_BeginGPURenderPass(cb, nullptr, 0, &dt);
                 }
@@ -2397,7 +2421,7 @@ struct Replayer
             }
             if (pc.depth)
             {
-                dt.texture = pc.tex, dt.clear_depth = pc.value, dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.store_op = SDL_GPU_STOREOP_STORE;
+                dt.texture = pc.tex, dt.layer = Uint8(pc.layer), dt.clear_depth = pc.value, dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.store_op = SDL_GPU_STOREOP_STORE;
                 dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
                 rp = SDL_BeginGPURenderPass(cb, nullptr, 0, &dt);
             }
@@ -2454,8 +2478,7 @@ struct Replayer
                 continue;
             for (UINT i = 0; i < std::min<UINT>(sh->h.samplers, 16); i++)
             {
-                const int p = ParamFor(D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, i);
-                const View* v = p >= 0 && tables[p] ? ViewAt(SIZE_T(tables[p])) : nullptr;
+                const View* v = ViewFor(sh->h.texReg[i]);
                 if (v && v->res && v->res->tex == t)
                     return true;
             }
@@ -2630,13 +2653,13 @@ struct Replayer
             // Of a target the open pass has, with draws in it already: drawn there, over all of it (GT4_SDL_CLEAR_IN_PASS=0:
             // the pass ends, and its targets are stored and loaded for the clear)
             static const int inPass = host::ab::Mode("GT4_SDL_CLEAR_IN_PASS", true);
-            if (pass && passDraws && Ab(inPass) && SlotOf(v->res->tex, mip, depth) != -2 && OpenFoldable()
+            if (pass && passDraws && Ab(inPass) && SlotOf(v->res->tex, mip, depth, v->layer) != -2 && OpenFoldable()
                 && std::max<UINT64>(v->res->desc.Width >> mip, 1) <= open.w && std::max<UINT>(v->res->desc.Height >> mip, 1) <= open.h
                 && std::none_of(pendingClears.begin(), pendingClears.end(), [&](const PendingClear& pc) { return pc.tex == v->res->tex; }))
             {
                 const D3D12_RECT all{ 0, 0, LONG(open.w), LONG(open.h) };
                 const float k[4] = { depth ? c.clear.depth : col.r, col.g, col.b, col.a };
-                DrawRectClear(&all, 1, SlotOf(v->res->tex, mip, depth), k);
+                DrawRectClear(&all, 1, SlotOf(v->res->tex, mip, depth, v->layer), k);
                 return;
             }
             // Colours, then alpha bytes, both cleared whole: the two are a target's pair, so a pass that writes no alpha bytes has
@@ -2651,20 +2674,20 @@ struct Replayer
                 }
             if (pass)
             {
-                bool in = depth ? open.depth == v->res->tex : false;
+                bool in = depth ? open.depth == v->res->tex && open.layer == v->layer : false;
                 for (UINT i = 0; i < open.n && !in; i++)
                     in = open.color[i] == v->res->tex && open.mip[i] == mip;
                 if (in)
                     ClosePass(), open = {};
             }
-            std::erase_if(pendingClears, [&](const PendingClear& pc) { return !pc.rects.empty() && pc.tex == v->res->tex && pc.mip == mip && pc.depth == depth; });
+            std::erase_if(pendingClears, [&](const PendingClear& pc) { return !pc.rects.empty() && pc.tex == v->res->tex && pc.mip == mip && pc.depth == depth && pc.layer == v->layer; });
             for (PendingClear& pc : pendingClears)
-                if (pc.tex == v->res->tex && pc.mip == mip && pc.depth == depth)
+                if (pc.tex == v->res->tex && pc.mip == mip && pc.depth == depth && pc.layer == v->layer)
                 {
                     pc.color = col, pc.value = c.clear.depth;
                     return;
                 }
-            pendingClears.push_back({ v->res->tex, mip, depth, col, c.clear.depth, {}, v->res->fmt, UINT(std::max<UINT64>(v->res->desc.Width >> mip, 1)), std::max<UINT>(v->res->desc.Height >> mip, 1) });
+            pendingClears.push_back({ v->res->tex, mip, depth, col, c.clear.depth, {}, v->res->fmt, UINT(std::max<UINT64>(v->res->desc.Width >> mip, 1)), std::max<UINT>(v->res->desc.Height >> mip, 1), v->layer });
             return;
         }
         // rectangles: drawn in the open pass when it has the target, else left pending for the next pass that has it
@@ -2672,12 +2695,12 @@ struct Replayer
         {
             const UINT mip = depth ? 0 : v->mip;
             const float k[4] = { depth ? c.clear.depth : c.clear.color[0], c.clear.color[1], c.clear.color[2], c.clear.color[3] };
-            const int slot = pass ? SlotOf(v->res->tex, mip, depth) : -2;
+            const int slot = pass ? SlotOf(v->res->tex, mip, depth, v->layer) : -2;
             const bool queued = std::any_of(pendingClears.begin(), pendingClears.end(), [&](const PendingClear& pc) { return pc.tex == v->res->tex; });
             if (slot != -2 && !queued && OpenFoldable())
             {
                 PendingClear probe{ v->res->tex, mip, depth, {}, 0.0f, std::vector<D3D12_RECT>(l.rects.begin() + c.clear.at, l.rects.begin() + c.clear.at + c.clear.rects),
-                                    v->res->fmt, UINT(std::max<UINT64>(v->res->desc.Width >> mip, 1)), std::max<UINT>(v->res->desc.Height >> mip, 1) };
+                                    v->res->fmt, UINT(std::max<UINT64>(v->res->desc.Width >> mip, 1)), std::max<UINT>(v->res->desc.Height >> mip, 1), v->layer };
                 if (RectsFit(probe, open.w, open.h))
                 {
                     DrawRectClear(&l.rects[c.clear.at], c.clear.rects, slot, k);
@@ -2689,7 +2712,7 @@ struct Replayer
             const SDL_FColor col{ c.clear.color[0], c.clear.color[1], c.clear.color[2], c.clear.color[3] };
             pendingClears.push_back({ v->res->tex, mip, depth, col, c.clear.depth,
                                       std::vector<D3D12_RECT>(l.rects.begin() + c.clear.at, l.rects.begin() + c.clear.at + c.clear.rects),
-                                      v->res->fmt, UINT(std::max<UINT64>(v->res->desc.Width >> mip, 1)), std::max<UINT>(v->res->desc.Height >> mip, 1) });
+                                      v->res->fmt, UINT(std::max<UINT64>(v->res->desc.Width >> mip, 1)), std::max<UINT>(v->res->desc.Height >> mip, 1), v->layer });
             return;
         }
         // rectangles: a pass over the view alone, a draw of the clear colour (or depth) scissored to each
@@ -3022,6 +3045,9 @@ struct Replayer
 
 struct Queue final : Com<ID3D12CommandQueue>
 {
+    const bool copies;               // a copy queue, on a thread of its own (texture_upload.inl ArtUpload): nothing shared with the drawing thread's
+    std::shared_ptr<Submitted> last; // its last command buffer
+    explicit Queue(bool copies = false) : copies(copies) {}
     // ab_test.h: a picture's GPU time, to its block of 16; each two blocks side by side give one difference (the first pictures of
     // a block left out: they still wait for what the other side left)
     static void AbTime(unsigned picture, uint64_t ns)
@@ -3074,18 +3100,19 @@ struct Queue final : Com<ID3D12CommandQueue>
             CommandList& l = *static_cast<CommandList*>(static_cast<ID3D12GraphicsCommandList*>(lists[i]));
             perf::C().lists++;
             Replayer r(l);
+            r.ownStage = copies;
             {
                 perf::Timer t(perf::C().replayNs);
                 r.Run();
             }
-            if (r.stage && r.stage != g_stageBuf)
+            if (r.stage && copies)
                 SDL_ReleaseGPUTransferBuffer(g_dev, r.stage);
             if (r.cb)
             {
                 perf::Timer t(perf::C().submitNs);
                 auto s = std::make_shared<Submitted>();
                 s->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(r.cb);
-                g_lastSubmit = s;
+                (copies ? last : g_lastSubmit) = s;
                 // GT4_SDL_GPUTIME=1 (with GT4_SDL_PERF): each list waited for at once, so the wait is about the GPU's time for it
                 // (pictures come slower: a measuring aid)
                 static const bool gpuTime = getenv("GT4_SDL_GPUTIME") != nullptr;
@@ -3106,7 +3133,7 @@ struct Queue final : Com<ID3D12CommandQueue>
     {
         Fence* f = static_cast<Fence*>(fence);
         std::lock_guard lock(f->m);
-        f->pending.push_back({ value, g_lastSubmit });
+        f->pending.push_back({ value, copies ? last : g_lastSubmit });
         return S_OK;
     }
     HRESULT GetPrivateData(REFGUID id, UINT* size, void* data) override { return Com::GetPrivateData(id, size, data); }
@@ -3117,7 +3144,7 @@ struct Queue final : Com<ID3D12CommandQueue>
 
 struct Device final : Com<ID3D12Device>
 {
-    HRESULT CreateCommandQueue(const D3D12_COMMAND_QUEUE_DESC*, REFIID id, void** out) override { return Give<Queue, ID3D12CommandQueue>(new Queue, id, out); }
+    HRESULT CreateCommandQueue(const D3D12_COMMAND_QUEUE_DESC* desc, REFIID id, void** out) override { return Give<Queue, ID3D12CommandQueue>(new Queue(desc && desc->Type == D3D12_COMMAND_LIST_TYPE_COPY), id, out); }
     HRESULT CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE, REFIID id, void** out) override { return Give<Allocator, ID3D12CommandAllocator>(new Allocator, id, out); }
     HRESULT CreateCommandList(UINT, D3D12_COMMAND_LIST_TYPE, ID3D12CommandAllocator*, ID3D12PipelineState* pso, REFIID id, void** out) override
     {
@@ -3193,6 +3220,7 @@ struct Device final : Com<ID3D12Device>
             const UINT one = desc->Buffer.StructureByteStride ? desc->Buffer.StructureByteStride : std::max<UINT>(FormatBytes(desc->Format), 1);
             v->at = desc->Buffer.FirstElement * one, v->bytes = uint64_t(desc->Buffer.NumElements) * one;
         }
+        v->array = desc && desc->ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
         // (SDL has no views of another format: the texture is read as made)
         if (Resource* res = static_cast<Resource*>(r); res && res->tex && desc && desc->Format != DXGI_FORMAT_UNKNOWN && desc->Format != res->desc.Format)
         {
@@ -3210,6 +3238,8 @@ struct Device final : Com<ID3D12Device>
     {
         View* v = ViewAt(at.ptr);
         *v = { static_cast<Resource*>(r), desc ? desc->Format : DXGI_FORMAT_UNKNOWN, 0 };
+        if (desc && desc->ViewDimension == D3D12_DSV_DIMENSION_TEXTURE2DARRAY)
+            v->layer = desc->Texture2DArray.FirstArraySlice;
     }
     D3D12_RESOURCE_ALLOCATION_INFO GetResourceAllocationInfo(UINT, UINT n, const D3D12_RESOURCE_DESC* descs) override
     {
@@ -3530,7 +3560,7 @@ std::string CompileMsl(const char* src, size_t len, const D3D_SHADER_MACRO* defi
         // glslang gives b2, t2 and s2 the same binding, 2: each class is moved to its own range first, so the
         // remaps below can't overwrite each other (a texture's at binding 2 took cbuffer S2's buffer slot, and the
         // native shapes' vertex shader read its constants from cbuffer C)
-        constexpr uint32_t kUbo = 1000, kSampler = 2000;
+        constexpr uint32_t kUbo = 1000, kSampler = 2000, kTexture = 3000;
         h.nUniform = uint32_t(std::min<size_t>(ubs.size(), 4));
         for (uint32_t i = 0; i < h.nUniform; i++)
         {
@@ -3544,21 +3574,39 @@ std::string CompileMsl(const char* src, size_t len, const D3D_SHADER_MACRO* defi
         for (uint32_t i = 0; i < h.nStorage; i++)
             h.storageReg[i] = sbs[i].first, add(sbs[i].first, h.nUniform + i, 0, 0);
         // textures and samplers keep their register numbers (slot n: t<n> with s<n>); of a shader with registers past the
-        // 16 slots there are, the textures it has take the slots in order (its samplers' registers would not match: it has none)
+        // 16 slots there are, the textures it has take the slots in order (its samplers keep theirs: slot n is bound with s<n>)
         uint32_t slots = 0;
         for (uint32_t i = 0; i < 16; i++)
             h.texReg[i] = i;
-        std::vector<uint32_t> regs;
-        spvc_resources_get_resource_list_for_type(res, SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, &list, &n);
+        // (the render target read where it is drawn, DSTC_FETCH: by its number. It has no register, so 0, and with that it had
+        // t0's place: the variant for target 1 read target 0's red for the alpha byte)
+        spvc_resources_get_resource_list_for_type(res, SPVC_RESOURCE_TYPE_SUBPASS_INPUT, &list, &n);
+        for (size_t i = 0; i < n; i++)
+            spvc_compiler_set_decoration(comp, list[i].id, SpvDecorationBinding, 4000 + uint32_t(i));
+        std::vector<uint32_t> regs; // (of the textures it reads: gs.hlsl declares others at the same registers)
+        spvc_set active = nullptr;
+        spvc_resources read = nullptr;
+        spvc_compiler_get_active_interface_variables(comp, &active);
+        spvc_compiler_create_shader_resources_for_active_variables(comp, &read, active);
+        spvc_resources_get_resource_list_for_type(read, SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, &list, &n);
         for (size_t i = 0; i < n; i++)
             regs.push_back(spvc_compiler_get_decoration(comp, list[i].id, SpvDecorationBinding));
         std::sort(regs.begin(), regs.end());
-        const bool packed = !regs.empty() && regs.back() >= 16;
+        // (a texture read both with and without comparing is two of glslang's, at one register: a slot each)
+        if (getenv("GT4_SDL_REGLOG"))
+        {
+            std::string t;
+            for (const uint32_t x : regs)
+                t += " t" + std::to_string(x);
+            Log("reglog: %s:%s", entry, t.c_str());
+        }
+        const bool packed = !regs.empty() && (regs.back() >= 16 || std::adjacent_find(regs.begin(), regs.end()) != regs.end());
+        std::map<uint32_t, uint32_t> seen; // (how many of a register's textures have had their slots)
         for (size_t i = 0; packed && i < regs.size() && i < 16; i++)
             h.texReg[i] = regs[i];
         for (spvc_resource_type t : { SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, SPVC_RESOURCE_TYPE_SEPARATE_SAMPLERS, SPVC_RESOURCE_TYPE_SAMPLED_IMAGE })
         {
-            spvc_resources_get_resource_list_for_type(res, t, &list, &n);
+            spvc_resources_get_resource_list_for_type(packed ? read : res, t, &list, &n);
             for (size_t i = 0; i < n; i++)
             {
                 const uint32_t b = spvc_compiler_get_decoration(comp, list[i].id, SpvDecorationBinding);
@@ -3566,8 +3614,14 @@ std::string CompileMsl(const char* src, size_t len, const D3D_SHADER_MACRO* defi
                     spvc_compiler_set_decoration(comp, list[i].id, SpvDecorationBinding, kSampler + b), add(kSampler + b, 0, b, b);
                 else
                 {
-                    const uint32_t at = packed ? uint32_t(std::find(regs.begin(), regs.end(), b) - regs.begin()) : b;
-                    add(b, 0, at, at);
+                    uint32_t at = b;
+                    if (packed)
+                    {
+                        at = uint32_t(std::find(regs.begin(), regs.end(), b) - regs.begin()) + seen[b]++;
+                        spvc_compiler_set_decoration(comp, list[i].id, SpvDecorationBinding, kTexture + at), add(kTexture + at, 0, at, at);
+                    }
+                    else
+                        add(b, 0, b, b);
                     slots = std::max(slots, at + 1);
                     continue;
                 }
@@ -3586,6 +3640,13 @@ std::string CompileMsl(const char* src, size_t len, const D3D_SHADER_MACRO* defi
             static const std::string mode = getenv("GT4_SDL_FPMODE") ? getenv("GT4_SDL_FPMODE") : "relaxed";
             static const std::string contract = getenv("GT4_SDL_FPCONTRACT") ? getenv("GT4_SDL_FPCONTRACT") : "off";
             out = fast ? std::string(msl) : "#pragma METAL fp math_mode(" + mode + ")\n#pragma METAL fp contract(" + contract + ")\n" + msl;
+            // Metal wants a target read as the type it is written with: the alpha bytes' is one number (gs.hlsl PO), where
+            // SPIRV-Cross always reads four
+            if (out.find("float4 dstFetch [[color(1)]]") != std::string::npos)
+            {
+                static const std::regex type(R"(\bfloat4 dstFetch\b)"), first(R"(\bdstFetch\.x\b)");
+                out = std::regex_replace(std::regex_replace(out, type, "float dstFetch"), first, "dstFetch");
+            }
             out = BoundedReads(out);
             const char* name = spvc_compiler_get_cleansed_entry_point_name(comp, entry, model);
             err = name ? name : entry; // (the caller takes the entry point's name from here)
@@ -3656,7 +3717,7 @@ HRESULT D3DCompile(LPCVOID src, SIZE_T size, LPCSTR srcName, const D3D_SHADER_MA
         *errors = nullptr;
     const bool fragment = target && target[0] == 'p';
     ShaderHeader h{};
-    memcpy(h.magic, "GMS4", 4);
+    memcpy(h.magic, "GMS5", 4);
     h.what = Hash(srcName ? srcName : "", srcName ? strlen(srcName) : 0);
     const auto what = [&](const char* s) { h.what = (h.what ^ Hash(s ? s : "", s ? strlen(s) + 1 : 1)) * 0x100000001B3ull; };
     what(entry), what(target);
@@ -3772,6 +3833,8 @@ bool Start(SDL_Window* window, bool debug)
     ti.type = SDL_GPU_TEXTURETYPE_2D, ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     ti.width = ti.height = 1, ti.layer_count_or_depth = ti.num_levels = 1;
     g_blank = SDL_CreateGPUTexture(g_dev, &ti);
+    ti.type = SDL_GPU_TEXTURETYPE_2D_ARRAY, ti.layer_count_or_depth = 4;
+    g_blankArray = SDL_CreateGPUTexture(g_dev, &ti);
     SDL_GPUSamplerCreateInfo si{};
     si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     si.max_lod = 1000;
@@ -3790,6 +3853,9 @@ bool Start(SDL_Window* window, bool debug)
             SDL_GPUTextureTransferInfo from{ t, 0, 1, 1 };
             SDL_GPUTextureRegion to{ g_blank, 0, 0, 0, 0, 0, 1, 1, 1 };
             SDL_UploadToGPUTexture(cp, &from, &to, false);
+            to.texture = g_blankArray;
+            for (to.layer = 0; to.layer < 4; to.layer++)
+                SDL_UploadToGPUTexture(cp, &from, &to, false);
             SDL_EndGPUCopyPass(cp);
         }
         SDL_SubmitGPUCommandBuffer(cb);

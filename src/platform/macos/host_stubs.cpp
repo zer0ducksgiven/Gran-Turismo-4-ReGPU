@@ -11,6 +11,7 @@
 #include "hal/game_abi.h"
 #include "host/audio.h"
 #include "host/boot_screen.h"
+#include "host/discord_relay.h"
 #include "host/texpack_load.h"
 #include "host/ui_font.h"
 #include "host/gs_renderer.h"
@@ -73,9 +74,21 @@ std::vector<UiGlyphImage> UiFontGlyphs(uint64_t, const hal::GsTexture&, uint32_t
 const std::wstring& UiFontName() { static const std::wstring none; return none; }
 D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*) { return {}; }
 ID3D12Resource* SsLightDepthCopyTexture() { return nullptr; }
+void SsLightPrepare(ID3D12Device*) {}
 void SsLightDraw(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_CPU_DESCRIPTOR_HANDLE, ID3D12Resource*, const SsLightFrame&, bool, const float*, UINT, UINT) {}
 extern "C" void GT4_GAME_ABI gt4_sun_view(int, const float*, const float*, int) {}
 extern "C" void GT4_GAME_ABI gt4_ui_font_seen(const void*, uint64_t) {}
+
+// ---- the GPU kept awake in menus (gpu_warm.cpp): never with graphics that share the processor's memory, as a Mac's do ----
+void GpuWarmTouched() {}
+void GpuKeepWarm() {}
+
+// ---- Linux Discord from under Wine (discord_relay.cpp) ----
+bool UnderWine() { return false; }
+bool DiscordRelay::Open(const std::string&) { return false; }
+void DiscordRelay::Close() {}
+bool DiscordRelay::Write(const void*, size_t) { return false; }
+int DiscordRelay::Read(void*, size_t) { return -1; }
 
 // ---- wheels (wheel.cpp, DirectInput) ----
 bool WheelPresent() { return false; }

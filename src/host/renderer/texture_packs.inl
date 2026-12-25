@@ -160,11 +160,11 @@ void PackUploads(ID3D12GraphicsCommandList* list)
         k.tex = std::move(r.tex), k.bytes = r.bytes, k.lastUse = g_r.number, k.state = PackPicture::kLive;
         g_packBytes += k.bytes;
     }
-    // (no more than half the views either: the game's own textures need theirs)
+    // (no more than a quarter of the views either: the game's own textures need theirs)
     static size_t live = 0;
     for (const PackReady& r : ready)
         live += g_packs[size_t(r.picture)].state == PackPicture::kLive;
-    if (g_packBytes <= PackBudget() && live <= kSrvs / 2)
+    if (g_packBytes <= PackBudget() && live <= kSrvs / 4)
         return;
     static std::vector<std::pair<uint64_t, uint32_t>> order;
     order.clear();
@@ -175,7 +175,7 @@ void PackUploads(ID3D12GraphicsCommandList* list)
     size_t gone = 0;
     for (const auto& [use, i] : order)
     {
-        if (g_packBytes <= PackBudget() * 3 / 4 && live <= kSrvs * 3 / 8)
+        if (g_packBytes <= PackBudget() * 3 / 4 && live <= kSrvs * 3 / 16)
             break;
         PackPicture& k = g_packs[i];
         g_r.uploads[g_r.frame].push_back(std::move(k.tex));

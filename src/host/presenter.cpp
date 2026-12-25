@@ -32,6 +32,7 @@
 #include "settings.h"
 #include "hal/triple.h"
 #include "hal/gs.h"
+#include "hal/kernel.h"
 #include "hal/arch_opt.h"
 #include "hal/ring_queue.h"
 #include "host/take_pace.h"
@@ -84,7 +85,8 @@ struct Presenter
     ComPtr<ID3D12Fence> fence;
     UINT64 fenceValues[kBuffers] = {};
     UINT64 nextFence = 1;
-    HANDLE fenceEvent = nullptr;
+    bool software = false; // the CPU draws (WARP, lavapipe): a picture may take any time
+    std::deque<std::pair<UINT64, ComPtr<ID3D12Object>>> retired; // PresenterRetire's, and the fence value after which each may go (0: not known yet)
     std::chrono::steady_clock::time_point nextFrame{};
     // GPU time of each picture: timestamps at the start and end of its command list, read back
     // when its buffer comes round again (PresenterGpuStats)
@@ -187,6 +189,7 @@ const char* RemovedReasonText(HRESULT r)
     case DXGI_ERROR_DEVICE_REMOVED: return "removed (a driver crash or update, or the GPU dropped off the bus)";
     case DXGI_ERROR_DRIVER_INTERNAL_ERROR: return "driver internal error";
     case DXGI_ERROR_INVALID_CALL: return "invalid call (a GPU page fault or a bad command)";
+    case S_OK: return "not reported as lost";
     default: return "unknown";
     }
 }
@@ -233,6 +236,7 @@ void StartDrawMarks()
     if (FAILED(g_p.device->CreatePlacedResource(heap.Get(), 0, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&g_drawAtBuffer))))
         return;
     g_drawAt = static_cast<volatile uint32_t*>(mem);
+    g_presenterOps = true;
     Log("presenter: the GPU hung here lately: its draws are noted for the log");
 }
 void MarkDraw(UINT value, bool done)
@@ -322,6 +326,36 @@ void MarkHang()
     if (f != INVALID_HANDLE_VALUE)
         CloseHandle(f);
 }
+}
+
+// The device on the fastest graphics card. (No adapter named is the system's first, on a PC with a card and graphics in
+// the processor often the latter: a player's RTX 3070 stood idle.) GT4_GPU=default: the system's first, as before.
+static void CreateOnFastest()
+{
+    if (const char* e = getenv("GT4_GPU"); e && !strcmp(e, "default"))
+        return;
+    ComPtr<IDXGIFactory6> f6;
+    if (FAILED(g_p.factory.As(&f6)))
+        return;
+    ComPtr<IDXGIAdapter1> a;
+    for (UINT i = 0; !g_p.device && SUCCEEDED(f6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.ReleaseAndGetAddressOf()))); i++)
+    {
+        DXGI_ADAPTER_DESC1 d{};
+        a->GetDesc1(&d);
+        Log("presenter: graphics %u: %ls, %llu MB of its own", i, d.Description, (unsigned long long)(d.DedicatedVideoMemory >> 20));
+        if (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
+            continue;
+        if (FAILED(D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&g_p.device))))
+            D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&g_p.device));
+    }
+}
+
+static void LogAdapter()
+{
+    ComPtr<IDXGIAdapter1> a;
+    DXGI_ADAPTER_DESC1 d{};
+    if (SUCCEEDED(g_p.factory->EnumAdapterByLuid(g_p.device->GetAdapterLuid(), IID_PPV_ARGS(&a))) && SUCCEEDED(a->GetDesc1(&d)))
+        Log("presenter: drawing on %ls", d.Description);
 }
 
 // The video memory the system gives the game and what it uses (the local segment: the card's own)
@@ -425,17 +459,25 @@ bool PresentRunning()
     std::lock_guard lock(g_presentMutex);
     return g_presentsLeft != 0;
 }
+// Waits on the presents' thread. A Present may take as long as the system likes (a locked screen), so there is no limit,
+// but with the device lost it may not come back at all
+template <class Pred> void PresentsUntil(std::unique_lock<std::mutex>& lock, Pred pred)
+{
+    while (!g_presentDone.wait_for(lock, std::chrono::milliseconds(500), pred))
+        if (g_p.device->GetDeviceRemovedReason() != S_OK)
+            PresenterGpuFailure("waiting for a present", DXGI_ERROR_DEVICE_REMOVED);
+}
 // Until fewer than `most` presents are still to come back. (With the lists handed over in order on the presents' thread one
 // may wait while the next picture is written: its list goes to the queue only after that present. GT4_PRESENTS)
 void PresentWait(unsigned most)
 {
     std::unique_lock lock(g_presentMutex);
-    g_presentDone.wait(lock, [most] { return g_presentsLeft < most; });
+    PresentsUntil(lock, [most] { return g_presentsLeft < most; });
 }
 void QueueDrain() // until everything handed over is on the queue
 {
     std::unique_lock lock(g_presentMutex);
-    g_presentDone.wait(lock, [] { return g_queueOps.empty(); });
+    PresentsUntil(lock, [] { return g_queueOps.empty(); });
 }
 void QueuePush(const QueueOp& op)
 {
@@ -459,11 +501,7 @@ void WaitIdle()
     QueueDrain();
     const UINT64 v = g_p.nextFence++;
     g_p.queue->Signal(g_p.fence.Get(), v);
-    if (g_p.fence->GetCompletedValue() < v)
-    {
-        g_p.fence->SetEventOnCompletion(v, g_p.fenceEvent);
-        WaitForSingleObject(g_p.fenceEvent, INFINITE);
-    }
+    PresenterFenceWait(g_p.fence.Get(), v, "waiting for the GPU");
 }
 
 void CreateTargets()
@@ -676,7 +714,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MOUSEMOVE:
     {
         const uint32_t xy = (uint32_t(uint16_t(GET_Y_LPARAM(lp))) << 16) | uint16_t(GET_X_LPARAM(lp));
-        g_mouseXY = xy;
+        if (g_mouseXY.exchange(xy) != xy) // (Windows sends one now and then with nothing moved)
+            GpuWarmTouched();
         if (g_mouseMode)
             g_mouseMoves++;
         else
@@ -836,10 +875,33 @@ bool PresenterInit()
     // GT4_WARP=1: the software renderer (with GT4_D3D12_DEBUG=1: looking for a misuse without the GPU)
     if (ComPtr<IDXGIAdapter> warp; getenv("GT4_WARP") && SUCCEEDED(g_p.factory->EnumWarpAdapter(IID_PPV_ARGS(&warp))))
         Log("presenter: WARP, the software renderer: %08lX", (unsigned long)D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&g_p.device)));
+    if (!g_p.device)
+        CreateOnFastest();
     if (!g_p.device && FAILED(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&g_p.device))))
     {
         Check(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&g_p.device)), "D3D12CreateDevice");
         Log("presenter: D3D12 device at feature level 11_0");
+    }
+    LogAdapter();
+    {
+        ComPtr<IDXGIAdapter1> adapter;
+        DXGI_ADAPTER_DESC1 ad{};
+        if (SUCCEEDED(g_p.factory->EnumAdapterByLuid(g_p.device->GetAdapterLuid(), IID_PPV_ARGS(&adapter))) && SUCCEEDED(adapter->GetDesc1(&ad)))
+            g_p.software = (ad.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) || ad.VendorId == 0x10005; // (WARP; Mesa's lavapipe)
+        // Under Wine the game needs vkd3d-proton (Proton has it; else it is installed into the prefix). Wine has a Direct3D 12 of
+        // its own, meant for simple programs: a target drawn with a Z buffer of another size gets a framebuffer larger than the
+        // smaller of them, so the GPU writes past its memory. That hung a GPU, and the loss was never reported.
+        // (ID3D12DXVKInteropDevice: vkd3d-proton's alone.) GT4_WINE_D3D12=1: go on with it all the same
+        static const GUID kVkd3dProton = { 0x39da4e09, 0xbd1c, 0x4198, { 0x9f, 0xae, 0x86, 0xbb, 0xe3, 0xbe, 0x41, 0xfd } };
+        ComPtr<IUnknown> own;
+        const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        if (ntdll && GetProcAddress(ntdll, "wine_get_version") && FAILED(g_p.device->QueryInterface(kVkd3dProton, &own)))
+        {
+            if (!getenv("GT4_WINE_D3D12") || !atoi(getenv("GT4_WINE_D3D12")))
+                Fatal("this Wine folder has no vkd3d-proton, and Wine's own Direct3D 12 can hang the graphics card with this game: start it through Proton "
+                      "(play.sh finds it), or install vkd3d-proton into the Wine folder");
+            Log("presenter: Wine's own Direct3D 12, not vkd3d-proton (GT4_WINE_D3D12): it can hang the graphics card");
+        }
     }
     if (getenv("GT4_D3D12_DEBUG")) // the debug layer's messages into the log (they go to a debugger otherwise)
     {
@@ -898,7 +960,6 @@ bool PresenterInit()
         StartDrawMarks();
     g_p.list->Close();
     Check(g_p.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g_p.fence)), "CreateFence");
-    g_p.fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 
     if (s.fullscreen)
         SetFullscreen(true);
@@ -1087,6 +1148,61 @@ static std::atomic<uint64_t> g_gpuBusyUs{ 0 }, g_gpuShown{ 0 };
 static std::atomic<uint64_t> g_signalled{ 0 }; // the last present's fence value (PresenterGpuPending)
 static std::atomic<bool> g_gpuWaited{ false };  // the last frame's back buffer was still the GPU's (PresenterGpuBound)
 
+// An uncapped race's pictures are timed by when the GPU finishes them (vsync off, that is when they are seen: hal/gs.cpp
+// gt4_race_free_t): a thread of its own waits for each one's fence value and notes the moment.
+namespace
+{
+struct Watched { uint64_t value, n; int64_t presented; uint32_t line; };
+Watched g_watched[64];
+std::atomic<uint32_t> g_watchIn{ 0 };
+uint64_t g_racePicNext = 0; // (renderer thread)
+uint32_t g_presentLine = 0;  // GT4_PRESENTLOG: the last picture's line there
+std::chrono::steady_clock::time_point g_presentLogAt; // (its time 0)
+int64_t SteadyNow() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void Watch(ComPtr<ID3D12Fence> fence)
+{
+    SetThreadDescription(GetCurrentThread(), L"gpu watch");
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    for (uint32_t out = 0;; out++)
+    {
+        g_watchIn.wait(out, std::memory_order_acquire);
+        if (g_watchIn.load(std::memory_order_acquire) - out > 32) // (it fell behind: only the newest matter)
+            out = g_watchIn.load(std::memory_order_acquire) - 1;
+        const Watched w = g_watched[out & 63];
+        if (fence->GetCompletedValue() < w.value && SUCCEEDED(fence->SetEventOnCompletion(w.value, event)))
+            WaitForSingleObject(event, INFINITE);
+        if (w.n)
+            hal::RacePicShown(w.n, w.presented, SteadyNow());
+        if (w.line) // (when the GPU was done with it: beside the log, <file>.done)
+        {
+            static FILE* const done = fopen((std::string(getenv("GT4_PRESENTLOG")) + ".done").c_str(), "w");
+            if (done)
+                fprintf(done, "%u,%.3f\n", w.line, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_presentLogAt).count());
+            static unsigned lines = 0;
+            if (done && ++lines % 256 == 0)
+                fflush(done);
+        }
+    }
+}
+}
+void PresenterRacePic(uint64_t n) { g_racePicNext = n; }
+// the picture just presented is done when the fence reaches v
+static void Signalled(uint64_t v)
+{
+    g_signalled.store(v, std::memory_order_release);
+    static const bool lines = getenv("GT4_PRESENTLOG") != nullptr;
+    if (!g_racePicNext && !lines)
+        return;
+    static const bool started = (std::thread(Watch, g_p.fence).detach(), true);
+    (void)started;
+    const uint32_t i = g_watchIn.load(std::memory_order_relaxed);
+    g_watched[i & 63] = { v, g_racePicNext, SteadyNow(), lines ? g_presentLine : 0 };
+    g_racePicNext = 0;
+    g_watchIn.store(i + 1, std::memory_order_release);
+    g_watchIn.notify_one();
+}
+
 // GT4_GPU_SECTIONS=1 (with GT4_PROF): timestamps at PresenterGpuMark(tag) calls, the time to the
 // next mark summed by tag and logged with the gpu line (PresenterGpuSectionsLog)
 constexpr UINT kMarks = 4096;
@@ -1103,8 +1219,25 @@ static unsigned g_sectionPictures = 0;
 
 // the time between presents (GT4_PROF: PresenterPaceLog), 0.1 ms bins up to 25 ms
 static unsigned g_gapBins[251];
+static struct { int kind = 2, pictures = 1; uint32_t prims = 0, merged = 0; double shows = 0; } g_nextIs;
+void PresenterNext(int kind, int pictures, uint32_t prims, uint32_t merged, double shows) { g_nextIs = { kind, pictures, prims, merged, shows }; }
+static void PresentLog(std::chrono::steady_clock::time_point t)
+{
+    static FILE* const f = getenv("GT4_PRESENTLOG") ? fopen(getenv("GT4_PRESENTLOG"), "w") : nullptr;
+    if (!f)
+        return;
+    static const auto t0 = (setvbuf(f, nullptr, _IOFBF, 1 << 16), fputs("ms,game,kind,pictures,prims,merged,wait,shows\n", f), g_presentLogAt = t);
+    g_presentLine++;
+    fprintf(f, "%.3f,%.2f,%d,%d,%u,%u,%.3f,%.3f\n", std::chrono::duration<double, std::milli>(t - t0).count(), hal::GameSeconds(), g_nextIs.kind, g_nextIs.pictures, g_nextIs.prims, g_nextIs.merged, g_frameWaitMs,
+            g_nextIs.shows > 0 ? (g_nextIs.shows - double(std::chrono::duration_cast<std::chrono::nanoseconds>(t0.time_since_epoch()).count())) / 1e6 : 0.0);
+    static unsigned lines = 0;
+    if (++lines % 256 == 0) // (a test run ends without closing it)
+        fflush(f);
+    g_nextIs.kind = 2;
+}
 static void NotePresentGap(std::chrono::steady_clock::time_point t)
 {
+    PresentLog(t);
     static std::chrono::steady_clock::time_point last{};
     if (last.time_since_epoch().count())
     {
@@ -1185,6 +1318,8 @@ void PresenterDraw(ID3D12GraphicsCommandList* list, int line, uint32_t vertices,
     if (g_drawAt)
         MarkDraw(f.n, true);
 }
+
+bool g_presenterOps = false;
 
 void PresenterOp(int line)
 {
@@ -1385,6 +1520,10 @@ double PresenterLastGpuMs() { return g_lastGpuMs; }
 // whether the renderer had to wait for the GPU to free a back buffer at its last frame (the GPU the limit)
 bool PresenterGpuBound() { return g_gpuWaited.load(std::memory_order_relaxed); }
 // pictures presented that the GPU has not finished (any thread: the uncapped race loop's limit)
+bool PresenterInFront()
+{
+    return !IsWindowVisible(g_p.window) || (!IsIconic(g_p.window) && GetForegroundWindow() == g_p.window);
+}
 unsigned PresenterGpuPending()
 {
     const uint64_t s = g_signalled.load(std::memory_order_acquire);
@@ -1393,6 +1532,9 @@ unsigned PresenterGpuPending()
     const uint64_t done = g_p.fence->GetCompletedValue();
     return s > done ? unsigned(std::min<uint64_t>(s - done, 16)) : 0u;
 }
+// the last present's fence value, and whether the GPU is through with one (any thread: gt4_race_step_wait)
+uint64_t PresenterGpuSent() { return g_signalled.load(std::memory_order_acquire); }
+bool PresenterGpuReached(uint64_t fence) { return !fence || !g_p.fence || g_p.fence->GetCompletedValue() >= fence; }
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures)
 {
     us = g_gpuBusyUs.load(std::memory_order_relaxed), pictures = g_gpuShown.load(std::memory_order_relaxed);
@@ -1447,12 +1589,65 @@ static void UseList(UINT at, ID3D12CommandAllocator* a)
         g_drawAtList.Reset(), g_p.list.As(&g_drawAtList);
 }
 
-// A lost device ends every fence wait. The picture waited for is the one the GPU hung in: its draw notes and marks go
-// into the log now, before the next picture clears them.
-static void CheckLost()
+// Every wait for the GPU goes through here. Windows ends a fence wait when the device is lost; elsewhere (Wine, a driver
+// that resets the GPU and says nothing) the fence is never signalled, and the game stood still, or went on with nothing drawn,
+// for good. So: a quarter of a second at a time, the device asked each time. A GPU that finishes nothing at all for 20 s is
+// told of in the log, once: it may be stuck, or a present ahead of the fence may wait for a locked screen, so only
+// GT4_GPU_WAIT=seconds (test runs) takes it for lost (counted in waits, not by the clock: a computer asleep is no hang; the
+// CPU as the GPU may take any time). The picture waited for is the one the GPU hung in: its draw notes and marks go into the
+// log now, before the next picture clears them.
+void PresenterFenceWait(ID3D12Fence* fence, uint64_t value, const char* what)
 {
+    static const unsigned most = getenv("GT4_GPU_WAIT") ? unsigned(std::max(0, atoi(getenv("GT4_GPU_WAIT")))) * 4 : 0;
+    static std::atomic<bool> told{ false };
+    thread_local const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr); // (one a thread: another's wait doesn't take its signal)
+    uint64_t at = fence->GetCompletedValue();
+    if (at < value)
+    {
+        const HRESULT hr = fence->SetEventOnCompletion(value, event);
+        for (unsigned still = 0; at < value; at = fence->GetCompletedValue())
+        {
+            // (an event left over from an earlier wait only means one more look at the fence)
+            const bool woken = SUCCEEDED(hr) && WaitForSingleObject(event, 250) == WAIT_OBJECT_0;
+            if (FAILED(hr))
+                Sleep(1);
+            if (g_p.device->GetDeviceRemovedReason() != S_OK)
+                break;
+            if (woken || FAILED(hr))
+                continue;
+            still = fence->GetCompletedValue() != at ? 0 : still + 1;
+            const bool lost = most && still >= most;
+            if (g_p.software || !(lost || still >= 80))
+                continue;
+            if (lost || !told.exchange(true))
+                Log("presenter: the GPU has finished nothing for %u s (at fence value %llu, waiting for %llu)", still / 4, (unsigned long long)at, (unsigned long long)value);
+            if (lost)
+                PresenterGpuFailure(what, DXGI_ERROR_DEVICE_HUNG);
+        }
+    }
+    else
+        return;
     if (g_p.device->GetDeviceRemovedReason() != S_OK)
-        PresenterGpuFailure("waiting for a picture", DXGI_ERROR_DEVICE_REMOVED);
+        PresenterGpuFailure(what, DXGI_ERROR_DEVICE_REMOVED);
+}
+
+// Something the GPU may still use, in a list handed over or in the one being written: let go once the GPU has done
+// them all. (What was replaced used to go a second later by the clock: a list that took longer than that to write, new shaders
+// being made say, or a GPU that far behind, then used memory that was no longer there, which hangs a GPU.) The drawing thread's.
+void PresenterRetire(ID3D12Object* object)
+{
+    if (!object)
+        return;
+    g_p.retired.emplace_back();
+    g_p.retired.back().second.Attach(object);
+}
+static void LetGoRetired() // (between two pictures: all that was retired was so before the last fence value given out)
+{
+    for (auto r = g_p.retired.rbegin(); r != g_p.retired.rend() && !r->first; ++r)
+        r->first = g_p.nextFence - 1;
+    const UINT64 done = g_p.retired.empty() ? 0 : g_p.fence->GetCompletedValue();
+    while (!g_p.retired.empty() && g_p.retired.front().first <= done)
+        g_p.retired.pop_front();
 }
 
 // the next picture is drawn over the last (a triple screen's views, each into its part): not cleared. False: it is the window's
@@ -1470,6 +1665,7 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
         Sleep(16);
         return nullptr;
     }
+    LetGoRetired();
     // (while the last present runs the chain still says its buffer: the next one is the one after)
     const UINT index = PresentRunning() ? (g_frameIndex + (g_lastHeld ? 0 : 1)) % kBuffers : g_p.swapChain->GetCurrentBackBufferIndex();
     g_frameIndex = index;
@@ -1479,12 +1675,7 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
         // wait for the GPU, not timed
         const UINT e = g_p.extraNext++ % Presenter::kExtra;
         g_curExtra = int(e);
-        if (g_p.fence->GetCompletedValue() < g_p.extraFence[e])
-        {
-            g_p.fence->SetEventOnCompletion(g_p.extraFence[e], g_p.fenceEvent);
-            WaitForSingleObject(g_p.fenceEvent, INFINITE);
-            CheckLost();
-        }
+        PresenterFenceWait(g_p.fence.Get(), g_p.extraFence[e], "waiting for a picture");
         g_p.extra[e]->Reset();
         UseList(kBuffers + e, g_p.extra[e].Get());
         GpuTimeStart(kBuffers + e);
@@ -1504,12 +1695,10 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
         if (waits)
         {
             const auto t0 = std::chrono::steady_clock::now();
-            g_p.fence->SetEventOnCompletion(g_p.fenceValues[index], g_p.fenceEvent);
-            WaitForSingleObject(g_p.fenceEvent, INFINITE);
+            PresenterFenceWait(g_p.fence.Get(), g_p.fenceValues[index], "waiting for a picture");
             NotePaced(t0); // (the buffer was still queued for a refresh)
             g_frameWaitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             g_waitMsSum += g_frameWaitMs;
-            CheckLost();
         }
         g_p.allocators[index]->Reset();
         UseList(index, g_p.allocators[index].Get());
@@ -1669,8 +1858,9 @@ void PresenterEndFrame()
         PhaseMark("present-wait");
     }
     // GT4_TEST_GPU_LOSS=n: the device goes at the nth picture, which the GPU never starts (what a hang leaves in the
-    // log, without hanging the GPU)
-    static const unsigned lossAt = [] { const char* e = getenv("GT4_TEST_GPU_LOSS"); return e ? unsigned(atoi(e)) : 0u; }();
+    // log, without hanging the GPU). GT4_TEST_GPU_STUCK=n: that picture is never done and nobody says the device is lost
+    static const bool stuck = getenv("GT4_TEST_GPU_STUCK") != nullptr;
+    static const unsigned lossAt = [] { const char* e = getenv(stuck ? "GT4_TEST_GPU_STUCK" : "GT4_TEST_GPU_LOSS"); return e ? unsigned(atoi(e)) : 0u; }();
     const bool apartNow = SubmitApart() && PresentApart() && !lossAt;
     if (apartNow)
     {
@@ -1688,7 +1878,7 @@ void PresenterEndFrame()
         if (lose && SUCCEEDED(g_p.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&never))))
             g_p.queue->Wait(never.Get(), 1);
         g_p.queue->ExecuteCommandLists(1, lists);
-        if (lose)
+        if (lose && !stuck)
             if (ComPtr<ID3D12Device5> d5; SUCCEEDED(g_p.device.As(&d5)))
                 std::thread([d5] { Sleep(1000), d5->RemoveDevice(); }).detach(); // (as Windows does: while the renderer waits for it)
     }
@@ -1755,7 +1945,7 @@ void PresenterEndFrame()
     {
         g_p.fenceValues[g_frameIndex] = g_p.nextFence++; // (the picture drawn; the buffer's turn is the present's to say)
         signal(g_p.fenceValues[g_frameIndex]);
-        g_signalled.store(g_p.fenceValues[g_frameIndex], std::memory_order_release);
+        Signalled(g_p.fenceValues[g_frameIndex]);
         PresentStart(g_p.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
     }
     else if (const HRESULT phr = g_p.swapChain->Present(vsync ? 1 : 0, !vsync && g_p.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
@@ -1788,7 +1978,7 @@ void PresenterEndFrame()
     {
         g_p.fenceValues[g_frameIndex] = g_p.nextFence++;
         g_p.queue->Signal(g_p.fence.Get(), g_p.fenceValues[g_frameIndex]);
-        g_signalled.store(g_p.fenceValues[g_frameIndex], std::memory_order_release);
+        Signalled(g_p.fenceValues[g_frameIndex]);
     }
 
     // FPS in the title bar, once a second
@@ -1831,7 +2021,10 @@ void PresenterEndFrame()
         if (pace)
             if (const auto took = hal::GsLastTake(); took != paced)
                 paced = took, g_p.nextFrame = paceTakes.Next(took, std::chrono::nanoseconds(1'000'000'000LL / s.maxFps));
+        const auto from = std::chrono::steady_clock::now();
         PreciseSleepUntil(g_p.nextFrame, 500);
+        if (!::Paced()) // (no part of the picture's cost; paced: counted by the presents' own)
+            g_pacedNs += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - from).count();
     }
 }
 
@@ -1840,11 +2033,8 @@ uint64_t PresenterLastFence() { return g_p.nextFence - 1; }
 bool PresenterFenceDone(uint64_t value) { return g_p.fence && g_p.fence->GetCompletedValue() >= value; }
 void PresenterWaitFence(uint64_t value)
 {
-    if (!g_p.fence || g_p.fence->GetCompletedValue() >= value)
-        return;
-    g_p.fence->SetEventOnCompletion(value, g_p.fenceEvent);
-    WaitForSingleObject(g_p.fenceEvent, INFINITE);
-    CheckLost();
+    if (g_p.fence)
+        PresenterFenceWait(g_p.fence.Get(), value, "waiting for a picture");
 }
 
 void PresenterDrawTestFrame(uint64_t frame)

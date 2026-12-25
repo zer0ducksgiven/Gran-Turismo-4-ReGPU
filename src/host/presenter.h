@@ -9,6 +9,8 @@ struct ID3D12Device;
 struct ID3D12CommandQueue;
 struct ID3D12GraphicsCommandList;
 struct ID3D12Resource;
+struct ID3D12Object;
+struct ID3D12Fence;
 
 bool PresenterInit();
 // Pumps window messages; false once the window is closed.
@@ -34,9 +36,20 @@ void PresenterWaitIdle();
 uint64_t PresenterLastFence();
 void PresenterWaitFence(uint64_t value); // until the GPU has done the work signalled with that value
 bool PresenterFenceDone(uint64_t value);
+// Any fence of this device's, until it says value. A lost device, or a GPU that is stuck, ends the game with the log saying why
+void PresenterFenceWait(ID3D12Fence* fence, uint64_t value, const char* what);
+// Takes over a reference (ComPtr::Detach) to something the GPU may still use, also in the list being written: let go when it
+// has done all of that
+void PresenterRetire(ID3D12Object* object);
 // How many pictures a game frame (1/59.94 s) the screen can show: 0 when there is no limit
 // (vsync off: pictures tear in as they come), else its refresh over the PS2's, at least 1.
 unsigned PresenterPicturesPerFrame();
+// GT4_PRESENTLOG=file.csv: every picture presented, menus too (tools/presentlog.py). What the next one is: kind 0 a new frame's
+// own, 1 one between two frames, 2 a frame shown again; the pictures its frame has (below 0: why it has none between, InBetweenPlan), its primitives, frames merged
+// (shows: the moment of the game's motion it shows, steady_clock ns of the VBLANK it was drawn for: tools/menumotion.py)
+void PresenterNext(int kind, int pictures, uint32_t prims, uint32_t merged, double shows = 0);
+// the next picture presented is an uncapped race's (its number, hal::GsFrame::racePic; 0: none): when the GPU has done it, hal::RacePicShown
+void PresenterRacePic(uint64_t n);
 // Time spent waiting on a vsynced screen (for a back buffer, in Present, at a simulated refresh),
 // all told, in ns: a picture's own cost leaves it out (the renderer's in-between pictures are
 // paced by their due times, not by how long the screen held the last one back)
@@ -47,7 +60,12 @@ int64_t PresenterPacedNs();
 bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& pictures);
 // every picture's GPU time (us) and the pictures timed, so far (the high frame rate loop's load)
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures);
+uint64_t PresenterGpuSent();                 // the last presented picture's fence value
+bool PresenterGpuReached(uint64_t fence);    // and whether the GPU is through with one
 unsigned PresenterGpuPending();
+bool PresenterInFront(); // the window in use (a hidden test run's: always)
+void GpuKeepWarm();     // a menu's frame: the GPU's clocks kept up while it is in use (gpu_warm.cpp)
+void GpuWarmTouched();  // something pressed or pointed at
 bool PresenterGpuBound();
 // GT4_GPU_SECTIONS: a GPU timestamp tagged (source line << 16 | target), summed to the next one
 void PresenterGpuMark(uint32_t tag);
@@ -55,6 +73,7 @@ void PresenterGpuSectionsLog();
 // GT4_PROF: the render thread's time by phase, in the "phases:" log every 5 s: what ran since the last call goes to `name`
 void PhaseMark(const char* name);
 // Around any other command (a copy, a clear, a barrier), after a GPU hang only: the GPU notes it as it does a draw.
+extern bool g_presenterOps;
 void PresenterOp(int line);
 void PresenterOpDone();
 // list->DrawInstanced(vertices, 1, 0, 0), noted for the log a GPU hang leaves (LogDred): the caller's line and

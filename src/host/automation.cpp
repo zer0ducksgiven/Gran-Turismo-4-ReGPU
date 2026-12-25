@@ -39,6 +39,9 @@
 #pragma comment(lib, "ws2_32.lib")
 
 extern "C" int GT4_GAME_ABI gt4_rygar_state(int what); // src/game/runtime/rygar_race.c
+extern "C" int GT4_GAME_ABI gt4_ai_state(int what); // src/game/runtime/ai_driver.c
+extern "C" int GT4_GAME_ABI gt4_ai_contact_state(int i, int what);
+extern "C" int GT4_GAME_ABI gt4_ai_line_state(int i, int what);
 extern "C" int GT4_GAME_ABI gt4_rygar_weather_state(int what); // src/game/runtime/rygar_weather.c
 
 namespace
@@ -625,6 +628,34 @@ Value BuildRaceStateJson()
         w.Set("pictures", Value::Int(int(seen.lit))), w.Set("unlit", Value::Int(int(seen.unlit))), w.Set("cars", Value::Int(int(seen.cars)));
         res.Set("weather", w);
     }
+    {
+        // the computer drivers (src/game/runtime/ai_driver.c): lengths in metres, speeds in m/s
+        Value ai = Value::Object();
+        const int count = gt4_ai_state(1);
+        ai.Set("strength", Value::Int(gt4_ai_state(0))), ai.Set("contact_count", Value::Int(count)), ai.Set("points", Value::Int(gt4_ai_state(2)));
+        ai.Set("pieces", Value::Int(gt4_ai_state(3))), ai.Set("frame", Value::Int(gt4_ai_state(4)));
+        static const char* const told[] = { "s", "d", "offset", "want", "free", "cap", "need", "brake", "grip", "drives", "rival", "held" };
+        Value drivers = Value::Array();
+        for (int c = 0; c < metaCopy.car_count; c++)
+        {
+            Value d = Value::Object();
+            for (int k = 0; k < int(std::size(told)); k++)
+                d.Set(told[k], k == 9 || k == 10 ? Value::Int(gt4_ai_state((k + 1) << 8 | c)) : Value::Num(gt4_ai_state((k + 1) << 8 | c) * .01));
+            drivers.Push(std::move(d));
+        }
+        ai.Set("cars", std::move(drivers));
+        static const char* const hit[] = { "frame", "a", "b", "amount", "blame", "closing", "s", "da", "db", "speed" };
+        Value contacts = Value::Array();
+        for (int c = std::max(0, count - 256); c < count; c++)
+        {
+            Value o = Value::Object();
+            for (int k = 0; k < int(std::size(hit)); k++)
+                o.Set(hit[k], k < 3 ? Value::Int(gt4_ai_contact_state(c, k)) : Value::Num(gt4_ai_contact_state(c, k) * (k == 3 ? .0001 : .01)));
+            contacts.Push(std::move(o));
+        }
+        ai.Set("contacts", std::move(contacts));
+        res.Set("ai", std::move(ai));
+    }
     res.Set("phys_div", Value::Int(metaCopy.phys_div));
     res.Set("phys_ai_div", Value::Int(metaCopy.phys_ai_div));
     res.Set("race_base_addr", Value::Int(metaCopy.race_base_addr));
@@ -1058,6 +1089,20 @@ Value HandleCommand(const Value& req)
 
     if (cmd == "get_race_state")
         return BuildRaceStateJson();
+
+    if (cmd == "get_ai_line") // the racing line as the computer drivers have it: x, z, height, road left and right of it (m), bend (1/m), surface, piece, triangle
+    {
+        Value r = Ok(), points = Value::Array();
+        for (int i = 0; i < gt4_ai_state(2); i++)
+        {
+            Value p = Value::Array();
+            for (int k = 0; k < 9; k++)
+                p.Push(k < 5 ? Value::Num(gt4_ai_line_state(i, k) * .01) : k == 5 ? Value::Num(gt4_ai_line_state(i, k) * 1e-6) : Value::Int(gt4_ai_line_state(i, k)));
+            points.Push(std::move(p));
+        }
+        r.Set("points", std::move(points));
+        return r;
+    }
 
     if (cmd == "set_car_control")
     {
@@ -2298,6 +2343,12 @@ extern "C" int GT4_GAME_ABI gt4_auto_active(void)
     return host::AutomationActive() ? 1 : 0;
 }
 
+// the race is paused, or stepped from there: the loop has no time to make up for (func_001016E8's catch_up)
+extern "C" int GT4_GAME_ABI gt4_auto_race_paused(void)
+{
+    std::lock_guard lk(g_race.m);
+    return g_race.paused;
+}
 extern "C" int GT4_GAME_ABI gt4_auto_race_gate_wait(unsigned step_serial)
 {
     (void)step_serial;

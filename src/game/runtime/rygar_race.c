@@ -6,6 +6,7 @@
  * under B-Spec, on autopilot or past the line. In a replay the race's rules come from its header and the same things happen
  * at the same frames, as its physics do.
  */
+#include "../include/ai_race.h"
 #include "../include/race_options.h"
 #include "../include/rygar.h"
 #include "../include/rygar_rules.h"
@@ -168,6 +169,8 @@ static void penalize(char *entrant, int reason)
 {
     if (AutomobileGetCrashPenalty(entrant + BODY) != 0) /* one at a time: a longer one is never cut short */
         return;
+    if (reason != CONTACT && gt4_ai_shoved(entrant)) /* (a contact's own fault is judged where it is reported) */
+        return;
     AutomobileSetCrashPenalty(entrant + BODY, g.rules.penalties);
     g.reason = g_test_reason = reason;
     g.count++;
@@ -233,7 +236,7 @@ void gt4_rygar_frame(void *conductor)
     g_now = rygar_impact(&g.impact, &F(me, 0x888));
     if (g_now > g.peak)
         g.peak = (float)g_now;
-    if (g.rules.dq && !g.qualifying && g_now * 10.0 >= g.rules.dq)
+    if (g.rules.dq && !g.qualifying && g_now * 10.0 >= g.rules.dq && !gt4_ai_shoved(me))
     {
         g.out = 1;
         g.end = DQ_FRAMES;

@@ -290,8 +290,8 @@ float4 Sampled(float2 uv, float q) {
     const float2 gx = ddx(uv), gy = ddy(uv);
 #ifndef REPEATED
     const uint wms = uint(m3.z) & 3u, wmt = uint(m3.z) >> 2; // (1: the whole texture, 2: MIN to MAX)
-    const float2 lo = float2(wms == 0u ? -1e9 : wms == 2u ? m4.x + 0.5 : 0.5, wmt == 0u ? -1e9 : wmt == 2u ? m4.z + 0.5 : 0.5) / size;
-    const float2 hi = float2(wms == 0u ? 1e9 : wms == 2u ? m4.y + 0.5 : size.x - 0.5, wmt == 0u ? 1e9 : wmt == 2u ? m4.w + 0.5 : size.y - 0.5) / size;
+    const float2 lo = float2(wms == 0u ? -1e9 : (wms == 2u ? m4.x + 0.5 : 0.5) / size.x, wmt == 0u ? -1e9 : (wmt == 2u ? m4.z + 0.5 : 0.5) / size.y);
+    const float2 hi = float2(wms == 0u ? 1e9 : (wms == 2u ? m4.y + 0.5 : size.x - 0.5) / size.x, wmt == 0u ? 1e9 : (wmt == 2u ? m4.w + 0.5 : size.y - 0.5) / size.y);
     uv = clamp(uv, lo, hi);
 #else
     const float2 lo = -1e9, hi = 1e9;
@@ -329,9 +329,8 @@ struct PO { float4 c : SV_Target0; float a : SV_Target1; };
 // picture (BakeShape): 0..3 VU transform, 4 fog (scale, offset, w's limit) and the mix of two shapes, 5 the texture's size in
 // its target, the mesh's place in the ring, the flags, 6 VU limits, 7..22 light, 23..25 viewport
 ByteAddressBuffer meshes : register(t8);
-#ifdef MERGED
-// (GT4_SHAPE_MERGE: many shapes in one draw, each index carrying its shape's number in its top 16 bits: the constants
-// read from the picture's buffer of them)
+#if defined(MERGED) || defined(INSTANCED)
+// (GT4_SHAPE_MERGE / GT4_SHAPE_INDIRECT: shape constants read from the picture's buffer of them)
 ByteAddressBuffer shapeK : register(t9);
 static float4 sk[26];
 #else
@@ -345,12 +344,18 @@ cbuffer S2 : register(b2) { float4 sk[26]; };
 #define SH_IBITS(f) asuint(int(f))
 #include "native/shape_math.inl"
 struct NV { P v; float2 cd : SV_ClipDistance0; };
+#ifdef INSTANCED
+NV vsn(uint vid : SV_VertexID, uint slot : SHAPEID) {
+    const uint id = vid;
+    [unroll] for (uint k = 0; k < 26; k++) sk[k] = asfloat(shapeK.Load4(slot * 512u + k * 16u));
+#else
 NV vsn(uint vid : SV_VertexID) {
 #ifdef MERGED
     const uint slot = vid >> 16, id = vid & 0xFFFFu;
     [unroll] for (uint k = 0; k < 26; k++) sk[k] = asfloat(shapeK.Load4(slot * 512u + k * 16u));
 #else
     const uint id = vid;
+#endif
 #endif
     const uint at = asuint(sk[5].z) + id * 40, flags = asuint(sk[5].w);
     uint3 p = meshes.Load3(at), t = meshes.Load3(at + 12);
@@ -668,6 +673,14 @@ float msdepthps(float4 p : SV_Position) : SV_Depth {
     return d;
 }
 #endif
+// A run of sprites that takes a target's pixels as they are, each to its own place (plainCopy): the colours and the alpha bytes
+// (m10.xy: 0, or where a target of another number of samples has them, over its size)
+Two copyps(float4 p : SV_Position) {
+    Two o;
+    [branch] if (m10.x > 0.0) { const float2 uv = p.xy * m10.xy; o.c = tex.SampleLevel(samp, uv, 0); o.a = abi.SampleLevel(samp, uv, 0).r; }
+    else { o.c = tex.Load(int3(p.xy, 0)); o.a = abi.Load(int3(p.xy, 0)).r; }
+    return o;
+}
 // A target through the colour curves (CurvePass): t0 what it holds, t1 the 256 colours; m0: the rectangle, in its pixels
 float4 curvesps(float4 p : SV_Position) : SV_Target {
     float4 c = tex.Load(int3(p.xy, 0));

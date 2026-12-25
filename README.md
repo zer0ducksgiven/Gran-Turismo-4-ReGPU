@@ -6,9 +6,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.10.2 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.2-beta)**
-(24 December 2026), with a new [launcher](#launcher) in the style of GT4's own menus, made for a controller, and cheat codes
-that work from the first day. [Install it](#installing), see
+**Latest release: [0.10.8 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.8-beta)**
+(25 December 2026), with new computer drivers, a big update to Rygar Edition and seven player reports fixed.
+[Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
 <a href="#z-tune">
@@ -418,6 +418,8 @@ update keeps your settings and saves, and asks none of it again.
   Up to 63 songs, read when the game starts; a song whose file goes leaves the playlists.
 - **Telemetry for SimHub:** revs, gear, speed, pedals, G-forces and more in Forza's Data Out layout, for dashboards
   and motion rigs (Options, Connections, **Telemetry out (SimHub)**).
+- **New computer drivers:** they see you and each other, leave room, and slow down for rain and snow. They come on with
+  [Rygar Edition](#rygar-edition), or by themselves in the game under Options, ReGPU ([how they work](docs/AI-DRIVERS.md)).
 - **Discord status:** your Discord profile shows the menu you're in, or the course, car, lap and place in a race
   (Options, Connections turns it off).
 - **Mods that add cars, makers and rims,** in GT4 Revisited's form, installed from the Mods page.
@@ -766,7 +768,7 @@ before starting the game, and set it up in the launcher under Options, Controls.
 `GT4-ReGPU-Mac-<version>.zip` on the release page is a native build for Apple Silicon Macs (M1 or newer, macOS 14 or
 later), new and still a beta: it has only been run on one MacBook Air M1. It isn't signed by Apple, so macOS needs one
 Terminal command before it opens; `README-MAC.md` in the folder has the steps and what isn't there yet (wheels, the mouse
-in menus, texture packs, mp3 songs, screen-space lighting, tone mapping, HDR, ray-traced shadows, VR, triple screens, Discord status).
+in menus, texture packs, mp3 songs, screen-space lighting, tone mapping, HDR, ray-traced shadows, VR, triple screens).
 The launcher's Updates tab updates it. `tools/macos` builds it: see [docs/MACOS-PLAN.md](docs/MACOS-PLAN.md).
 
 ### Linux

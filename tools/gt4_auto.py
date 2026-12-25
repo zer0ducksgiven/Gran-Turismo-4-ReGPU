@@ -8,11 +8,15 @@ Provides:
     race launching, live car control, custom spline following, car teleportation, track spline
     sampling, deterministic frame stepping, DynamicsConductor snapshots, free camera, screenshots,
     and guest memory access.
+
+Every game launched here takes one of the few places for test games on this computer (GT4_TEST_GAMES, 2), waits for it,
+runs at a low priority, and ends with the process that launched it (tools/gt4_games.py). `tools/dev ps` lists them.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import json
 import math
 import os
@@ -24,10 +28,15 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gt4_env  # noqa: E402
+import gt4_games  # noqa: E402
+
+ROOT = gt4_env.ROOT
 
 
 class GT4AutoError(RuntimeError):
@@ -78,53 +87,47 @@ def find_proton() -> Optional[Path]:
     return None
 
 
+def own_folder(exe: Path, folder: Path) -> Path:
+    """The game in a folder of its own, with what it needs beside it. It writes there too (specii_cars.bin, which a game
+    without Spec II's image then reads), so two games from one folder would not be apart."""
+    folder.mkdir(parents=True)
+    libraries = {p.name: p for p in exe.parent.glob("*.dll")}
+    d3d = None if gt4_env.WINDOWS else gt4_env.d3dcompiler()
+    if d3d:
+        libraries.setdefault(d3d.name, d3d)
+    for p in (exe, *libraries.values()):
+        if not gt4_env.WINDOWS:
+            os.symlink(p, folder / p.name)
+            continue
+        try:
+            os.link(p, folder / p.name)  # (a symbolic link needs rights there)
+        except OSError:  # (another drive)
+            shutil.copy2(p, folder / p.name)
+    gt4_env.copy_folders(exe, folder)
+    return folder / exe.name
+
+
 def find_default_exe() -> Path:
-    env = os.environ.get("GT4_EXE")
-    if env and Path(env).is_file():
-        return Path(env)
-    for cand in (
-        ROOT / "build/linux/gt4pc.exe",
-        ROOT.parent / "app/gt4pc.exe",
-        ROOT / "build/Release/gt4pc.exe",
-        ROOT / "build/linux-game/gt4pc.exe",
-    ):
-        if cand.is_file():
-            return cand
-    raise FileNotFoundError("gt4pc.exe not found (build it first with linux/build.sh or cmake, or set GT4_EXE)")
+    exe = gt4_env.exe()
+    if exe is None:
+        raise FileNotFoundError(f"no gt4pc.exe here: build it first (tools/dev build), or set GT4_EXE (now {os.environ.get('GT4_EXE') or 'not set'})")
+    return exe
 
 
 def find_default_disc() -> Path:
-    env = os.environ.get("GT4_DISC")
-    if env and Path(env).is_file():
-        return Path(env)
-    for ini in (ROOT.parent / "app/gt4.ini", ROOT / "build/linux-game/gt4.ini"):
-        if ini.is_file():
-            for line in ini.read_text(errors="ignore").splitlines():
-                m = re.match(r"^\s*disc\s*=\s*(.+?)\s*(?:#.*)?$", line)
-                if m:
-                    d = m.group(1).strip()
-                    if re.match(r"^[Zz]:", d):
-                        d = d[2:].replace("\\", "/")
-                    if Path(d).is_file():
-                        return Path(d)
-    for cand in (
-        ROOT.parent / "game/Gran Turismo 4.iso",
-        ROOT / "SCUS-97328 (1.01).iso",
-    ):
-        if cand.is_file():
-            return cand
-    raise FileNotFoundError("Retail GT4 ISO not found (set GT4_DISC=/path/to/GT4.iso)")
+    disc, where = gt4_env.disc()
+    if disc is None:
+        raise FileNotFoundError(f"no GT4 disc image: {where}")
+    return disc
 
 
-def find_d3dcompiler_x64() -> Optional[Path]:
-    for cand in (
-        ROOT / "tools/d3dcompiler/x64/d3dcompiler_47.dll",
-        ROOT.parent / "app/d3dcompiler_47.dll",
-        ROOT.parent / "toolchain/d3dcompiler/x64/d3dcompiler_47.dll",
-    ):
-        if cand.is_file():
-            return cand
-    return None
+def software_vulkan() -> Dict[str, str]:
+    """Linux: the variables that make Vulkan use lavapipe, Mesa's renderer on the CPU (slow; a GPU fault can't come of it)."""
+    for folder in ("/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d", "/usr/local/share/vulkan/icd.d"):
+        for icd in sorted(Path(folder).glob("lvp_icd*.json")):
+            if "i686" not in icd.name:
+                return {"VK_DRIVER_FILES": str(icd), "VK_ICD_FILENAMES": str(icd)}
+    raise GT4AutoError("no software Vulkan driver (lavapipe: the package mesa-vulkan-drivers)")
 
 
 class GT4Client:
@@ -538,6 +541,11 @@ class GT4Client:
             clear_spline=clear_spline,
         )
 
+    def get_ai_line(self) -> List[List[float]]:
+        """The racing line as the computer drivers have it, a point every 4 m or so: x, z, height, the road left and right of it (m),
+        its bend (1/m), the surface, the piece of the line, the triangle of the course's mesh."""
+        return self.call("get_ai_line")["points"]
+
     def set_car_ai(
         self,
         car: int = 0,
@@ -745,6 +753,8 @@ class GT4Instance:
         self.client = client
         self.work_dir = work_dir
         self.keep_dir = keep_dir
+        self.record: Dict[str, Any] = {}
+        self.place: Optional[gt4_games.Place] = None
 
     @classmethod
     def launch(
@@ -771,11 +781,21 @@ class GT4Instance:
         keep_dir: bool = False,
         startup_timeout: float = 45.0,
         profile: Optional[str] = None,
+        label: Optional[str] = None,
     ) -> "GT4Instance":
+        """Starts a game and returns once it answers. headless (or GT4_TEST_HEADLESS=1): nothing is
+        drawn. warp (or GT4_TEST_CPU=1): drawn by the CPU, a few frames a second. Neither involves the GPU.
+        label: what `tools/dev ps` calls it (else the script that launches it)."""
         if profile not in (None, "original", "original_hd", "enhanced"):
             raise ValueError(f"unknown settings profile {profile!r}")
         exe_path = Path(exe).resolve() if exe else find_default_exe()
         disc_path = Path(disc).resolve() if disc else find_default_disc()
+        headless = headless or os.environ.get("GT4_TEST_HEADLESS") == "1"
+        warp = warp or os.environ.get("GT4_TEST_CPU") == "1"
+        fault = None if warp or headless else gt4_games.fault()
+        if fault:
+            raise GT4AutoError(f"the graphics driver failed under a test game, so no other starts for now:\n{fault}\n"
+                               "Find out why first. Then `tools/dev stop --gpu-ok`; or without the GPU: tools/dev test --headless or --cpu")
         work_dir = Path(tempfile.mkdtemp(prefix="gt4_auto_"))
         mc_dir = work_dir / "memcard"
         mc_dir.mkdir(parents=True, exist_ok=True)
@@ -819,12 +839,15 @@ class GT4Instance:
         env["GT4_LOG_DIR"] = to_wine_path(work_dir)
         env["GT4_LOG_SYNC"] = "1"
         env["GT4_CROSS_DIM_FRAMES"] = "0"
+        env.setdefault("GT4_GPU_WAIT", "20")  # (seconds a GPU may finish nothing before the game ends, saying so in its log)
         if hidden and not headless:
             env["GT4_HIDDEN"] = "1"
         if headless:
             env["GT4_HEADLESS"] = "1"
-        if warp:
+        if warp and gt4_env.WINDOWS:
             env["GT4_WARP"] = "1"
+        elif warp:
+            env.update(software_vulkan(), LP_NUM_THREADS=env.get("LP_NUM_THREADS", str(max(2, (os.cpu_count() or 4) // 2))))
         if speed is not None:
             env["GT4_SPEED"] = str(speed)
         if movie_cut is not None:
@@ -836,19 +859,13 @@ class GT4Instance:
         if clock_seed is not None:
             env["GT4_CLOCK"] = str(int(clock_seed))
 
-        # Isolate shader cache so concurrent instances never contend on a shared file.
-        if shader_cache_src and Path(shader_cache_src).is_file():
-            sc_copy = work_dir / "gt4_shaders64.cache"
-            shutil.copy2(shader_cache_src, sc_copy)
-            env["GT4_SHADER_CACHE_FILE"] = to_wine_path(sc_copy)
-        else:
-            default_sc = ROOT.parent / "app/gt4_shaders64.cache"
-            if default_sc.is_file():
-                sc_copy = work_dir / "gt4_shaders64.cache"
-                shutil.copy2(default_sc, sc_copy)
-                env["GT4_SHADER_CACHE_FILE"] = to_wine_path(sc_copy)
-            else:
-                env["GT4_SHADER_CACHE"] = "0"
+        # Isolate shader cache so concurrent instances never contend on a shared file. A new pipeline a test makes is kept
+        # for the next ones (keep_shaders below).
+        sc_copy = work_dir / "gt4_shaders64.cache"
+        env["GT4_SHADER_CACHE_FILE"] = to_wine_path(sc_copy)
+        sc_src = Path(shader_cache_src) if shader_cache_src else gt4_env.shader_cache()
+        if sc_src and sc_src.is_file():
+            shutil.copyfile(sc_src, sc_copy)
 
         if direct_race is not None:
             if isinstance(direct_race, str):
@@ -866,25 +883,13 @@ class GT4Instance:
                 else:
                     env[key] = value
 
-        # Prepare run directory with d3dcompiler_47.dll beside exe if needed on Linux.
+        run = env["GT4_TEST_RUN"] = uuid.uuid4().hex[:12]
+        exe_path = own_folder(exe_path, work_dir / "bin")
         run_cwd = exe_path.parent
         stdout_log = (work_dir / "runner.log").open("wb")
         if platform.system() == "Windows":
             cmd = [str(exe_path), "--boot", str(disc_path)]
         else:
-            # Ensure Microsoft's x64 d3dcompiler_47.dll is available beside exe or in run dir.
-            d3d = find_d3dcompiler_x64()
-            if d3d and not (run_cwd / "d3dcompiler_47.dll").is_file():
-                # Copy into work_dir and symlink exe + fonts into work_dir so we don't mutate build/linux.
-                run_cwd = work_dir / "bin"
-                run_cwd.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(d3d, run_cwd / "d3dcompiler_47.dll")
-                exe_link = run_cwd / exe_path.name
-                os.symlink(exe_path, exe_link)
-                if (exe_path.parent / "fonts").is_dir():
-                    os.symlink(exe_path.parent / "fonts", run_cwd / "fonts")
-                exe_path = exe_link
-
             prev_ov = env.get("WINEDLLOVERRIDES", "")
             env["WINEDLLOVERRIDES"] = "d3dcompiler_47=n" + (f";{prev_ov}" if prev_ov else "")
             env.setdefault("WINEDEBUG", "-all")
@@ -893,7 +898,11 @@ class GT4Instance:
 
             proton = find_proton()
             if proton is not None:
-                compat = Path(env.get("GT4_COMPATDATA", str(Path.home() / ".gt4-linux/compatdata")))
+                # A Wine folder of this checkout's tests, not the one people play in (linux/play.sh): a test's Wine
+                # processes, registry and version of Proton are then never the player's.
+                compat = Path(env.get("GT4_COMPATDATA", str(ROOT / "build/test-compatdata")))
+                if not (compat / "pfx/system.reg").is_file():
+                    startup_timeout += 120  # (Proton fills it first)
                 compat.mkdir(parents=True, exist_ok=True)
                 env.setdefault("STEAM_COMPAT_CLIENT_INSTALL_PATH", str(Path.home() / ".steam/steam"))
                 env["STEAM_COMPAT_DATA_PATH"] = str(compat)
@@ -903,43 +912,68 @@ class GT4Instance:
                 if not wine:
                     stdout_log.close()
                     raise RuntimeError("No Proton or Wine found on Linux")
+                if "WINEPREFIX" not in env:
+                    env["WINEPREFIX"] = str(ROOT / "build/test-wine")
+                    if not (Path(env["WINEPREFIX"]) / "system.reg").is_file():
+                        startup_timeout += 120
                 cmd = [wine, str(exe_path), "--boot", to_wine_path(disc_path)]
 
-        # No console window over what the user is doing: the game opens none itself, a build from before that did.
-        quiet = {"creationflags": subprocess.CREATE_NO_WINDOW} if platform.system() == "Windows" else {}
-        proc = subprocess.Popen(cmd, cwd=str(run_cwd), env=env, stdin=subprocess.DEVNULL, stdout=stdout_log, stderr=subprocess.STDOUT, **quiet)
-        stdout_log.close()
+        # Low priority: whoever is at the computer comes first. No console window over what they are doing: the game opens
+        # none itself, a build from before that did.
+        quiet: Dict[str, Any] = {}
+        if gt4_env.WINDOWS:
+            quiet["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+        elif os.nice(0) < 10:
+            cmd = ["nice", "-n", str(10 - os.nice(0)), *cmd]
+        inst = cls(proc=None, client=None, work_dir=work_dir, keep_dir=keep_dir)  # type: ignore[arg-type]
+        try:
+            inst.place = gt4_games.Place()
+            inst.proc = subprocess.Popen(cmd, cwd=str(run_cwd), env=env, stdin=subprocess.DEVNULL, stdout=stdout_log, stderr=subprocess.STDOUT, **quiet)
+            stdout_log.close()
+            inst.record = gt4_games.opened(run, inst.proc, exe_path.name, ROOT, label or ("python" if sys.argv[0] in ("", "-c") else Path(sys.argv[0]).stem), work_dir)
+            inst._connect(port_file, startup_timeout)
+        except BaseException:  # (also Ctrl+C or a time limit while it starts)
+            stdout_log.close()
+            inst.keep_dir = True  # (its logs say why)
+            inst.close()
+            raise
+        return inst
 
-        # Wait for GT4_CONTROL_PORT_FILE and verify ping().
+    def _connect(self, port_file: Path, startup_timeout: float) -> None:
+        """Waits for the game's control server and connects to it."""
         deadline = time.monotonic() + startup_timeout
         port = 0
-        while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                gt4_log = (work_dir / "gt4.log").read_text(errors="ignore") if (work_dir / "gt4.log").is_file() else ""
-                run_log = (work_dir / "runner.log").read_text(errors="ignore") if (work_dir / "runner.log").is_file() else ""
-                tail = "\n".join((gt4_log or run_log).splitlines()[-25:])
-                raise GT4AutoError(f"gt4pc exited early (rc={proc.returncode}):\n{tail}")
-            if port_file.is_file():
-                txt = port_file.read_text(errors="ignore").strip()
-                if txt.isdigit() and int(txt) > 0:
-                    port = int(txt)
-                    break
-            time.sleep(0.05)
-
-        if port <= 0:
-            proc.terminate()
-            raise GT4AutoError(f"timed out after {startup_timeout:.1f}s waiting for GT4_CONTROL_PORT_FILE ({work_dir})")
-
-        client = GT4Client("127.0.0.1", port)
-        while time.monotonic() < deadline:
+        while port <= 0:
+            if self.proc.poll() is not None:
+                texts = [p.read_text(errors="ignore") for p in (self.log_path, self.work_dir / "runner.log") if p.is_file()]
+                tail = "\n".join(next((t for t in texts if t), "").splitlines()[-25:])
+                raise GT4AutoError(f"gt4pc exited early (rc={self.proc.returncode}; {self.work_dir}){self.why_gone()}:\n{tail}")
+            if time.monotonic() > deadline:
+                raise GT4AutoError(f"timed out after {startup_timeout:.1f}s waiting for GT4_CONTROL_PORT_FILE ({self.work_dir})")
+            txt = port_file.read_text(errors="ignore").strip() if port_file.is_file() else ""
+            if txt.isdigit():
+                port = int(txt)
+            else:
+                time.sleep(0.05)
+        self.client = GT4Client("127.0.0.1", port)
+        while True:
             try:
-                client.connect(timeout=5.0)
-                if client.ping():
-                    return cls(proc=proc, client=client, work_dir=work_dir, keep_dir=keep_dir)
+                self.client.connect(timeout=5.0)
+                if self.client.ping():
+                    break
             except (OSError, GT4AutoError):
-                time.sleep(0.1)
-        proc.terminate()
-        raise GT4AutoError(f"timed out connecting to GT4 control server on 127.0.0.1:{port}")
+                pass
+            if time.monotonic() > deadline or self.proc.poll() is not None:
+                raise GT4AutoError(f"could not connect to GT4 control server on 127.0.0.1:{port} ({self.work_dir}){self.why_gone()}")
+            time.sleep(0.1)
+        self.record["port"] = port
+        gt4_games.write(self.record)
+
+    @staticmethod
+    def why_gone() -> str:
+        """For a message about a game that ended: the GPU's fault, when that is what the watcher ended it for."""
+        fault = gt4_games.fault()
+        return f"\nthe graphics driver failed:\n{fault}\n" if fault else ""
 
     @property
     def log_path(self) -> Path:
@@ -984,22 +1018,45 @@ class GT4Instance:
         return p
 
     def close(self) -> None:
-        try:
-            self.client.quit()
-        except Exception:
-            pass
-        if self.proc.poll() is None:
+        """Ends the game: asks it, then makes sure. Nothing of it is left afterwards."""
+        asked = False
+        if self.client is not None:
+            with contextlib.suppress(Exception):
+                self.client.quit()
+                asked = True
+        if self.record:
+            deadline = time.monotonic() + (5 if asked else 0)
+            while gt4_games.alive(self.record) and time.monotonic() < deadline:
+                self.proc.poll()  # (reaps it)
+                time.sleep(0.05)
+            gt4_games.kill(self.record)
+        if self.proc is not None:
             try:
-                self.proc.terminate()
+                if self.proc.poll() is None:
+                    self.proc.kill()
                 self.proc.wait(timeout=5)
             except Exception:
-                try:
-                    self.proc.kill()
-                    self.proc.wait(timeout=3)
-                except Exception:
-                    pass
+                pass
+        if self.record:
+            gt4_games.forget(self.record["run"])
+        if self.place is not None:
+            self.place.release()
+            self.place = None
+        self.keep_shaders()
         if not self.keep_dir:
             shutil.rmtree(self.work_dir, ignore_errors=True)
+
+    def keep_shaders(self) -> None:
+        """This game's shader cache becomes the next tests' when it has more in it than theirs, or is of other shaders."""
+        mine, kept = self.work_dir / "gt4_shaders64.cache", ROOT / "build/test_shaders64.cache"
+        with contextlib.suppress(OSError):
+            old = gt4_env.shader_cache()
+            head = [p.open("rb").read(16) if p and p.is_file() else b"" for p in (mine, old)]  # (version, hash of the shaders)
+            if head[0] and (head[0] != head[1] or mine.stat().st_size > old.stat().st_size):
+                kept.parent.mkdir(exist_ok=True)
+                new = kept.with_suffix(f".{os.getpid()}")
+                shutil.copyfile(mine, new)
+                os.replace(new, kept)
 
     def __enter__(self) -> GT4Client:
         return self.client
@@ -1008,9 +1065,22 @@ class GT4Instance:
         self.close()
 
 
+def run_python(g: GT4Client, text: str) -> None:
+    """Runs text with g, the client of a running game. The value of a lone expression is printed, as at Python's prompt."""
+    names = {"g": g, "json": json, "time": time, "math": math}
+    try:
+        value = compile(text.strip(), "<py>", "eval")
+    except SyntaxError:
+        exec(compile(text, "<py>", "exec"), names)
+        return
+    out = eval(value, names)
+    if out is not None:
+        print(json.dumps(out, indent=2) if isinstance(out, (dict, list)) else out)
+
+
 def _cli() -> int:
     ap = argparse.ArgumentParser(description="CLI client for GT4 ReGPU automation control server")
-    ap.add_argument("--port", type=int, required=True, help="TCP port of running gt4pc control server")
+    ap.add_argument("--port", type=int, default=0, help="TCP port of running gt4pc control server (needed only when several test games are open)")
     ap.add_argument("--host", default="127.0.0.1")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -1026,6 +1096,8 @@ def _cli() -> int:
     sub.add_parser("pause")
     sub.add_parser("resume")
     sub.add_parser("quit")
+    p_py = sub.add_parser("py", help="runs Python with the client as g; without code, reads it from the standard input")
+    p_py.add_argument("code", nargs="?")
 
     p_step = sub.add_parser("step")
     p_step.add_argument("frames", type=int, nargs="?", default=1)
@@ -1068,8 +1140,16 @@ def _cli() -> int:
     p_logs.add_argument("--lines", type=int, default=50)
 
     args = ap.parse_args()
+    if not args.port:
+        games = [r for r in gt4_games.games() if r["port"]]
+        if len(games) != 1:
+            here = "".join(f"\n  --port {r['port']}: {r['label']} ({r['root']})" for r in games)
+            sys.exit(f"{len(games)} test games are open{', say which:' if games else ': start one with tools/dev game'}{here}")
+        args.port = games[0]["port"]
     with GT4Client(args.host, args.port) as c:
-        if args.cmd == "status":
+        if args.cmd == "py":
+            run_python(c, args.code if args.code is not None else sys.stdin.read())
+        elif args.cmd == "status":
             print(json.dumps(c.status(), indent=2))
         elif args.cmd == "race-state":
             print(json.dumps(c.get_race_state(), indent=2))

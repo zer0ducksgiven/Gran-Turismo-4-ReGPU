@@ -54,7 +54,24 @@ static unsigned g_used;
 #define HASH 256
 static unsigned char g_hash[HASH];
 
+static int g_regLock;
+static unsigned char *region_add(unsigned off, unsigned size);
 static unsigned char *region(unsigned off, unsigned size)
+{
+    unsigned h = (off * 2654435761u) >> 24;
+    unsigned char *p;
+    int k;
+    for (; (k = __atomic_load_n(&g_hash[h], __ATOMIC_ACQUIRE)) != 0; h = (h + 1) & (HASH - 1))
+        if (g_reg[k - 1].off == off)
+            return g_reg[k - 1].p;
+    /* an array's first use: one thread at a time (car_pool.cpp's helpers ask too) */
+    while (__atomic_exchange_n(&g_regLock, 1, __ATOMIC_ACQUIRE))
+        ;
+    p = region_add(off, size);
+    __atomic_store_n(&g_regLock, 0, __ATOMIC_RELEASE);
+    return p;
+}
+static unsigned char *region_add(unsigned off, unsigned size)
 {
     unsigned h = (off * 2654435761u) >> 24;
     int k;
@@ -69,7 +86,7 @@ static unsigned char *region(unsigned off, unsigned size)
     g_reg[g_nreg].size = size;
     g_reg[g_nreg].p = g_pool + g_used;
     g_used += (size + 63) & ~63u;
-    g_hash[h] = (unsigned char)(g_nreg + 1);
+    __atomic_store_n(&g_hash[h], (unsigned char)(g_nreg + 1), __ATOMIC_RELEASE);
     return g_reg[g_nreg++].p;
 }
 

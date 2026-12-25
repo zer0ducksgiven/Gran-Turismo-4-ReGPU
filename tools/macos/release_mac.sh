@@ -16,7 +16,7 @@ rm -f "$ZIP" "$ZIP.part"
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=5"
 L=$(mktemp -d)
 trap 'rm -rf "$L"' EXIT
-dotnet publish launcher/GT4Launcher -c Release -r osx-arm64 --self-contained true -p:DebugType=none -p:DebugSymbols=false \
+dotnet publish launcher/GT4Launcher -c Release -p:Version=$VERSION -r osx-arm64 --self-contained true -p:DebugType=none -p:DebugSymbols=false \
     "-p:PathMap=$(cygpath -w "$PWD")=/_" -o "$(cygpath -w "$L")" --nologo -v q
 # nothing left there from another branch: these folders are only ever copies of a checkout's
 $SSH "$GT4_MAC" "rm -rf $OUT/launcher && mkdir -p $OUT/launcher $REPO && cd $REPO && rm -rf src tools licences assets docs build/host_macos/obj"

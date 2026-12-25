@@ -37,7 +37,7 @@ MAC_EXCLUDE = {
     "src/host/presenter.cpp",
     "src/host/xr.cpp", "src/host/wheel.cpp", "src/host/audio.cpp",
     "src/host/sslight.cpp", "src/host/texpack_load.cpp", "src/host/ui_font.cpp", "src/host/boot_screen.cpp",
-    "src/host/old_renderer.cpp", "src/hal/vu1_gen.cpp",
+    "src/host/old_renderer.cpp", "src/hal/vu1_gen.cpp", "src/host/gpu_warm.cpp", "src/host/discord_relay.cpp",
 }
 VERSION = re.search(r"project\(gt4pc VERSION ([0-9.]+)", (ROOT / "CMakeLists.txt").read_text()).group(1)
 # SDL3, glslang and SPIRV-Cross built for macOS 14 (build_deps.sh), else Homebrew's (then the game runs on this macOS only)

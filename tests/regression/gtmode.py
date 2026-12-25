@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import struct
 import sys
 import time
 from pathlib import Path
@@ -21,6 +22,7 @@ from typing import Any, Callable, Dict, List, Optional
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import gt4_auto  # noqa: E402
+import gt4_env  # noqa: E402
 
 # Where each scenario leaves its screenshots and, on a failure, its diagnostics (git-ignored).
 ARTIFACTS = ROOT / "build" / "regression"
@@ -40,21 +42,8 @@ class GameCrashed(AssertionError):
 # --------------------------------------------------------------------------------------------- variants
 
 def specii_image() -> Optional[Path]:
-    """The Spec II 1.10 disc image: GT4_SPECII_IMAGE, else `specii_image` in an installed gt4.ini."""
-    env = os.environ.get("GT4_SPECII_IMAGE")
-    if env:
-        return Path(env) if Path(env).is_file() else None
-    for ini in (ROOT.parent / "app/gt4.ini", ROOT / "build/linux-game/gt4.ini"):
-        if ini.is_file():
-            for line in ini.read_text(errors="ignore").splitlines():
-                m = re.match(r"^\s*specii_image\s*=\s*(.+?)\s*$", line)
-                if m:
-                    p = m.group(1)
-                    if re.match(r"^[Zz]:", p):
-                        p = p[2:].replace("\\", "/")
-                    if Path(p).is_file():
-                        return Path(p)
-    return None
+    """The Spec II 1.10 disc image, or None (tools/gt4_env.py says where it is looked for)."""
+    return gt4_env.specii()[0]
 
 
 def variant_ini(variant: str) -> List[str]:
@@ -66,7 +55,7 @@ def variant_ini(variant: str) -> List[str]:
     if variant == "ztune_specii":
         img = specii_image()
         if img is None:
-            raise FileNotFoundError("no Spec II 1.10 image: set GT4_SPECII_IMAGE=/path/to/SpecII.iso")
+            raise FileNotFoundError("no Spec II 1.10 image: " + gt4_env.specii()[1])
         return ["vspec = true", f"specii_image = {gt4_auto.to_wine_path(img)}"]
     raise ValueError(f"unknown variant {variant!r}")
 
@@ -98,7 +87,8 @@ class GTModeSession:
         self.info_dialog_widgets: set = set()
 
     @classmethod
-    def launch(cls, name: str, variant: str, memcard: Optional[Path] = None, **kw: Any) -> "GTModeSession":
+    def launch(cls, name: str, variant: str, memcard: Optional[Path] = None, mods: Optional[Path] = None, **kw: Any) -> "GTModeSession":
+        """mods: a folder of mods to play with (the game keeps mods_known beside it)."""
         inst = gt4_auto.GT4Instance.launch(
             hidden=True,
             speed=SPEED,          # a scenario takes a minute, not ten
@@ -108,7 +98,7 @@ class GTModeSession:
             memcard_template=memcard,
             ini_extra=variant_ini(variant),
             # The game reads GT4_SPECII_IMAGE too (src/main.cpp): only the Spec II variant may see it.
-            extra_env={"GT4_SPECII_IMAGE": None},
+            extra_env={"GT4_SPECII_IMAGE": None, **({"GT4_MODS_DIR": gt4_auto.to_wine_path(mods)} if mods else {})},
             keep_dir=True,        # removed in close() unless the scenario failed
             startup_timeout=120.0,
             **kw,
@@ -183,6 +173,24 @@ class GTModeSession:
         self.wait_for(lambda ui: self.page(ui) == page and (focus is None or self.focus(ui) == focus), desc, timeout)
         self.wait(0.3)  # (a page takes no keys while it opens, and it may have opened only now)
         return self.ui()
+
+    def dead_answers(self) -> List[str]:
+        """What the scripts' lookup cache (D_0061A148) still answers for widgets and other modules whose memory is free
+        again. The next one to get that memory would answer with it: a wheel ran a maker's script that way (issue 122).
+        (One that is gone but still weakly referred to keeps its memory, and its answers go with it.)"""
+        def left() -> set:
+            self.alive()
+            cache = self.c.read_mem(0x0061A148 + 0x30, 2048 * 12)  # module, name, value
+            found = set()
+            for module, name, value in struct.iter_unpack("<3I", cache):
+                if module:
+                    state = self.c.read_mem(module, 0x2C)
+                    users, weak = struct.unpack_from("<i", state, 0)[0], struct.unpack_from("<i", state, 0x28)[0]
+                    if users <= 0 and weak <= 0:
+                        found.add(f"{module:08X}: name {name}, value {value:08X}")
+            return found
+        first = left()  # (the game goes on between the reads: what is there twice was really left)
+        return sorted(first & left()) if first else []
 
     # ----------------------------------------------------------------------------------------- acting
 
@@ -273,6 +281,7 @@ class GTModeSession:
                     self.press("cross", settle=1.0)
             elif f in CONFIRM_BUTTONS:
                 self.press("cross", settle=1.2)
+                typed_name = False  # (the keyboard again after this: the letter was lost, and it asked for a name)
             elif page == "HomeRoot":  # a game saved at Home starts there
                 self.press("triangle", settle=1.5)
             else:
@@ -435,7 +444,8 @@ class GTModeSession:
         while time.monotonic() < deadline:
             self.alive()
             st = self.c.get_race_state()
-            if st.get("in_race") and st.get("cars"):
+            # (Once over the line it stays at that: the replay after the race is a race too, and starts from lap 1.)
+            if st.get("in_race") and st.get("cars") and not last_car.get("lap", 0) > total_laps:
                 last_car = st["cars"][0]
             page = self.page(self.ui())
             if not pages or pages[-1] != page:
@@ -536,7 +546,8 @@ def existing_save_card() -> Path:
 
     GT4_REGRESSION_SAVE=<memory card folder> (the folder holding BASCUS-97328GAMEDATA, e.g. a player's
     memcard/port0) uses that card; it needs room in the garage and credits for a used car. Otherwise the
-    card is made once per run (per process: run the files together with `unittest discover`) by the original
+    card is made once per run (per process: run the files together with `unittest discover`, or with `tools/dev
+    test regression`, whose processes share the one it names in GT4_REGRESSION_CARD) by the original
     game: a new game, a used car bought from the third row of the Japanese lot (one of the cheaper ones:
     credits are left for another), and back to the map; GT4 saves after the purchase. Made by the original
     game for every variant, because that is the save players bring to Z-tune.
@@ -548,6 +559,9 @@ def existing_save_card() -> Path:
         if not (card / "BASCUS-97328GAMEDATA").is_dir():
             raise FileNotFoundError(f"GT4_REGRESSION_SAVE={env}: no BASCUS-97328GAMEDATA folder in it")
         return card
+    shared = Path(os.environ.get("GT4_REGRESSION_CARD") or ARTIFACTS / "_existing_save_card")
+    if os.environ.get("GT4_REGRESSION_CARD") and shared.is_dir():
+        return shared
     if _existing_card is not None:
         return _existing_card
     s = GTModeSession.launch("_make_existing_save", "original")
@@ -557,7 +571,7 @@ def existing_save_card() -> Path:
         s.buy_used_car(first_row=2)
         s.back_to_map()
         s.look(3.0)
-        _existing_card = s.save_card(ARTIFACTS / "_existing_save_card")
+        _existing_card = s.save_card(shared)
         failed = False
     finally:
         s.close(failed)

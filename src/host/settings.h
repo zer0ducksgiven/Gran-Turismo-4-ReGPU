@@ -104,6 +104,9 @@ struct Settings
     // VBLANK gets a catch-up step, so race time keeps to real time.
     // Off by default: races run uncapped with physics above 60 Hz (the default), which leaves it unused.
     bool frameInterpolation = false;
+    // menu_fps = 60 | 120 | 180 | 240: menus at this many pictures a second, those between the game's own 60 made by the
+    // renderer (InBetweenPlan, src/host/gs_renderer.cpp). The screen's refresh (vsync) and max_fps still hold; 60 is GT4's own.
+    uint32_t menuFps = 180;
     // physics_hz = 60 | 120 | 180 | 240 | 360 ...: how often the car physics steps in a race, as ticks of
     // each 60 Hz game frame (func_0034DB30; 360 is 6 ticks, as Forza runs). 60 is the PS2's own. Replays
     // and demos recorded at 60 Hz drift apart at other rates. GT4_PHYS_DIV (ticks) overrides it. Above 60,
@@ -146,6 +149,10 @@ struct Settings
     // The race options (src/game/include/race_options.h), each GT4's own way unless chosen:
     // start_type = original | rolling | standing: how ordinary races against other cars start
     uint32_t startType = 0;
+    // ai_drivers = auto | modern | original: the computer's drivers in races (docs/AI-DRIVERS.md); auto: the port's own with Rygar
+    // Edition, GT4's without it. ai_strength: how fast the port's own are, in percent (80 to 110) of what the event asks of them
+    uint32_t aiDrivers = 0;
+    uint32_t aiStrength = 100;
     // skip_mission_wait: the missions that hold the player's car while the others drive off run that wait at speed
     bool skipMissionWait = false;
     // driving_aids = original | tcs | off: ASM and TCS. The garage's cars are set to it once each (src/game/runtime/car_aids.c), and Arcade,
@@ -168,7 +175,8 @@ struct Settings
     // Texture packs made for PCSX2, from the textures folder beside the exe (src/hal/texpack.h)
     bool texturePacks = true;
     // car_detail = original | high | ultra: how far away race cars keep their detailed models, GT4's own distances,
-    // three times them (the default: no measurable cost), or ten (src/game/runtime/car_detail.c); GT4_CAR_DETAIL overrides it
+    // three times them (the default), or ten; but for original the mirror shows the whole course too, not GT4's short list
+    // of it (src/game/runtime/car_detail.c). GT4_CAR_DETAIL overrides it
     uint32_t carDetail = 1;
     // render_scale: native (0), each screen or eye drawn with the pixels it is shown with; or a number: 640 times that
     // across, whatever the window

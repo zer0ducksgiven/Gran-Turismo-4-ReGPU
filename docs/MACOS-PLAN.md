@@ -722,3 +722,31 @@ every 5 s; GT4_MAC_JIT_AT=ms: a fixed set point.
   (5 s), menu music, updating a 0.10.1 folder, Tsukuba to the results and replay, Route 5 Clubman at 60, GT Mode, Play.
   Physics: 1,460 frames equal to Windows but for heap pointers. Not by hand: sound in the game, controllers.
 - A game started by a launchd job dies with the job: test Play with `open -n "GT4 ReGPU.app" --args --play`.
+
+## 0.10.7 (2026-12-25)
+- Main c7a7bed3 merged: 0.10.3 to 0.10.7 (menu frame rate, threaded car physics, frames prepared ahead, lettering uploaded on its
+  own thread, modern computer drivers, Rygar Edition's skies and shadows). From here a Mac version goes out with every Windows one,
+  from the same commit and with the same number.
+- **The stand-in for D3D12 now has two queues in use at once.** Main's `ArtUpload` (texture_upload.inl) submits from its own thread. The
+  staging buffer was shared, both threads let the old one go, and a 16-car night race crashed as it loaded ("pointer being freed was not
+  allocated" under `ExecuteCommandLists`). A copy queue now has a staging buffer for each list and its own last submit, which its
+  fences wait for. Anything else a copy list comes to use must not be shared with the drawing thread's either.
+- **Host functions the game calls take real pointers** where the game passes one: in a register a game pointer is a host address, and
+  the window is only 64 KB aligned, so its low half isn't the game's address. `gt4_cars_run`, `gt4_item_near`. Pointers read
+  from game memory are still 4 bytes (`hal::Ptr`).
+- New for the Mac: presenter functions main added (`PresenterRetire`, `PresenterFenceWait`, `PresenterRacePic` and others), 19 names in
+  `host_syms.txt`; stubs for the GPU warmer (Windows only) and Wine's Discord relay. The stall log keeps its loop times only.
+- The launcher asks `ps` for a process's arguments, so it knows its own hidden games there too (0.10.6's fix for a grey update button).
+- **Rygar Edition's sun shadows needed four things the stand-in hadn't:** comparison samplers, drawing into and clearing one layer of a depth
+  array, a blank array while there is no map yet, and a slot each for the two textures glslang makes of one that is read both with and
+  without comparing (Metal: "cannot reserve 'texture' resource location"). Sun, rain at night and snow now look as on Windows (Tsukuba).
+- **The alpha byte was read from the wrong target** in every Mac build before this one: `dstFetch` has no register, so 0, and SPIRV-Cross
+  gave it t0's place, so the variant for target 1 read target 0's red. It goes by its number now, as the one-number type Metal wants there.
+- A shader that Metal refuses leaves its text beside the program (`failed_<name>.metal`): SDL doesn't pass on Metal's message, a few
+  lines of Swift with `makeLibrary(source:)` do. `GT4_SDL_REGLOG=1` logs the texture registers of each shader as it is translated.
+- **The shader cache holds translated text,** so a change of the translation needs a new mark: `GMS5` (d3d12_sdl.cpp and gs_renderer.cpp).
+- Rygar's lamps draw every pixel here (no D24S8 on Apple GPUs: `envlight: ... every pixel`), as on Windows cards that can't.
+- Speed against 0.10.2, twelve rotated runs (native, Tsukuba, 6 cars): the same within 1%, with 1, 2 or 3 physics threads.
+- Discord status works (a stand-in socket: connected, then the course and car).
+- **0.10.8** (the launcher's fix for a patch unpacked into its own folder) came in on top. It never triggers here (the app has no
+  `launcher` folder), but the version has to match. `release_mac.sh` stamps the launcher with the version, as `build-release.ps1` does.

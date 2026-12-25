@@ -1,3 +1,7 @@
+gt4_ai_drivers
+gt4_ai_driving
+gt4_ai_driving_now
+gt4_ai_road
 gt4_auto_active
 gt4_auto_car_control
 gt4_auto_direct_race_grid_cars
@@ -15,6 +19,7 @@ gt4_auto_race_gate_end
 gt4_auto_race_gate_wait
 gt4_auto_race_menu_begin
 gt4_auto_race_menu_node
+gt4_auto_race_paused
 gt4_auto_save_snapshot_data
 gt4_auto_take_ai
 gt4_auto_take_course_sample
@@ -35,7 +40,13 @@ gt4_cam_step
 gt4_cam_text
 gt4_car_detail_host
 gt4_car_room
+gt4_cars_awake
+gt4_cars_passes
+gt4_cars_run
 gt4_cd_read_sectors
+gt4_champ_driver
+gt4_champ_keep
+gt4_champ_kept
 gt4_chase_projection
 gt4_chase_view
 gt4_cheat_arcade_host
@@ -108,6 +119,7 @@ gt4_ipu_wr
 gt4_ipu_wr128
 gt4_irq_gfx
 gt4_irq_take
+gt4_item_near
 gt4_jmpbuf
 gt4_key_functions
 gt4_lap_percent_host
@@ -117,6 +129,7 @@ gt4_layout_take
 gt4_log_missing
 gt4_look_hides_mirror
 gt4_look_view
+gt4_loop_mark
 gt4_mod_file
 gt4_mod_makers
 gt4_mod_text
@@ -180,7 +193,9 @@ gt4_race_free_wait
 gt4_race_menu_mouse
 gt4_race_menu_over
 gt4_race_step_ago
+gt4_race_step_drawn
 gt4_race_step_mark
+gt4_race_step_wait
 gt4_race_view
 gt4_recomp_enter
 gt4_recomp_tracing
@@ -209,10 +224,13 @@ gt4_rygar_ce_section
 gt4_rygar_ce_title
 gt4_rygar_ce_unit
 gt4_rygar_championship
+gt4_rygar_course_paint
 gt4_rygar_env_begin
 gt4_rygar_env_car
 gt4_rygar_env_day
 gt4_rygar_env_flame
+gt4_rygar_env_sun
+gt4_rygar_env_sunlight
 gt4_rygar_feature
 gt4_rygar_loaded
 gt4_rygar_log
@@ -304,3 +322,4 @@ gt4_wide_projection
 gt4_wide_squeeze
 gt4_x87_drop
 gt4port_cross_min_out_frames
+gt4port_cross_note

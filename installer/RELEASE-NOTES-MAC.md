@@ -7,6 +7,6 @@ There's now a native version for Apple Silicon Macs. It draws with Metal, needs 
 - **What you need:** an M1 or newer Mac, macOS 14 or later, and your own disc image (the same SCUS-97328 version 1.01 as on Windows).
 - **To install:** download **GT4-ReGPU-Mac-<version>.zip**, unzip it and follow `README-MAC.md` inside. It isn't signed by Apple, so macOS needs one Terminal command before it opens.
 - **Speed:** a MacBook Air M1 holds 60 in most races at 2x internal resolution, and goes well past it with VSync off and no cap.
-- **Not there yet:** wheels, mouse control in menus, texture packs, mp3 songs, screen-space lighting, GT7 tone mapping, HDR, ray-traced shadows, triple screens, VR and Discord status.
+- **Not there yet:** wheels, mouse control in menus, texture packs, mp3 songs, screen-space lighting, GT7 tone mapping, HDR, ray-traced shadows, triple screens and VR.
 
 This is a first beta, and it has only been run on one Mac. If something goes wrong, please send a report from the launcher (Report a bug).
