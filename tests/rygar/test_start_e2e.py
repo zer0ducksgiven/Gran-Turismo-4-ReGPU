@@ -104,6 +104,44 @@ class TestTwoFiles360(TestTwoFiles):
     more = {"hz": 360}
 
 
+class TestNoWheelspinAidsOff(unittest.TestCase):
+    """Rolling start release keeps autopilot TCS active even when player driving aids are off, and never forces throttle past autopilot braking."""
+    def test_autopilot_tcs_and_no_throttle_slam(self):
+        inst = race(course="laguna", race=ROLLS, car="zonda_c12s_gmv_02", cars=6,
+                    ini=("rygar = true", "vspec = true", "driving_aids = off"), hz=360,
+                    skip_countdown=False, autodrive=True, speed=min(4, FAST))
+        self.addCleanup(inst.close)
+        g = inst.client
+        g.wait_for_race(timeout=60, min_cars=6)
+        g.pause()
+        g.set_speed(FAST)
+        st = g.get_race_state()
+        length = st["course_length"]
+        max_slip, max_rpm, rpm_max, max_eff_over_thr = 0.0, 0.0, 0.0, 0.0
+        kmh_at_go, kmh_at_handover = None, None
+        for _ in range(260):
+            st = g.get_race_state()
+            c0 = st["cars"][0]
+            max_at = max(c["course_v"] - (length if c["lap"] == 0 else 0) for c in st["cars"][:6])
+            if c0["auto_mode"] == 1 and max_at > -25:
+                if kmh_at_go is None:
+                    kmh_at_go = c0["speed"] * 3.6
+                max_slip = max(max_slip, max(abs(w["slip_along"]) for w in c0["wheels"]))
+                max_rpm = max(max_rpm, c0["rpm"])
+                rpm_max = max(rpm_max, c0["rpm_max"])
+                max_eff_over_thr = max(max_eff_over_thr, c0["throttle_effective"] - c0["throttle"])
+            if c0["auto_mode"] == 0:
+                kmh_at_handover = c0["speed"] * 3.6
+                break
+            g.step(5)
+        self.assertIsNotNone(kmh_at_go)
+        self.assertIsNotNone(kmh_at_handover)
+        self.assertGreater(kmh_at_handover, kmh_at_go + 15, (kmh_at_go, kmh_at_handover))
+        self.assertLess(max_slip, 2.5, f"rear wheels spun out during autopilot release (max_slip={max_slip:.2f}, max_rpm={max_rpm:.0f})")
+        self.assertLess(max_rpm, rpm_max * 0.95, f"bounced off rev limiter during autopilot release (max_rpm={max_rpm:.0f}/{rpm_max:.0f})")
+        self.assertLess(max_eff_over_thr, 0.02, f"throttle_effective exceeded autopilot throttle by {max_eff_over_thr:.2f}")
+
+
 class TestBigGrid(TestTwoFiles):
     cars, more = 16, {"ini": ("rygar = true", "grid_cars = 16")}
 
