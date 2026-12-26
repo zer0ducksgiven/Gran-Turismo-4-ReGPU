@@ -586,11 +586,23 @@ void SplitPedals(Cabin& c)
             c.model.pieces.push_back(std::move(own)), c.live.push_back(l); // (p is no longer valid)
         }
     }
+    // the seat's cushion where the thighs lie, between its raised sides
+    std::vector<float> ys;
+    for (size_t i = 0; i < c.model.pieces.size(); i++)
+        if (fixed(i) && !c.live[i].pedal)
+            for (const auto& v : c.model.pieces[i].vertices)
+                if (std::fabs(v.p[0] - w[0]) < 0.14f && v.p[2] > w[2] + 0.14f && v.p[2] < w[2] + 0.42f && v.p[1] > c.pedals.floor + 0.04f && v.p[1] < w[1] - 0.24f)
+                    ys.push_back(v.p[1]);
+    if (ys.size() >= 12)
+    {
+        std::nth_element(ys.begin(), ys.begin() + ptrdiff_t(ys.size() * 9 / 10), ys.end());
+        c.pedals.seat = ys[ys.size() * 9 / 10];
+    }
     // the left foot's rest, beside the clutch
     float y = 0;
     if (pad(-0.192f, -0.485f, &y))
         c.pedals.rest = true, c.pedals.restAt[0] = w[0] - 0.192f, c.pedals.restAt[1] = y, c.pedals.restAt[2] = w[2] - 0.485f;
-    Log("cabin: %s: pedals: %s, throttle at %.3f %.3f %.3f%s", c.name.c_str(), have[0] ? "three" : "two", c.pedals.at[2][0], c.pedals.at[2][1], c.pedals.at[2][2], c.pedals.rest ? ", a foot rest" : "");
+    Log("cabin: %s: pedals: %s, throttle at %.3f %.3f %.3f, the seat %.3f below the wheel%s", c.name.c_str(), have[0] ? "three" : "two", c.pedals.at[2][0], c.pedals.at[2][1], c.pedals.at[2][2], c.pedals.seat ? w[1] - c.pedals.seat : 0.0f, c.pedals.rest ? ", a foot rest" : "");
 }
 // Its lever's knob: the middle of its top four centimetres
 void FindKnob(Cabin& c)

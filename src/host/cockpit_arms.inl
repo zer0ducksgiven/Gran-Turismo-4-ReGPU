@@ -236,7 +236,7 @@ static void MakeArmMeshes()
     Skin(shaft, { { { 0, -0.030f, 0 }, { 1, 0, 0 }, 0.0330f, 0.0380f }, { { 0, 0.000f, 0 }, { 1, 0, 0 }, 0.0370f, 0.0440f }, { { 0, 0.050f, 0 }, { 1, 0, 0 }, 0.0410f, 0.0460f }, { { 0, 0.105f, 0 }, { 1, 0, 0 }, 0.0500f, 0.0520f },
                   { { 0, 0.112f, 0 }, { 1, 0, 0 }, 0.0520f, 0.0540f }, { { 0, 0.108f, 0 }, { 1, 0, 0 }, 0.0450f, 0.0470f } }, 22, false);
     Keep(kUpper, Sleeve(kUpperLong, 0.054f, 0.045f, 0.0012f)), Keep(kFore, Sleeve(kForeLong, 0.045f, 0.027f, 0.0012f)), Keep(kBallMesh, ball), Keep(kCuff, cuff), Keep(kStrap, strap);
-    Keep(kThigh, Sleeve(kThighLong, 0.086f, 0.064f, 0.0020f)), Keep(kShin, Sleeve(kShinLong, 0.060f, 0.043f, 0.0018f, 0.006f)), Keep(kShaft, shaft);
+    Keep(kThigh, Sleeve(kThighLong, 0.086f, 0.064f, 0.0020f)), Keep(kShin, Sleeve(kShinLong, 0.0630f, 0.043f, 0.0018f, 0.006f)), Keep(kShaft, shaft);
     for (int n = 0; n < 2; n++)
         for (int k = 0; k < kGripSteps; k++)
             g_grips[n].push_back(MakeHand(n ? kKnobHalf : kRimHalf, float(k) / (kGripSteps - 1)));
@@ -689,7 +689,10 @@ static void LegParts(std::vector<dash::Part>& out, float light)
         foot[1] = { heel + V3{ -0.030f, 0, 0.012f } * t, mix(gas, brake, t) + face * (0.028f * std::sin(kPi * t)), blip * 0.30f };
     }
     // the seat goes to where the legs are bent as a driver's are: more than the arms, less than sitting on a chair
-    const float seatY = std::max(g_cabin->wheelAt.at[1] - 0.285f, p.floor + 0.20f), most = kThighLong + kShinLong, reach = most * 0.955f;
+    // Lower than a body of these lengths would have them: from the eye real ones look too high, and hide the wheel
+    const float wheelLow = g_cabin->wheelAt.at[1] - g_cabin->rim * 0.92f;
+    const float seatY = std::max({ std::min(g_cabin->wheelAt.at[1] - 0.345f, wheelLow - 0.150f), p.floor + 0.13f, p.seat ? std::min(p.seat + 0.030f, wheelLow - 0.100f) : 0.0f }), most = kThighLong + kShinLong, reach = most * 0.985f;
+    const float kneeY = std::max({ std::min(wheelLow - 0.125f, seatY + 0.055f), p.floor + 0.19f, p.seat ? std::min(p.seat + 0.050f, wheelLow - 0.075f) : 0.0f }); // (its middle: a hand's width clear of the rim)
     for (int k = 0; k < 2; k++)
     {
         const float side = k == 0 ? -1.0f : 1.0f;
@@ -702,13 +705,13 @@ static void LegParts(std::vector<dash::Part>& out, float light)
         const V3 still = stand(k ? V3{ p.at[2][0], p.at[2][1], p.at[2][2] } : V3{ middle - 0.19f, p.at[2][1], p.at[2][2] }, 0); // (the hips do not go with the feet)
         const float drop = seatY - (p.floor + 0.09f), along = std::sqrt(std::max(reach * reach - drop * drop, 0.01f));
         const V3 hip{ middle + side * 0.085f, seatY, std::clamp(still.z - 0.05f + along, g_car.eye.z - 0.20f, g_car.eye.z + 0.16f) };
-        const V3 gap = ankle - hip;
-        const float l = std::sqrt(Dot(gap, gap)), longer = std::max(l / (most * 0.985f), 1.0f);
-        const V3 knee = Elbow(hip, ankle, hip + V3{ side * 0.30f, 0.60f, -0.30f }, kThighLong * longer, kShinLong * longer);
+        // the knee: at its height, a shin's length from the ankle, a little out to its side; the thigh is as long as that leaves it
+        const float rise = kneeY - ankle.y, flat = std::sqrt(std::max(kShinLong * kShinLong - rise * rise, 0.01f)), whole = std::max(hip.z - ankle.z, 0.30f);
+        const V3 knee{ hip.x * 0.55f + ankle.x * 0.45f + side * 0.045f, kneeY, ankle.z + std::min(flat, whole * 0.55f) };
         const V3 across = V3{ 1, 0, 0 };
         out.push_back(Along(kThigh, kThighLong, hip, knee, across, suit, Stuff::kCloth, 0.5f, b * 0.80f));
-        out.push_back(Along(kShin, kShinLong, knee, ankle, across, suit, Stuff::kCloth, 0.5f, b * 0.55f));
-        out.push_back(Worn(kBallMesh, { 0.0655f, 0, 0 }, { 0, 0.0655f, 0 }, { 0, 0, 0.0640f }, knee, suit, Stuff::kBare, 0.5f, b * 0.70f));
+        out.push_back(Along(kShin, kShinLong, knee, ankle, across, suit, Stuff::kCloth, 0.5f, b * 0.70f));
+        out.push_back(Worn(kBallMesh, { 0.0635f, 0, 0 }, { 0, 0.0635f, 0 }, { 0, 0, 0.0605f }, knee, suit, Stuff::kCloth, 0.5f, b * 0.76f));
         out.push_back(Along(kShaft, 1, ankle, ankle + Unit(knee - ankle), across, kBootOut, Stuff::kSuede, 0.8f, b * 0.55f));
         out.push_back(Worn(kBoot, x, y, z, heel, kBootOut, Stuff::kSuede, 0.8f, b * 0.60f));
         out.push_back(Worn(kSole, x, y, z, heel, kSoleIs, Stuff::kPlastic, 0.8f, b * 0.60f));

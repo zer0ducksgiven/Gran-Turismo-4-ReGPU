@@ -89,7 +89,7 @@ struct Cabin
     std::shared_ptr<const Driver> driver; // whose arms: GT4's modern one, or its vintage one (driver = modern | vintage; else by the car's year)
     // Its pedals, found by their shape (all cabins have the same three, hung alike; an automatic has no clutch): the pads' middles
     // in the car; the driver's feet work them (cockpit_legs.inl). rest: the pad for the left foot, where there is one
-    struct Pedals { bool any = false, clutch = false, rest = false; float at[3][3] = {}, restAt[3] = {}, floor = 0; } pedals; // (c, b, t)
+    struct Pedals { bool any = false, clutch = false, rest = false; float at[3][3] = {}, restAt[3] = {}, floor = 0, seat = 0; } pedals; // (c, b, t; seat: its cushion's top under the thighs, 0: not known)
     float knob[3] = {}, knobHalf = 0; // its own gear lever's knob from the lever's foot, half its width (0: no such lever)
     float rim = 0; // its wheel's rim, its middle line's radius (metres; 0: none of its own)
     float rimBy[72] = {}; // the same every 5 degrees from its top, to the left (a flat bottom, a racing wheel's corners)
