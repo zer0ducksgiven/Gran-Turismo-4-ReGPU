@@ -4,6 +4,7 @@
 // Servers (libcdvd): 0x80000592 init, 0x80000593 S-commands (clock, media mode, ...),
 // 0x80000595 N-commands (read), 0x80000596 file search, 0x80000597 disk ready.
 #include "hal/game_abi.h"
+#include "hal/memory.h"
 #include <thread>
 #include <memory>
 #include <atomic>
@@ -29,7 +30,7 @@ bool g_open = false;
 std::recursive_mutex g_mutex; // (a file made as it is read reads others: src/hal/disc_volume.cpp)
 
 // A guest pointer as a host pointer.
-uint8_t* Ee(uint32_t address) { return reinterpret_cast<uint8_t*>(uintptr_t(hal::EeAddress(address))); }
+uint8_t* Ee(uint32_t address) { return reinterpret_cast<uint8_t*>(hal::Ptr(hal::EeAddress(address))); }
 
 void Dump(const char* what, const void* p, uint32_t n)
 {
@@ -479,7 +480,7 @@ int Strp(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
         {
             Stream& f = g_streams[s[0]];
             const uint64_t n = std::min<uint64_t>(s[2], f.size - std::min(f.pos, f.size));
-            const uint32_t dst = uint32_t(uintptr_t(Ee(s[1])));
+            const uint32_t dst = hal::EeAddress(s[1]);
             if (dst < 0x600000 || dst + s[2] < dst)  // the unmapped low megabytes
             {
                 Log("strp: read %u bytes to bad guest address %08X (stream %u, pos %llu)", s[2], s[1], s[0], (unsigned long long)f.pos);

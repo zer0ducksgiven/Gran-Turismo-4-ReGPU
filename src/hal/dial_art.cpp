@@ -15,6 +15,7 @@
 #include <string_view>
 #include <thread>
 
+#include "hal/kernel.h"
 #include "host/log.h"
 #include "host/gs_renderer.h"
 #include "host/settings.h"
@@ -503,6 +504,7 @@ std::shared_ptr<const GsTexture> DialTexture(uint64_t tex0)
     // Made on a thread of its own (a face takes over 100 ms, and this one draws the race); nothing shows until then
     made[tex0] = nullptr;
     std::thread([=] {
+        hal::BackgroundThread();
         const auto t0 = std::chrono::steady_clock::now();
         const float s = gt4_dial_px();
         std::shared_ptr<GsTexture> t;

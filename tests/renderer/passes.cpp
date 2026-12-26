@@ -1,4 +1,5 @@
 #include "hal/gs.h"
+#include "host/ab_test.h"
 #include "host/settings.h"
 #include <algorithm>
 #include <array>
@@ -26,6 +27,11 @@ struct LampCheck { size_t at = 0; uint32_t out = 0; std::vector<std::array<float
 int MultiviewCount() { return 1; }
 using OwnPic = hal::GsFrame::OwnPic;
 constexpr int kDeadPrim = hal::GsPrim::kDeadPrim, kCurvePass = hal::GsPrim::kCurvePass;
+// (as gs_renderer.cpp has them; the lamps' order at its Windows default)
+#define GT4_LAMP_ORDER_DEFAULT 0
+constexpr uint8_t kBoxed = 0x80;
+constexpr uint32_t kRim = 0x7E, kStretched = 0x7F;
+bool g_wheels = false;
 #include "host/renderer/passes.inl"
 
 // GT4's test of lamp k, its patch of the scene (FBP 6720) at x: worked out in FBP 16288, its result pixel k of 16256

@@ -2,10 +2,15 @@
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#if GT4_MACOS
+#include <CoreGraphics/CoreGraphics.h>
+#include <ImageIO/ImageIO.h>
+#else
 #include <windows.h>
 #include <objbase.h>
 #include <wincodec.h>
 #include <wrl/client.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +21,9 @@
 #include <queue>
 #include <unordered_map>
 
+#if !GT4_MACOS
 using Microsoft::WRL::ComPtr;
+#endif
 
 namespace mods
 {
@@ -24,6 +31,35 @@ namespace mods
 Image ReadImage(const uint8_t* data, size_t size)
 {
     Image out;
+#if GT4_MACOS
+    CFDataRef bytes = CFDataCreate(nullptr, data, CFIndex(size));
+    CGImageSourceRef src = bytes ? CGImageSourceCreateWithData(bytes, nullptr) : nullptr;
+    CGImageRef img = src ? CGImageSourceCreateImageAtIndex(src, 0, nullptr) : nullptr;
+    const size_t w = img ? CGImageGetWidth(img) : 0, h = img ? CGImageGetHeight(img) : 0;
+    if (w && h && w <= 8192 && h <= 8192)
+    {
+        out.rgba.assign(w * h * 4, 0);
+        CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+        CGContextRef ctx = CGBitmapContextCreate(out.rgba.data(), w, h, 8, w * 4, rgb, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+        if (ctx)
+        {
+            CGContextSetBlendMode(ctx, kCGBlendModeCopy);
+            CGContextDrawImage(ctx, CGRectMake(0, 0, CGFloat(w), CGFloat(h)), img);
+            CGContextRelease(ctx);
+            for (size_t i = 0; i < w * h; i++) // (straight alpha, as WIC gives it)
+                if (uint8_t* p = &out.rgba[i * 4]; p[3] && p[3] < 255)
+                    for (int k = 0; k < 3; k++)
+                        p[k] = uint8_t(std::min(255, (p[k] * 255 + p[3] / 2) / p[3]));
+            out.w = uint32_t(w), out.h = uint32_t(h);
+        }
+        else
+            out.rgba.clear();
+        CGColorSpaceRelease(rgb);
+    }
+    if (img) CGImageRelease(img);
+    if (src) CFRelease(src);
+    if (bytes) CFRelease(bytes);
+#else
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     {
         ComPtr<IWICImagingFactory> factory;
@@ -48,6 +84,7 @@ Image ReadImage(const uint8_t* data, size_t size)
     }
     if (SUCCEEDED(com))
         CoUninitialize();
+#endif
     return out;
 }
 

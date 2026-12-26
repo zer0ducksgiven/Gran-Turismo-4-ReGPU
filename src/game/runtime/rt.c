@@ -73,8 +73,8 @@ double __floatundidf(udi i) { return (double)i; }
 /* Their symbols are the game's (tools/port_link.py redirects `_sqrtf`/`_wcslen` references from
  * game objects here), never the C runtime's: the host's CRT keeps its own, and the game's wchar_t
  * is a 4-byte int (EE ABI) where the CRT's is 2 bytes. */
-#include <emmintrin.h>
-float gt4rt_sqrtf(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
+#include "gt4_simd.h"
+float gt4rt_sqrtf(float x) { return gt4_sqrtss(x); }
 unsigned gt4rt_wcslen(const int *s)
 {
     unsigned n = 0;

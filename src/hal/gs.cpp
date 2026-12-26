@@ -6,6 +6,7 @@
 // TRXREG/TRXDIR + HWREG) go into a host copy of the GS's 4 MB local memory in its own block
 // layout, from which the renderer decodes textures.
 #include "hal/game_abi.h"
+#include "hal/memory.h"
 #include "hal/low_memory.h"
 #include "hal/packed_args.h"
 #include <iterator>
@@ -39,6 +40,12 @@
 #include <deque>
 #include <thread>
 #include <unordered_map>
+
+bool RaceRunning(); // (hal/iop_pad.cpp)
+double RaceRunningFor();
+#if defined(__APPLE__)
+bool PresenterKeepingUp(); // (platform/macos/sdl_presenter.cpp)
+#endif
 
 #include <windows.h>
 
@@ -1083,6 +1090,15 @@ void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
                 else
                     known.first = hal::DecodeTexture(g_mem, p.tex0, p.texa, *t, npal ? pal : nullptr) ? std::move(t) : nullptr;
                 known.second = true;
+                // GT4_TEX_DUMP=tbp: each texture decoded from that base, raw RGBA, to texdump_<tbp>_<n>_<w>x<h>.rgba (to compare builds)
+                if (static const int dumpTbp = getenv("GT4_TEX_DUMP") ? atoi(getenv("GT4_TEX_DUMP")) : -1; dumpTbp >= 0 && known.first && int(p.tex0 & 0x3FFF) == dumpTbp)
+                {
+                    static int dumped = 0;
+                    char name[96];
+                    snprintf(name, sizeof name, "texdump_%d_%d_%ux%u.rgba", dumpTbp, dumped++, known.first->w, known.first->h);
+                    if (FILE* df = fopen(name, "wb"))
+                        fwrite(known.first->pixels.data(), 4, known.first->pixels.size(), df), fclose(df);
+                }
                 if (known.first)
                     g_texByContentBytes += size_t(4) << (std::min<uint32_t>(10, uint32_t((p.tex0 >> 26) & 0xF)) + std::min<uint32_t>(10, uint32_t((p.tex0 >> 30) & 0xF)));
             }
@@ -1438,8 +1454,8 @@ void GsWrite(int address, uint64_t value)
     case 0x60: // SIGNAL: CSR.SIGNAL and its interrupt unless IMR.SIGMSK
     case 0x61: // FINISH: drawing is synchronous here, so it is done now: CSR.FINISH, the interrupt unless IMR.FINISHMSK
     {
-        volatile long* csr = reinterpret_cast<volatile long*>(uintptr_t(0x12001000)); // shared with the VBLANK timer
-        const volatile uint64_t* imr = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12001010));
+        volatile long* csr = reinterpret_cast<volatile long*>(hal::Ptr(0x12001000)); // shared with the VBLANK timer
+        const volatile uint64_t* imr = reinterpret_cast<const volatile uint64_t*>(hal::Ptr(0x12001010));
         const uint64_t bit = address == 0x60 ? 1 : 2;
         _InterlockedOr(csr, long(bit));
         if (!(*imr & (bit << 8)))
@@ -1731,14 +1747,14 @@ bool LampFinishAtGs()
 bool GsLampFinish()
 {
     static const bool off = getenv("GT4_LAMP_SYNC") && atoi(getenv("GT4_LAMP_SYNC")) != 0;
-    const volatile uint64_t* imr = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12001010));
+    const volatile uint64_t* imr = reinterpret_cast<const volatile uint64_t*>(hal::Ptr(0x12001010));
     {
         std::lock_guard lock(g_lamp.m);
         if (off || g_lamp.done || g_lamp.good < kLampSteady || LampNs() - g_lamp.at > 250000000 || (*imr & 0x200))
             return false;
         g_lamp.skip++;
         g_lamp.done = g_lamp.ahead = true;
-        _InterlockedOr(reinterpret_cast<volatile long*>(uintptr_t(0x12001000)), 2);
+        _InterlockedOr(reinterpret_cast<volatile long*>(hal::Ptr(0x12001000)), 2);
     }
     hal::RaiseIntc(hal::kIntcGs);
     return true;
@@ -2089,6 +2105,7 @@ void GsBatch(uint64_t key)
 
 void MenuPicturesNote(); // (MenuPictures and InBetweens worked out, once a frame)
 void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view, uint32_t pose, uint32_t step);
+extern std::atomic<uint32_t> g_vblanksClosed; // (gif.cpp, GsVblanksBehind)
 void ViewsClosed(int view); // a view's frame closed (gt4_views_free_t)
 extern "C" uint64_t gt4_free_closed(void); // a Tick/Mid picture closed (gt4_race_free_t): its number
 extern "C" int GT4_GAME_ABI gt4_race_free(void);
@@ -2267,6 +2284,8 @@ void RunBack(const uint8_t* p, const uint8_t* end)
             CloseRec c;
             memcpy(&c, d, sizeof c);
             BackClose(c.priv, GsClose(c.why), c.presentAt, int(c.pad) - 1, c.pose, c.step);
+            if (GsClose(c.why) == GsClose::Vblank)
+                g_vblanksClosed.fetch_add(1, std::memory_order_release);
             break;
         }
         }
@@ -2407,6 +2426,7 @@ void BackClose(const uint64_t priv[4], GsClose why, int64_t presentAt, int view,
     g_building.number = g_frameNumber++;
     g_building.presentAt = why == GsClose::Vblank ? 0 : presentAt;
     g_building.vblankAt = why == GsClose::Vblank ? presentAt : 0;
+    g_building.closedAt = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     g_building.why = uint8_t(why);
     g_building.view = int8_t(view);
     g_building.pose = pose;
@@ -2529,7 +2549,34 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
             g_doneBehind.store(unsigned(g_ready.size()), std::memory_order_relaxed);
         }
     }
-    if (g_haveDone && (g_doneFrames >= 4 || views || mids))
+    // (GT4_MERGE_MOST=n: n frames at most in one merge, 4 by default: an A/B knob)
+    static const unsigned mergeMost = getenv("GT4_MERGE_MOST") && atoi(getenv("GT4_MERGE_MOST")) > 0 ? unsigned(atoi(getenv("GT4_MERGE_MOST"))) : 4u;
+    unsigned most = mergeMost;
+#if defined(__APPLE__)
+    // macOS: menu frames (VBLANK closes, not a race's) are not merged; the GS waits for the renderer instead. A GPU
+    // that takes a little over a frame to draw one (the M1 Air's showroom at native scale, ~18 ms) can never catch
+    // up by merging, as a merge draws every frame in it: the merges grew to the limit of four and the car select
+    // showed 14 pictures a second of the 55 drawn. Waiting, the menu runs as fast as the GPU draws (~55 a second, the
+    // turntable a little slower) and each picture is shown. A race capped at the screen's 60 closes its frames at
+    // VBLANK too (racePic 0): held back from merging, a race with vsync on kept the backlog of its load (~150 ms from
+    // pad to screen) for minutes, but merging freely, a 16-car night race at native scale (GPU ~19 ms a frame) ran
+    // away to 4-frame merges and 11 pictures a second, and merging whenever the renderer kept up still cost it ~15%
+    // (each merge is a frame drawn twice as long). The backlog builds while the race loads, so a race merges only to
+    // drain it: in its first 6 s (or 6 s after a pause), while the renderer keeps up (56+ presents a second) and the
+    // waiting frame is over two refreshes late; otherwise it waits, as menus do. GT4_MAC_RACE_NOMERGE=1: never.
+    // GT4_MERGE_MENU=n: n at most for menu frames.
+    static const unsigned menuMost = getenv("GT4_MERGE_MENU") && atoi(getenv("GT4_MERGE_MENU")) > 0 ? unsigned(atoi(getenv("GT4_MERGE_MENU"))) : 1u;
+    const auto menuFrame = [](const hal::GsFrame& q) { return q.why == uint8_t(GsClose::Vblank) && !q.racePic; };
+    // the frame waiting for the renderer is more than two refreshes past its VBLANK: a backlog, not a slow frame
+    const auto Behind = [](const hal::GsFrame& q) {
+        const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        return q.vblankAt && now - q.vblankAt > 2 * 16'683'333LL;
+    };
+    if (g_haveDone && menuFrame(g_done) && menuFrame(g_building) && !g_building.sync && !g_done.sync &&
+        !(RaceRunningFor() >= 0 && RaceRunningFor() < 6 && PresenterKeepingUp() && Behind(g_done) && !getenv("GT4_MAC_RACE_NOMERGE")))
+        most = std::min(most, menuMost);
+#endif
+    if (g_haveDone && (g_doneFrames >= most || views || mids))
     {
         GsBusyPause();
         while (g_haveDone && std::chrono::steady_clock::now() - std::max(g_lastTake, g_rendererAlive) < patience)
@@ -2551,6 +2598,11 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     settled();
     const bool merge = g_haveDone && !g_done.prims.empty();
     const unsigned frames = merge ? g_doneFrames + 1 : 1;
+    // GT4_MERGE_LOG=1: each merge, and what the two frames were
+    static const bool mergeLog = getenv("GT4_MERGE_LOG") != nullptr;
+    if (mergeLog && frames > 1)
+        Log("merge: %u frames (at most %u): close %u race %d sync %d + close %u race %d sync %d; race for %.1f s", frames, most, unsigned(g_done.why), int(g_done.racePic), int(g_done.sync != 0),
+            unsigned(g_building.why), int(g_building.racePic), int(g_building.sync != 0), double(RaceRunningFor()));
     // A frame the renderer has not taken hands on its readback sync, merged or not: a sync frame
     // with nothing drawn (a car thumbnail drawn the frame before its readback) was replaced here
     // unseen, its readback waited the full second, past the game's own DMA timeout, and the race

@@ -100,8 +100,8 @@ void LongerLists()
         std::vector<Entry>& list = g_lists[l];
         list.clear();
         for (int i = 0; i < 0x100 && Named(e[i]); i++) list.push_back(e[i]);
-        for (const auto& m : g_makers) list.push_back({ uint32_t(l ? m.tuner : m.maker), uint32_t(uintptr_t(ForGame(m.key))) });
-        list.push_back({ 0, uint32_t(uintptr_t("")) });
+        for (const auto& m : g_makers) list.push_back({ uint32_t(l ? m.tuner : m.maker), hal::GuestAddr(ForGame(m.key)) });
+        list.push_back({ 0, hal::GuestAddr(ForGame(std::string())) });
         list.push_back({ 0, 0 });
         g_given[l] = ForGame(list.data(), list.size() * sizeof(Entry));
     }
@@ -119,6 +119,10 @@ Image Picture(const std::string& path)
 // a name written out, for what has no picture
 Image Words(const std::string& text, int w, int h)
 {
+#if GT4_MACOS
+    (void)text, (void)w, (void)h; // (CoreText to come: the picture stays out for now)
+    return {};
+#else
     std::wstring wide(size_t(MultiByteToWideChar(CP_UTF8, 0, text.c_str(), int(text.size()), nullptr, 0)), 0);
     MultiByteToWideChar(CP_UTF8, 0, text.c_str(), int(text.size()), wide.data(), int(wide.size()));
     BITMAPINFO info = {};
@@ -145,6 +149,7 @@ Image Words(const std::string& text, int w, int h)
     for (size_t i = 0; i < size_t(w) * h; i++) out.rgba[i * 4 + 3] = static_cast<const uint8_t*>(bits)[i * 4];
     SelectObject(dc, was), DeleteObject(map), DeleteDC(dc);
     return out;
+#endif
 }
 
 // ---- rims (wheels/*.ini)

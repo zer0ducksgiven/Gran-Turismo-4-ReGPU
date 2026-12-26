@@ -3,9 +3,11 @@
 // (third_party/gt3-revisited, MIT).
 #include "host/ps_pad.h"
 
+#if !GT4_MACOS // (the Mac reads these pads through SDL3: src/platform/macos/sdl_host.cpp; the reports below are shared)
 #include <windows.h>
 #include <hidsdi.h>
 #include <setupapi.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -21,8 +23,10 @@
 #include "host/log.h"
 #include "host/pad_latch.h"
 
+#if !GT4_MACOS
 #pragma comment(lib, "hid.lib")
 #pragma comment(lib, "setupapi.lib")
+#endif
 
 namespace pspad
 {
@@ -160,6 +164,7 @@ Effect ThrottleEffect(const PsPadFeel& f)
 }
 }
 
+#if !GT4_MACOS
 namespace
 {
 using namespace pspad;
@@ -650,3 +655,4 @@ void PsPadStop()
         Sleep(10);
     }
 }
+#endif // !GT4_MACOS

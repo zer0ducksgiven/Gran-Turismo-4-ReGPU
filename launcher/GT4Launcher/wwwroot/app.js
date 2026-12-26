@@ -163,7 +163,7 @@ function render() {
   const other = set.padLayout === "custom" ? [{ value: "custom", name: "My own (set in the game)" }] : o.padLayouts.some((l) => l.value === set.padLayout) ? [] : [{ value: set.padLayout, name: "As in the save" }]
   fill($("padLayout"), [...o.padLayouts, ...other], set.padLayout)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
-  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
+  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
   renderEvo(set)
   renderModules()
   const oldSpecII = state.checks.specii && set.legacySpecII // the old Spec II build: only where it is installed already
@@ -175,6 +175,8 @@ function render() {
   const old = set.oldRenderer && "The older renderer can't draw this. Turn Older renderer off first: it is under Graphics, Advanced, Fixes."
   blockRows(".new-renderer-only", old)
   document.body.classList.toggle("linux", state.platform === "linux")
+  document.body.classList.toggle("mac", state.platform === "mac")
+  if (state.platform === "mac") macWords()
   block($("frameInterpolation"), free && `Races already draw as many pictures as they can, because the physics run at ${set.physicsHz} Hz. This option is for physics at 60 Hz.`)
   if (free) $("frameInterpolation").classList.remove("on")
   $("hfr-sub").textContent = free ? `Off: races run uncapped at ${set.physicsHz} Hz physics` : "Pictures between the game's steps"
@@ -225,6 +227,19 @@ function render() {
   homeRender() // (home.js)
 }
 
+// The page's own texts, in a Mac's words (once)
+let macWorded = false
+function macWords() {
+  if (macWorded) return
+  macWorded = true
+  const say = (t) => t.replaceAll("gt4pc.exe", "gt4pc").replaceAll("Windows' own", "the Mac's own").replaceAll("Match Windows", "Match macOS")
+    .replace("Off, races draw as many pictures as your PC can.", "Off, there is less lag, and races draw up to Max FPS, or as many pictures as your Mac can with no cap. The screen still shows only its own rate.")
+    .replaceAll("your PC", "your Mac").replaceAll("this PC", "this Mac")
+  for (const a of ["tip", "help"]) for (const e of document.querySelectorAll(`[data-${a}]`)) e.dataset[a] = say(e.dataset[a])
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  while (walk.nextNode()) if (say(walk.currentNode.data) !== walk.currentNode.data) walk.currentNode.data = say(walk.currentNode.data)
+}
+
 function renderUpdate() {
   const u = update
   $("v-installed").textContent = (u && u.installed) || (state && state.version) || "-"
@@ -234,12 +249,13 @@ function renderUpdate() {
   if (!u || !u.latest) { us.textContent = ""; us.className = "update-state" }
   else if (u.available) {
     // Linux: no patch to install from here (it is the Windows install's), the release page has the Linux package
-    us.textContent = state && state.platform === "linux" ? `Version ${u.latest} is available: download GT4-ReGPU-Linux from the release page and unpack it over this folder.` : `Version ${u.latest} is available.`
+    us.textContent = state && state.platform === "linux" ? `Version ${u.latest} is available: download GT4-ReGPU-Linux from the release page and unpack it over this folder.`
+      : state && state.platform === "mac" && !u.hasPatch ? `Version ${u.latest} is out, but it has no Mac version yet.` : `Version ${u.latest} is available.`
     if (u.hasPatch && state && state.checks.running) us.textContent += " The game is running: close it to install."
     us.className = "update-state new"
   }
   else { us.textContent = "You're on the latest version."; us.className = "update-state ok" }
-  block($("update-apply"), !(u && u.available) ? "You have the latest version." : !u.hasPatch ? "This version has no patch to install from here. Get it from the release page." : state && state.checks.running && CLOSE_GAME)
+  block($("update-apply"), !(u && u.available) ? "You have the latest version." : !u.hasPatch ? state && state.platform === "mac" ? "This version has no Mac version yet." : "This version has no patch to install from here. Get it from the release page." : state && state.checks.running && CLOSE_GAME)
   $("update-apply").textContent = u && u.patchBytes ? `Download & install (${size(u.patchBytes)})` : "Download & install"
   if (at("update")) $("side-title").textContent = u && u.name ? u.name : "Release notes"
   if (!u) return // still asking GitHub (or it failed: checkUpdates says so)
@@ -310,7 +326,7 @@ $("stickDeadzones").onclick = () => {
 }
 for (const k of ["stickDeadzoneLeft", "stickDeadzoneRight"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
 $("display").onchange = (e) => change({ fullscreen: e.target.value === "1" })
-for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("telemetryFormat").onchange = (e) => change({ telemetryFormat: e.target.value })
 $("telemetryTarget").onchange = (e) => change({ telemetryTarget: e.target.value })
 
@@ -737,7 +753,7 @@ async function loadSaves() {
   await guarded(async () => { saves = await call("saves.list"); state = await call("state"); render(); renderSaves() })
 }
 function selectedCard() { return saves && saves.cards.find((x) => x.name === cardSel) }
-function specCard(x) { return !(state && state.platform === "linux") && (x.specii || (x.speciiActive && !x.active)) && !x.gt4 } // (no Spec II on Linux)
+function specCard(x) { return !(state && state.platform !== "windows") && (x.specii || (x.speciiActive && !x.active)) && !x.gt4 } // (no Spec II on Linux)
 const CHEATS = { "cheat-money": "money", "cheat-licenses": "licenses", "cheat-arcade": "arcade" }
 function cheatsOn(x) { return !!x.cheats && Object.values(CHEATS).some((k) => x.cheats[k]) }
 function when(d) { return d ? new Date(d).toLocaleString() : "never" }

@@ -45,14 +45,20 @@ public static class Discs
             (At(Environment.SpecialFolder.DesktopDirectory), 2), (At(Environment.SpecialFolder.MyDocuments), 3), (At(Environment.SpecialFolder.MyVideos), 1), (home, 2),
             (System.IO.Path.Combine(home, "Emulation"), 4), (System.IO.Path.Combine(home, ".config/PCSX2"), 2), (System.IO.Path.Combine(home, ".var/app/net.pcsx2.PCSX2"), 4),
         };
-        foreach (var d in Drives()) roots.Add((d, 3));
+        // (macOS asks the player's leave for each of Desktop, Documents, Downloads and other drives: only where no question
+        // comes up is searched there, and Choose… does the rest)
+        if (Platform.Mac)
+            roots = [(Paths.Root, 1), (Paths.GameDir, 1), (System.IO.Path.GetDirectoryName(Paths.Root) ?? "", 1), (home, 1), (System.IO.Path.Combine(home, "Games"), 4),
+                (System.IO.Path.Combine(home, "Emulation"), 4), (System.IO.Path.Combine(home, "Library/Application Support/PCSX2"), 2)];
+        else
+            foreach (var d in Drives()) roots.Add((d, 3));
         var end = DateTime.UtcNow.AddSeconds(seconds);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (dir, deep) in roots) if (dir.Length > 0) Walk(dir, deep);
         // and last, for as long as there is time, any folder of the player's own, the nearest first
         var next = new Queue<(string Dir, int Deep)>([(home, 5)]);
-        while (next.TryDequeue(out var at) && DateTime.UtcNow < end)
+        while (!Platform.Mac && next.TryDequeue(out var at) && DateTime.UtcNow < end)
         {
             Walk(at.Dir, 1);
             if (at.Deep > 1) foreach (var d in Inside(at.Dir)) next.Enqueue((d, at.Deep - 1));

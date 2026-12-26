@@ -249,6 +249,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "texture_packs") s.texturePacks = ParseBool(value);
         else if (key == "clarity") s.clarity = ParseBool(value);
         else if (key == "deflicker") s.deflicker = ParseBool(value);
+        else if (key == "perf_overlay") s.perfOverlay = ParseBool(value);
         else if (key == "sound_filter") s.clearSound = value == "clear";
         else if (key == "stick_deadzone_left") s.stickDeadzoneLeft = value == "auto" ? -1.0f : ParseFloat(value, 0.0f, 50.0f, -1.0f);
         else if (key == "stick_deadzone_right") s.stickDeadzoneRight = value == "auto" ? -1.0f : ParseFloat(value, 0.0f, 50.0f, -1.0f);
@@ -377,6 +378,10 @@ void LoadSettings(const std::filesystem::path& ini)
     if (const char* e = getenv("GT4_FULLSCREEN"); e && *e)
         s.fullscreen = ParseBool(e);
     profile.Migrate(s);
+#if GT4_MACOS
+    // not on the Mac yet (host_stubs.cpp), whatever a gt4.ini from Windows says: left on, some only turn fast paths off
+    s.ssLighting = s.rtShadows = s.texturePacks = s.discordStatus = false;
+#endif
     if (const char* e = getenv("GT4_LIGHTING_DEV"); (!e || atoi(e) == 0) && LeaveOutUnfinished(s))
         Log("settings: screen-space lighting, ray-traced shadows, clear-coat paint and HDR are left out of this version: off");
     if (OldRenderer())

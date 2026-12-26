@@ -3,6 +3,7 @@
 #include "hal/rygar/event_page.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 #include "game/include/rygar_rules.h"

@@ -10,7 +10,11 @@ struct Light // in the view: x right, y up, z ahead
     float3 dir; float cosOuter;
     float3 up; float cosInner;     // (a lamp beside the track: up.x 1; a beam's: the cars before it, their boxes' numbers + 1, 8 bits each)
 };
+#ifdef GT4_SDL_BUFFERS // (the SDL layer's: no typed buffers, and a struct of numbers alone is packed as the 28 bytes it is)
+struct Ground { float x, y, z, along; uint what; float slopeX, slopeZ; };
+#else
 struct Ground { float3 pos; float along; uint what; float2 slope; }; // what: 1 road, 2 grass and gravel; slope: x and z of its upward normal
+#endif
 cbuffer C : register(b0)
 {
     float4 toWorld[3];    // rows: the world's axes in the view; .w the camera's place in the world
@@ -66,15 +70,28 @@ Texture2D<float4> mask : register(t2);   // r wet, g snow, a road
 StructuredBuffer<Light> light : register(t3);
 StructuredBuffer<uint> tile : register(t4);
 StructuredBuffer<Ground> ground : register(t5);
-Buffer<uint> roofTile : register(t6); // 0: nothing over it, else its number in roofTop
-Buffer<uint> roofTop : register(t7);  // 16 x 16 a tile, the first one all 0
+// roofs: a tile's number in roofTop (0: nothing over it), then the tops, 16 x 16 a tile, the first one all 0
+#ifdef GT4_SDL_BUFFERS
+StructuredBuffer<uint> roofTile : register(t6);
+StructuredBuffer<uint> roofTop : register(t7); // (two a number)
+StructuredBuffer<uint> field : register(t12);  // the rain or snow (two places a number)
+uint RoofTile(uint i) { return roofX ? roofTile[i] : 0; }
+uint RoofTop(uint i) { return roofX ? (roofTop[i >> 1] >> ((i & 1) * 16)) & 0xFFFF : 0; }
+float2 Field(uint i) { const uint v = field[i >> 1] >> ((i & 1) * 16); return float2(v & 0xFF, (v >> 8) & 0xFF) / 255.0; } // x: its rate, y: the shower mask
+#else
+Buffer<uint> roofTile : register(t6);
+Buffer<uint> roofTop : register(t7);
+Buffer<float2> field : register(t12); // x: rain or snow rate, y: shower mask
+uint RoofTile(uint i) { return roofTile[i]; }
+uint RoofTop(uint i) { return roofTop[i]; }
+float2 Field(uint i) { return field[i]; }
+#endif
 Texture2D<float2> drops : register(t9);  // what comes down, a picture of its own: close by, and afar
 Texture2D<float4> skyWas : register(t10); // the picture when it was sky alone
 Texture2D<float> held : register(t11);   // a pixel a light: whether what it hangs on is in the picture
 Texture2D<float4> nearLit : register(t14);   // what AirPS worked out, a pixel of it for four: the lamps' light, and how misty it is before it
 Texture2D<float4> nearShine : register(t15); // what a wet road makes of them, and how open the way there
 Texture2D<float4> nearGlow : register(t16);  // the glow of the lamps themselves, and how far away this was (60000: the sky)
-Buffer<float2> field : register(t12);    // x: rain or snow rate, y: shower mask
 Texture2D<float4> rough : register(t13); // 256 x 256 random numbers, each with its three neighbours' (Soft)
 Texture2D<float2> maskDep : register(t8); // and the ground's slope (SlopeIn), beside the depth the mask was made with: what has come before it since is no road
 Texture2D<float> eyes : register(t19);   // one pixel: how much shade there is around here, all told (ShadePS)
@@ -132,8 +149,8 @@ float RoofAt(float2 p) // RoofMap::Top
 {
     const float2 size = float2(roofX, roofZ) * 16, at = floor(p - roofAt);
     const uint2 c = uint2(clamp(at, 0, max(size - 1, 0)));
-    const uint t = roofTile[(c.y >> 4) * roofX + (c.x >> 4)];
-    const uint v = roofTop[(t * 16 + (c.y & 15)) * 16 + (c.x & 15)];
+    const uint t = RoofTile((c.y >> 4) * roofX + (c.x >> 4));
+    const uint v = RoofTop((t * 16 + (c.y & 15)) * 16 + (c.x & 15));
     return v && all(at == float2(c)) ? v == 1 ? 1e9 : roofLow + v * .05 : -1e9; // (1e9: a wall beside one)
 }
 // Nothing comes down there: a roof is over it, and none was blown in from beside it. head: a roof is that much higher than what is on
@@ -163,7 +180,7 @@ float2 FieldAt(float2 p)
     const float2 q = clamp((p - fieldAt) / fieldCell - .5, 0, fieldSide - 1.001), a = floor(q), f = q - a;
     const uint2 c = uint2(a);
     const uint n = uint(fieldSide), k = c.y * n + c.x;
-    return lerp(lerp(field[k], field[k + 1], f.x), lerp(field[k + n], field[k + n + 1], f.x), f.y);
+    return lerp(lerp(Field(k), Field(k + 1), f.x), lerp(Field(k + n), Field(k + n + 1), f.x), f.y);
 }
 float RainAt(float2 p) { return rainMost > 0 ? (fieldSide <= 0 ? rain : FieldAt(p).x) : 0; }
 float PrecipAt(float2 p) { return max(rainMost, snowMost) > 0 ? (fieldSide <= 0 ? max(rain, snow) : FieldAt(p).x) : 0; }
@@ -240,10 +257,17 @@ float3 SlopeOf(float p) { const float x = floor(p / 4096); const float2 s = (flo
 GroundOut GroundVS(uint id : SV_VertexID)
 {
     const Ground g = ground[id];
+#ifdef GT4_SDL_BUFFERS
+    const float3 at = float3(g.x, g.y, g.z);
+    const float2 slope = float2(g.slopeX, g.slopeZ);
+#else
+    const float3 at = g.pos;
+    const float2 slope = g.slope;
+#endif
     GroundOut o;
-    o.view = float3(dot(toView[0].xyz, g.pos) + toView[0].w, dot(toView[1].xyz, g.pos) + toView[1].w, dot(toView[2].xyz, g.pos) + toView[2].w);
+    o.view = float3(dot(toView[0].xyz, at) + toView[0].w, dot(toView[1].xyz, at) + toView[1].w, dot(toView[2].xyz, at) + toView[2].w);
     o.pos = float4(fx * o.view.x + ox * o.view.z, fy * o.view.y + oy * o.view.z, .5 * o.view.z, o.view.z);
-    o.xz = g.pos.xz, o.along = g.along, o.what = g.what, o.slope = g.slope;
+    o.xz = at.xz, o.along = g.along, o.what = g.what, o.slope = slope;
     return o;
 }
 float Ramp(float weight, float share, float soft) { return share <= 0 ? 0 : share >= 1 ? 1 : saturate((share - weight) / soft + .5); }

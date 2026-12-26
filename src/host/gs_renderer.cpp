@@ -7,6 +7,10 @@
 // triangles, strips, fans and sprites; flat and Gouraud colour; PSMCT32/24 textures decoded from
 // the GS local memory (modulate/decal); alpha blending (Cs-Cd)*As+Cd; the alpha test with its
 // failure modes; a Z buffer per ZBUF.ZBP. Not yet: other blend equations, other texture formats, CLUTs, frame buffer feedback, points.
+#include "ab_test.h"
+#if GT4_MACOS
+#include "platform/macos/d3d12_sdl.h"
+#endif
 #include "hal/debug_panel.h"
 #include "hal/game_abi.h"
 #include <set>
@@ -14,6 +18,7 @@
 #include "host/automation.h"
 #include "gs_renderer.h"
 #include "hal/kernel.h"
+#include "hal/memory.h"
 #include "hal/arch_opt.h"
 
 #include <d3d12.h>
@@ -56,6 +61,7 @@
 #include "precise_sleep.h"
 #include "presenter.h"
 #include "settings.h"
+#include "perf_overlay.h"
 #include "shader_cache.h"
 #include "shader_compiler.h"
 #include "renderer/lifetime.h"
@@ -119,7 +125,7 @@ struct Target
     float sx = 0, sy = 0; // samples a GS pixel, across and down (GridFor)
     // the last pictures that drew a scene of full height into it, anything of full width, and that read it (or drew into
     // it) through GS addressing
-    uint64_t tallAt = 0, wideAt = 0, wholeAt = 0;
+    uint64_t tallAt = 0, wideAt = 0, wholeAt = 0, squareAt = 0;
     // MSAA (msaa): a multisampled copy of tex and ab that draws go into while msLive (newer than tex, which any read
     // brings up to date first: MsResolve). msOk: GT4 draws 3D shapes into it
     ComPtr<ID3D12Resource> ms, msAb;
@@ -922,7 +928,12 @@ struct ShaderCache
     std::atomic<bool> saving{ false };
     bool off = false; // GT4_SHADER_CACHE=0: nothing read or written (a first start, for testing)
 } g_sc;
-constexpr uint32_t kCacheMagic = 0x43535447, kCacheVersion = 105; // 'GTSC'
+#if GT4_MACOS
+constexpr uint32_t kCacheMagic = 0x35534D47; // 'GMS5': the Mac's shaders, by the form d3d12_sdl.cpp gives them (ShaderHeader): changed with it
+#else
+constexpr uint32_t kCacheMagic = 0x43535447; // 'GTSC'
+#endif
+constexpr uint32_t kCacheVersion = 105;
 
 std::wstring CachePath()
 {
@@ -958,9 +969,11 @@ host::ShaderCompiler LoadedCompiler()
         return c;
     c.found = true;
     c.wine = host::IsWineBuiltin(m, 0x80);
+#if !GT4_MACOS
     if (const HRSRC r = FindResourceW(m, MAKEINTRESOURCEW(1), MAKEINTRESOURCEW(16))) // (RT_VERSION)
         if (const HGLOBAL g = LoadResource(m, r))
             c.version = host::FixedFileVersion(LockResource(g), SizeofResource(m, r));
+#endif
     const unsigned a = unsigned(c.version >> 48), b = unsigned(c.version >> 32) & 0xFFFF, d = unsigned(c.version >> 16) & 0xFFFF, e = unsigned(c.version) & 0xFFFF;
     if (c.wine)
         Log("gs renderer: shaders compile with Wine's own d3dcompiler_47 (%u.%u.%u.%u), which can't build some of them and gets "
@@ -1581,14 +1594,30 @@ bool Init()
     // them to the worker threads while the game starts (the shader compile panel shows them).
     if (boot.mode != 0)
     {
-        while (g_act.aheadRunning || passes)
+#if GT4_MACOS
+        // (Metal's own pipelines too, of which more come as these are made: the bar's end moves a little)
+        const uint32_t before = boot.total;
+        uint32_t most = 0;
+        const auto metalLeft = [] { return uint32_t(std::max(0, gpu_shim::PipelinesLeft())); };
+        const auto aheadT0 = std::chrono::steady_clock::now();
+#else
+        const auto metalLeft = [] { return 0u; };
+#endif
+        while (g_act.aheadRunning || passes || metalLeft())
         {
-            boot.Show(boot.shown || g_act.aheadMade ? "BUILDING PIPELINES" : "LOADING PIPELINES", uint32_t(kCodes) + g_act.aheadDone, g_act.aheadMade > 2);
+            uint32_t done = uint32_t(kCodes) + g_act.aheadDone;
+#if GT4_MACOS
+            most = std::max(most, metalLeft()), boot.total = before + most, done += most - std::min(most, metalLeft());
+#endif
+            boot.Show(boot.shown || g_act.aheadMade ? "BUILDING PIPELINES" : "LOADING PIPELINES", done, g_act.aheadMade > 2);
             AliveIfFirst();
             if (boot.shown)
                 PresenterPump();
             Sleep(2);
         }
+#if GT4_MACOS
+        Log("gs renderer: Metal's pipelines ready after %.2f s", std::chrono::duration<double>(std::chrono::steady_clock::now() - aheadT0).count());
+#endif
         boot.Finish();
         std::lock_guard lock(g_act.m);
         g_act.aheadEnd = {}; // (all made before the game drew: nothing for the panel)
@@ -1841,17 +1870,17 @@ template <class X> bool DrawnOver(const X& x, uint32_t first)
 }
 
 // What the draws at an FBP asked of its target's grid (Target::tallAt and on), for the next target there
-struct FbpNotes { uint64_t tallAt = 0, wideAt = 0, wholeAt = 0; };
+struct FbpNotes { uint64_t tallAt = 0, wideAt = 0, wholeAt = 0, squareAt = 0; };
 FbpNotes g_fbpNotes[512];
 void KeepNotes(uint32_t fbp, const Target& t)
 {
     if (PagesOn() && fbp / 32 < 512)
-        g_fbpNotes[fbp / 32] = { t.tallAt, t.wideAt, t.wholeAt };
+        g_fbpNotes[fbp / 32] = { t.tallAt, t.wideAt, t.wholeAt, t.squareAt };
 }
 void GiveNotes(uint32_t fbp, Target& t)
 {
     if (PagesOn() && fbp / 32 < 512)
-        t.tallAt = g_fbpNotes[fbp / 32].tallAt, t.wideAt = g_fbpNotes[fbp / 32].wideAt, t.wholeAt = g_fbpNotes[fbp / 32].wholeAt;
+        t.tallAt = g_fbpNotes[fbp / 32].tallAt, t.wideAt = g_fbpNotes[fbp / 32].wideAt, t.wholeAt = g_fbpNotes[fbp / 32].wholeAt, t.squareAt = g_fbpNotes[fbp / 32].squareAt;
 }
 }
 Grid GridFor(const Target& t);
@@ -1897,7 +1926,7 @@ Target& RealTargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list, UINT w = 0,
     const UINT ew = ExtentW(std::max(64u, w + 1) - 1), eh = ExtentH(std::max(32u, h + 1) - 1);
     Target noted;
     GiveNotes(fbp, noted);
-    const Grid made = noted.tallAt || noted.wideAt || noted.wholeAt ? GridFor(noted) : g_makeGrid.y ? g_makeGrid : Grid{ float(Scale()), float(ScaleY()) };
+    const Grid made = noted.tallAt || noted.wideAt || noted.wholeAt || noted.squareAt ? GridFor(noted) : g_makeGrid.y ? g_makeGrid : Grid{ float(Scale()), float(ScaleY()) };
     auto take = g_r.targets.end(); // (one drawn over, the last used, at the same grid; else any unused for long)
     for (auto it = g_r.targets.begin(); reuse && it != g_r.targets.end(); ++it)
     {
@@ -1922,7 +1951,7 @@ Target& RealTargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list, UINT w = 0,
         list->OMSetRenderTargets(0, nullptr, FALSE, nullptr); // (it may still be bound, beside a smaller Z buffer: see the fills as clears)
         Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr), Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
         t.msLive = t.msSynced = false; // (cleared: the copy starts again from it)
-        t.writeNum = ~0ull, t.writeView = -1, t.usedW = t.usedH = t.lateW = t.lateH = 0, t.usedAt = 0, t.tallAt = t.wideAt = t.wholeAt = 0, t.pages = 0, t.pagesAt = 0;
+        t.writeNum = ~0ull, t.writeView = -1, t.usedW = t.usedH = t.lateW = t.lateH = 0, t.usedAt = 0, t.tallAt = t.wideAt = t.wholeAt = t.squareAt = 0, t.pages = 0, t.pagesAt = 0;
         GiveNotes(fbp, t);
         g_bound.Forget();
         static int told = 0;
@@ -2502,8 +2531,10 @@ const PsoWays& Ways()
     static const PsoWays ways = [] {
         const auto env = [](const char* name, int otherwise) { const char* e = getenv(name); return e ? atoi(e) : otherwise; };
         PsoWays w;
-        w.merge = env("GT4_PS_MERGE", 2);
-        w.instanced = env("GT4_SHAPE_INDIRECT", 1) != 0 && env("GT4_SHAPE_MERGE", 0) != 1;
+        // (The Mac: its GPU is what a picture waits for, not the drawing thread, so there each kind has its own shader. And its
+        // indirect draws are played back one by one, so the shapes' numbers by instance save nothing.)
+        w.merge = env("GT4_PS_MERGE", GT4_MACOS ? 0 : 2);
+        w.instanced = env("GT4_SHAPE_INDIRECT", GT4_MACOS ? 0 : 1) != 0 && env("GT4_SHAPE_MERGE", 0) != 1;
         w.sharp = env("GT4_SHARP", GetSettings().sharpTextures) != 0;
         w.msaa = MsaaSamples() > 1;
         return w;
@@ -2515,6 +2546,12 @@ const PsoWays& Ways()
 std::set<uint32_t> PsoKeysWanted()
 {
     std::vector<uint32_t> from(std::begin(kKnownPsos), std::end(kKnownPsos));
+#if GT4_MACOS // (seen in the Mac's test runs: tools/macos/pipeline_seed.py)
+    static constexpr uint32_t kMacPsos[] = {
+#include "platform/macos/pso_seed.inl"
+    };
+    from.insert(from.end(), std::begin(kMacPsos), std::end(kMacPsos));
+#endif
     {
         std::lock_guard lock(g_sc.m);
         from.insert(from.end(), g_sc.keys.begin(), g_sc.keys.end());
@@ -2812,6 +2849,36 @@ void DrawMouseToast(ID3D12GraphicsCommandList* list)
     CopyOverlay(list, g_toast, bb, UINT((bd.Width - g_toast.w) / 2), UINT(bd.Height - g_toast.h - margin));
 }
 
+// The frame rate overlay (perf_overlay.h): over the top middle, redrawn each shown picture
+OverlayPicture g_perfPanel;
+void DrawPerfOverlay(ID3D12GraphicsCommandList* list)
+{
+    PerfOverlayNote();
+    if (!PerfOverlayOn())
+        return;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 3.0f);
+    uint32_t w, h;
+    PerfOverlayCompose(scale, w, h, g_perfPanel.px);
+    const UINT margin = UINT(16 * scale);
+    if (w + margin > bd.Width || h + margin > bd.Height || !UploadOverlay(list, g_perfPanel, w, h))
+        return;
+    if (!g_perfPanel.told)
+        g_perfPanel.told = true, Log("gs renderer: perf overlay shown");
+    // GT4_PERF_OVERLAY_PNG=file@t: the panel as drawn t seconds into the game, to a PNG (a test aid)
+    static const char* dump = getenv("GT4_PERF_OVERLAY_PNG");
+    if (dump)
+        if (const char* at = strrchr(dump, '@'); at && hal::GameSeconds() >= atof(at + 1))
+        {
+            WritePng(std::string(dump, at), w, h, g_perfPanel.px);
+            Log("gs renderer: perf overlay written to %.*s", int(at - dump), dump);
+            dump = nullptr;
+        }
+    // top middle: GT4's race HUD leaves it clear (position and lap left, lap times right, the race clock lower)
+    CopyOverlay(list, g_perfPanel, bb, UINT((bd.Width - w) / 2), margin / 2);
+}
+
 // The debug panel (src/hal/debug_panel.cpp), at the picture's right, a little down, while open
 OverlayPicture g_debugPanel;
 uint32_t g_debugPanelVersion = 0;
@@ -2926,7 +2993,7 @@ void DrawTripleGrid(ID3D12GraphicsCommandList* list, UINT bw, UINT bh, float sca
         return v;
     }();
     const UINT sw = bw / 3;
-    const LONG dot = std::max(2L, LONG(std::lround(2 * scale)));
+    const LONG dot = std::max<LONG>(2, LONG(std::lround(2 * scale)));
     const float step = float(dot) * 1.5f;
     std::vector<D3D12_RECT> rects[3];
     for (int slot = 0; slot < 3; slot++)
@@ -3818,6 +3885,9 @@ struct DepthFirst
     }
     bool On()
     {
+        static const bool abTest = host::ab::name && !strcmp(host::ab::name, "GT4_DEPTH_FIRST");
+        if (abTest && !host::ab::Phase())
+            return false;
         static const int mode = getenv("GT4_DEPTH_FIRST") ? atoi(getenv("GT4_DEPTH_FIRST")) : 1;
         if (!mode || (mode == 2 && (int(hal::GameSeconds()) & 1)) || (mode == 3 && !AutoOn()) || hal::InBetweens() || GetSettings().ssLighting)
             return false;
@@ -4198,7 +4268,7 @@ Target& OwnPicture(uint32_t n, ID3D12GraphicsCommandList* list)
     static const float per = getenv("GT4_OWN_TEXELS") ? float(atof(getenv("GT4_OWN_TEXELS"))) : 2.0f; // texels a pixel of the car
     const OwnPic& p = g_own[n];
     uint32_t s = BaseScale();
-    if (static const bool sized = !getenv("GT4_OWN_SIZES") || atoi(getenv("GT4_OWN_SIZES")) != 0; sized)
+    if (GT4_AB_SWITCH("GT4_OWN_SIZES", true))
     {
         const Target* into = Find(g_r.targets, g_r.targetAt, p.into, true);
         const float sx = into && into->sx ? into->sx : float(Scale()), sy = into && into->sy ? into->sy : float(ScaleY());
@@ -4219,6 +4289,41 @@ Target& OwnPicture(uint32_t n, ID3D12GraphicsCommandList* list)
     TransitionBoth(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     g_cnt.worked = true, Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr), Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
     return *(g_ownNow[n] = &t);
+}
+// GsPrim::regBits: drawn only within a box, in 4 GS pixels, in fogcol's upper half: x0, y0, x1, y1 from its lowest byte (CarBox)
+constexpr uint8_t kBoxed = 0x80;
+// A wheel's blur (OwnWheels): the rim, and the rim stretched and turned, 64 x 192 each at the scale of the buffer it ends in.
+// Marked by these numbers, where a car's reflections have theirs.
+constexpr uint32_t kRim = 0x7E, kStretched = 0x7F;
+struct WheelTargets { Target t[2]; };
+std::map<std::pair<float, float>, WheelTargets> g_wheelTargets; // by scale
+WheelTargets* g_wheelNow = nullptr;                             // the wheel's being drawn
+bool g_wheels = false;                                          // this picture has some
+Target& WheelPicture(uint32_t n) { return g_wheelNow->t[n - kRim]; }
+void WheelBegin(const Target& into, ID3D12GraphicsCommandList* list) // (a wheel's first step: both black)
+{
+    for (auto it = g_wheelTargets.begin(); it != g_wheelTargets.end();)
+        if (it->second.t[0].lastUse + 600 < g_r.number)
+        {
+            for (Target& t : it->second.t)
+                DropTarget(t);
+            it = g_wheelTargets.erase(it);
+        }
+        else
+            ++it;
+    g_wheelNow = &g_wheelTargets[{ into.sx, into.sy }];
+    for (Target& t : g_wheelNow->t)
+    {
+        if (!t.tex)
+        {
+            t.rtv = AllocRtv(), t.abRtv = AllocRtv(), t.sx = into.sx, t.sy = into.sy;
+            ResizeTarget(list, t, 72, 200, false); // (black round the 64 x 192)
+        }
+        t.lastUse = g_r.number, t.usedW = 64, t.usedH = 192, t.writes++;
+        const float black[4] = { 0, 0, 0, 1 }, none[4] = {};
+        TransitionBoth(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        g_cnt.worked = true, Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr), Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
+    }
 }
 // Those drawn over (DrawnOver) that nothing has taken over, last used before picture `before`; and the in-between copies
 // of 300 pictures ago, which nothing reads (a race of whole pictures makes none: the menus' stayed for all of it)
@@ -4410,12 +4515,27 @@ void AbSinkHolds(const PictureGrids& g)
     g_r.device->CreateRenderTargetView(g_r.abSink.Get(), nullptr, Rtv(g_r.abSinkRtv));
 }
 }
+// The cars' reflections, a picture of 256 x 256 for each of them at night (the surroundings copied, the lamps drawn over it):
+// as many lines as columns, where a display buffer's 224 lines have two to each. It was half of what a 16-car night race at
+// native scale cost the M1 there: ten such pictures of 1024 x 2048. GT4_SQUARE_GRID=0: two lines to a column.
+bool SquareGrids()
+{
+#if GT4_MACOS
+    static const bool on = !getenv("GT4_SQUARE_GRID") || atoi(getenv("GT4_SQUARE_GRID")) != 0;
+#else
+    static const bool on = getenv("GT4_SQUARE_GRID") && atoi(getenv("GT4_SQUARE_GRID")) != 0;
+#endif
+    return on;
+}
+Grid SquareGrid() { return { float(Scale()), float(BaseScale()) }; }
 Grid GridFor(const Target& t)
 {
     const PictureGrids& g = GridsNow();
     const auto lately = [](uint64_t at) { return at && g_r.number - at < 600; };
     if (lately(t.wholeAt)) // (GS addressing counts on whole samples)
         return g.whole;
+    if (lately(t.squareAt) && !lately(t.tallAt) && !lately(t.wideAt))
+        return SquareGrid();
     return lately(t.tallAt) ? g.scene : t.wideAt ? g.wide : g.whole; // (wide for good: GT4 takes its side buffers where there is room, and each change makes a texture)
 }
 // the scene and a display buffer drawn pixel for pixel: the window's own lines, both as they are and as they will be (FoldScene)
@@ -4937,7 +5057,7 @@ void StartReadbacks(ID3D12GraphicsCommandList* list, const hal::GsFrame& f)
         // the render scale, the two 640x224 display fields mirrored every picture were 5 MB each
         // at scale 3, ~0.75 ms a picture of the GPU's time in a race. GT4_READBACK_FULL=1: as before.
         static const bool full = getenv("GT4_READBACK_FULL") != nullptr;
-        const bool pick = !full && g_r.psoPick && (s > 1 || sy > 1);
+        const bool pick = !full && g_r.psoPick && (s != 1 || sy != 1); // (below 1 too: 360 lines of 448 at scale 1 on 16:9 were a copy 0 lines high, never made)
         const UINT bs = pick ? 1 : UINT(s), bsy = pick ? 1 : UINT(sy);
         const UINT w = r.w * bs, h = r.h * bsy, pitch = (w * 4 + 255) & ~255u;
         if (!rb->buf || rb->pitch != pitch || rb->s != bs || rb->sy != bsy)
@@ -5227,6 +5347,9 @@ void VideoWriter()
         g_video.room.notify_all();
         if (job.video == 2 || job.w != w || job.h != h)
             close();
+#if GT4_MACOS
+        continue; // (GT4_VIDEO: not on the Mac yet)
+#else
         if (!in)
         {
             SECURITY_ATTRIBUTES sa{ sizeof sa, nullptr, TRUE };
@@ -5262,6 +5385,7 @@ void VideoWriter()
             CloseHandle(in), in = nullptr, CloseHandle(proc), proc = nullptr;
         }
         pictures++;
+#endif
     }
 }
 struct
@@ -5404,6 +5528,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
 
 #include "renderer/multiview.inl"
 
+#if GT4_MACOS
+#define GT4_LAMP_ORDER_DEFAULT 1
+#else
+#define GT4_LAMP_ORDER_DEFAULT 0 // (a GPU that draws at once has nothing to save here)
+#endif
 // The samples a GS pixel of the target at fbp; false: there is none
 bool GridAt(uint32_t fbp, float (&by)[2])
 {
@@ -5495,17 +5624,20 @@ void GsRendererFrame()
     }
     if (have)
     {
+        host::ab::picture++;
+        g_own.clear(), g_wheels = false;
         // (what comes before the renderer's own state is asked for: done ahead for a race's pictures)
         // (one frame at a time: the passes keep things from picture to picture)
-        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), FoldDarken(q), DropDead(q), OwnReflections(q); }), true);
+        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q); }), true);
         (void)ahead;
         if (!f.prepared)
         {
             std::lock_guard one(passing);
             TileSets(f);
             PhaseMark("tiles");
-            FoldDarken(f), DropDead(f);
+            FoldDarken(f), DropDead(f), LampOrder(f), ShineFirst(f);
         }
+        g_glareInPlace = f.shineFirst;
         if (hal::InBetweens()) // (matched with the last frame's, one by one)
             std::erase_if(f.prims, [](const hal::GsPrim& p) { return p.type == kDeadPrim; });
         PhaseMark("drop");
@@ -5560,6 +5692,8 @@ void GsRendererFrame()
             OwnReflections(f);
         }
         g_own = std::move(f.own);
+        OwnWheels(f);
+        CarBox(f);
         FoldLampTests(f); // (asks for the renderer's targets: not done ahead)
         PhaseMark("fold");
     }
@@ -5613,11 +5747,16 @@ void GsRendererFrame()
         g_r.heldGen = hold ? g_r.snapGen : 0;
     g_triSkipSlot = skipSlot;
     g_drawView = have && !g_tri.untagged && MultiviewCount() > 1 ? f.view : -1;
-    if (have && f.racePic && PresenterFrameLogOn())
+    if (have && (f.racePic || f.vblankAt) && PresenterFrameLogOn())
     {
-        const hal::RacePic r = hal::RacePicture(f.racePic);
+        // (a frame closed at a VBLANK, the race capped: its time is the VBLANK's)
+        const hal::RacePic r = f.racePic ? hal::RacePicture(f.racePic) : hal::RacePic{};
         FrameLogLine l;
-        l.n = f.racePic, l.start = r.start, l.end = r.end, l.world = r.world, l.closed = r.closed, l.first = r.first, l.merged = f.merged, l.prims = uint32_t(f.prims.size());
+        l.n = f.racePic ? f.racePic : f.number, l.merged = f.merged, l.prims = uint32_t(f.prims.size());
+        if (f.racePic)
+            l.start = r.start, l.end = r.end, l.world = r.world, l.closed = r.closed, l.first = r.first;
+        else
+            l.start = l.end = l.world = int64_t(f.vblankAt), l.closed = f.closedAt;
         l.ready = f.readyAt, l.picked = f.pickedAt;
         l.taken = std::chrono::duration_cast<std::chrono::nanoseconds>(takenAt.time_since_epoch()).count();
         PresenterFrameLog(l);
@@ -6011,7 +6150,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         return start;
     };
     g_depthFirst.merged = mergedMem != nullptr;
-    static const bool shapeIndirectMode = !getenv("GT4_SHAPE_INDIRECT") || atoi(getenv("GT4_SHAPE_INDIRECT")) != 0;
+    static const bool shapeIndirectMode = Ways().instanced;
     const bool shapeIndirect = !mergedMem && shapeIndirectMode && shapeMem && g_meshRing && g_nativeInstVs && f.shapes.size() <= kMaxShapeIds && EnsureShapeIndirect(list);
     g_depthFirst.instanced = shapeIndirect;
     ID3D12Resource* drawArgBuf = nullptr;
@@ -6487,32 +6626,41 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 fbp != uint32_t(f.displayFb & 0x1FF) * 32;
             if (wideNow && (fixedScene || NativeNow()))
                 g_makeGrid = sceneTall ? GridsNow().scene : GridsNow().wide;
-            const uint32_t ownInto = g_own.empty() ? 0 : uint32_t(p0.frame >> 9) & 0x7F; // (OwnReflections)
-            Target& t = ownInto ? OwnPicture(ownInto, list) : TargetFor(fbp, list, needW, needH);
+            const bool squareNow = SquareGrids() && !wideNow && ((p0.frame >> 16) & 0x3F) == 4 && needW >= 200 && needW <= 260 && needH >= 200 && needH <= 260 && fbp != uint32_t(f.displayFb & 0x1FF) * 32;
+            if (squareNow)
+                g_makeGrid = SquareGrid();
+            const uint32_t wheelInto = g_wheels && (uint32_t(p0.frame >> 9) & 0x7F) >= kRim ? uint32_t(p0.frame >> 9) & 0x7F : 0; // (OwnWheels)
+            const uint32_t ownInto = g_own.empty() || wheelInto ? 0 : uint32_t(p0.frame >> 9) & 0x7F; // (OwnReflections)
+            Target& own = ownInto ? OwnPicture(ownInto, list) : TargetFor(fbp, list, needW, needH);
             g_makeGrid = {};
             if (!ownInto)
-                GrowTarget(list, t, needW, needH);
-            if (!ownInto && NoteUsed(t, needW, needH))
+                GrowTarget(list, own, needW, needH);
+            if (!ownInto && NoteUsed(own, needW, needH))
             {
                 static int told = 0;
                 if (told++ < 20)
-                    Log("gs renderer: the target at FBP %u, %ux%u, is made %ux%u: no more of it is used", fbp, t.w, t.h, ExtentW(t.usedW), ExtentH(t.usedH));
-                ResizeTarget(list, t, ExtentW(t.usedW), ExtentH(t.usedH), true);
+                    Log("gs renderer: the target at FBP %u, %ux%u, is made %ux%u: no more of it is used", fbp, own.w, own.h, ExtentW(own.usedW), ExtentH(own.usedH));
+                ResizeTarget(list, own, ExtentW(own.usedW), ExtentH(own.usedH), true);
             }
             if (!ownInto)
-                NotePages(t, fbp / 32, uint32_t(p0.frame >> 16) & 0x3F, uint32_t(p0.frame >> 24) & 0x3F, needH);
+                NotePages(own, fbp / 32, uint32_t(p0.frame >> 16) & 0x3F, uint32_t(p0.frame >> 24) & 0x3F, needH);
             // a race's scene (3D shapes over more lines than a display buffer has, not shown itself): SceneSy's lines
             if (!g_r.shadow && !g_r.snapshot && !ownInto)
             {
                 if (needH > 288 && p0.type == native::kPrimShape && fbp != uint32_t(f.displayFb & 0x1FF) * 32)
-                    t.tallAt = g_r.number;
+                    own.tallAt = g_r.number;
                 if (wideNow)
-                    (fixedScene || (sceneTall && g_native.h) ? t.tallAt : t.wideAt) = g_r.number;
+                    (fixedScene || (sceneTall && g_native.h) ? own.tallAt : own.wideAt) = g_r.number;
+                if (squareNow)
+                    own.squareAt = g_r.number;
                 if (((p0.prim >> 4) & 1) && p0.Mem() && (p0.memIdxFbp >= 0 || p0.memClutFbp >= 0))
-                    t.wholeAt = g_r.number;
-                if (const Grid want = GridFor(t); Grid{ t.sx, t.sy } != want)
-                    RescaleTarget(list, t, want);
+                    own.wholeAt = g_r.number;
+                if (const Grid want = GridFor(own); Grid{ own.sx, own.sy } != want)
+                    RescaleTarget(list, own, want);
             }
+            if (wheelInto && p0.fbTex < 0 && (i == 0 || f.prims[i - 1].frame != p0.frame))
+                WheelBegin(own, list);
+            Target& t = wheelInto ? WheelPicture(wheelInto) : own;
             if (g_depthFirst.open) // (does this run end what the depths went first for?)
             {
                 const bool z = (p0.test >> 16) & 1, zw = z && !((p0.zbuf >> 32) & 1);
@@ -6568,7 +6716,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // kTargetW x kTargetH GS pixels, not TW x TH, so the coordinates are rescaled)
             // TEST.DATE reads the target's alpha bit 7 from a copy too (GT4's car thumbnails: the
             // pixels of alpha 0x80 and up set to 0x80; without the test the whole picture was)
-            const bool date = (p0.test >> 14) & 1, selfTex = textured && p0.fbTex >= 0 && uint32_t(p0.fbTex) == fbp;
+            const bool date = (p0.test >> 14) & 1, selfTex = textured && !wheelInto && p0.fbTex >= 0 && uint32_t(p0.fbTex) == fbp;
             const bool darkens = p0.darken; // (FoldDarken)
             // BlendFromCs: the shader blends on its own (no copy of the target), keeping As and FIX above 0x80
             const bool fromCs = blend && !darkens && BlendFromCs(0x100 | unsigned(p0.alpha & 0xFF));
@@ -6638,7 +6786,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
             }
             Target* dc = readsItself ? &t : selfTex || ((date || needDst) && fullCopies) ? &SelfCopy(t, list, selfBoxAt, selfTex) : ontoDisplay ? &TargetFor(uint32_t(p0.composite.scene), list) : nullptr;
-            Target* fb = textured && p0.fbTex >= 0 ? (selfTex ? dc : p0.fbTex >= 0x10000 && !g_own.empty() ? &OwnPicture(uint32_t(p0.fbTex) >> 16, list) : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
+            Target* fb = textured && p0.fbTex >= 0 ? (selfTex ? dc : g_wheels && uint32_t(p0.fbTex) >> 16 >= kRim ? &WheelPicture(uint32_t(p0.fbTex) >> 16) : p0.fbTex >= 0x10000 && !g_own.empty() ? &OwnPicture(uint32_t(p0.fbTex) >> 16, list) : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
             // another view's last picture read as this one's: this view's own copy of it (ViewHistory)
             if (fb && !selfTex && g_drawView >= 0 && fb->writeNum != g_r.number && fb->writeView >= 0 && fb->writeView != g_drawView)
             {
@@ -6821,6 +6969,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (j > i)
                 {
                     if (p.Operation() != operation || (darkens && p.composite != p0.composite))
+                        break;
+                    if (((p.regBits ^ p0.regBits) & kBoxed) || ((p0.regBits & kBoxed) && (p.fogcol ^ p0.fogcol) >> 32)) // (CarBox)
                         break;
                     // GT4's wheel blur (func_00453BB0): the rim over itself turned, on every other line, then shrunk to half its
                     // height, and again. Each step reads what the one before drew.
@@ -7047,7 +7197,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
                 static const int light = getenv("GT4_LIGHT_COPIES") ? atoi(getenv("GT4_LIGHT_COPIES")) : 1; // (0: whole colours copied as before, 2: every other second)
                 const bool lighter = light && (light != 2 || (int(hal::GameSeconds()) & 1));
-                if (lighter && shaderBlend && !date && uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0 && box.left == 0 && box.top == 0 && box.right >= std::min(tw, UINT(Rows(float(t.usedW), s))) &&
+                if (lighter && shaderBlend && !date && !(p0.regBits & kBoxed) && !(darkens && g_glareInPlace) && uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0 && box.left == 0 && box.top == 0 && box.right >= std::min(tw, UINT(Rows(float(t.usedW), s))) &&
                     box.bottom >= std::min(th, UINT(Rows(float(t.usedH), sy))) && sc % 2048 == 0)
                 {
                     // all of the target, read and written: into the other texture, the target from here on
@@ -7195,7 +7345,13 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 // inside the target and Z buffer as allocated (the scissor's far corner can be past 1024)
                 const UINT xe = std::min(UINT((sc >> 16) & 0x7FF) + 1, std::min(t.w, zb.w)), ye = std::min(UINT((sc >> 48) & 0x7FF) + 1, std::min(t.h, zb.h));
                 const UINT xs = UINT(sc & 0x7FF), ys = UINT((sc >> 32) & 0x7FF);
-                const D3D12_RECT rect{ Rows(float(xs), s), Rows(float(ys), sy), Rows(float(std::max(xe, xs)), s), Rows(float(std::max(ye, ys)), sy) };
+                D3D12_RECT rect{ Rows(float(xs), s), Rows(float(ys), sy), Rows(float(std::max(xe, xs)), s), Rows(float(std::max(ye, ys)), sy) };
+                if (p0.regBits & kBoxed)
+                {
+                    const uint32_t b = uint32_t(p0.fogcol >> 32);
+                    rect.left = std::max(rect.left, LONG(Rows(float((b & 0xFF) * 4), s))), rect.top = std::max(rect.top, LONG(Rows(float((b >> 8 & 0xFF) * 4), sy)));
+                    rect.right = std::max(rect.left, std::min(rect.right, LONG(Rows(float((b >> 16 & 0xFF) * 4), s)))), rect.bottom = std::max(rect.top, std::min(rect.bottom, LONG(Rows(float((b >> 24) * 4), sy))));
+                }
                 g_bound.Rect(list, vp, rect);
                 g_bound.Tables(list, srv, srv1, mi ? mi->abSrv : fbAb ? fbAb->abSrv : 0, mc ? mc->abSrv : 0, alphaSrv ? alphaSrv : date || needDst ? dc->srv : 0);
                 // (the whole buffer, bound once: each run draws from its first vertex. GT4_VB_RUNS=1: a view each, as before (test))
@@ -7294,7 +7450,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 // pixel, however many parts lie over each other. TEST.DATE looks at the target as it was before the run, so the
                 // reflections write alpha 0 (a second layer adds nothing), and the run again its own alpha. Without it a badge's
                 // whole square and the edges of mirrors shone twice.
-                static const bool onceOn = !getenv("GT4_REFLECT_ONCE") || atoi(getenv("GT4_REFLECT_ONCE"));
+                const bool onceOn = GT4_AB_SWITCH("GT4_REFLECT_ONCE", true);
                 const bool once = onceOn && date && !((p0.test >> 15) & 1) && blend && !shaderBlend && (p0.alpha & 0xFF) == 0x58 && !zwrite && atst == 1 && p0.type >= 3 && p0.type != 6 &&
                                   uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0;
                 for (int step = 0; step < 3; step++)
@@ -7411,7 +7567,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         g_bound.Factor(list, std::min(fix, 1.0f));
                     const bool ordinary = !mem && uiScale == 1.0f && !shaderBlend && paintCoat == 0.0f, plain = ordinary && !fb && !date;
                     const uint32_t tex1 = uint32_t(p0.tex1), mmin = (tex1 >> 6) & 7;
-                    const bool filtered = plain && textured && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && (p0.clamp & 15) == 0;
+                    const bool pack = p0.pack >= 0, filtered = plain && textured && !pack && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && !pack && (p0.clamp & 15) == 0;
                     unsigned psoKinds = darkens && !mem && fb && !date && uiScale == 1.0f && paintCoat == 0.0f ? (ontoDisplay ? 15u : 11u) : plain ? 1u | unsigned(filtered) << 1 | unsigned(repeated) << 2 : ordinary && fb ? (curved && date ? 0u : date ? 25u : curved ? 13u : 9u) : 0u;
                     const unsigned scanMask = (p0.regBits >> 4) & 3;
                     if (scanMask >= 2)
@@ -8066,6 +8222,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawShaderPanel(list);
                 DrawMouseToast(list);
                 DrawChaseOverlay(list);
+                DrawPerfOverlay(list);
                 DrawDebugPanel(list);
                 DrawTripleOverlay(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
@@ -8167,6 +8324,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawShaderPanel(list); // (this picture is presented here: the panel and toast go on it too)
                 DrawMouseToast(list);
                 DrawChaseOverlay(list);
+                DrawPerfOverlay(list);
                 DrawDebugPanel(list);
                 DrawTripleOverlay(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
@@ -8245,7 +8403,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         snprintf(name, sizeof name, "ram_%g.bin", when);
                         if (FILE* fp = fopen(name, "wb"))
                         {
-                            fwrite(reinterpret_cast<const void*>(uintptr_t(0x600000)), 1, (32u << 20) - 0x600000, fp);
+                            fwrite(hal::Ptr(0x600000), 1, (32u << 20) - 0x600000, fp);
                             fclose(fp);
                         }
                     }
@@ -8425,6 +8583,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     DrawChaseOverlay(list);
     DrawDebugPanel(list);
     DrawTripleOverlay(list);
+    DrawPerfOverlay(list);
     PhaseMark("shown picture");
     PresenterEndFrame();
     SlotSent();

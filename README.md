@@ -462,6 +462,8 @@ wrong, please send a report from the launcher's **Report a bug** page or open an
 
 ## Known issues
 
+- **Mac:** new, and only run on one MacBook Air M1. Sound and controllers have had little testing, and some options
+  aren't there yet ([Mac](#mac)).
 - **Deep Forest Raceway reversed:** the picture turns white for a moment (reported on AMD graphics).
 - **Split screen:** reported not to work, with the cars missing
   ([#2](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/2)).
@@ -564,13 +566,15 @@ the port is compiled from this disc's code. Your image stays where it is; the po
 which is the table's, so it needs no full read. The port reads it through
 [libchdr](https://github.com/rtissera/libchdr) (BSD-3-Clause). Spec II still needs `.iso` images.
 
+**On a Mac** with Apple Silicon, download `GT4-ReGPU-Mac-<version>.zip` instead and follow [Mac](#mac).
+
 **Portable:** `GT4-ReGPU-Portable-<version>.zip` holds the same files with nothing to install. Unpack it anywhere you
 can write to (not `Program Files`) and run `launcher\GT4Launcher.exe`, which asks for your disc image. Saves
 (`memcard`), settings (`gt4.ini`), mods and logs stay in that folder, so you can move it to another drive or PC. Keep
 the disc image in the folder too and it moves along: its path is then kept relative to the folder. A folder the
 installer made can be moved the same way (its shortcuts and uninstaller stay behind).
 
-Needs 64-bit Windows 10 or 11 and a Direct3D 12 GPU. The launcher uses Microsoft Edge WebView2, which the
+The Windows version needs 64-bit Windows 10 or 11 and a Direct3D 12 GPU. The launcher uses Microsoft Edge WebView2, which the
 installer downloads if it is missing (with the portable zip, Windows 10 may need it from
 [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/)).
 
@@ -763,6 +767,14 @@ Any XInput controller, a DualShock 4 or a DualSense works as a DualShock 2. The 
 program, by USB or Bluetooth; with Steam or DS4Windows running they work through it as before, without the trigger
 effects if that program hides the controller. With two controllers connected, the one you last used counts. A steering wheel drives as a Driving Force Pro: plug it in
 before starting the game, and set it up in the launcher under Options, Controls. F9 saves the last pictures shown (a capture aid).
+
+### Mac
+
+`GT4-ReGPU-Mac-<version>.zip` on the release page is a native build for Apple Silicon Macs (M1 or newer, macOS 14 or
+later), new and still a beta: it has only been run on one MacBook Air M1. It isn't signed by Apple, so macOS needs one
+Terminal command before it opens; `README-MAC.md` in the folder has the steps and what isn't there yet (wheels, the mouse
+in menus, texture packs, mp3 songs, tone mapping, VR, triple screens).
+The launcher's Updates tab updates it. `tools/macos` builds it: see [docs/MACOS-PLAN.md](docs/MACOS-PLAN.md).
 
 ### Linux
 

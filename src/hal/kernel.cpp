@@ -15,6 +15,7 @@
 // handler chain is done.
 extern "C" void gt4_fpe_thread_init();
 #include "hal/low_memory.h"
+#include "hal/memory.h"
 #include "hal/game_abi.h"
 #include "hal/cpu_context.h"
 #include "hal/kernel.h"
@@ -24,6 +25,10 @@ extern "C" void gt4_fpe_thread_init();
 #include <windows.h>
 
 #include <timeapi.h>
+#if GT4_MACOS
+#include <pthread.h>
+#include <pthread/qos.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -46,6 +51,9 @@ extern "C" void gt4_fpe_thread_init();
 #include "host/automation.h"
 #include "host/log.h"
 
+#if GT4_MACOS
+int64_t PresenterClockNudgeNs(int64_t vblankDueNs); // (src/platform/macos/sdl_host.cpp)
+#endif
 using namespace hal;
 
 namespace
@@ -157,10 +165,27 @@ std::chrono::steady_clock::time_point g_vblankAt{}; // and when it was due (g_k)
 HANDLE g_idleEvent = nullptr; // the CPU went idle or an interrupt is pending
 
 template <class T>
-T* Guest(uint32_t a) { return reinterpret_cast<T*>(uintptr_t(a)); }
+T* Guest(uint32_t a) { return reinterpret_cast<T*>(hal::Ptr(a)); }
 
 // --- scheduling (g_k held) -------------------------------------------------------------------
 std::map<int, std::deque<int>> g_ready; // priority -> thread ids
+int g_lastSyscall = -1;
+
+// GT4_KCHECK=1: after every kernel call, check the ready queue still holds sane thread ids, and name the first
+// call after which it doesn't (a hunt for writes into the host's own memory)
+void KCheck(const char* where, int number, int a0, int a1, int a2, int a3)
+{
+    static const bool on = getenv("GT4_KCHECK") != nullptr;
+    if (!on)
+        return;
+    for (const auto& [prio, q] : g_ready)
+        if (prio < -1 || prio > 512 || q.size() > 4096 || std::any_of(q.begin(), q.end(), [](int id) { return id < 0 || id > 4096; }))
+        {
+            fprintf(stderr, "kcheck: ready queue broken %s syscall %d (%08X %08X %08X %08X), priority %d, %zu entries\n", where, number,
+                    a0, a1, a2, a3, prio, q.size());
+            abort();
+        }
+}
 
 void MakeReady(Thread& t, bool front = false)
 {
@@ -292,7 +317,7 @@ void Reschedule(int self)
                 const uint32_t* sp = reinterpret_cast<const uint32_t*>(_AddressOfReturnAddress());
                 const uint32_t* const top = reinterpret_cast<const uint32_t*>(reinterpret_cast<const NT_TIB*>(NtCurrentTeb())->StackBase);
                 for (int i = 0, o = 0, n = 0; i < 400 && sp + i < top && n < 24; i++)
-                    if (sp[i] > 0x60001008 && sp[i] < 0x60790000 && reinterpret_cast<const uint8_t*>(uintptr_t(sp[i]))[-5] == 0xE8)
+                    if (!GT4_MACOS && sp[i] > 0x60001008 && sp[i] < 0x60790000 && reinterpret_cast<const uint8_t*>(uintptr_t(sp[i]))[-5] == 0xE8)
                         o += snprintf(by + o, sizeof by - size_t(o), " %x", sp[i]), n++;
                 Log("eewait: thread %d %.2f ms, type %d id %d, woke with %d, by%s", self, ms, waitType, waitId, next, by);
             }
@@ -315,9 +340,9 @@ extern "C" void gt4s_describe_host(uint32_t tid); // the game code's own view of
 #define GT4_CALL_ALARM(f, a, b, c) gt4s_host_call(f, uint32_t(a), uint32_t(b), uint32_t(c), 0)
 #define GT4_CALL_SIF(f, a) gt4s_host_call(f, uint32_t(a), 0, 0, 0)
 #else
-#define GT4_CALL_HANDLER(f, a, b, c) reinterpret_cast<HandlerFn>(uintptr_t(f))(a, b, c)
-#define GT4_CALL_ALARM(f, a, b, c) reinterpret_cast<AlarmFn>(uintptr_t(f))(a, b, c)
-#define GT4_CALL_SIF(f, a) reinterpret_cast<void(GT4_GAME_ABI*)(uint32_t)>(uintptr_t(f))(a)
+#define GT4_CALL_HANDLER(f, a, b, c) reinterpret_cast<HandlerFn>(hal::Ptr(f))(a, b, c)
+#define GT4_CALL_ALARM(f, a, b, c) reinterpret_cast<AlarmFn>(hal::Ptr(f))(a, b, c)
+#define GT4_CALL_SIF(f, a) reinterpret_cast<void(GT4_GAME_ABI*)(uint32_t)>(hal::Ptr(f))(a)
 #endif
 
 void RunHandlers(uint32_t causes)
@@ -430,11 +455,13 @@ DWORD WINAPI TimerThread(void*)
 #ifndef PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
 #define PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION 0x4
 #endif
+#if !GT4_MACOS
     PROCESS_POWER_THROTTLING_STATE throttling{};
     throttling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
     throttling.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
     throttling.StateMask = 0;
     SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof throttling);
+#endif
     timeBeginPeriod(1);
     // GT4_SPEED=N: the PS2 clock runs N times real time (scripted test runs; the game waits on
     // vsyncs, so menus, movies and loads go N times faster while the host keeps up), until
@@ -444,6 +471,7 @@ DWORD WINAPI TimerThread(void*)
     const char* su = getenv("GT4_SPEED_UNTIL");
     const double until = su && atof(su) > 0 ? atof(su) : 1e300;
     double before = 0.0; // PS2 seconds up to start (at the old speed)
+    int64_t lockNs = 0;  // (macOS: the screen lock's nudges so far, PresenterClockNudgeNs)
     // The next VBLANK by a timer of its own: the 1 ms wait alone saw it 0-2 ms after it was due, a different
     // part of that each time, and with it came the race's step and every menu frame. GT4_VBLANK_TIMER=0: as before
     const HANDLE dueTimer = getenv("GT4_VBLANK_TIMER") && atoi(getenv("GT4_VBLANK_TIMER")) == 0 ? nullptr : CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
@@ -484,15 +512,36 @@ DWORD WINAPI TimerThread(void*)
             holding = hold;
             lastNow = now.QuadPart;
         }
-        double secs = before + speed * double(now.QuadPart - start.QuadPart - held) / double(freq.QuadPart);
+#if GT4_MACOS
+        // Frames here wait for a renderer behind them instead of merging (gs.cpp FinishBuilding), and the data queued
+        // for the GS holds seconds of them: a race at native scale began over 2 s behind the pad (its load's first
+        // pictures are slow) and caught up over ten. The clock stands still while GT4_MAC_BACKLOG VBLANKs (3; 0: never)
+        // or more wait to be drawn, so the game waits with it. (Not for ever: a GS thread that closes none for a
+        // second waits for something else, maybe a VBLANK.)
+        {
+            static const uint32_t most = getenv("GT4_MAC_BACKLOG") ? uint32_t(atoi(getenv("GT4_MAC_BACKLOG"))) : 3u;
+            static uint32_t behindWas = 0;
+            static int64_t movedAt = 0, last = 0, stood = 0, told = 0;
+            const uint32_t behind = hal::GsVblanksBehind();
+            if (behind != behindWas || behind < most)
+                behindWas = behind, movedAt = now.QuadPart;
+            if (most && speed == 1.0 && !holding && behind >= most && now.QuadPart - movedAt < freq.QuadPart)
+                held += now.QuadPart - last, stood += now.QuadPart - last;
+            last = now.QuadPart;
+            static const bool log = getenv("GT4_MAC_BACKLOG_LOG") != nullptr;
+            if (log && stood - told > freq.QuadPart / 10)
+                told = stood, Log("kernel: clock held %.2f s in all for frames not drawn yet", double(stood) / double(freq.QuadPart));
+        }
+#endif
+        double secs = before + speed * double(now.QuadPart - start.QuadPart - held) / double(freq.QuadPart) + double(lockNs) * 1e-9;
         // Live automation speed change (set_speed RPC): rebase smoothly without clock jumps.
         const double dynSpeed = host::AutomationSpeedOverride(speed);
         if (std::fabs(dynSpeed - speed) > 1e-6)
-            before = secs, start = now, speed = dynSpeed, held = 0;
+            before = secs, start = now, speed = dynSpeed, held = 0, lockNs = 0;
         // (by the VBLANKs given, game time: the clock runs ahead of them when the host falls behind;
         // the clock itself goes on from where it is, never back: alarms wait on its hsyncs)
         if (speed != 1.0 && (double(g_vsyncs) / 59.94 >= until || hal::MarkSeconds() >= 0.0))
-            before = secs, start = now, speed = 1.0, held = 0;
+            before = secs, start = now, speed = 1.0, held = 0, lockNs = 0;
         g_hsync = uint64_t(secs * 15734.26);
         const uint64_t v = uint64_t(secs * 59.94);
         toVblank = (double(v + 1) / 59.94 - secs) / speed;
@@ -507,9 +556,14 @@ DWORD WINAPI TimerThread(void*)
             g_vblankAt = std::chrono::steady_clock::now() -
                          std::chrono::nanoseconds(int64_t((secs - double(v) / 59.94) / speed * 1e9));
             g_vblankHsync = uint64_t(double(v) * (15734.26 / 59.94));
+#if GT4_MACOS
+            // just-in-time pacing: VBLANKs held at a set point of the screen's refresh (sdl_host.cpp)
+            if (speed == 1.0)
+                lockNs += PresenterClockNudgeNs(std::chrono::duration_cast<std::chrono::nanoseconds>(g_vblankAt.time_since_epoch()).count());
+#endif
             // GS CSR: VSINT, and FIELD (the game's VBLANK handler reads it to pick the field to draw)
             {
-                volatile long* csr = reinterpret_cast<volatile long*>(uintptr_t(0x12001000));
+                volatile long* csr = reinterpret_cast<volatile long*>(hal::Ptr(0x12001000));
                 if (g_vsyncs & 1)
                     _InterlockedOr(csr, 0x2008);
                 else
@@ -520,6 +574,7 @@ DWORD WINAPI TimerThread(void*)
                 hal::PdiClock();
             causes |= (1u << kIntcVblankStart) | (1u << kIntcVblankEnd);
         }
+        KCheck("timer, last", g_lastSyscall, 0, 0, 0, 0);
         if (g_current == 0)
         {
             // idle CPU: run interrupts here, then start whatever they woke
@@ -628,7 +683,7 @@ DWORD WINAPI ThreadMain(void* param)
     gt4s_thread_entry(t->func, t->arg, t->stack + uint32_t(t->stackSize), t->gp);
 #else
     using Entry = void(GT4_GAME_ABI*)(uint32_t);
-    reinterpret_cast<Entry>(uintptr_t(t->func))(t->arg);
+    reinterpret_cast<Entry>(hal::Ptr(t->func))(t->arg);
 #endif
     // returning from the entry is ExitThread
     KLock lock;
@@ -1239,7 +1294,10 @@ extern "C" int GT4_GAME_ABI gt4_syscall(int number, int a0, int a1, int a2, int 
         RunDmacHandlers(std::exchange(g_pendingDmac, 0));
     if (!g_sifDone.empty() && deliver)
         RunSifCallbacks();
+    g_lastSyscall = number;
+    KCheck("before", number, a0, a1, a2, a3);
     const int r = Dispatch(number, a0, a1, a2, a3);
+    KCheck("after", number, a0, a1, a2, a3);
     if (g_needResched && !g_inHandler && g_current)
     {
         g_needResched = false;
@@ -1250,6 +1308,8 @@ extern "C" int GT4_GAME_ABI gt4_syscall(int number, int a0, int a1, int a2, int 
 
 extern "C" void GT4_GAME_ABI gt4_sif_complete(uint32_t fn, uint32_t arg)
 {
+    if (getenv("GT4_SIF_DEBUG"))
+        fprintf(stderr, "sif: complete fn %08X arg %08X from %p\n", fn, arg, __builtin_return_address(0));
     KLock lock;
     g_sifDone.emplace_back(fn, arg);
 }
@@ -1336,9 +1396,9 @@ void RaiseDmac(int channel)
     if (channel == 2 && !(g_pendingDmac & 4) && DirectIrq())
     {
         // the GIF's chain stopped at a tag with its IRQ bit, not at its end: the counting case
-        const uint32_t t = *reinterpret_cast<volatile uint32_t*>(uintptr_t(0x1000A000)), id = t >> 28 & 7;
+        const uint32_t t = *reinterpret_cast<volatile uint32_t*>(hal::Ptr(0x1000A000)), id = t >> 28 & 7;
         if ((t >> 2 & 3) == 1 && id != 7 && !(id == 6 && (t >> 4 & 3)) && (t & 0x80000000u) && ((g_dmacMask | (DmacStatus() >> 16)) & 4) &&
-            OnlyHandler(g_dmac, 2, uint32_t(uintptr_t(&func_004AB6D8))))
+            OnlyHandler(g_dmac, 2, hal::GameCode(reinterpret_cast<const void*>(&func_004AB6D8))))
         {
             func_004AB6D8(2);
             return;
@@ -1457,7 +1517,7 @@ void RaiseIntc(int cause)
     KLock lock;
 #if !GT4_SPECII
     if (cause == kIntcVif1 && !(g_pendingIntc & (1u << kIntcVif1)) && (g_intcMask & (1u << kIntcVif1)) && DirectIrq() &&
-        OnlyHandler(g_intc, kIntcVif1, uint32_t(uintptr_t(&func_004AB548))))
+        OnlyHandler(g_intc, kIntcVif1, hal::GameCode(reinterpret_cast<const void*>(&func_004AB548))))
     {
         func_004AB548();
         return;
@@ -1494,6 +1554,9 @@ std::chrono::steady_clock::time_point LastVblankTime()
 }
 double GameSeconds() { return double(g_vsyncs) / 59.94; }
 
+#if GT4_MACOS
+unsigned arch::AvailableCores() { return 0; } // (no affinity to read: the scheduling policy keeps its defaults)
+#else
 unsigned arch::AvailableCores()
 {
     static const unsigned available = [] {
@@ -1525,6 +1588,7 @@ unsigned arch::AvailableCores()
     }();
     return available;
 }
+#endif
 
 const arch::Policy& arch::Scheduling()
 {
@@ -1532,6 +1596,13 @@ const arch::Policy& arch::Scheduling()
     return policy;
 }
 
+#if GT4_MACOS
+// macOS: no CPU sets; the busy threads ask for the fast cores through their QoS class
+void BusyThread() { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0); }
+void BackgroundThread() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
+void OwnCore(int) {}
+#else
+void BackgroundThread() {}
 void BusyThread()
 {
     static const std::vector<ULONG> first = [] {
@@ -1628,6 +1699,7 @@ void OwnCore(int rank)
     SetThreadSelectedCpuSets(GetCurrentThread(), &mine, 1);
     Log("cores: rank %d thread on core %u (cpu set %lu), %zu sets left for the other threads", rank, unsigned(core), mine, others.size());
 }
+#endif
 
 static std::atomic<double> g_mark{ -1.0 };
 void NoteCodePointer(uint32_t pc)

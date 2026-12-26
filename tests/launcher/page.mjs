@@ -558,6 +558,21 @@ try {
   await js(`driveDone()`); await wait(400); same(await js(`return [place, ${kept}]`), ["home", 4, "", true], "nor are the buttons")
   await js(`go("start/xp", true)`); await wait(60); await js(`[...$("xp-seg").children].find((b) => b.dataset.xp === "enhanced").click()`); await wait(400)
   same(await js(`return [test.settings.msaa, test.settings.vspec]`), [0, false], "another one: its own")
+  // a Mac: nothing it hasn't got is offered anywhere, and nothing speaks of a Windows program
+  {
+    const { identifier } = (await send("Page.addScriptToEvaluateOnNewDocument", { source: fake("mac") })).result
+    await send("Page.navigate", { url: "about:blank" }); await send("Page.navigate", { url })
+    for (let i = 0; i < 100 && !await js(`return typeof place === "string" && place !== "" && !!state`).catch(() => false); i++) await wait(50)
+    await wait(300)
+    const groups = async (at) => js(`go("${at}"); await new Promise((r) => setTimeout(r, 60)); return [...$("group-list").children].map((b) => b.dataset.go || b.textContent)`)
+    same(await groups("options"), ["options", "options/graphics", "options/sound", "options/controls", "options/race", "options/disc", "options/connections", "options/launcher", "options/about"], "Mac: Options")
+    same(await groups("options/graphics/picture"), ["options/graphics/picture", "options/graphics/speed", "options/graphics/hud", "options/graphics/cameras"], "Mac: Graphics, Advanced")
+    same(await js(`go("options/controls"); await new Promise((r) => setTimeout(r, 60)); return $("ctl-cards").childElementCount`), 2, "Mac: a controller and the keyboard, no wheel")
+    same(await js(`go("options/graphics/speed"); await new Promise((r) => setTimeout(r, 60)); $("perfOverlay").click(); await new Promise((r) => setTimeout(r, 400)); return [seen($("perfOverlay")), test.settings.perfOverlay]`), [true, true], "Mac: the FPS counter")
+    same(await js(`const out = []; for (const p of document.querySelectorAll("#panels > [data-at]")) { if (!usable(p)) continue; go(p.dataset.at); await new Promise((r) => setTimeout(r, 40)); for (const e of document.querySelectorAll("#panels *, #side *")) if (seen(e) && e.closest(".win-only, .not-mac")) { out.push(p.dataset.at); break } } return out`), [], "Mac: a page with something the Mac hasn't got")
+    same(await js(`return [...document.querySelectorAll("[data-tip], [data-help]")].filter((e) => !e.closest(".win-only, .not-mac")).flatMap((e) => [e.dataset.tip, e.dataset.help]).filter((t) => t && /gt4pc\\.exe|your PC|this PC/.test(t))`), [], "Mac: words of a Windows PC")
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier })
+  }
   // on Windows an update is installed from its page (report 121: its button was off in the page itself, which nothing took back)
   await comeBack("")
   const button = `[$("update-apply").disabled, $("update-apply").dataset.why || ""]`

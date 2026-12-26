@@ -5,7 +5,16 @@
 // host functions the game calls, and game functions the host calls. Nothing in the 32-bit build, where
 // both sides are cdecl.
 #pragma once
-#if defined(_M_X64) || defined(__x86_64__)
+#if defined(__aarch64__) && defined(__APPLE__)
+// macOS on Apple Silicon (docs/MACOS-PLAN.md): one calling convention for both sides; the game side
+// keeps the 64-bit build's slots and packed variable arguments (tools/macos/build_game.py)
+#define GT4_GAME_ABI
+#define GT4_X64 1
+#ifndef GT4_MACOS
+#define GT4_MACOS 1
+#endif
+#define GT4_VARARGS const char* args
+#elif defined(_M_X64) || defined(__x86_64__)
 #define GT4_GAME_ABI __attribute__((sysv_abi))
 #define GT4_X64 1
 // a host function's variable arguments from game code: a block of 4-byte slots (src/hal/packed_args.cpp)
@@ -14,4 +23,7 @@
 #define GT4_GAME_ABI
 #define GT4_X64 0
 #define GT4_VARARGS ...
+#endif
+#ifndef GT4_MACOS
+#define GT4_MACOS 0 // (usable in expressions too)
 #endif

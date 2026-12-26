@@ -55,7 +55,7 @@
 </div>
 <div class="status" id="gt2-status"></div>
 <p class="hint">No GT2 music comes with the port: it's made from the disc you choose. Not in Spec II.</p>
-<div class="sub-head">mp3 songs, in races</div><p class="hint">Put mp3 files in the mp3 folder and they join the Jukebox, with their own title, artist and genre. Add them to the Race or Slideshow playlist there. Up to 63 songs, read when the game starts.</p><div class="bt"><button class="pill" data-open="mp3" data-tip="Opens the mp3 folder. The songs you put there are added to the races' music, up to 63 of them.">Open the mp3 folder</button></div>
+<div class="sub-head not-mac">mp3 songs, in races</div><p class="hint not-mac">Put mp3 files in the mp3 folder and they join the Jukebox, with their own title, artist and genre. Add them to the Race or Slideshow playlist there. Up to 63 songs, read when the game starts.</p><div class="bt not-mac"><button class="pill" data-open="mp3" data-tip="Opens the mp3 folder. The songs you put there are added to the races' music, up to 63 of them.">Open the mp3 folder</button></div>
 </section>
 <section class="panel" data-at="options/controls" data-way="noside" data-title="Controls" hidden>
 <div class="dcards" id="ctl-cards"></div><div class="bt"><button class="pill" data-go="options/controls/pad">Advanced…</button></div>
@@ -146,12 +146,13 @@
 project's decompiled C and C++, runs as PC code, with the PS2's hardware replaced rather than emulated.</p>
 <p>On top of the original it adds any resolution and ultrawide, high frame rate races with 360 Hz physics,
 triple screens and VR, wheels with force feedback, texture packs and file mods, and Z-tune, its own GT
-Mode overhaul. It runs on Windows, and on Linux through Proton.</p>
+Mode overhaul. It runs on Windows, on Linux through Proton,
+and on Apple Silicon Macs, where some of these are still to come.</p>
 <h3>How it was made</h3>
 <ul>
-<li>The game code is gt4-decomp's, compiled for 64-bit Windows with clang-cl. Every place the PS2 and the PC disagree (calling conventions,
+<li>The game code is gt4-decomp's, compiled for 64-bit Windows and for Apple Silicon with clang. Every place the PS2 and the PC disagree (calling conventions,
 float maths, 64-bit values) was found and fixed one function at a time.</li>
-<li>The PS2's hardware is replaced, not emulated: a native Direct3D 12 renderer builds the game's shapes on the GPU
+<li>The PS2's hardware is replaced, not emulated: a native Direct3D 12 (on a Mac, Metal) renderer builds the game's shapes on the GPU
 and draws them in place of the PS2's vector units and Graphics Synthesizer, and the sound chip and the disc,
 memory card and music servers are rewritten for the PC.</li>
 <li>Pictures were matched against PCSX2 screenshots, then taken further.</li>
@@ -209,7 +210,7 @@ Digital.</p>
 <button class="switch" id="deflicker" role="switch"></button>
 </div>
 </section>
-<section class="panel " data-at="options/graphics/colour" data-title="Colour" hidden>
+<section class="panel not-mac" data-at="options/graphics/colour" data-title="Colour" hidden>
 <div class="toggle-row" data-tip="Gran Turismo 7's tone mapping as the last step: its contrast curve, and highlights that roll off towards white instead of clipping. On an SDR screen it is a subtle grade.">
 <div><div class="toggle-title">GT7 tone mapping</div><div class="toggle-sub">GT7's contrast and highlight roll-off</div></div>
 <button class="switch" id="tonemap" role="switch"></button>
@@ -232,6 +233,10 @@ Digital.</p>
 <div><div class="toggle-title">High frame rate races</div><div class="toggle-sub" id="hfr-sub">Pictures between the game's steps</div></div>
 <button class="switch" id="frameInterpolation" role="switch"></button>
 </div>
+<div class="toggle-row mac-only" data-tip="Frames a second, frame times and a graph of the last few seconds' frame times, over the top middle of the game. F8 turns it on and off while playing (fn+F8 on most Mac keyboards).">
+<div><div class="toggle-title">FPS counter</div><div class="toggle-sub">Frame rate and frame time graph</div></div>
+<button class="switch" id="perfOverlay" role="switch"></button>
+</div>
 <label class="field" data-tip="How often a race works out its cars. 60 Hz is the PS2's own; 360 Hz, as Forza has, is steadier at high frame rates. Above 60 Hz races run uncapped, and High frame rate races is off. Costs CPU time. Replays keep the rate they were recorded at.">
 <span>Physics rate</span>
 <select id="physicsHz"></select>
@@ -253,7 +258,7 @@ Digital.</p>
 <button class="switch" id="chaseCamera" role="switch"></button>
 </div>
 </section>
-<section class="panel " data-at="options/graphics/textures" data-title="Textures" hidden>
+<section class="panel not-mac" data-at="options/graphics/textures" data-title="Textures" hidden>
 <div class="toggle-row" data-tip="Uses texture packs made for PCSX2 in place of the game's own pictures. Put the pack's folder into the textures folder. PNG, JPG and DDS are read. Large packs need a lot of video memory.">
 <div><div class="toggle-title">Texture packs</div><div class="toggle-sub">PCSX2 packs, from the textures folder</div></div>
 <button class="switch" id="texturePacks" role="switch"></button>
@@ -386,7 +391,7 @@ Digital.</p>
 <div class="status" id="vr-status"></div>
 </div>
 </section>
-<section class="panel " data-at="options/graphics/fixes" data-title="Fixes" hidden>
+<section class="panel not-mac" data-at="options/graphics/fixes" data-title="Fixes" hidden>
 <div class="toggle-row" data-tip="Draws races the way version 0.7.3 and earlier did. Turn it on only if races crash, flicker or look wrong. Slower, and without sharper textures. From the next start.">
 <div><div class="toggle-title">Older renderer</div><div class="toggle-sub">Only if races have problems</div></div>
 <button class="switch" id="oldRenderer" role="switch"></button>
@@ -426,7 +431,7 @@ Digital.</p>
 <input type="range" id="stickDeadzoneRight" min="0" max="50" step="1">
 </label><div class="bt"><button class="pill" id="open-sticks" data-tip="Shows both sticks live, with their dead zones round the centre, so that you can see when the game starts to notice them.">Try the sticks</button><button class="pill" id="open-pad" data-tip="Shows a drawing of your controller with what each button does, and the ready-made layouts to choose from.">See the buttons</button></div>
 </section>
-<section class="panel " data-at="options/controls/wheel" data-way="cols2 under" data-title="Steering wheel" hidden>
+<section class="panel not-mac" data-at="options/controls/wheel" data-way="cols2 under" data-title="Steering wheel" hidden>
 <div class="bt"><button class="pill" id="open-wizard" data-tip="A short guide through your wheel: its rotation, its pedals, its shifter and how strong its forces are.">Set up step by step</button></div>
 <label class="field" data-tip="The wheel the game drives with and sends force feedback to. Auto picks the first steering wheel with force feedback. Any wheel with a Windows (or, on Linux, a kernel) driver works: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube and others. The game sees it as a Logitech Driving Force Pro, the wheel GT4 was made for.">
 <span>Wheel</span>
@@ -465,7 +470,7 @@ Digital.</p>
 <p class="hint">Plug the wheel in before you start the game. Some wheels need their maker's software running for
 force feedback (Fanatec, Simagic and Moza, for example).</p>
 </section>
-<section class="panel " data-at="options/controls/bindings" data-title="Wheel buttons" hidden>
+<section class="panel not-mac" data-at="options/controls/bindings" data-title="Wheel buttons" hidden>
 <p class="hint">Press <b>Bind</b>, then the button, pedal, lever or key you want, on any connected wheel, pedals,
 shifter, handbrake or the keyboard. Controls left on their default use the wheel's own. Changes apply the next
 time the game starts.</p>
@@ -483,7 +488,7 @@ time the game starts.</p>
 <div class="wm-hats" id="wm-hats"></div>
 </section>
 <section class="panel " data-at="options/controls/keys" data-way="cols2 noside" data-title="Keyboard" hidden>
-<div class="keylist" id="key-list"></div><p class="hint">These work beside a controller or a wheel. A wheel's jobs can also be put on keys, under Wheel buttons.</p>
+<div class="keylist" id="key-list"></div><p class="hint not-mac">These work beside a controller or a wheel. A wheel's jobs can also be put on keys, under Wheel buttons.</p><p class="hint mac-only">These work beside a controller.</p>
 </section>
 <section class="panel " data-at="saves" data-title="Memory cards" hidden>
 <p class="hint">Pick a card to play it. Each has its own career, garage and settings.</p>
@@ -601,7 +606,7 @@ time the game starts.</p>
 </div>
 <div class="update-state" id="update-state"></div>
 <div class="buttons-col">
-<button class="pill win-only" id="update-apply" data-tip="Downloads the patch from GitHub and installs it over this install. Close the game first.">Download &amp; install</button>
+<button class="pill not-linux" id="update-apply" data-tip="Downloads the patch from GitHub and installs it over this install. Close the game first.">Download &amp; install</button>
 <button class="pill" id="update-check" data-tip="Asks GitHub for the latest release.">Check again</button>
 <button class="pill" id="update-page" data-tip="Opens the release page in your browser.">Release page</button>
 </div>

@@ -1,5 +1,6 @@
 // True triple screen (see triple.h).
 #include "hal/game_abi.h"
+#include "hal/memory.h"
 #include "triple.h"
 
 #include <algorithm>
@@ -339,12 +340,12 @@ extern "C" void GT4_GAME_ABI gt4_triple_screen(const float* n, const float* m)
         return;
     Log("triple: screen matrix [%.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f]", n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13],
         n[14], n[15]);
-    const float* v = reinterpret_cast<const float*>(uintptr_t(0x70002F10)); // the VU0 context's viewport matrix (func_0049E480: vf24..27 = stack x ctx+0xF10)
+    const float* v = reinterpret_cast<const float*>(hal::Ptr(0x70002F10)); // the VU0 context's viewport matrix (func_0049E480: vf24..27 = stack x ctx+0xF10)
     Log("triple: viewport matrix [%.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f]", v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13],
         v[14], v[15]);
-    const float* e = reinterpret_cast<const float*>(uintptr_t(0x70002ED0));
+    const float* e = reinterpret_cast<const float*>(hal::Ptr(0x70002ED0));
     Log("triple: ctx+0xED0 [%.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f] mode %u", e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10], e[11], e[12], e[13],
-        e[14], e[15], unsigned(*reinterpret_cast<const unsigned char*>(uintptr_t(0x70002001))));
+        e[14], e[15], unsigned(*reinterpret_cast<const unsigned char*>(hal::Ptr(0x70002001))));
     Log("triple: after it [%.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f]", m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13],
         m[14], m[15]);
 }

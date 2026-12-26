@@ -138,6 +138,7 @@ UINT ArtFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
         hal::HudArtHold(&tx);
         static std::mutex one;
         std::thread([job, px = &tx] {
+            hal::BackgroundThread();
             {
                 std::lock_guard lock(one);
                 ArtUpload(*px, *job);

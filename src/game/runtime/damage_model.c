@@ -1119,9 +1119,13 @@ static void restore_all(void)
 
 static unsigned long long cycles(void)
 {
+#if GT4_MACOS
+    return 0; /* (no such counter for a program to read on ARM: the cost message says 0) */
+#else
     unsigned lo, hi;
     __asm__ __volatile__("rdtsc" : "=a"(lo), "=d"(hi));
     return (unsigned long long)hi << 32 | lo;
+#endif
 }
 
 /* once per rendered frame (from ModelSet2::render's entry) */

@@ -188,6 +188,8 @@ struct Settings
     // GT4's flicker filter (the field buffer blended with itself a line lower): softens the picture
     // for an interlaced TV; off on a progressive screen.
     bool deflicker = false;
+    // perf_overlay: frames a second and a frame time graph over the top right (perf_overlay.h; F8 in the game)
+    bool perfOverlay = false;
     // sound_filter = ps2 | clear: how the sound chip's voices are smoothed (src/hal/spu2_filter.h). ps2:
     // the SPU2's own soft filter. clear: a sharper one, with more of the highs than a PS2 plays.
     bool clearSound = true;

@@ -27,7 +27,7 @@ const wasOn = {}
 // ---- going somewhere
 
 const panelAt = (p) => document.querySelector(`#panels > [data-at="${p}"]`)
-const usable = (p) => p && getComputedStyle(p).display !== "none" || !p.classList.contains("win-only") || state.platform !== "linux"
+const usable = (p) => !(state.platform !== "windows" && p.classList.contains("win-only")) && !(state.platform === "mac" && p.classList.contains("not-mac"))
 function groupsOf(p) {
   const b = plainOf(p)
   return [...document.querySelectorAll("#panels > [data-at]")].filter((e) => { const x = e.dataset.at; return (b ? plainOf(x) === b : area(x) === area(p) && !plainOf(x)) && usable(e) && (x !== "options/legacy" || state.checks.specii) })

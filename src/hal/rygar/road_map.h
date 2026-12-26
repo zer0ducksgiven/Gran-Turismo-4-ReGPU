@@ -13,6 +13,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "hal/memory.h"
+
 namespace hal::rygar
 {
 struct RoadMesh
@@ -41,7 +43,7 @@ inline bool MeshOf(const void* runway, RoadMesh& m)
         return false;
     const uint8_t* r = static_cast<const uint8_t*>(runway);
     const auto count = [&](int at) { uint16_t v; memcpy(&v, r + at, 2); return int(v); };
-    const auto pointer = [&](int at) { uint32_t v; memcpy(&v, r + at, 4); return reinterpret_cast<const uint8_t*>(uintptr_t(v)); };
+    const auto pointer = [&](int at) { uint32_t v; memcpy(&v, r + at, 4); return v ? static_cast<const uint8_t*>(hal::Ptr(v)) : nullptr; };
     m.checkpoints = pointer(0x60), m.checkpointCount = count(0x3C);
     m.vertices = reinterpret_cast<const float*>(pointer(0x74)), m.vertexCount = count(0x46);
     m.triangles = pointer(0x78), m.triangleCount = count(0x48);

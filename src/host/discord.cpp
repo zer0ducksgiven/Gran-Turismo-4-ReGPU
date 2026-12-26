@@ -1,3 +1,8 @@
+#if GT4_MACOS
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#endif
 #include "discord.h"
 #include "hal/game_abi.h"
 
@@ -525,10 +530,28 @@ public:
         const std::string socket = UnderWine() ? EnvOr("GT4_DISCORD_SOCKET", "") : "";
         for (int n = 0; n < 10 && socket.empty() && h_ == INVALID_HANDLE_VALUE; n++)
         {
+#if GT4_MACOS
+            // a Unix socket in the user's temporary folder
+            const char* tmp = getenv("TMPDIR");
+            std::string name = std::string(tmp && *tmp ? tmp : "/tmp/");
+            if (name.back() != '/')
+                name += '/';
+            name += "discord-ipc-" + std::to_string(n);
+            const std::string path = one.empty() ? name : one;
+            const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+            sockaddr_un addr{};
+            addr.sun_family = AF_UNIX;
+            strncpy(addr.sun_path, path.c_str(), sizeof addr.sun_path - 1);
+            if (fd >= 0 && connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0)
+                h_ = gt4_file_from_fd(fd);
+            else if (fd >= 0)
+                close(fd);
+#else
             char name[64];
             snprintf(name, sizeof name, "\\\\.\\pipe\\discord-ipc-%d", n);
             const std::string path = one.empty() ? name : one;
             h_ = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+#endif
             if (!one.empty())
                 break;
         }
@@ -641,6 +664,9 @@ std::string Field(const std::string& json, const char* name, size_t after = 0)
 // layout: launcher\GT4Launcher.exe beside the game), else this game as it was started.
 void RegisterLaunch(const std::string& app)
 {
+#if GT4_MACOS
+    (void)app; // the Mac registers URL schemes in the app bundle's Info.plist
+#else
     wchar_t exe[MAX_PATH];
     if (!GetModuleFileNameW(nullptr, exe, MAX_PATH))
         return;
@@ -666,6 +692,7 @@ void RegisterLaunch(const std::string& app)
                     set(key + L"\\shell\\open\\command", nullptr, command);
     if (!ok)
         Log("discord: couldn't register the game for Discord's Join");
+#endif
 }
 
 void Run()

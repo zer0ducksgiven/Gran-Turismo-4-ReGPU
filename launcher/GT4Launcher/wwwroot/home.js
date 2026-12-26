@@ -71,10 +71,10 @@ function homeRender() {
   play.disabled = false
   block(play, (!c.exe || c.running) && cantPlay(c))
   play.textContent = c.running ? "Playing" : "Play"
-  play.dataset.help = !c.exe ? "gt4pc.exe is missing from this install" : !c.disc ? "Play: Choose your Gran Turismo 4 disc first" : saved ? `Play: Start Gran Turismo 4 with ${x.name}` : "Play: Start Gran Turismo 4 for the first time"
+  play.dataset.help = !c.exe ? (state.platform === "mac" ? "gt4pc" : "gt4pc.exe") + " is missing from this install" : !c.disc ? "Play: Choose your Gran Turismo 4 disc first" : saved ? `Play: Start Gran Turismo 4 with ${x.name}` : "Play: Start Gran Turismo 4 for the first time"
   const after = $("g-after")
   after.replaceChildren()
-  if (!c.exe) after.append("The game is missing", el("small", "", "gt4pc.exe isn't in this install. If your antivirus took it away, allow it there."))
+  if (!c.exe) after.append("The game is missing", el("small", "", state.platform === "mac" ? "Keep GT4 ReGPU inside the GT4-ReGPU-Mac folder, with gt4pc and the rest." : "gt4pc.exe isn't in this install. If your antivirus took it away, allow it there."))
   else if (!c.disc) after.append("Choose your disc", el("small", "", "Play asks for your Gran Turismo 4 disc image."))
   else if (saved) after.append(f.days ? `Continue from day ${f.days}` : "Continue your career", el("small", "", `Last played ${day(garage.lastSaved)}`))
   else after.append("Start a new career", el("small", "", "GT4 makes your save on a new memory card."))

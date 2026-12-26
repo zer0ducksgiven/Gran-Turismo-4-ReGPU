@@ -32,6 +32,9 @@ std::map<std::string, int> g_seen; // a stalled pass's stacks, by thread
 int g_samples = 0;
 HANDLE g_loop = nullptr;
 
+#if GT4_MACOS
+void Look(HANDLE, const char*, std::string&) {} // (the Mac has `sample`: the pass's times alone there)
+#else
 // (the unwind data is all in the module's tables: nothing here takes a lock the stopped thread could hold,
 // but for the loader's when the stack is in a DLL; those frames end the walk)
 void Look(HANDLE h, const char* who, std::string& out)
@@ -82,6 +85,7 @@ void Look(HANDLE h, const char* who, std::string& out)
     for (int i = 0; i < n; i++)
         snprintf(b, sizeof b, " %llx", (unsigned long long)at[i]), out += b;
 }
+#endif
 DWORD WINAPI Sampler(void* p)
 {
     const int64_t over = int64_t(atof(static_cast<const char*>(p)) * 1e6);

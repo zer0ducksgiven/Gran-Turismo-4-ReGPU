@@ -368,6 +368,8 @@ std::atomic<double> g_crossTapFrom{ -1.0 };
 // a driven race keep coming (one within the last 8 game frames); its pause menu and everything
 // else get the menu keys.
 std::atomic<double> g_drivenAt{ -1.0 };
+std::atomic<double> g_raceStepAt{ -1.0 }; // any race step, replays too (RaceRunning)
+std::atomic<double> g_raceSince{ -1.0 };  // when the steps started again after a gap (a race, a resume from pause)
 // GT4 takes the report the pad thread has just read once a frame (func_00551ED0's override). When it missed a frame the pad
 // thread came round again first, and what was pressed in the report it never took is in the next one too. In a race it is
 // the steps that use a report, and a frame can take one and have no step: after a slow frame they catch up two or three at
@@ -376,6 +378,13 @@ std::atomic<bool> g_reportRead{ true }, g_reportStepped{ false };
 extern "C" void GT4_GAME_ABI gt4_pad_report_read(void) { g_reportRead = true; }
 extern "C" void GT4_GAME_ABI gt4_pad_race_step(int mode)
 {
+    if (mode >= 0)
+    {
+        const double now = hal::FrameSeconds(), last = g_raceStepAt;
+        if (last < 0 || now >= last + 0.5) // (a pause or a load; heavy races leave gaps of several frames between steps)
+            g_raceSince = now;
+        g_raceStepAt = now;
+    }
     static int last = -2;
     if (mode >= 0)
         PadLog('s', 0, 0);
@@ -1304,6 +1313,15 @@ int Port1(uint32_t fno, void*, uint32_t, void* recv, uint32_t rsize)
 }
 
 // Driving(), for other threads (the presenter), and quietly
+// a race (driven or a replay) has stepped in the last half second of game frames (any thread)
+bool RaceRunning()
+{
+    const double at = g_raceStepAt;
+    return at >= 0 && hal::FrameSeconds() < at + 0.5;
+}
+// seconds of game frames since the race's steps started (or started again after a pause); -1 when none run
+double RaceRunningFor() { return RaceRunning() ? hal::FrameSeconds() - g_raceSince : -1.0; }
+
 bool DrivingNow()
 {
     const double at = g_drivenAt;

@@ -8,6 +8,18 @@ Texture2D pal : register(t1);
 Texture2D abi : register(t2); // the alpha bytes (0..255) of the index target, or of a target read as a texture (m6.z 2)
 Texture2D abc : register(t3);
 Texture2D dstc : register(t4); // TEST.DATE: the target as it was before the draw (its alpha bit 7)
+// DST_AT(p): dstc where the draw draws. DSTC_FETCH (the Mac's GPU layer, src/platform/macos/d3d12_sdl.cpp): when dstc is a
+// copy of render target DSTC_FETCH made just before the draw, the target itself is read where the draw is (Apple GPUs
+// read the pixel under them: no copy, which ended the pass and stored and reloaded every target)
+#if defined(DSTC_FETCH) && DSTC_FETCH == 1
+[[vk::input_attachment_index(1)]] SubpassInput<float> dstFetch;
+#define DST_AT(p) float4(dstFetch.SubpassLoad(), 0, 0, 1)
+#elif defined(DSTC_FETCH)
+[[vk::input_attachment_index(0)]] SubpassInput<float4> dstFetch;
+#define DST_AT(p) dstFetch.SubpassLoad()
+#else
+#define DST_AT(p) dstc.Load(int3(p, 0))
+#endif
 SamplerState samp : register(s0);
 SamplerState sampA : register(s2); // SHARP: anisotropic over the mipmaps, repeating
 SamplerState sampW : register(s3); // and bilinear, repeating
@@ -409,7 +421,7 @@ PO ps(P i) {
     PO lo;
     lo.c.rgb = min(floor(floor(lt.rgb * 255.0 + 0.5) * lc / 128.0), 255.0);
 #ifdef GLARE
-    const float4 ld = dstc.Load(int3(i.p.xy, 0));
+    const float4 ld = DST_AT(i.p.xy);
     const uint lcode = uint(m7.w) - 1u;
     if (lcode & (1u << 18)) {
         // The shine is a few levels at most over much of the road, and it follows the eye: rounded to whole levels (its own
@@ -473,7 +485,7 @@ PO ps(P i) {
     if (IS_DATE) {
         // (m6.w 3 and up: the copy is of the target's alpha bytes instead, in red: a quarter of the data, and the
         // colours stay as the GPU has them compressed)
-        const float4 was = dstc.Load(int3(i.p.xy, 0));
+        const float4 was = DST_AT(i.p.xy);
         if (m6.w > 2.5 ? (was.r > 127.5 / 255.0) != (m6.w > 3.5) : (was.a > 254.5 / 255.0) != (m6.w > 1.5)) discard;
     }
     float4 c = i.c;
@@ -585,7 +597,7 @@ PO ps(P i) {
     if (OWN_BLEND) { // BlendFloors: the GS blend on bytes, the target's colour from its copy (dstc)
         const uint code = uint(m7.w) - 1u, sel = code & 255u;
         const bool cd = (sel & 3u) == 1u || ((sel >> 2) & 3u) == 1u || ((sel >> 6) & 3u) == 1u || (((sel >> 4) & 3u) == 1u && !(code & 256u));
-        const float4 dst = cd ? dstc.Load(int3(i.p.xy, 0)) : float4(0, 0, 0, 0); // (BlendFromCs: no copy bound)
+        const float4 dst = cd ? DST_AT(i.p.xy) : float4(0, 0, 0, 0); // (BlendFromCs: no copy bound)
         const float3 Cs = floor(o.c.rgb * 255.0 + 0.5), Cd = floor(dst.rgb * 255.0 + 0.5);
         const float As = clamp(floor(af * 128.0 + 0.5), 0.0, 255.0), Ad = (code & 256u) ? 128.0 : floor(dst.a * 128.0 + 0.5);
         const float3 A = (sel & 3u) == 0u ? Cs : (sel & 3u) == 1u ? Cd : float3(0, 0, 0);

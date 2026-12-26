@@ -23,6 +23,7 @@
 
 #include "hal/backfire.h"
 #include "hal/game_abi.h"
+#include "hal/kernel.h"
 #include "hal/spu2.h"
 #include "hal/vspec_features.h"
 #include "host/log.h"
@@ -286,6 +287,7 @@ void hal::BackfireSoundPrepare()
     static std::once_flag once;
     std::call_once(once, [] {
         std::thread([] {
+            hal::BackgroundThread();
             const auto t0 = std::chrono::steady_clock::now();
             for (int k = 0; k < kKinds; k++)
                 for (int i = 0; i < kTakes; i++)

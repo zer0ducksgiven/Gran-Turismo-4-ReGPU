@@ -26,6 +26,7 @@
 #include "castshadow.h"
 #include "envlight_hlsl.h"
 #include "hal/game_abi.h"
+#include "hal/memory.h"
 #include "hal/modules.h"
 #include "hal/rygar/head_lamps.h"
 #include "hal/rygar/clouds.h"
@@ -315,7 +316,7 @@ extern "C" void GT4_GAME_ABI gt4_rygar_env_car(int i, const float* m, const void
     if (const auto* groups = static_cast<const uint32_t*>(lamps))
         for (uint32_t k = 0; k < std::min(groups[6], 12u) && groups[7]; k++)
         {
-            const float* f = reinterpret_cast<const float*>(uintptr_t(groups[7]) + k * 0x70) + 18; // the lens, and its colour; before them its width and height
+            const float* f = reinterpret_cast<const float*>(hal::Ptr(groups[7]) + k * 0x70) + 18; // the lens, and its colour; before them its width and height
             if (f[2] < 0)
                 front.push_back({ f[0], f[1], f[2], f[-2] * f[-1], f[3], f[4], f[5] });
             else

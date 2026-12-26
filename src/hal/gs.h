@@ -161,6 +161,7 @@ struct GsFrame
     std::vector<float> lampAt; // and where each of its pixels' lamp was: x, y (-1e9: no lamp), its full light, 1 for the sun
     int64_t presentAt = 0;   // not 0: show it no earlier than this (steady_clock ns; the high frame rate loop's half-frame picture)
     int64_t vblankAt = 0;    // closed by a VBLANK: when that VBLANK was due (steady_clock ns)
+    int64_t closedAt = 0;    // when the GS thread closed it (steady_clock ns; GT4_FRAMELOG)
     uint8_t why = 0;         // what closed it (GsClose)
     uint8_t merged = 1;      // game frames in it: more than one when the renderer fell behind
     int8_t view = -1;        // triple screen / VR stereo (src/hal/triple.h): the screen or eye whose race picture this is; -1 none
@@ -169,6 +170,7 @@ struct GsFrame
     uint64_t racePic = 0;    // an uncapped race's picture: its number (RacePicture), else 0
     uint32_t step = 0;       // the newest race step drawn when it closed (gt4_race_step_wait)
     bool prepared = false;   // the renderer's first passes over it are done (GsPrepareWith)
+    bool shineFirst = false; // the glare's picture is drawn before the scene (the renderer's ShineFirst, the Mac)
     // the cars' own reflections in it (the renderer's OwnReflections), by number; 0: GT4's buffer (empty: none). box: the car
     // on the screen, in GS pixels of the target `into`
     struct OwnPic { float box[4] = { 1e9f, 1e9f, -1e9f, -1e9f }; uint32_t into = 0; };
@@ -192,6 +194,7 @@ std::chrono::steady_clock::time_point GsLastTake(); // when the renderer last to
 // (at afterVblankNs past the VBLANK: the presenter waits for it).
 // While those come, the VBLANK closes no frame: the game says when each picture is shown.
 enum class GsClose { Vblank, Tick, Mid };
+uint32_t GsVblanksBehind(); // VBLANKs whose frame the GS thread has not handed to the renderer yet
 void GsEndFrame(GsClose why = GsClose::Vblank, int64_t afterVblankNs = 0, int view = -1, uint32_t pose = 0); // queued to the GS thread (src/hal/gif.cpp); view: GsFrame::view
 struct RacePic { int64_t start = 0, end = 0, world = 0, closed = 0; bool first = false; }; // (steady_clock ns)
 void RacePicShown(uint64_t n, int64_t presented, int64_t done); // the GPU finished it (src/host/presenter.cpp's watcher)

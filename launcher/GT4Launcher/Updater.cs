@@ -8,7 +8,8 @@ namespace GT4Launcher;
 /// <summary>
 /// Updates from GitHub releases: the latest release's GT4-x.y.z-patch.zip is downloaded and unpacked over the
 /// install. Files of the running launcher are renamed to *.old first (Windows lets a running exe be renamed, not
-/// overwritten); the next start deletes them.
+/// overwritten); the next start deletes them. On a Mac the release's GT4-ReGPU-Mac-x.y.z.zip, the whole game folder, is
+/// installed instead (ApplyMac): a folder dropped onto the old one in Finder would replace it, memory cards and all.
 /// </summary>
 public static class Updater
 {
@@ -63,7 +64,8 @@ public static class Updater
         foreach (var a in r.GetProperty("assets").EnumerateArray())
         {
             var name = a.GetProperty("name").GetString() ?? "";
-            if (name.EndsWith("-patch.zip", StringComparison.OrdinalIgnoreCase))
+            if (Platform.Mac ? name.StartsWith("GT4-ReGPU-Mac-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                : name.EndsWith("-patch.zip", StringComparison.OrdinalIgnoreCase))
             {
                 url = a.GetProperty("browser_download_url").GetString();
                 bytes = a.GetProperty("size").GetInt64();
@@ -95,7 +97,8 @@ public static class Updater
     /// <summary>Downloads the patch and unpacks it over the install. progress: 0..1 while downloading.</summary>
     public static async Task<Applied> DownloadAndApplyAsync(Release release, Action<double, string> progress)
     {
-        if (release.PatchUrl is null) throw new InvalidOperationException("This release has no patch zip. Use the installer from the release page.");
+        if (release.PatchUrl is null) throw new InvalidOperationException(Platform.Mac ? "This release has no Mac version yet."
+            : "This release has no patch zip. Use the installer from the release page.");
         if (Game.Running) throw new InvalidOperationException("Close the game first: its files are about to be replaced.");
         var zipPath = Path.Combine(Path.GetTempPath(), $"GT4-{release.Version}-patch.zip");
         await DownloadAsync(release.PatchUrl, release.PatchBytes, zipPath, progress);
@@ -128,6 +131,7 @@ public static class Updater
 
     public static Applied Apply(string zipPath, bool deleteZip = true)
     {
+        if (Platform.Mac) return ApplyMac(zipPath, deleteZip);
         var root = Path.GetFullPath(Paths.Root) + Path.DirectorySeparatorChar;
         var self = Path.GetFullPath(AppContext.BaseDirectory);
         int files = 0;
@@ -167,6 +171,70 @@ public static class Updater
         return new Applied(files, launcher);
     }
 
+    const string MacFolder = "GT4-ReGPU-Mac", MacStaging = ".gt4-update", MacOldApp = ".gt4-old-launcher.app";
+
+    /// <summary>The Mac's zip holds the whole game folder. It is unpacked beside the game by ditto, which keeps what .NET's
+    /// unzip drops of an app (its signature's attributes), then moved over file by file; the launcher's own .app changes
+    /// places as a whole, so its signature stays whole too. The player's files aren't in the zip and stay as they are.</summary>
+    static Applied ApplyMac(string zipPath, bool deleteZip)
+    {
+        var root = Path.GetFullPath(Paths.Root);
+        var app = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..")).TrimEnd('/');
+        if (!app.EndsWith(".app", StringComparison.OrdinalIgnoreCase) || Path.GetDirectoryName(app) != root)
+            throw new InvalidOperationException("The launcher isn't in the game's folder, so it can't update it. Download GT4-ReGPU-Mac from the release page.");
+        var staging = Path.Combine(root, MacStaging);
+        if (Directory.Exists(staging)) Directory.Delete(staging, true);
+        try
+        {
+            Directory.CreateDirectory(staging);
+            var psi = new ProcessStartInfo("/usr/bin/ditto") { UseShellExecute = false, RedirectStandardError = true };
+            foreach (var a in new[] { "-x", "-k", zipPath, staging }) psi.ArgumentList.Add(a);
+            using (var p = Process.Start(psi) ?? throw new InvalidOperationException("ditto didn't start."))
+            {
+                var error = p.StandardError.ReadToEnd();
+                p.WaitForExit();
+                if (p.ExitCode != 0) throw new InvalidDataException("The update couldn't be unpacked: " + error.Trim());
+            }
+            var from = Path.Combine(staging, MacFolder);
+            var newApp = Directory.Exists(from) ? Directory.GetDirectories(from, "*.app").FirstOrDefault() : null;
+            if (newApp is null || !File.Exists(Path.Combine(from, Paths.ExeName)) || !File.Exists(Path.Combine(newApp, "Contents", "MacOS", "GT4Launcher")))
+                throw new InvalidDataException("The download isn't a whole Mac version of the game. Nothing was changed.");
+            int files = 0;
+            foreach (var f in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories).ToList())
+            {
+                if (f.StartsWith(newApp + "/", StringComparison.Ordinal) || Path.GetRelativePath(from, f) == "version.txt") continue;
+                var target = Path.Combine(root, Path.GetRelativePath(from, f));
+                if (File.Exists(target) && SameFile(f, target)) continue; // unchanged
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Move(f, target, true); // (a rename: macOS remembers a changed program's old signature by its file)
+                files++;
+            }
+            bool launcher = !SameTree(newApp, app);
+            if (launcher)
+            {
+                var old = Path.Combine(root, MacOldApp);
+                if (Directory.Exists(old)) Directory.Delete(old, true);
+                files += Directory.EnumerateFiles(newApp, "*", SearchOption.AllDirectories).Count();
+                Directory.Move(app, old); // running: the next start deletes it
+                try { Directory.Move(newApp, app); }
+                catch { Directory.Move(old, app); throw; }
+            }
+            // last: an update that stopped half way is offered again
+            var version = Path.Combine(from, "version.txt");
+            if (File.Exists(version)) File.Move(version, Path.Combine(root, "version.txt"), true);
+            if (deleteZip) try { File.Delete(zipPath); } catch { }
+            return new Applied(files, launcher);
+        }
+        finally { try { Directory.Delete(staging, true); } catch { } }
+    }
+
+    static bool SameTree(string a, string b)
+    {
+        static List<string> Names(string d) => [.. Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(d, f)).Order(StringComparer.Ordinal)];
+        var names = Names(a);
+        return names.SequenceEqual(Names(b)) && names.All(n => SameFile(Path.Combine(a, n), Path.Combine(b, n)));
+    }
+
     static void RenameAside(string target)
     {
         var old = target + ".old";
@@ -187,6 +255,12 @@ public static class Updater
     /// <summary>Leftovers of an update (files renamed while in use, and what releases no longer have).</summary>
     public static void CleanUp()
     {
+        if (Platform.Mac)
+        {
+            foreach (var d in new[] { MacOldApp, MacStaging })
+                try { Directory.Delete(Path.Combine(Paths.Root, d), true); } catch { }
+            return;
+        }
         try
         {
             foreach (var dir in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(Paths.Exe)! })

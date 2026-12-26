@@ -10,7 +10,7 @@ namespace GT4Launcher;
 /// </summary>
 public static class Web
 {
-    public static readonly string Base = Platform.Linux ? "gt4://launcher/" : "https://launcher.gt4/";
+    public static readonly string Base = OperatingSystem.IsWindows() ? "https://launcher.gt4/" : "gt4://launcher/"; // (WKWebView keeps https to itself too)
 
     /// <summary>Sizes are in page pixels. The launcher is per-monitor DPI aware, so Photino takes screen pixels:
     /// at 125% a 1440-wide window left the page 1150 wide and cropped the tabs. Scaled by the primary
@@ -27,7 +27,7 @@ public static class Web
         int Px(int v) => (int)Math.Ceiling(v * scale);
         width = Math.Min(Px(width), workW); height = Math.Min(Px(height), workH);
         minWidth = Math.Min(Px(minWidth), width); minHeight = Math.Min(Px(minHeight), height);
-        var icon = Path.Combine(AppContext.BaseDirectory, Platform.Linux ? "wwwroot/icon.png" : "gt4.ico");
+        var icon = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "gt4.ico" : "wwwroot/icon.png");
         var w = new PhotinoWindow()
             .SetTitle(title)
             .SetSize(width, height)
@@ -38,7 +38,7 @@ public static class Web
             .SetContextMenuEnabled(false)
             .SetDevToolsEnabled(System.Diagnostics.Debugger.IsAttached || Environment.GetEnvironmentVariable("GT4_LAUNCHER_DEVTOOLS") == "1")
             .SetTemporaryFilesPath(Path.Combine(Path.GetTempPath(), "GT4Launcher-webview"))
-            .RegisterCustomSchemeHandler(Platform.Linux ? "gt4" : "https", Serve);
+            .RegisterCustomSchemeHandler(OperatingSystem.IsWindows() ? "https" : "gt4", Serve);
         if (File.Exists(icon)) w.SetIconFile(icon);
         if (Full) w.SetFullScreen(true);
         // the menus' music starts with the window (WebView2 keeps sound back until the first click otherwise)
@@ -69,6 +69,8 @@ public static class Web
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MonitorInfo info);
     [System.Runtime.InteropServices.DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr mon, int type, out uint dpiX, out uint dpiY);
 
+    // GT4_LAUNCHER_TRACE=1: each page file asked for, in launcher.log (a window nobody can see)
+    static readonly bool Trace = Environment.GetEnvironmentVariable("GT4_LAUNCHER_TRACE") == "1";
     /// <summary>The menu song made last (MenuMusic): kept in memory only, for the page to fetch.</summary>
     public static byte[]? Song;
 
@@ -76,6 +78,7 @@ public static class Web
     static Stream? Serve(object sender, string scheme, string url, out string contentType)
     {
         contentType = "text/plain";
+        if (Trace) LauncherLog.Note("serve: " + url);
         if (!url.StartsWith(Base, StringComparison.OrdinalIgnoreCase)) return null;
         var rel = Uri.UnescapeDataString(new Uri(url).AbsolutePath.TrimStart('/'));
         var root = Path.Combine(AppContext.BaseDirectory, "wwwroot");

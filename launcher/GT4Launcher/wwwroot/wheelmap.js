@@ -81,7 +81,7 @@ function wmHatDirs(v) {
 
 let wmTabOn = false
 async function wheelTab(on) {
-  if (on === wmTabOn) return
+  if (on === wmTabOn || (state && state.platform === "mac")) return // (no wheels on the Mac yet)
   wmTabOn = on
   // the watch first, so an off sent while the bindings load can't be overtaken by this on
   call("wheel.watch", { on }).catch(() => { })

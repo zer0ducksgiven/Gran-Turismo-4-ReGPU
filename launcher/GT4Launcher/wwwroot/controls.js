@@ -17,8 +17,8 @@ function deviceCards(box) {
     ["pad", "Controller", p && p.kind === "ps" ? "ps" : "xb", p ? `${padName(p)}, connected` : "None connected", !!p, "Controller: What its buttons do, with ready-made layouts"],
     ["wheel", "Steering wheel", "wheel", w ? `${w.name}, connected` : wheels ? "None connected" : "Looking for one…", !!w, "Steering wheel: Set it up step by step"],
     ["keys", "Keyboard and mouse", "keys", "Always ready", true, "Keyboard and mouse: See the keys"],
-  ]
-  if (box.childElementCount !== 3) box.replaceChildren(...cards.map(([key, name, , , , help]) => {
+  ].filter(([key]) => key !== "wheel" || state.platform !== "mac") // (no wheels on the Mac yet)
+  if (box.childElementCount !== cards.length) box.replaceChildren(...cards.map(([key, name, , , , help]) => {
     const b = el("button", "dcard"), pic = el("div", "pic"), img = el("canvas"), said = el("p")
     pic.append(img)
     said.append(el("i"), el("span"))

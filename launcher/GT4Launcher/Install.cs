@@ -42,18 +42,22 @@ public static class Paths
         : Path.Combine(Environment.GetEnvironmentVariable("GT4_LINUX_HOME") is { Length: > 0 } h ? h
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gt4-linux"), "compatdata");
 
+    /// <summary>The game's file name: gt4pc.exe, or on macOS the native gt4pc.</summary>
+    public static string ExeName => OperatingSystem.IsMacOS() ? "gt4pc" : "gt4pc.exe"; // (a property: Exe, above, is set first)
+
     static string FindExe()
     {
         var env = Environment.GetEnvironmentVariable("GT4_LAUNCHER_EXE");
         if (!string.IsNullOrEmpty(env)) return Path.GetFullPath(env);
         if (Misplaced.InstallAbove() is { } above) return Path.Combine(above, "gt4pc.exe");
+        // (macOS: the launcher is GT4 ReGPU.app/Contents/MacOS in the game's folder, so this walks up out of the app)
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "gt4pc.exe"))) return Path.Combine(dir.FullName, "gt4pc.exe");
-            var dev = Path.Combine(dir.FullName, "build", "Release", "gt4pc.exe");
+            if (File.Exists(Path.Combine(dir.FullName, ExeName))) return Path.Combine(dir.FullName, ExeName);
+            var dev = Path.Combine(dir.FullName, "build", "Release", ExeName);
             if (File.Exists(dev)) return dev;
         }
-        return Path.Combine(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..")), "gt4pc.exe");
+        return Path.Combine(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..")), ExeName);
     }
 
     static string FindRoot()
@@ -112,6 +116,7 @@ public sealed class GameSettings
     public string CarDetail { get; set; } = "high";
     public bool Ultrawide { get; set; } = true;
     public bool Deflicker { get; set; }
+    public bool PerfOverlay { get; set; }
     /// <summary>Graphics, GT7 tone mapping (tonemap, src/host/tonemap.h).</summary>
     public bool Tonemap { get; set; }
     /// <summary>Enhancements, Trigger effects: a DualSense's triggers in races (trigger_effects; src/host/settings.h).</summary>
@@ -367,6 +372,7 @@ public sealed class GameSettings
                 case "car_detail": s.CarDetail = Options.CarDetailOf(v); break;
                 case "ultrawide": s.Ultrawide = Bool(v); break;
                 case "deflicker": s.Deflicker = Bool(v); break;
+                case "perf_overlay": s.PerfOverlay = Bool(v); break;
                 case "tonemap": s.Tonemap = Bool(v); break;
                 case "trigger_effects": s.TriggerEffects = Bool(v); break;
                 case "controller_background": s.ControllerBackground = Bool(v); break;
@@ -493,6 +499,7 @@ public sealed class GameSettings
             ("car_detail", Options.CarDetailOf(CarDetail)),
             ("ultrawide", B(Ultrawide)),
             ("deflicker", B(Deflicker)),
+            ("perf_overlay", B(PerfOverlay)),
             ("tonemap", B(Tonemap)),
             ("trigger_effects", B(TriggerEffects)),
             ("controller_background", B(ControllerBackground)),
@@ -825,7 +832,12 @@ public static partial class Options
     public static List<string> Resolutions()
     {
         var set = new HashSet<(int, int)>();
-        if (Platform.Linux)
+        if (Platform.Mac)
+            foreach (var (w, h) in MacModes())
+            {
+                if (w >= 1280 && h >= 720) set.Add((w, h));
+            }
+        else if (Platform.Linux)
             foreach (var (w, h) in LinuxModes())
             {
                 if (w >= 1280 && h >= 720) set.Add((w, h));
@@ -859,6 +871,27 @@ public static partial class Options
         catch { }
         return modes.Count > 0 ? modes : [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3840, 2160)];
     }
+
+    // macOS: the common 16:9 and 16:10 sizes up to the main display's own (system_profiler's "Resolution: W x H",
+    // in real pixels), and that size itself. The game's window is sized in these pixels too.
+    static IEnumerable<(int, int)> MacModes()
+    {
+        int maxW = 3840, maxH = 2400;
+        var own = new List<(int, int)>();
+        try
+        {
+            var psi = new ProcessStartInfo("system_profiler", "SPDisplaysDataType") { RedirectStandardOutput = true, UseShellExecute = false };
+            using var p = Process.Start(psi)!;
+            var text = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(5000);
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, @"Resolution:\s*(\d+)\s*x\s*(\d+)"))
+                own.Add((int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)));
+            if (own.Count > 0) (maxW, maxH) = own[0];
+        }
+        catch { }
+        (int, int)[] common = [(1280, 720), (1280, 800), (1440, 900), (1600, 900), (1680, 1050), (1920, 1080), (1920, 1200), (2560, 1440), (2560, 1600), (2880, 1800), (3024, 1964), (3456, 2234), (3840, 2160)];
+        return common.Where(m => m.Item1 <= maxW && m.Item2 <= maxH).Concat(own);
+    }
 }
 
 /// <summary>The Wheel page's questions to the game: gt4pc.exe --wheel-probe lists the wheels DirectInput sees and, given
@@ -886,14 +919,14 @@ public static class Wheels
 
     public static async Task<JsonNode?> Probe(double seconds)
     {
-        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException("gt4pc.exe is missing from this install.");
+        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException($"{Paths.ExeName} is missing from this install.");
         var dir = Path.Combine(Path.GetTempPath(), "gt4pc-wheel");
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, "wheels.json");
         File.Delete(file);
         var psi = Game.Command(Paths.Exe, ["--wheel-probe", Platform.WinePath(file), seconds.ToString(CultureInfo.InvariantCulture)],
             new() { ["GT4_LOG_DIR"] = Platform.WinePath(dir) });
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("gt4pc.exe didn't start.");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{Paths.ExeName} didn't start.");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 15));
         try { await p.WaitForExitAsync(cts.Token); }
         catch (OperationCanceledException)
@@ -1002,9 +1035,17 @@ public static class Game
                 catch { } // gone already, or not ours to look into
     }
 
-    /// <summary>Windows: a process's command line ("" when it can't be read).</summary>
+    /// <summary>Windows and the Mac: a process's command line ("" when it can't be read).</summary>
     static string CommandLine(Process p)
     {
+        if (Platform.Mac)
+            try
+            {
+                var ask = new ProcessStartInfo("/bin/ps", ["-ww", "-o", "command=", "-p", p.Id.ToString(CultureInfo.InvariantCulture)]) { RedirectStandardOutput = true };
+                using var ps = Process.Start(ask)!;
+                return ps.StandardOutput.ReadToEnd();
+            }
+            catch { return ""; }
         var buffer = Marshal.AllocHGlobal(0x10010); // a UNICODE_STRING and the longest text one holds
         try
         {
@@ -1157,7 +1198,9 @@ public static class Game
     public static async Task Launch(string mode = "normal")
     {
         await Garage.Stop();
-        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException($"gt4pc.exe isn't at {Paths.Exe}. If your antivirus quarantined it, restore it and allow it.");
+        if (!File.Exists(Paths.Exe)) throw new InvalidOperationException(Platform.Mac
+            ? "The game isn't beside the launcher. Keep GT4 ReGPU inside the GT4-ReGPU-Mac folder, with gt4pc and the rest."
+            : $"gt4pc.exe isn't at {Paths.Exe}. If your antivirus quarantined it, restore it and allow it.");
         if (Running) throw new InvalidOperationException("The game is already running.");
         var disc = GameSettings.Load().Disc;
         if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Options, Disc).");
@@ -1201,9 +1244,11 @@ public static class Game
             LauncherLog.Note($"launch: failed to start: {ex.GetType().Name}: {ex.Message}");
             if (ex is System.ComponentModel.Win32Exception { NativeErrorCode: 623 }) // ERROR_ILLEGAL_DLL_RELOCATION
                 throw new InvalidOperationException($"Windows wouldn't start {name}: Mandatory ASLR is set to block programs that can't be moved in memory, and the game is one. Windows Security > App & browser control > Exploit protection > Program settings can make an exception for {name}.");
+            if (Platform.Mac)
+                throw new InvalidOperationException($"macOS wouldn't start {name}: {ex.Message} If it was downloaded, clear its quarantine: xattr -dr com.apple.quarantine on the GT4-ReGPU-Mac folder (README-MAC.md).");
             throw new InvalidOperationException($"Windows wouldn't start {name}: {ex.Message} An antivirus that blocks the game can cause this.");
         }
-        if (p is null) { LauncherLog.Note("launch: no process"); throw new InvalidOperationException($"Windows didn't start {name}."); }
+        if (p is null) { LauncherLog.Note("launch: no process"); throw new InvalidOperationException($"{(Platform.Mac ? "macOS" : "Windows")} didn't start {name}."); }
         using (p)
         {
             LauncherLog.Note($"launch: started, pid {p.Id}");
@@ -1216,14 +1261,14 @@ public static class Game
             if (Platform.Linux)
                 throw new InvalidOperationException(fatal is not null ? $"{game} stopped: {fatal}"
                     : $"{game} closed straight away (exit code {p.ExitCode}). What Proton or Wine said is in proton.log beside gt4pc.exe{RunnerTail(runnerLog)}\n\nIf it keeps happening, try Older renderer on the Graphics tab.");
-            var message = fatal is not null ? $"{game} stopped: {fatal}" : code switch
+            var message = fatal is not null ? $"{game} stopped: {fatal}" : Platform.Mac ? $"{game} closed straight away (exit code {p.ExitCode}). Send a report from Report a bug." : code switch
             {
                 0xC0000135 => $"{game} couldn't start: a Windows component it needs is missing (exit code 0xC0000135).",
                 0xC000007B => $"{game} couldn't start: a damaged or wrong-architecture system file (exit code 0xC000007B).",
-                0xC0000005 => $"{game} crashed while starting (exit code 0xC0000005). Send a report from the Report tab.",
-                _ => $"{game} closed straight away (exit code 0x{code:X8}). Send a report from the Report tab.",
+                0xC0000005 => $"{game} crashed while starting (exit code 0xC0000005). Send a report from Report a bug.",
+                _ => $"{game} closed straight away (exit code 0x{code:X8}). Send a report from Report a bug.",
             };
-            if (fallback) message += " If it keeps happening, turn on Older renderer (Options, Graphics, Advanced, Fixes).";
+            if (fallback && !Platform.Mac) message += " If it keeps happening, turn on Older renderer (Options, Graphics, Advanced, Fixes).";
             throw new InvalidOperationException(message);
         }
     }

@@ -4,6 +4,7 @@
 #   GT4-<version>-patch.zip     the update the launcher's Updates tab downloads and unpacks over an install
 #   GT4-ReGPU-Linux-<version>.tar.gz  the same game for Linux (Proton), with the launcher built for Linux (tools/make_linux.py)
 #   SHA256SUMS.txt
+# and adds GT4-ReGPU-Mac-<version>.zip to the sums when tools/macos/release_mac.sh has put it there (run that first)
 # Usage: installer\build-release.ps1 [-Name 0.1.0-beta]
 # gt4pc.exe is the 64-bit game (build64.cmd). Releases up to 0.9.9 had the 32-bit one and Spec II's old game too.
 # The version is gt4pc.exe's (project(gt4pc VERSION ...) in CMakeLists.txt): raise it there for each release, rebuild,
@@ -95,7 +96,11 @@ $linux = Join-Path $dist "GT4-ReGPU-Linux-$Version.tar.gz"
 & py -3 (Join-Path $root "tools\make_linux.py") $Version
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $linux)) { throw "The Linux package failed (tools\make_linux.py)." }
 
-$sums = foreach ($f in $setup, $portable, $patch, $linux) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf) }
+# The Mac: built on a Mac from the same commit (tools/macos/release_mac.sh). Its launchers offer a release only when it has one
+$assets = @($setup, $portable, $patch, $linux)
+$mac = Join-Path $dist "GT4-ReGPU-Mac-$Version.zip"
+if (Test-Path $mac) { $assets += $mac } else { Write-Warning "No $(Split-Path $mac -Leaf) in installer\dist: Mac players get no update from this release (tools/macos/release_mac.sh)." }
+$sums = foreach ($f in $assets) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf) }
 Set-Content -Path (Join-Path $dist "SHA256SUMS.txt") -Value $sums -Encoding ascii
 Write-Host "Built $Name (version $Version):"
-Get-ChildItem $setup, $portable, $patch, $linux | ForEach-Object { Write-Host ("  {0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
+Get-ChildItem $assets | ForEach-Object { Write-Host ("  {0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }

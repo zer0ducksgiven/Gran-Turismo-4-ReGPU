@@ -68,6 +68,7 @@ public sealed class Bridge
         switch (cmd)
         {
             case "state": return State();
+            case "trace": LauncherLog.Note("page: " + a?.GetValue<string>()); return null;
             case "save":
                 {
                     GameSettings.FromPage(a, Json).Save();
@@ -248,7 +249,7 @@ public sealed class Bridge
                 return UpdateInfo();
             case "update.apply":
                 {
-                    // (the patch is the Windows install's files)
+                    // (the patch is the Windows install's files; a Mac gets its own zip, Updater.ApplyMac)
                     if (Platform.Linux) throw new InvalidOperationException("On Linux, download GT4-ReGPU-Linux from the release page and unpack it over this folder.");
                     _latest ??= await Updater.LatestAsync();
                     var applied = await Updater.DownloadAndApplyAsync(_latest, (p, text) => Push("progress", new { p, text }));
@@ -353,7 +354,7 @@ public sealed class Bridge
                     return null;
                 }
             case "restart":
-                System.Diagnostics.Process.Start(Environment.ProcessPath!);
+                Platform.StartLauncher();
                 _window.Invoke(_window.Close);
                 return null;
             default:
@@ -414,7 +415,7 @@ public sealed class Bridge
             settings,
             shown = settings, // as the page got them: it sends them back with what it changed (GameSettings.FromPage)
             moduleStatus = ModuleStatus(),
-            platform = Platform.Linux ? "linux" : "windows",
+            platform = Platform.Mac ? "mac" : Platform.Linux ? "linux" : "windows",
             runner = Game.Runner,
             bigPicture = Web.BigPicture,
             silent = Environment.GetEnvironmentVariable("GT4_AUDIO") == "0", // (tests, as for the game)

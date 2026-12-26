@@ -1,4 +1,5 @@
 #pragma once
+#include "hal/game_abi.h"
 // The PS2's memory map, recreated at its own addresses inside this 32-bit process.
 //
 // Main RAM (32 MB) is one file-mapping section viewed at 0x00000000-relative addresses, plus the
@@ -48,5 +49,21 @@ bool GuestMemoryMapped();
 // its exit code.
 int RunWithGuestMemory();
 
+#if GT4_MACOS
+} // namespace hal
+extern "C" int64_t gt4_mirror_delta; // the image mirror (base + 0x60000000) minus the image
+extern "C" void* gt4_guest_base; // src/platform/macos/guest_memory.cpp: guest address a is at gt4_guest_base + a
+namespace hal
+{
+inline uint8_t* Ptr(uint32_t address) { return static_cast<uint8_t*>(gt4_guest_base) + address; }
+// a game function's address as game code stores it: in the image's mirror (base + 0x60000000 + offset)
+inline uint32_t GameCode(const void* f) { return uint32_t(uintptr_t(f) + uintptr_t(gt4_mirror_delta) - uintptr_t(gt4_guest_base)); }
+// what Ptr undoes: the 4-byte address game code has for memory in the window (guest RAM, LowAlloc's blocks)
+inline uint32_t GuestAddr(const void* p) { return p ? uint32_t(uintptr_t(p) - uintptr_t(gt4_guest_base)) : 0; }
+bool MacMapGuestMemory();
+#else
 inline uint8_t* Ptr(uint32_t address) { return reinterpret_cast<uint8_t*>(uintptr_t(address)); }
+inline uint32_t GameCode(const void* f) { return uint32_t(uintptr_t(f)); }
+inline uint32_t GuestAddr(const void* p) { return uint32_t(uintptr_t(p)); }
+#endif
 }
