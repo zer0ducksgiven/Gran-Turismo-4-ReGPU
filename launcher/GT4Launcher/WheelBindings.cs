@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace GT4Launcher;
 
@@ -81,12 +82,13 @@ public static class WheelBindings
                 sb.Append($"{t}={string.Join(",", list.Where(Valid).Distinct())}\n");
         System.IO.File.WriteAllText(File, sb.ToString());
     }
+    public static bool HasDeviceBindings() => Load().Map.Values.Any(l => l.Any(s => !s.StartsWith("keyboard/", StringComparison.Ordinal)));
 }
 
 /// <summary>
 /// The wheel's live inputs: gt4pc.exe --wheel-watch writes every device's axes, buttons and hats as JSON lines
 /// (and the device list every couple of seconds), read with the game's own DirectInput code, so the devices carry
-/// the names the bindings use. Runs while the tab is shown; stopped when the game starts.
+/// the names the bindings use. Runs while the launcher is open (stopped when the game starts).
 /// </summary>
 public sealed class WheelWatch(Action<string> line)
 {
@@ -95,6 +97,44 @@ public sealed class WheelWatch(Action<string> line)
 
     /// <summary>The watch's process (Game.Running leaves it out: it is no game).</summary>
     public static int Pid { get; private set; }
+
+    /// <summary>Whether to start --wheel-watch automatically for launcher navigation outside the wheel pages.</summary>
+    public static bool ShouldStart()
+    {
+        if (Platform.Mac || !System.IO.File.Exists(Paths.Exe)) return false;
+        if (!Platform.Linux) return true;
+        if (WheelBindings.HasDeviceBindings()) return true;
+        var wheel = GameSettings.Load().Wheel;
+        if (!string.IsNullOrWhiteSpace(wheel) && !wheel.Equals("auto", StringComparison.OrdinalIgnoreCase)
+            && !wheel.Equals("off", StringComparison.OrdinalIgnoreCase) && !wheel.Equals("none", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return LinuxHasWheel();
+    }
+
+    /// <summary>Linux: whether /proc/bus/input/devices lists a wheel or non-gamepad joystick (so pad-only installs don't spawn Proton).</summary>
+    public static bool LinuxHasWheel(string? devices = null)
+    {
+        if (devices is null)
+            try { devices = System.IO.File.ReadAllText("/proc/bus/input/devices"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        foreach (var block in devices.Replace("\r", "").Split("\n\n"))
+        {
+            string One(string pattern) => Regex.Match(block, pattern, RegexOptions.Multiline).Groups[1].Value;
+            var handlers = One(@"^H: Handlers=(.*)$");
+            if (!Regex.IsMatch(handlers, @"\bevent\d+\b")) continue;
+            var key = One(@"^B: KEY=(.*)$");
+            if (string.IsNullOrWhiteSpace(key) || Bit(key, 0x145)) continue; // (0x145: tablet/touchpad)
+            if (Bit(key, 0x120)) return true; // BTN_TRIGGER / BTN_JOYSTICK: wheels and flight/sim joysticks
+            if (Regex.IsMatch(handlers, @"\bjs\d+\b") && Bit(One(@"^B: ABS=(.*)$"), 0) && !Bit(key, 0x130)) return true;
+        }
+        return false;
+
+        static bool Bit(string words, int bit)
+        {
+            var w = words.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            int at = w.Length - 1 - bit / 64;
+            return at >= 0 && ulong.TryParse(w[at], System.Globalization.NumberStyles.HexNumber, null, out var v) && (v >> (bit % 64) & 1) != 0;
+        }
+    }
 
     public void Start()
     {

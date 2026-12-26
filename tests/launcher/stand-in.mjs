@@ -36,6 +36,7 @@ export const fake = (platform, { first = false } = {}) => `(() => {
   const mods = () => ({ mods: copy(test.mods), loose: 0, running: test.running, disc: true })
   const answer = (cmd, a) => {
     test.calls.push(cmd)
+    if (cmd === "wheel.watch") (test.watches = test.watches || []).push(copy(a))
     if (cmd === "save") { test.saves++; test.shown = a.shown; a = a.settings; Object.assign(settings, copy(a)); settings.rygarValues = a.rygarValues }
     if (cmd === "state" || cmd === "save") return told()
     if (cmd === "disc.find") return [{ path: "/games/Gran Turismo 4.iso", name: "Gran Turismo 4.iso", folder: "Games/PS2", bytes: 5314478080, good: true, note: "USA 1.01" }, { path: "/games/eu.iso", name: "Gran Turismo 4 (Europe).iso", folder: "Downloads", bytes: 5600000000, good: false, note: "European version" }]

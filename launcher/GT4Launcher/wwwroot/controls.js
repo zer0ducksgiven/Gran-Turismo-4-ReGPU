@@ -191,24 +191,31 @@ function keysScreen() {
 // ---- a wheel, step by step
 
 const STEPS = ["Wheel", "Steering", "Pedals", "Shifter", "Feedback", "Test drive"]
-const wz = { id: null, phase: 0, base: null, pulled: false }
+const wz = { id: null, phase: 0, base: null, pulled: false, asked: false, timer: 0 }
 const wmTarget = (key) => WM_TARGETS.find((t) => t.key === key)
 const live = () => wmLive.get(wz.id)
 const boundTo = (key) => (wmBindings[key] || [])[0]
 function reading(key) { // where a control is now: steering -1 to 1, a pedal 0 to 1
-  const src = boundTo(key) || (wz.id && { steer: wz.id + "/a0", throttle: wz.id + "/a1", brake: wz.id + "/a5" }[key])
+  const bound = boundTo(key)
+  const other = key === "throttle" ? boundTo("brake") : key === "brake" ? boundTo("throttle") : null
+  const fallback = wz.id && { steer: wz.id + "/a0", throttle: wz.id + "/a1", brake: wz.id + "/a5" }[key]
+  const src = bound || (fallback && fallback !== other ? fallback : null)
   if (!src) return 0
   const [id, s] = src.split("/"), now = wmLive.get(id)
-  if (!now || s[0] !== "a") return 0
+  if (!now) return 0
+  if (s[0] === "b") return now.b[parseInt(s.slice(1))] === "1" ? 1 : 0
+  if (s[0] !== "a") return 0
   const n = parseInt(s.slice(1)), v = now.a[n], rest = (now.r || [])[n] || 0
-  return key === "steer" ? Math.max(-1, Math.min(1, v / 32767)) * (s.endsWith("-") ? -1 : 1) : Math.min(1, Math.abs(v - rest) / 65535)
+  const span = Math.abs(rest) > 16384 ? 65535 : 32767
+  return key === "steer" ? Math.max(-1, Math.min(1, v / 32767)) * (s.endsWith("-") ? -1 : 1) : Math.min(1, Math.abs(v - rest) / span)
 }
 const step = () => +place.split("/")[2] || 1
 function wheelScreen() {
   const n = step()
   $("title").textContent = "Set up your wheel"
+  clearTimeout(wz.timer); wz.timer = 0
   wmListen = null
-  wz.phase = 0; wz.base = null; wz.said = ""
+  wz.phase = 0; wz.base = null; wz.said = ""; wz.asked = false
   const pic = (deg) => `<canvas data-art="drive/base.svg" class="wzpic"></canvas><canvas data-art="drive/rim.svg" class="wzpic" id="wz-rim"></canvas>`
   const bars = ["Throttle", "Brake"].map((t, i) => `<div class="pbar" style="left:${i ? 50.4 : 73.8}rem"><div><i id="wz-${t.toLowerCase()}"></i></div>${t}</div>`).join("")
   const flat = `<div class="tests"><div><span>Steering</span><div class="lin"><i id="wz-steer"></i></div></div><div><span>Throttle</span><div class="lin"><i id="wz-throttle"></i></div></div><div><span>Brake</span><div class="lin"><i id="wz-brake"></i></div></div></div>`
@@ -279,12 +286,19 @@ function slider(name, id, min, max, by, unit) {
 }
 // the wheel's own half of each step: what it does moves the step on
 function listen() {
+  clearTimeout(wz.timer); wz.timer = 0
   const n = step()
   if (!wmLoaded) return
-  if (n === 3 && wz.phase < 2) wmStartListen(wmTarget(["throttle", "brake"][wz.phase]), false, () => { wz.phase++; blip("ok"); setTimeout(listen, 700) })
-  else if (n === 4) {
+  if (n === 3 && wz.phase < 2) {
+    const key = ["throttle", "brake"][wz.phase], ignore = wz.phase === 1 ? [boundTo("throttle")] : []
+    wmStartListen(wmTarget(key), false, (src) => {
+      if (key === "throttle" && boundTo("brake") === src) { wmBindings.brake = []; wmSave() }
+      wz.phase++; blip("ok"); wz.timer = setTimeout(listen, 700)
+    }, ignore)
+  } else if (n === 4) {
     const gears = ["gear1", "gear2", "gear3", "gear4", "gear5", "gear6", "gearr"], t = wz.phase === 0 ? "shiftup" : wz.phase === 1 ? "shiftdown" : wz.phase === 9 ? "handbrake" : gears[wz.phase - 2]
-    if (t && wz.phase < 10) wmStartListen(wmTarget(t), false, () => { blip("ok"); const was = wz.phase; wz.phase = was === 1 || was >= 8 ? 10 : was + 1; if (wz.phase < 10) setTimeout(listen, 500); else wheelRows() })
+    const ignore = wz.phase === 1 ? [boundTo("shiftup")] : wz.phase >= 2 && wz.phase < 9 ? gears.slice(0, wz.phase - 2).map(boundTo) : []
+    if (t && wz.phase < 10) wmStartListen(wmTarget(t), false, () => { blip("ok"); const was = wz.phase; wz.phase = was === 1 || was >= 8 ? 10 : was + 1; if (wz.phase < 10) wz.timer = setTimeout(listen, 500); else wheelRows() }, ignore)
     else wmListen = null
   } else wmListen = null
   wheelRows()
@@ -326,7 +340,6 @@ function wheelLive() {
       } else if (wz.phase === 1) { if (s.a[wz.axis] * wz.sign > 5000) { wz.phase = 2; blip("ok") } } else if (Math.abs(s.a[wz.axis]) < 1500) { wz.phase = 3; blip("ok") }
     }
   } else if ((n === 3 && wz.phase < 2 || n === 4 && wz.phase < 2) && !wmListen && wmLoaded && !wz.asked) { wz.asked = true; listen() }
-  if (!wmListen) wz.asked = false; else wz.asked = true
   const steer = reading("steer"), lock = state.settings.wheelRotation / 2
   const rim = $("wz-rim"), bar = $("wz-steer")
   if (rim) rim.style.transform = `rotate(${steer * lock}deg)`
@@ -347,11 +360,13 @@ function driveEnter() {
   $("title").classList.remove("over")
 }
 function driveDone() {
+  clearTimeout(wz.timer); wz.timer = 0
   wmListen = null
   if (firstTime()) return startDone()
   go("options/controls")
 }
 function driveBack() {
+  clearTimeout(wz.timer); wz.timer = 0
   wmListen = null
   if (/^start/.test(place)) return startBack()
   blip("cancel")

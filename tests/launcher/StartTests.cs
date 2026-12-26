@@ -217,6 +217,25 @@ static class StartTests
             B: KEY=1000000000007 ff9f207ac14057ff febeffdfffefffff fffffffffffffffe
             """;
         same("/dev/input/event20 54c:ce6, /dev/input/event5 45e:28e", string.Join(", ", Pads.List(devices.Replace("            ", "")).Select(p => $"{p.Path} {p.Vendor:x}:{p.Product:x}")), "the controllers, and nothing else of theirs");
+        same(false, WheelWatch.LinuxHasWheel(devices.Replace("            ", "")), "gamepads alone do not count as a wheel on Linux");
+        const string wheel = """
+            I: Bus=0003 Vendor=046d Product=c24f Version=0111
+            N: Name="Logitech G29 Driving Force Racing Wheel"
+            H: Handlers=event18 js3
+            B: EV=20001b
+            B: KEY=1ff 0 0 0 0 0 0 ffff00000000 0 0 0 0
+            B: ABS=30027
+            """;
+        same(true, WheelWatch.LinuxHasWheel((devices + "\n\n" + wheel).Replace("            ", "")), "a wheel with BTN_TRIGGER is detected on Linux");
+        const string pedals = """
+            I: Bus=0003 Vendor=30b7 Product=0001 Version=0111
+            N: Name="Sim-Lab XP1 Pedals"
+            H: Handlers=event19 js4
+            B: EV=b
+            B: KEY=1
+            B: ABS=7
+            """;
+        same(true, WheelWatch.LinuxHasWheel((devices + "\n\n" + pedals).Replace("            ", "")), "standalone pedals (js + ABS_X, not a standard pad) are detected on Linux");
     }
 
     static void Pictures(Action<object?, object?, string> same)
