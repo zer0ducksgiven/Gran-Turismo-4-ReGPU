@@ -518,6 +518,103 @@ void Colours(Cabin& c)
     }
 }
 
+// The pedals' own triangles become pieces of their own, so that they can move. Every cabin has them alike, from the wheel's middle
+// (tools of its author's): pads 11 cm left, 2 cm and 12.5 cm right of it, 43 cm ahead; only how low they are differs
+constexpr float kPedalX[3] = { -0.110f, 0.020f, 0.125f }, kPedalZ = -0.430f;
+void SplitPedals(Cabin& c)
+{
+    if (!c.wheelAt.set)
+        return;
+    const float* w = c.wheelAt.at;
+    const auto fixed = [&](size_t i) { const Live& l = c.live[i]; return !l.wheel && !l.lever && !l.head && l.kind == Live::kAlways && !l.glow; };
+    const auto pad = [&](float x, float z, float y[1]) { // the height the most points of a pad there have in the middle
+        std::vector<float> ys;
+        for (size_t i = 0; i < c.model.pieces.size(); i++)
+            if (fixed(i))
+                for (const auto& v : c.model.pieces[i].vertices)
+                    if (std::fabs(v.p[0] - w[0] - x) < 0.0305f && std::fabs(v.p[2] - w[2] - z) < 0.018f && v.p[1] < w[1] - 0.15f)
+                        ys.push_back(v.p[1]);
+        if (ys.size() < 40)
+            return false;
+        std::nth_element(ys.begin(), ys.begin() + ptrdiff_t(ys.size() / 2), ys.end());
+        return y[0] = ys[ys.size() / 2], true;
+    };
+    bool have[3];
+    for (int k = 0; k < 3; k++)
+        have[k] = pad(kPedalX[k], kPedalZ, &c.pedals.at[k][1]), c.pedals.at[k][0] = w[0] + kPedalX[k], c.pedals.at[k][2] = w[2] + kPedalZ;
+    if (!have[1] || !have[2])
+        return;
+    c.pedals.any = true, c.pedals.clutch = have[0], c.pedals.floor = c.pedals.at[2][1] - 0.142f;
+    // (an automatic's brake is wider, to the left)
+    for (int k = have[0] ? 0 : 1; k < 3; k++)
+    {
+        const float* at = c.pedals.at[k];
+        const float left = !have[0] && k == 1 ? 0.095f : 0.0315f;
+        for (size_t i = 0, all = c.model.pieces.size(); i < all; i++)
+        {
+            if (!fixed(i) || c.live[i].pedal)
+                continue;
+            ownwheel::Piece& p = c.model.pieces[i];
+            const auto in = [&](uint16_t n) {
+                const float* q = p.vertices[n].p;
+                return q[0] > at[0] - left && q[0] < at[0] + 0.0315f && q[2] > at[2] - 0.072f && q[2] < at[2] + 0.045f && q[1] > at[1] - 0.062f && q[1] < at[1] + 0.235f;
+            };
+            ownwheel::Piece own;
+            std::vector<uint16_t> stay;
+            std::vector<int> to(p.vertices.size(), -1);
+            for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+            {
+                const bool mine = in(p.indices[t]) && in(p.indices[t + 1]) && in(p.indices[t + 2]);
+                for (size_t q = t; q < t + 3; q++)
+                    if (!mine)
+                        stay.push_back(p.indices[q]);
+                    else
+                    {
+                        int& n = to[p.indices[q]];
+                        if (n < 0)
+                            n = int(own.vertices.size()), own.vertices.push_back(p.vertices[p.indices[q]]);
+                        own.indices.push_back(uint16_t(n));
+                    }
+            }
+            if (own.indices.empty())
+                continue;
+            own.picture = p.picture, own.blend = p.blend, own.cut = p.cut, own.repeat = p.repeat, own.flat = p.flat, own.material = p.material;
+            std::copy_n(p.color, 3, own.color);
+            p.indices = std::move(stay);
+            Live l = c.live[i];
+            l.pedal = "cbt"[k];
+            c.model.pieces.push_back(std::move(own)), c.live.push_back(l); // (p is no longer valid)
+        }
+    }
+    // the left foot's rest, beside the clutch
+    float y = 0;
+    if (pad(-0.192f, -0.485f, &y))
+        c.pedals.rest = true, c.pedals.restAt[0] = w[0] - 0.192f, c.pedals.restAt[1] = y, c.pedals.restAt[2] = w[2] - 0.485f;
+    Log("cabin: %s: pedals: %s, throttle at %.3f %.3f %.3f%s", c.name.c_str(), have[0] ? "three" : "two", c.pedals.at[2][0], c.pedals.at[2][1], c.pedals.at[2][2], c.pedals.rest ? ", a foot rest" : "");
+}
+// Its lever's knob: the middle of its top four centimetres
+void FindKnob(Cabin& c)
+{
+    float top = -1;
+    for (size_t i = 0; i < c.model.pieces.size(); i++)
+        if (c.live[i].lever)
+            for (const auto& v : c.model.pieces[i].vertices)
+                top = std::max(top, v.p[1]);
+    if (!c.leverAt.set || top < 0.04f)
+        return;
+    float lo[3] = { 1, 1, 1 }, hi[3] = { -1, -1, -1 };
+    for (size_t i = 0; i < c.model.pieces.size(); i++)
+        if (c.live[i].lever)
+            for (const auto& v : c.model.pieces[i].vertices)
+                if (v.p[1] > top - 0.040f)
+                    for (int k = 0; k < 3; k++)
+                        lo[k] = std::min(lo[k], v.p[k]), hi[k] = std::max(hi[k], v.p[k]);
+    for (int k = 0; k < 3; k++)
+        c.knob[k] = (lo[k] + hi[k]) / 2;
+    c.knobHalf = std::clamp((hi[0] - lo[0] + hi[2] - lo[2]) / 4, 0.012f, 0.034f);
+    Log("cabin: %s: gear knob %.3f above its foot, %.0f mm wide%s", c.name.c_str(), c.knob[1], c.knobHalf * 2000, c.sequential ? ", sequential" : "");
+}
+
 std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, const fit::Fit& f = {})
 {
     const ULONGLONG t0 = GetTickCount64();
@@ -572,6 +669,7 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
         triangles += p.indices.size() / 3, p.flat = c->live[i].glow;
     }
     Shade(*c);
+    SplitPedals(*c), FindKnob(*c);
     // its wheel's rim (the arms hold it): the outermost of the wheel's points round its middle, less half the rim's thickness
     if (c->wheelAt.set)
     {

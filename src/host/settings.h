@@ -218,8 +218,8 @@ struct Settings
     // driver_smooth: the drivers' arms and hands drawn rounder, each triangle cut and bent along its normals
     // (renderer/driver.inl); false: as GT4
     bool driverSmooth = true;
-    // driver_arms: in a closed car's cockpit view, the driver's arms of ours holding the wheel (cockpit_arms.inl), hand over
-    // hand past a quarter turn; false: none (GT4 shows nothing there)
+    // driver_arms: in a closed car's cockpit view, a driver of ours (cockpit_arms.inl, cockpit_shift.inl): hands on
+    // the wheel and the gear lever, feet on the pedals; false: none (GT4 shows nothing there)
     bool driverArms = true;
     // cockpit_mirrors: the cockpit view's mirrors show what is behind (hal/mirrors.h). on: set once for the driver as he sits,
     // so that moving the head changes what they show, as real ones do; follow: they turn with the head (VR), always showing

@@ -209,7 +209,7 @@ const std::vector<Page>& Pages()
                 { { "Off", 0, "0" }, { "Near (12 m)", 12, "12" }, { "Far (40 m)", 40, "40" } } },
               { "Smooth drivers", "The drivers' arms and hands drawn rounder.", "driver_smooth", [] { return double(S().driverSmooth); }, [](double v) { S().driverSmooth = v != 0; },
                 { { "Original", 0, "false" }, { "Smooth", 1, "true" } } },
-              { "Driver's arms", "In closed cars' cockpit view: arms holding the wheel, hand over hand when it turns far.", "driver_arms", [] { return double(S().driverArms); }, [](double v) { S().driverArms = v != 0; },
+              { "Driver's body", "In closed cars' cockpit view: hands on the wheel and the gear lever, feet on the pedals.", "driver_arms", [] { return double(S().driverArms); }, [](double v) { S().driverArms = v != 0; },
                 { { "Off", 0, "false" }, { "On", 1, "true" } } },
               { "Cockpit mirrors", "The cockpit's mirrors show the road behind; this lowers the frame rate. Follow: they turn with your head (VR).", "cockpit_mirrors", [] { return double(S().cockpitMirrors); }, [](double v) { S().cockpitMirrors = uint32_t(v); },
                 { { "Off", 0, "off" }, { "On", 1, "on" }, { "Follow", 2, "follow" } } },

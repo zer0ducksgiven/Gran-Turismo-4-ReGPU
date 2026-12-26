@@ -82,7 +82,7 @@ static int boost_kit(char *race, int player)
 
 void gt4_dash_step(char *conductor, char *race)
 {
-    float v[12];
+    float v[15];
     int kit;
     const u8 *c;
     int i, count, miles = 0, speedTop = 0, redFrom = 0, revsTop = 0;
@@ -106,6 +106,9 @@ void gt4_dash_step(char *conductor, char *race)
     if (v[10] > last_pressure + 0.2f)
         last_pressure = v[10], gt4_dbg("boost: %d/100 kgf/cm2, turbo %d", (int)(v[10] * 100), F(*(const u8 *const *)(c + 0x10), 0x230) != 0.0f);
     v[11] = (float)kit;
+    /* the driver's feet: the throttle as the engine has it (closed over a shift, blipped for one down), the brake; and whether the
+       car is between two gears (+0x626 3; +0x624 is the new one from its first step on) */
+    v[12] = F(c, 0x598), v[13] = F(c, 0x590), v[14] = (float)(c[0x626] == 3);
     gt4_dash_values(v);
     {
         const float head[6] = { F(c, 0x654), F(c, 0x658), F(c, 0xA28 + 4), -F(c, 0x680), F(c, 0x640), v[3] };

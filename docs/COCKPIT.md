@@ -62,6 +62,23 @@ it, not worked out from the forces: each way is a damped spring, stepped with th
 menu: Off, Slight, Normal, Strong). There is none in VR, where the head is your own, none when looking back, and the mirrors
 stay set for where the driver sits. `GT4_HEADLOG=1` writes every step to the log.
 
+## The driver
+
+In a closed car the driver is ours ("Driver's body" in the game's options, `driver_arms`): race suit, gloves and boots.
+
+- **The hands** rest at a quarter to three, as racing drivers are taught: the palm on the rim's outside, the fingers round
+  behind it, the thumb over its near face, the elbows hanging. One takes hold again further round when the wheel turns past
+  its reach.
+- **Changing gear.** With a gear lever in the cabin, the hand nearer to it goes over, takes it through the gate and comes
+  back; the clutch goes down for it. GT4 names the next gear the moment a change begins and holds the drive off for up to
+  0.7 s, which is the time this has. A sequential lever is pulled for the next gear up and pushed for the one down. Cars with an
+  automatic gearbox have no clutch and no change by hand.
+- **The feet.** The pedals of every cabin move: the throttle and the brake as far as GT4's own do, under the right foot, which
+  turns over between the two on its heel; the left one rests beside the clutch.
+
+`src/host/cockpit_shift.inl` has the timing, `cockpit_arms.inl` the shapes. For tests: `GT4_FEET_TEST=1` brakes and
+accelerates by turns, `GT4_TURN_TEST=<degrees>[,<degrees a second>]` turns the wheel.
+
 ## The wheel and the dials
 
 The wheel turns further than the car's own steering for small corners, as a road car's does, and is led there smoothly in

@@ -26,6 +26,7 @@ struct Live
     float tone = 1, shine = 1; // its finish, by its material's name (FinishOf): how light, and how much of the light glances off it
     // What it is made of, by the same: its grain up close (gs.hlsl StuffAt); from kGlossy on it has none
     enum Stuff : uint8_t { kBare, kLeather, kCloth, kPlastic, kCarpet, kSuede = 6, kLining, kGlossy, kMetal } stuff = kBare;
+    char pedal = 0; // c, b or t: of the clutch, the brake or the throttle (SplitPedals): it turns about its arm's top
     char head = 0; // "...:head:<l, r or i>": a mirror's housing (left, right, inner), "mirror:<which>" its glass: they turn as one (cockpit_mirrors.inl)
     bool door = false; // of the door mirrors of the folder cabins/mirrors: the cockpit view's alone
     bool paint = false; // "paint" and anything after a colon: in the car's own paint (its body's colour), lit as the rest
@@ -86,6 +87,10 @@ struct Cabin
     // shoulders (metres), "arms = off" leaves them out; "suit = <r> <g> <b>" (0..1) the sleeves' colour
     struct ArmsAt { bool off = false; float shift[3] = {}; float scale = 1; float suit[3] = { 0.105f, 0.125f, 0.190f }; } arms;
     std::shared_ptr<const Driver> driver; // whose arms: GT4's modern one, or its vintage one (driver = modern | vintage; else by the car's year)
+    // Its pedals, found by their shape (all cabins have the same three, hung alike; an automatic has no clutch): the pads' middles
+    // in the car; the driver's feet work them (cockpit_legs.inl). rest: the pad for the left foot, where there is one
+    struct Pedals { bool any = false, clutch = false, rest = false; float at[3][3] = {}, restAt[3] = {}, floor = 0; } pedals; // (c, b, t)
+    float knob[3] = {}, knobHalf = 0; // its own gear lever's knob from the lever's foot, half its width (0: no such lever)
     float rim = 0; // its wheel's rim, its middle line's radius (metres; 0: none of its own)
     float rimBy[72] = {}; // the same every 5 degrees from its top, to the left (a flat bottom, a racing wheel's corners)
     float rimAt = 0; // and how far that is from the wheel's middle, towards the driver

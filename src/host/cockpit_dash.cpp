@@ -57,6 +57,8 @@ struct Scale // as the race's own panel marks the car's dials
 float g_rpm = 0, g_speed = 0, g_steer = 0, g_boost = 0;
 float g_along = 0, g_aside = 0; // how the car speeds up and is pushed sideways, as the race has it (a cup's water)
 int g_gear = 0;
+float g_throttle = 0, g_brake = 0; // the pedals', 0 to 1
+bool g_between = false;            // between two gears
 std::atomic<ULONGLONG> g_ownAt{ 0 }, g_valuesAt{ 0 }, g_carAt{ 0 };
 std::atomic<int> g_mode{ dash::kFull };
 std::atomic<bool> g_shown{ false };
@@ -67,7 +69,8 @@ std::atomic<ULONGLONG> g_armsAt{ 0 }; // the driver's arms of ours drawn in the 
 std::atomic<ULONGLONG> g_insteadAt{ 0 }; // a wheel of ours drawn in an open car, in place of its own and its driver
 
 // --- the meshes. A part's own space: x right, y up, z towards the driver
-enum { kRim, kSpokes, kHub, kColumn, kFace, kHood, kNeedle, kCap, kGear, kUpper = kGear + 16, kFore, kBall, kCuff, kGloveL, kGloveR, kMeshes };
+enum { kRim, kSpokes, kHub, kColumn, kFace, kHood, kNeedle, kCap, kGear, kUpper = kGear + 16, kFore, kBallMesh, kCuff, kStrap, kThigh, kShin, kShaft, kGloveL, kPalmL, kGloveR, kPalmR, kBoot, kSole, kMeshes };
+constexpr float kUpperLong = 0.295f, kForeLong = 0.262f, kThighLong = 0.42f, kShinLong = 0.41f; // a driver's bones (metres)
 struct Range { uint32_t mesh, index, verts, indices; } g_range[kMeshes];
 std::vector<uint8_t> g_bytes;
 uint32_t g_made = 0;
@@ -159,6 +162,7 @@ void Keep(int n, const Mesh& m)
 }
 
 constexpr int kOurPictures = 2, kCabinPictures = 32, kDriverPictures = 3072; // (from there on the 3D dashboard's)
+#include "cockpit_shift.inl"
 #include "cockpit_arms.inl"
 
 void MakeMeshes()
@@ -581,27 +585,6 @@ static void Rows(float (&at)[3][4], V3 x, V3 y, V3 z, const float* place)
     std::memcpy(at, rows, sizeof rows);
 }
 #include "cockpit_mirrors.inl"
-// A closed car's gear lever, which GT4 does not have: out of the one gear, across, and into the next (1, 3 and 5 forward)
-static void LeverWays(V3& x, V3& y, V3& z, bool sequential)
-{
-    static float from[2] = {}, to[2] = {};
-    static int gear = -1;
-    static float pull = 0; // (a sequential one: pulled back for the next gear up, pushed for the one down)
-    static ULONGLONG since = 0;
-    const ULONGLONG now = GetTickCount64();
-    if (gear != g_gear)
-    {
-        pull = gear < 0 ? 0.0f : g_gear > gear ? -1.0f : 1.0f;
-        gear = g_gear, since = now, std::copy(to, to + 2, from);
-        const int n = std::clamp(gear, 0, 6);
-        to[0] = n == 0 ? -1.0f : float((n - 1) / 2 - 1), to[1] = n == 0 || n % 2 ? 1.0f : -1.0f;
-    }
-    const float t = std::min(float(now - since) / 260.0f, 1.0f), across = std::clamp(t * 3 - 1, 0.0f, 1.0f);
-    const float side = from[0] + (to[0] - from[0]) * across, ahead = from[0] == to[0] && from[1] == to[1] ? to[1] : t < 0.5f ? from[1] * std::max(1 - t * 3, 0.0f) : to[1] * std::max(t * 3 - 2, 0.0f);
-    const float a = (sequential ? pull * std::sin(t * kPi) * 7.0f : ahead * 9.0f) * kPi / 180, b = sequential ? 0.0f : side * 6.0f * kPi / 180;
-    y = Unit({ std::sin(b), std::cos(a) * std::cos(b), -std::sin(a) }), x = Unit(Cross(y, { 0, 0, 1 })), z = Cross(x, y);
-}
-
 // A cup's water: how its surface leans (rises to the right, x; to the back, z), a sloshing spring pushed by how the car speeds
 // up, brakes and turns. Once a frame.
 static void Slosh(float (&slope)[2], float radius, float rim)
@@ -689,6 +672,9 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
     float slope[2] = {};
     bool sloshed = false;
     // (g_figure: a frame can hold more than one picture, each with its own; TakeFigure empties it)
+    // whether the driver is there to be seen, and so works the lever and the pedals
+    const bool driver = wheelShown && g_cabin->wheelAt.set && g_cabin->rim > 0 && !g_cabin->arms.off && GetSettings().driverArms;
+    StepDriver(driver);
     const bool mirrorsOn = GetSettings().cockpitMirrors && SeatViewShown() && !SeatLooksBack();
     TurnMirrors(eyeNow, turned, mirrorsOn);
     for (size_t k = 0; k < g_cabinRange.size(); k++)
@@ -730,9 +716,11 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
         if (live.lever && g_cabin->leverAt.set)
         {
             V3 x, y, z;
-            LeverWays(x, y, z, g_cabin->sequential);
+            LeverWays(x, y, z);
             Rows(p.at, x, y, z, g_cabin->leverAt.at), p.lever = false;
         }
+        if (live.pedal)
+            PedalWays(p.at, live.pedal);
         if (live.kind == cabin::Live::kNeedle)
         {
             const float now = live.shows == cabin::Live::kOfBoost ? g_boost : live.shows == cabin::Live::kOfRevs ? g_rpm : std::fabs(g_speed) * ((live.shows == cabin::Live::kOfMph) == g_scale.miles ? 1.0f : g_scale.miles ? 1.609344f : 0.621371f);
@@ -790,9 +778,10 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
     if (mirrorsOn)
         for (const char door : { 'l', 'r' })
             FlankParts(out, TurnOf(door));
-    // the driver's arms, holding the cabin's own wheel
-    if (wheelShown && g_cabin->wheelAt.set && g_cabin->rim > 0 && !g_cabin->arms.off && GetSettings().driverArms)
+    // the driver: his arms, holding the cabin's own wheel or its gear lever, and his legs
+    if (driver)
     {
+        LegParts(out, light);
         V3 n = g_car.normal;
         n = n.z > 0.2f ? Unit({ 0, n.y, n.z }) : Unit({ 0, 0.27f, 0.96f });
         const V3 x{ 1, 0, 0 }, up = Unit(Cross(n, x));
@@ -1066,6 +1055,8 @@ extern "C" void GT4_GAME_ABI gt4_dash_values(const float* v)
     const float boost = std::isfinite(v[10]) ? v[10] : 0.0f;
     g_boost += (boost - g_boost) * 0.35f; // (a needle's weight)
     cabin::SetBoostKit(int(v[11]));
+    const auto pedal = [](float q) { return std::isfinite(q) ? std::clamp(q, 0.0f, 1.0f) : 0.0f; };
+    g_throttle = pedal(v[12]), g_brake = pedal(v[13]), g_between = v[14] != 0;
     g_valuesAt = GetTickCount64();
 }
 // a test's: GT4_KIT_PART = <table><row, four figures>, hexadecimal: a turbo kit of GT4's (e....) or a supercharger (1c....), put on the player's car before the race is made
