@@ -324,10 +324,13 @@ class TestReplayOfABigGrid(TestReplay):
         s.look(1.0)
         s.move_focus_to("Replay")
         s.press("cross", settle=0.1)
+        s.wait_for(lambda ui: (st := s.c.get_race_state()).get("in_race") and st["run_mode"] == 2 and st["race_clock_ms"] < 10000, "the replay's own clock")
         s.c.set_speed(4)
         shown = self.watch(2, 20000)
         both = sorted(set(driven) & set(shown))
+        print(f"{len(driven)} moments driven, {len(shown)} shown, {len(both)} the same", flush=True)
         self.assertGreater(len(both), 30)
+        self.assertEqual({len(shown[k][0]) for k in both}, {12})
         away = [(k, i, a, b) for k in both for i, (a, b) in enumerate(zip(driven[k][0], shown[k][0])) if abs(a[1] - b[1]) > 0.05 or abs(a[2] - b[2]) > 0.05]
         self.assertFalse(away[:3])
 
