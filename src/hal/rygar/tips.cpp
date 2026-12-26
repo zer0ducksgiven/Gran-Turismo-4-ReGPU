@@ -90,20 +90,49 @@ namespace
 const char kEnter[] = R"~(
     if (result == 1) {
         rygarTip = main::menu::MUtility::GetFormatString("@rygar", "tip|event");
-        if (rygarTip != "") { openConfirmDialog(context, 0, rygarTip); }
+        if (rygarTip != "") {
+            openConfirmDialog(context, 0, rygarTip);
+            rygarTipSave(context, EventHallRoot);
+        }
     }
 )~";
 const char kBack[] = R"~(
     rygarTip = main::menu::MUtility::GetFormatString("@rygar", "tip|back");
-    if (rygarTip != "") { delayOpenConfirmDialog(context, rygarTip); }
+    if (rygarTip != "") { rygarDelayTip(context, EventHallRoot, rygarTip); }
+)~";
+// Save the career after a tip is confirmed so rygar.ini keeps [tips] across sessions even without another save.
+// Clear major_menu_page around doAutoSave so a reload always opens TopRoot, even if Rygar Edition is later turned off.
+const char kTipSave[] = R"~(
+    saved = 0;
+    if (main::game.option.auto_save) {
+        page = main::game.major_menu_page;
+        main::game.major_menu_page = "";
+        saved = doAutoSave(context, root, nil, 0);
+        main::game.major_menu_page = page;
+    }
+    if (!saved) { main::game.setNeedSave(); }
+)~";
+const char kTipOpen[] = R"~(
+    main::sound.play("ok");
+    openConfirmDialog(context, 0, message);
+    rygarTipSave(context, root);
+)~";
+const char kDelayTip[] = R"~(
+    context.pushEvent(main::menu::MScriptEvent(context, GTmodeProject, "rygarTipOpen", [root, message]));
 )~";
 }
 
 bool hal::rygar::TipsScript(std::string& d)
 {
     std::string now = d;
+    const Lines helpers{
+        FunctionText("rygarTipSave", { "context", "root" }, kTipSave),
+        FunctionText("rygarTipOpen", { "context", "root", "message" }, kTipOpen),
+        FunctionText("rygarDelayTip", { "context", "root", "message" }, kDelayTip),
+    };
     Function hall;
-    if (!Find(now, "onActivate", "you cannot play GTW", hall))
+    if (!AddFunctions(now, { "GTmodeProject" }, helpers, false) ||
+        !Find(now, "onActivate", "you cannot play GTW", hall))
         return false;
     const size_t answered = After(now, hall, kVariablePush, Word(1) + Text("result") + Word(18), kPop); // result = EventInfoDialog::open(context, event_info);
     if (!InsertText(now, "onActivate", "you cannot play GTW", answered, { { "context", 0 }, { "result", 18 } }, kEnter) ||
