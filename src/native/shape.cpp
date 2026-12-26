@@ -31,6 +31,7 @@ struct Mesh
     uint32_t indices = 0;
     float lo[3], hi[3];   // its box, as the vertex shader reads the positions
     uint8_t alpha[2] = {}; // the colour slot's least and greatest w, when it is a colour's
+    uint8_t inset = 0;
     bool used = false;
 };
 static_assert(sizeof(Mesh) == 64);
@@ -206,13 +207,34 @@ const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
     float f[4];
     _mm_storeu_ps(f, lo), memcpy(m.lo, f, 12);
     _mm_storeu_ps(f, hi), memcpy(m.hi, f, 12);
+    // A strip can use one half of a road across U and tile it along V. Only an axis strictly
+    // inside one tile can keep the wider filter away from the opposite edge. An endpoint
+    // at 0 or 1 may meet the next tile and must still wrap.
+    uint8_t inset = 3, low = 0, high = 0;
     uint32_t a0 = 255, a1 = 0;
     for (uint32_t n = 0; n < stored; n++)
     {
+        if (!c.pre)
+        {
+            float uv[2];
+            memcpy(uv, d + n * 40 + 12, sizeof uv);
+            for (int axis = 0; axis < 2; axis++)
+            {
+                if (uv[axis] <= 0)
+                    low |= 1 << axis;
+                if (uv[axis] >= 1)
+                    high |= 1 << axis;
+                if (!(uv[axis] > 0 && uv[axis] < 1))
+                    inset &= ~(1 << axis);
+            }
+        }
         uint32_t w;
         memcpy(&w, d + n * 40 + 36, 4);
         a0 = (std::min)(a0, (std::min)(w, 255u)), a1 = (std::max)(a1, (std::min)(w, 255u));
     }
+    // Limit this to strips that span a full tile on the other axis. Leave standalone
+    // pictures (including cut-outs) alone.
+    m.inset = (low & high) ? inset : 0;
     m.alpha[0] = uint8_t(a0), m.alpha[1] = uint8_t(a1);
     // every triangle turned as its strip's first
     uint16_t* x = reinterpret_cast<uint16_t*>(d + vb);
@@ -466,6 +488,7 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
             s.cull = 1;
         }
         s.prim = prim, s.verts = uint16_t(c.verts), s.alphaMin = uint8_t(AlphaMin(c, m));
+        s.inset = !c.pre && !c.light ? m.inset : 0; // untransformed floating-point ST
         hal::GifShape(s);
     }
     else

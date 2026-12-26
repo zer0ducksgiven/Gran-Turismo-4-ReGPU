@@ -65,6 +65,42 @@ def pictures_apart(a: bytes, b: bytes) -> float:
     return ImageStat.Stat(ImageChops.difference(one, two)).mean[0]
 
 
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestSharpRoad(unittest.TestCase):
+    """The inside of Motegi East's bend just past the underpass, seen down the straight."""
+
+    def test_road(self):
+        from PIL import Image, ImageStat
+        inst = gt4_auto.GT4Instance.launch(
+            direct_race={"course": "motegi_east", "car": "ka_01", "grid_cars": 1, "skip_countdown": True},
+            hidden=True, render_scale=3, ini_extra=["sharp_textures = true", "clarity = true", "msaa = 4", "deflicker = false"])
+        self.addCleanup(inst.close)
+        g = inst.client
+        g.wait_for_race(timeout=60, min_cars=1)
+        g.pause()
+        g.step(90)  # past the fade from black
+        p = g.sample_course_spline(step_m=5)["points"]
+        a, b = p[1870 // 5], p[1915 // 5]
+        g.teleport_car(car=0, distance=1860, speed=0)
+        g.step(2)
+        g.set_camera((a["x"], a["y"] + 1.4, a["z"]), (b["x"], b["y"] + .45, b["z"]), fov=43)
+        g.step(25)
+        path = ROOT / "build" / "motegi-sharp.png"
+        g.screenshot(str(path))
+        road = Image.open(path).convert("L")
+        self.assertEqual(road.size, (1920, 1344))
+        # A patch alongside it must still be filtered (the GS sampler alone gives 2.0).
+        patch = ImageStat.Stat(road.crop((940, 710, 1120, 755)))
+        self.assertGreater(patch.mean[0], 30)
+        self.assertLess(patch.stddev[0], 1.8)
+        ridge = [(1136, 662), (1122, 663), (1110, 664), (1102, 665), (1093, 666), (1087, 667), (1081, 668)]
+
+        def excess(x, y):
+            return road.getpixel((x, y)) - (road.getpixel((x - 6, y)) + road.getpixel((x + 6, y))) / 2
+
+        self.assertLess(abs(sum(excess(x, y) for x, y in ridge) / len(ridge)), 5)  # 12.8 with wrap
+
+
 class TestRaceAutomationE2E(unittest.TestCase):
     """Single shared hidden GPU instance for fast comprehensive race feature verification."""
 
