@@ -812,7 +812,7 @@ void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t
 void DebugPanelCompose(float scale, const char* status, const char* note, const char (*labels)[32], int n, int flash, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
 {
     const float s = scale;
-    const float top = 74 * s, row = 44 * s, button = 36 * s;
+    const float top = 74 * s, row = 38 * s, button = 31 * s;
     w = uint32_t(std::lround(340 * s)), h = uint32_t(std::lround(top + n * row + 8 * s));
     rgba.assign(size_t(w) * h * 4, 255);
     Canvas c{ w, h, rgba };
@@ -829,7 +829,7 @@ void DebugPanelCompose(float scale, const char* status, const char* note, const 
         const bool on = i == flash;
         c.Fill(14 * s, y, w - 14 * s, y + button, edge, 1.0f);
         c.Fill(14 * s + e, y + e, w - 14 * s - e, y + button - e, on ? hot : face, 1.0f);
-        c.Text(labels[i], w / 2.0f, y + button / 2 - 9 * s, 14 * s, FW_SEMIBOLD, 1, on ? kWhite : kGrey, 1.0f, 0.5f * s);
+        c.Text(labels[i], w / 2.0f, y + button / 2 - 8 * s, 13 * s, FW_SEMIBOLD, 1, on ? kWhite : kGrey, 1.0f, 0.5f * s);
     }
 }
 

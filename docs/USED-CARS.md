@@ -52,6 +52,11 @@ buttons with the mouse:
 - **New used car mix:** gives the card a new number in `usedcars.ini`, so its lots show another mix. Leave and re-enter
   the lot to see it.
 - **Tuned used cars:** cycles all, 1 in 2, 1 in 4, 1 in 8 (the default), 1 in 16, for this session only.
+- **Gold race (cursor):** golds the single race under the cursor on an event's race page (`EventCourseRoot`) and awards its 1st-place prize credits immediately.
+- **Gold championship (cursor):** golds every race and the overall championship under the cursor (on `EventHallRoot` or `EventCourseRoot`), awarding all race prizes, the championship bonus, and any entitled prize car immediately via `PresentRoot`.
+- **Gold event (cursor):** golds the whole event under the cursor (single-race series or championship), awarding all race credits and any entitled prize car immediately via `PresentRoot`.
+- **Gold license test (cursor):** golds the single license test under the cursor on `LicenseDetailRoot` and triggers any newly earned license prizes immediately.
+- **Gold whole license (cursor):** golds all 16 tests of the license category under the cursor (on `LicenseRoot` or `LicenseDetailRoot`), awarding the license certificate and bronze/silver/gold prize cars immediately via `PresentRoot`.
 - **Close (F8).**
 
 The top line shows the game's credits and day. The buttons only leave requests (`src/hal/debug_panel.cpp`); the game

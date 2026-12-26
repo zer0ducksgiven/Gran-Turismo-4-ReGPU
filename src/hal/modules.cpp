@@ -1,5 +1,6 @@
 // The modules (modules.h): what gt4.ini says of each, and what became of its features.
 #include "hal/modules.h"
+#include "hal/garage_snap.h"
 
 #include <windows.h>
 
@@ -257,6 +258,8 @@ std::string hal::ModuleStatusText()
 
 void hal::ModuleStatusWrite()
 {
+    if (GarageMode())
+        return;
     static std::string last;
     const std::string now = ModuleStatusText();
     if (std::exchange(last, now) == now)

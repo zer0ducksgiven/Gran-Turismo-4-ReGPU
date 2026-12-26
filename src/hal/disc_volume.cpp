@@ -6,6 +6,7 @@
 //   { parent folder, big endian; name, with zeros to a multiple of 4 }, then 0 { folder } or 1 { page, time, size }
 //   or 2 { page, time, size, unpacked size }: a packed file, "C5 EE F7 FF", minus its unpacked size, raw deflate
 #include "hal/disc_volume.h"
+#include "hal/garage_snap.h"
 #include "hal/mod_events.h"
 #include "hal/pause_menu.h"
 #include "hal/rygar/volume.h"
@@ -806,22 +807,26 @@ void PlaceFiles()
         CloseHandle(h);
         return Unpacked(std::move(d));
     };
-    std::vector<hal::VspecVolumeFile> own = hal::VspecVolume(read);
+    std::vector<hal::VspecVolumeFile> own;
     std::vector<hal::rygar::VolumeFile> later;
-    const auto ours = [&](const std::string& path) { return std::find_if(own.begin(), own.end(), [&](const hal::VspecVolumeFile& f) { return f.path == path; }); };
-    const auto readNow = [&](const char* path) { // (as Z-tune leaves it: both can add to one file, the World Map's icons)
-        const auto at = ours(path);
-        return at == own.end() ? read(path) : at->bytes;
-    };
-    for (hal::rygar::VolumeFile& f : hal::rygar::VolumeFiles(readNow))
-        if (f.make)
-            later.push_back(std::move(f));
-        else if (const auto at = ours(f.path); at != own.end())
-            at->bytes = std::move(f.bytes);
-        else
-            own.push_back({ f.path, std::move(f.bytes) });
-    if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
-        own.push_back({ "menu/common/pause.strb", std::move(pause) });
+    if (!hal::GarageMode()) // launcher garage snap only opens HomeRoot: skip building shop/dealer/circuit/pause packs
+    {
+        own = hal::VspecVolume(read);
+        const auto ours = [&](const std::string& path) { return std::find_if(own.begin(), own.end(), [&](const hal::VspecVolumeFile& f) { return f.path == path; }); };
+        const auto readNow = [&](const char* path) { // (as Z-tune leaves it: both can add to one file, the World Map's icons)
+            const auto at = ours(path);
+            return at == own.end() ? read(path) : at->bytes;
+        };
+        for (hal::rygar::VolumeFile& f : hal::rygar::VolumeFiles(readNow))
+            if (f.make)
+                later.push_back(std::move(f));
+            else if (const auto at = ours(f.path); at != own.end())
+                at->bytes = std::move(f.bytes);
+            else
+                own.push_back({ f.path, std::move(f.bytes) });
+        if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
+            own.push_back({ "menu/common/pause.strb", std::move(pause) });
+    }
     if (hal::VspecOn() && hal::SpecIIOn())
         hal::ModEventsStart(); // (first: Spec II's files make the tables, and its own races and the Synthesizer's must be in them)
     const std::vector<std::pair<std::string, std::string>> specIICars = hal::VspecOn() && hal::SpecIIOn() ? hal::VspecSpecIIFiles() :

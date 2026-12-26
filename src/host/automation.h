@@ -64,6 +64,14 @@ void AutomationNotePage(const char* page);
 void AutomationNoteMode(const char* mode);
 void AutomationNoteRenderFrame(uint32_t prims, uint32_t merged);
 
+// Read-only UI snapshot used by the launcher's fast garage capture (hal/garage_snap.cpp).
+struct AutoUiWord
+{
+    uint32_t addr = 0, parent = 0;
+    std::string name, words;
+};
+void AutomationGetGarageUi(std::string& page, std::vector<AutoUiWord>& words, bool& hasChip, float& chipX);
+
 // --- Generalized Direct Race spec (hal/game.cpp + func_0010B290.c) ---
 struct DirectRaceSpec
 {

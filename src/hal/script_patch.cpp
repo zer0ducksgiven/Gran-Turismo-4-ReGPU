@@ -802,7 +802,7 @@ bool Apply(const char* path, std::string& text, std::span<const Patch> list, con
         const bool done = !text.empty() && p.apply(text);
         changed |= done;
         Log("%s: %s: %s", log, p.what, done ? "in" : "the file is not as expected, left as it is");
-        if (!done)
+        if (!done && module && *module)
             ModuleNotApplied(module, p.feature, "a menu file is not as expected");
     }
     return changed;

@@ -14,6 +14,7 @@
     <Compile Include="Settings.cs" />
     <Compile Include="ModTests.cs" />
     <Compile Include="StartTests.cs" />
+    <Compile Include="SaveInfoTests.cs" />
     <Compile Include="SpecIISaveTests.cs" />
     <Compile Include="SpecIIPhotosTests.cs" />
     <EmbeddedResource Include="../../launcher/GT4Launcher/Data/specii_save_map.tsv" LogicalName="specii_save_map.tsv" />
