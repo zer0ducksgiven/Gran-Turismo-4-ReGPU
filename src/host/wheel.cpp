@@ -537,8 +537,8 @@ bool Open()
             Log("wheel: also reading '%s' (%s) for its bindings", it->name.c_str(), id.c_str());
     }
     // the sources point at their devices
-    for (auto& list2 : g.bound)
-        for (Source& s : list2)
+    for (auto& relist : g.bound)
+        for (Source& s : relist)
             if (s.devId != "keyboard")
             {
                 s.dev = -2; // not plugged in: reads nothing
@@ -1375,11 +1375,23 @@ int WheelWatch()
         const std::string l = line + "\n";
         return WriteFile(out, l.data(), DWORD(l.size()), &wrote, nullptr) && wrote == l.size();
     };
-    Clock::time_point listed{}, wrote{};
+    Clock::time_point looked{}, listed{}, wrote{};
+    UINT hidWas = ~0u;
     for (;;)
     {
         const auto now = Clock::now();
-        if (now - listed > std::chrono::seconds(2))
+        // DirectInput's list costs a sixth of a core when asked for every 2 s, and the launcher keeps this running: it is asked
+        // for when Windows' own list of input devices has changed (cheap to look at), and every 20 s in any case
+        bool relist = false;
+        if (now - looked > std::chrono::seconds(2))
+        {
+            looked = now;
+            UINT hid = 0;
+            GetRawInputDeviceList(nullptr, &hid, sizeof(RAWINPUTDEVICELIST));
+            relist = hid != hidWas || now - listed > std::chrono::seconds(20);
+            hidWas = hid;
+        }
+        if (relist)
         {
             listed = now;
             const auto list = ListDevices(g.di);
@@ -1413,7 +1425,7 @@ int WheelWatch()
             PollDevice(d);
         if (now - wrote < std::chrono::milliseconds(33))
         {
-            Sleep(2);
+            Sleep(g.devs.empty() ? 30 : 2);
             continue;
         }
         wrote = now;
