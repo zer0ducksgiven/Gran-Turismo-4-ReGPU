@@ -193,6 +193,28 @@ Settings ReadMemorySettings(const std::filesystem::path& ini)
     return s;
 }
 
+// Only fixed keys and numeric values cross the reporting boundary. Keep lines short
+// enough for Log(), including on builds with many optional settings.
+void ReportSettings(const char* stage)
+{
+    const Settings& s = GetSettings();
+    std::string line;
+    const auto add = [&](const char* key, double value) {
+        if (!std::isfinite(value))
+            return;
+        char pair[96];
+        snprintf(pair, sizeof pair, " %s=%.9g", key, value);
+        line += pair;
+        if (line.size() >= 900)
+            Log("diagnostics: %s%s", stage, line.c_str()), line.clear();
+    };
+#define REPORT(key, expr, lo, hi) add(#key, static_cast<double>(expr));
+#include "report_settings.inc"
+#undef REPORT
+    if (!line.empty())
+        Log("diagnostics: %s%s", stage, line.c_str());
+}
+
 void LoadSettings(const std::filesystem::path& ini)
 {
     g_iniPath = ini;
@@ -362,6 +384,11 @@ void LoadSettings(const std::filesystem::path& ini)
         else
             Log("settings: unknown key '%s'", key.c_str());
     }
+    if (const char* card = getenv("GT4_REPORT_CARD"))
+        Log("diagnostics: import_kind=%d", std::clamp(atoi(card), 0, 5));
+    if (const char* disc = getenv("GT4_REPORT_DISC"))
+        Log("diagnostics: disc_variant=%d", std::clamp(atoi(disc), 0, 4));
+    ReportSettings("requested");
     // A run the launcher's Triple screens or VR tab started: that mode, and its window, for this run only (gt4.ini keeps
     // triple = false and vr = off, so the Play tab's runs are on one screen). GT4_TRIPLE=1, GT4_VR=stereo|screen,
     // GT4_RESOLUTION=WIDTHxHEIGHT, GT4_FULLSCREEN=0|1.
@@ -404,6 +431,7 @@ void LoadSettings(const std::filesystem::path& ini)
             s.triple.fov, s.triple.angle, s.triple.bezel, s.triple.diag, s.triple.dist, s.triple.bezelMm, s.triple.gapMm, s.triple.angleLeft, s.triple.angleRight);
     s.width = std::max<uint32_t>(s.width, 320);
     s.height = std::max<uint32_t>(s.height, 240);
+    ReportSettings("resolved");
     Log("settings: %ux%u%s, aspect %s, vsync %d, max fps %u (0: none), frame interpolation %d, physics %u Hz, scale %.2f (0: native), sharp ui %d, clear sound %d, ui upscale %ux, ui font '%s'", s.width, s.height, s.fullscreen ? " fullscreen" : "",
         s.aspect == AspectMode::Native ? "native" : s.aspect == AspectMode::Wide ? "16:9" : "4:3", s.vsync, s.maxFps, s.frameInterpolation, s.physicsHz, s.renderScale, s.sharpHud, s.clearSound, s.uiUpscale, s.uiFont.c_str());
 }
@@ -531,6 +559,7 @@ static bool SaveKeys(std::vector<std::pair<std::string, std::string>> want, cons
         }
         Log("settings: %s rewritten in place (its replace was refused: error %lu)", g_iniPath.string().c_str(), err);
     }
+    ReportSettings("updated");
     Log("settings: %s saved to %s", what, g_iniPath.string().c_str());
     return true;
 }

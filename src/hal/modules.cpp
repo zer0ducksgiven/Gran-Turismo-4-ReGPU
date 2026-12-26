@@ -124,8 +124,11 @@ Live& Rygar()
                     text = at->second;
             live.options[i] = Number(o, text);
         }
+        Log("diagnostics: rygar_active=%d", int(live.on));
         if (live.on) // the reports server labels a report by this line (server/reports)
         {
+            for (size_t i = 0; i < std::size(hal::rygar::kOptions); i++)
+                Log("diagnostics: rygar_option %s=%.6g", hal::rygar::kOptions[i].key, double(live.options[i].load()));
             std::string without;
             for (size_t i = 0; i < std::size(hal::rygar::kFeatures); i++)
                 if (!live.atStart[i])

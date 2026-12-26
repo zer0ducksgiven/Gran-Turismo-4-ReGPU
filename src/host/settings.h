@@ -291,6 +291,7 @@ struct Settings
 };
 
 Settings& GetSettings();
+void ReportSettings(const char* stage);
 bool OldRenderer(); // old_renderer = true: races drawn as before the native renderer (src/host/old_renderer.cpp)
 Settings ReadMemorySettings(const std::filesystem::path& ini);
 void LoadSettings(const std::filesystem::path& ini);

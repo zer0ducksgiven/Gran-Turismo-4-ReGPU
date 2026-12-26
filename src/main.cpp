@@ -1644,6 +1644,17 @@ int wmain(int argc, wchar_t** argv)
 #endif
 #ifdef GT4PC_VERSION
     Log("gt4pc %s", GT4PC_VERSION);
+#ifdef GT4_REVISION
+    Log("diagnostics: revision=%s", GT4_REVISION);
+#endif
+#if !GT4_MACOS
+    MEMORYSTATUSEX memInfo{ sizeof(MEMORYSTATUSEX) };
+    SYSTEM_INFO cpuInfo{};
+    GetSystemInfo(&cpuInfo);
+    if (GlobalMemoryStatusEx(&memInfo))
+        Log("diagnostics: cpu_threads=%lu ram_gb=%llu wine=%d", cpuInfo.dwNumberOfProcessors,
+            (unsigned long long)((memInfo.ullTotalPhys + (1ull << 29)) >> 30), int(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr));
+#endif
 #endif
     if (const char* t = getenv("GT4_GUEST_PROCESS"); t && atoi(t) > 1)
         Log("memory: the game process took %d tries to place", atoi(t));

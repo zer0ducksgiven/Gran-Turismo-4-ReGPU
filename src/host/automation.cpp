@@ -1487,6 +1487,7 @@ Value HandleCommand(const Value& req)
         for (const auto& e : kinds)
             if (key == e.key)
                 *e.n = uint32_t(v), known = true;
+        if (known) ReportSettings("updated");
         return known ? Ok() : Error("no such setting to change while the game runs: " + key);
     }
 

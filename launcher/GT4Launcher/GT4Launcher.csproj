@@ -19,6 +19,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../../src/hal/vspec_features.h" LogicalName="vspec_features.h" />
+    <EmbeddedResource Include="../../src/hal/rygar/features.h" LogicalName="rygar_features.h" />
+    <EmbeddedResource Include="../../src/host/report_settings.inc" LogicalName="report_settings.inc" />
     <PackageReference Include="Photino.NET" Version="4.0.16" />
   </ItemGroup>
 

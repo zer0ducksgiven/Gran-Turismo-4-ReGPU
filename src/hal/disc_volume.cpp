@@ -620,6 +620,7 @@ Volume* SpecII() // under g_volumeLock
         return nullptr;
     }
     IndexNodes(*g_specII, g_specIINodes);
+    Log("diagnostics: specii_files=%zu", files);
     Log("Spec II image: %ls, %zu files", g_specIIPath.c_str(), files);
     return &*g_specII;
 }
@@ -711,6 +712,7 @@ void PlaceFiles()
         int priority = 0;     // its mod.ini's
         bool operator>(const Wanted& o) const { return mod.empty() != o.mod.empty() ? mod.empty() : priority != o.priority ? priority > o.priority : mod > o.mod; }
     };
+    unsigned conflicts = 0;
     std::map<std::string, Wanted> wanted, added; // in place of the volume's, and beside them
     std::map<std::string, mods::ModInfo> infos;
     for (const std::filesystem::path& file : files)
@@ -755,11 +757,13 @@ void PlaceFiles()
         const auto [have, fresh] = wanted.emplace(it->second, w);
         if (fresh)
             continue;
+        ++conflicts;
         const bool wins = w > have->second;
         Log("mods: %s is left out: %s is used for the same file", (wins ? have->second.rel : rel).c_str(), (wins ? rel : have->second.rel).c_str());
         if (wins)
             have->second = w;
     }
+    Log("diagnostics: mods=%zu overrides=%zu additions=%zu conflicts=%u", infos.size(), wanted.size(), added.size(), conflicts);
     for (const auto& [path, w] : added)
     {
         const uintmax_t size = std::filesystem::file_size(w.file, ec);

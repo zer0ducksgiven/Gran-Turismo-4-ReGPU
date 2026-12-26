@@ -185,6 +185,7 @@ public static class Saves
         var from = Dir(name);
         newName = NewName(newName);
         Directory.Move(from, Path.Combine(Root, newName));
+        if (imported.Remove(name, out var kind)) imported[newName] = kind;
         if (string.Equals(ActiveName, Path.GetFileName(from), StringComparison.OrdinalIgnoreCase)) SetActive(newName);
         if (string.Equals(GT4Launcher.SpecII.CardName, Path.GetFileName(from), StringComparison.OrdinalIgnoreCase)) GT4Launcher.SpecII.SetCard(newName);
         return newName;
@@ -197,6 +198,7 @@ public static class Saves
         var dir = Dir(name);
         var backup = MakeBackup(name, "deleted");
         Directory.Delete(dir, true);
+        imported.Remove(name);
         // the card played: play another (port0, made empty by the game, when there's none)
         if (string.Equals(ActiveName, Path.GetFileName(dir), StringComparison.OrdinalIgnoreCase))
         {
@@ -265,9 +267,21 @@ public static class Saves
         return name;
     }
 
+    // Local to this launcher run. Never write provenance or identifiers onto the card.
+    static readonly Dictionary<string, int> imported = new();
+    public static int ImportKind(string name) => imported.GetValueOrDefault(name);
+
     /// <summary>A memory card from a file or folder, as a new card: a zip made by Export or Back up, a PS2 card image
     /// (PCSX2's .ps2), a .psu save, a PCSX2 folder card or one save's folder.</summary>
     public static string Import(string path)
+    {
+        var name = ImportCard(path);
+        imported[name] = Directory.Exists(path) ? (File.Exists(Path.Combine(path, "icon.sys")) ? 1 : 2)
+            : Path.GetExtension(path).ToLowerInvariant() switch { ".zip" => 3, ".psu" => 4, _ => 5 };
+        return name;
+    }
+
+    static string ImportCard(string path)
     {
         if (Directory.Exists(path)) return ImportFolder(path);
         var ext = Path.GetExtension(path).ToLowerInvariant();

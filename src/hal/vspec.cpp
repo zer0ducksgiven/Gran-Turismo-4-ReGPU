@@ -1725,7 +1725,9 @@ bool hal::VspecOn()
     static const bool on = [] {
         char e[8];
         const DWORD n = GetEnvironmentVariableA("GT4_VSPEC", e, sizeof e);
-        return n && n < sizeof e ? e[0] != '0' : GetSettings().vspec;
+        const bool active = n && n < sizeof e ? e[0] != '0' : GetSettings().vspec;
+        Log("diagnostics: ztune_active=%d", int(active));
+        return active;
     }();
     return on;
 }

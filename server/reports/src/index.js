@@ -1,10 +1,5 @@
-// GT4 reports server: the launcher's bug reports, filed in a private GitHub repo.
-//   POST /v1/report  { kind: "bug", title, description, contact?, version, installId, system, mods?, log? }
-//   log: gzip, base64. Each report becomes an issue; its log is stored as a file (logs/<date>/...) and linked.
-//   mods: the built-in mods with an author of their own that were on. Each gets a label and a mark in the log's
-//   name, so that author can find the reports that are theirs.
-// Secrets: GITHUB_TOKEN (fine-grained: Contents and Issues read/write on REPORTS_REPO only).
-// Vars: REPORTS_REPO ("owner/name"). Binding: LIMITER (rate limit per client address).
+import { upload, publish, configured } from "./assets.js";
+import { sanitize, bundle } from "./bundle.js";
 
 const MAX_BODY = 6 << 20; // the launcher sends at most a 4 MB log, compressed
 const MAX_LOG = 8 << 20; // decompressed
@@ -21,8 +16,10 @@ function modsOf(r, log) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/v2/report" && (env.PRIVATE_FILES || configured(env)))
+      return new Response(null, { status: 204, headers: { "GT4-Private-Files": "2", "cache-control": "no-store" } });
     if (request.method === "GET" && url.pathname === "/") return json({ ok: true });
-    if (request.method !== "POST" || url.pathname !== "/v1/report") return json({ error: "Not found." }, 404);
+    if (request.method !== "POST" || !["/v1/report", "/v2/report"].includes(url.pathname)) return json({ error: "Not found." }, 404);
     if (!(request.headers.get("user-agent") || "").startsWith("GT4Launcher/")) return json({ error: "Reports come from the GT4 launcher." }, 403);
 
     const ip = request.headers.get("cf-connecting-ip") || "local";
@@ -41,7 +38,7 @@ export default {
     } catch {
       return json({ error: "That report couldn't be read." }, 400);
     }
-    if (r.kind !== "bug") return json({ error: "Unknown report kind." }, 400);
+    if (r?.kind !== "bug" || typeof r.title !== "string" || typeof r.description !== "string") return json({ error: "Unknown report kind." }, 400);
 
     let log = null;
     if (typeof r.log === "string" && r.log.length) {
@@ -52,30 +49,54 @@ export default {
       }
     }
 
-    const id = `${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${crypto.randomUUID().slice(0, 8)}`;
-    const installId = clean(r.installId, 16).replace(/[^a-z0-9]/gi, "") || "unknown";
+    const current = url.pathname === "/v2/report";
+    let doc;
+    if (current && log) {
+      try {
+        doc = JSON.parse(log);
+        if (log.length > 60000 || doc?.schema !== 2 || !doc.settings || !doc.runtime ||
+            !Array.isArray(doc.events) || !Array.isArray(doc.performance)) throw Error();
+        doc = sanitize(doc);
+      } catch {
+        return json({ error: "Invalid diagnostics." }, 400);
+      }
+    }
+    const contact = clean(r.contact, 64);
+    if (doc && !env.PRIVATE_FILES && !configured(env))
+      return json({ error: "Private storage unavailable. Try again later." }, 503);
+    const id = crypto.randomUUID();
     const version = clean(r.version, 24).replace(/[^0-9a-z.\-]/gi, "") || "unknown";
-    const mods = modsOf(r, log);
+    const mods = current ? activeMods(doc) : modsOf(r, log);
     const gh = github(env);
-
+    let issue;
     try {
-      let logPath = null;
-      if (log) {
-        logPath = `logs/${id.slice(0, 8)}/${[installId, id.slice(9), ...mods.map((m) => m.id)].join("-")}.log`;
-        await gh(`/contents/${logPath}`, "PUT", {
-          message: `Bug report ${id} (${version})`,
-          content: base64(log),
+      const repo = env.LOCAL_ISSUE ? null : await gh("", "GET");
+      if (!env.LOCAL_ISSUE && repo?.private !== true) return json({ error: "Reporting unavailable." }, 503);
+      const files = doc ? await bundle(doc) : [];
+      const title = clean(redact(r.title), 120) || "(no title)";
+      const render = links => issueBody(r, id, version, mods, doc, links) +
+        (contact ? "\n\n**Contact**\n\n    " + contact.replace(/[\r\n]/g, " ") : "");
+      issue = await gh("/issues", "POST", {
+        title, body: render(env.LOCAL_ISSUE ? files : []) + (files.length && !env.LOCAL_ISSUE ? "\n\nDiagnostics pending or unavailable." : ""),
+        labels: ["bug report", `v${version}`, ...mods.map(m => m.id)],
+      });
+      if (files.length && env.LOCAL_ISSUE) {
+        for (const file of files)
+          await env.PRIVATE_FILES.put(issue.number + "/" + file.name, file.bytes, { expirationTtl: 90 * 86400 });
+      } else if (files.length) {
+        await upload(env, files);
+        const sha = await publish(gh, repo.default_branch, issue.number, files);
+        const base = `https://github.com/${env.REPORTS_REPO}/blob/${sha}/reports/${issue.number}/`;
+        const links = files.map(f => ({ name: f.name, url: base + f.name }));
+        await gh("/issues/" + issue.number, "PATCH", {
+          body: render(links),
         });
       }
-      const title = clean(redact(r.title || ""), 120) || "(no title)";
-      const issue = await gh("/issues", "POST", {
-        title,
-        body: issueBody(r, id, version, installId, logPath, env, mods),
-        labels: ["bug report", `v${version}`, ...mods.map((m) => m.id)],
-      });
       return json({ id: `#${issue.number}` });
     } catch (e) {
-      console.log("github", e.message);
+      if (issue) {
+        return json({ error: `Report #${issue.number} was filed but attachments could not be linked. Please don't resubmit.` }, 502);
+      }
       // GitHub's status only (401: token, 403/404: its repo or permissions), never its text.
       const status = /: (\d{3}) /.exec(e.message)?.[1] || "unreachable";
       return json({ error: `The reports server couldn't save it (GitHub ${status}): try again later.` }, 502);
@@ -114,18 +135,12 @@ async function gunzip(b64) {
   return new TextDecoder().decode(await new Blob(parts).arrayBuffer());
 }
 
-function base64(text) {
-  const bytes = new TextEncoder().encode(text);
-  let s = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
 function github(env) {
   return async (path, method, body) => {
+    if (env.LOCAL_ISSUE) return env.LOCAL_ISSUE(body);
     // GITHUB_API: a local stand-in for testing (.dev.vars)
     const res = await fetch(`${env.GITHUB_API || "https://api.github.com"}/repos/${env.REPORTS_REPO}${path}`, {
-      method,
+      method, redirect: "error",
       headers: {
         authorization: `Bearer ${env.GITHUB_TOKEN}`,
         accept: "application/vnd.github+json",
@@ -135,27 +150,74 @@ function github(env) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) throw Object.assign(Error(`${method} ${path}: ${res.status} `), { status: res.status });
     return res.json();
   };
 }
 
-function issueBody(r, id, version, installId, logPath, env, mods) {
-  const s = r.system && typeof r.system === "object" ? r.system : {};
-  const row = (k, v) => (v ? `| ${k} | ${clean(String(v), 200).replace(/\|/g, "/")} |\n` : "");
-  const quote = (t) => clean(redact(t || ""), 8000).replace(/^/gm, "> ");
-  return (
-    `${quote(r.description)}\n\n` +
-    `| | |\n|---|---|\n` +
-    row("Version", version) +
-    row("Mods on", mods.map((m) => m.name).join(", ")) +
-    row("OS", s.os) +
-    row("GPU", s.gpu) +
-    row("GPU driver", s.driver) +
-    row("Install", installId) +
-    row("Contact", clean(r.contact, 64)) +
-    row("Report", id) +
-    `\n` +
-    (logPath ? `gt4.log: [${logPath}](https://github.com/${env.REPORTS_REPO}/blob/main/${logPath})\n` : "No gt4.log attached.\n")
-  );
+function activeMods(doc) {
+  const state = doc?.runtime ?? {};
+  const mods = [];
+  if (state.rygar_active === "1") mods.push(MODS[0]);
+  if (state.ztune_active === "1") mods.push({ id: "ztune", name: "Z-tune" });
+  if (doc?.edition === "specii" || state.specii_files) mods.push({ id: "specii", name: doc.edition === "specii" ? "Spec II executable" : "Spec II image" });
+  return mods;
+}
+
+function issueBody(r, id, version, mods, doc, files) {
+  const s = r.system ?? {};
+  const row = (k, v) => v ? `| ${k} | ${clean(String(v), 200).replace(/[|\r\n]/g, " ")} |\n` : "";
+  const quote = t => clean(redact(t || ""), 8000).replace(/^/gm, "> ");
+  const cfg = doc?.settings ?? {}, state = doc?.runtime ?? {}, race = doc?.race ?? {};
+  const n = v => typeof v === "number" && Number.isFinite(v) ? v : "?";
+  const flag = v => v === 1 || v === "1" ? "on" : v === 0 || v === "0" ? "off" : "?";
+  const code = v => typeof v === "string" && /^[a-zA-Z0-9_]{1,48}$/.test(v) ? v : "?";
+  const present = v => v === "1" ? "present" : v === "0" ? "missing" : "?";
+  const details = [];
+  if (doc) {
+    if (/^[0-9a-f]{7,40}$/.test(state.revision)) details.push(row("Build", state.revision));
+    if (["US 1.01", "US 1.00", "US", "Online / Spec II"].includes(state.disc)) details.push(row("Disc", state.disc));
+    if (["card folder", "save folder", "ZIP", "PSU", "card image"].includes(state.import)) details.push(row("Imported from", state.import));
+    if (race.course) details.push(row("Race", `${code(race.course)} · ${code(race.firstCar)} · ${n(race.cars)} cars`));
+    const clock = doc.events.find(e => typeof e === "string" && /^\d+\.\d+  weather start \d\d:\d\d$/.test(e));
+    if (clock) details.push(row("Weather", `${clock.slice(-5)} in game · seed ${n(race.weatherSeed)}`));
+    if (cfg.width) details.push(row("Display", `${n(cfg.width)} × ${n(cfg.height)} · scale ${cfg.render_scale === 0 ? "native" : n(cfg.render_scale) + "×"} · VSync ${flag(cfg.vsync)}`));
+    if (cfg.physics_hz) {
+      const policy = state.interpolation_allowed === "0" && cfg.frame_interpolation === 1
+        ? (state.uncapped_physics === "1" ? "disabled by uncapped physics" : "disabled at runtime")
+        : flag(state.interpolation_allowed ?? cfg.frame_interpolation);
+      details.push(row("Timing", `${n(cfg.physics_hz)} Hz physics · interpolation ${policy}`));
+    }
+    if (cfg.old_renderer !== undefined) details.push(row("Graphics", `${cfg.old_renderer === 1 ? "Legacy" : "Native"} renderer · MSAA ${cfg.msaa === 0 ? "off" : n(cfg.msaa)} · RT shadows ${flag(cfg.rt_shadows)}`));
+    const overridden = ["msaa", "native_lines", "sharp_textures", "rt_shadows", "ss_lighting", "scene_lines", "hdr", "width", "height"]
+      .filter(k => Object.hasOwn(doc.requestedOverrides ?? {}, k))
+      .map(k => `${k} ${n(doc.requestedOverrides[k])} → ${n(cfg[k])}`);
+    if (overridden.length) details.push(row("Overrides", overridden.join(", ")));
+    if (state.rygar_active === "1" || state.ztune_active === "1") {
+      const off = [doc.rygarOff, doc.evoOff].flatMap(a => Array.isArray(a) ? a.slice(0, 40).map(code) : []);
+      if (off.length) details.push(row("Disabled features", off.join(", ")));
+    }
+    if (state.mods !== undefined) details.push(row("External mods", `${code(state.mods)} detected · ${code(state.conflicts)} file conflicts`));
+    for (const [k, label] of [["retail", "GT4 save"], ["specii", "Spec II save"]]) {
+      const data = state[k + "_data"], garage = state[k + "_garage"];
+      if (data !== undefined && (!race.course || data === "1" || garage === "1"))
+        details.push(row(label, `Data ${present(data)} · garage ${present(garage)}`));
+    }
+    const reads = doc.events.filter(e => typeof e === "string" &&
+      /^\d+\.\d+  (retail save|Spec II save|garage) read \d+ of \d+ bytes$/.test(e));
+    if (reads.length) details.push(row("Card reads", reads.slice(-2).map(e => e.split("  ")[1]).join(" · ")));
+    for (const k of ["retail_data", "retail_garage"])
+      if (state[k + "_size_ok"] === "0") details.push(row("Card warning", k + " has an unexpected size"));
+    if (state.driver_entry_shown === "1") details.push(row("Save flow", "Driver name entry appeared"));
+    if (state.cpu_threads && state.ram_gb) details.push(row("System", `${code(state.cpu_threads)} CPU threads · ${code(state.ram_gb)} GB RAM`));
+    if (state.vram_mb) details.push(row("Active GPU", `PCI ${code(state.vendor)} / ${code(state.model)} · ${code(state.vram_mb)} MB VRAM`));
+    if (state.card_source) details.push(row("Mounted card", code(state.card_source)));
+    if (state.launch) details.push(row("Launch", code(state.launch)));
+    if (doc.exit) details.push(row("Last state", doc.exit === "no_exit_record" ? "No exit recorded" : code(doc.exit)));
+  }
+  return quote(r.description) + "\n\n| | |\n|---|---|\n" +
+    row("Version", version) + row("Mods on", mods.map(m => m.name).join(", ") || (state.rygar_active === "0" && state.ztune_active === "0" ? "No built-in mods" : "")) +
+    details.join("") + row("OS", s.os) + row("GPU", s.gpu) + row("GPU driver", s.driver) +
+    row("Report", id) + (files.length ? "\n**Private files**\n\n" +
+      files.map(({ name, url }) => url ? `- [${name}](${url})` : `- ${name}`).join("\n") : "");
 }

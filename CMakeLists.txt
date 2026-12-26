@@ -98,6 +98,12 @@ if(GT4_VU1_CLANG)
     set_source_files_properties("${GT4_VU1_OBJ}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
     list(APPEND GT4_EXTRA_OBJECTS "${GT4_VU1_OBJ}")
 endif()
+# Only main.cpp needs the source revision. Source archives can build without Git.
+execute_process(COMMAND git rev-parse --short=12 HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    OUTPUT_VARIABLE GT4_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(GT4_REVISION MATCHES "^[0-9a-f]+$")
+    set_property(SOURCE src/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS GT4_REVISION="${GT4_REVISION}")
+endif()
 configure_file(src/gt4pc.rc.in "${CMAKE_BINARY_DIR}/gt4pc.rc" @ONLY)
 add_executable(gt4pc ${GT4_SOURCES} ${GT4_EXTRA_OBJECTS} "${CMAKE_BINARY_DIR}/gt4pc.rc")
 target_include_directories(gt4pc PRIVATE src src/host "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}" third_party/openxr/include)

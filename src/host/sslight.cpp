@@ -791,6 +791,12 @@ void SsLightDraw(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Re
     list->RSSetScissorRects(1, &orect);
     list->SetPipelineState(g.ao.Get());
     list->DrawInstanced(3, 1, 0, 0);
+    static unsigned passes = 0, traced = 0, missing = 0;
+    traced += tlas != 0;
+    missing += rtTriCount == 0;
+    if (++passes == 1 || passes % 300 == 0)
+        Log("diagnostics: lighting=%u traced=%u no_geometry=%u target=%ux%u occlusion=%ux%u depth=%u",
+            passes, traced, missing, tw, th, ow, oh, unsigned(depth->GetDesc().Format));
     if (tlas)
     {
         // the sun's shadow, traced: into the occlusion's green

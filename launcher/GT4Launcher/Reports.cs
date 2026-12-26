@@ -9,51 +9,24 @@ using Microsoft.Win32;
 
 namespace GT4Launcher;
 
-/// <summary>
-/// Bug reports, sent to the reports server (server\reports: a Cloudflare Worker that files them in a private
-/// GitHub repo). Nothing is sent unless the user presses Send on the Report tab; everything sent goes through
-/// Redact first, and the tab shows the redacted log before it goes.
-/// </summary>
+// The page displays this exact attachment. Do not reopen a different session at send time.
 public static class Reports
 {
-    // GT4_REPORTS_URL points the launcher at a local Worker (wrangler dev) for testing.
+    // GT4_REPORTS_URL points the launcher at the local test receiver.
     static readonly string Endpoint = Environment.GetEnvironmentVariable("GT4_REPORTS_URL") ?? "https://gt4-reports.fm2-reports.workers.dev/v1/report";
-    const int MaxLogBytes = 4 << 20; // the tail of a longer log
+    static string? preview;
+
+    // Only the current launch attempt. A failed start must not attach an older game's log.
+    internal sealed record Attempt(DateTime StartedUtc, bool Legacy, string Result);
+    internal static volatile Attempt? Latest;
 
     static readonly HttpClient Http = MakeClient();
 
     static HttpClient MakeClient()
     {
-        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        var h = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) };
         h.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("GT4Launcher", Updater.InstalledVersion()));
         return h;
-    }
-
-    /// <summary>The launcher's own reporting file (not the game's gt4.ini): just the random install id.</summary>
-    sealed class Options
-    {
-        public string InstallId { get; set; } = "";
-
-        static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GT4ReGPU", "reporting.json");
-
-        public static Options Load()
-        {
-            Options o;
-            try { o = JsonSerializer.Deserialize<Options>(System.IO.File.ReadAllText(File)) ?? new(); }
-            catch { o = new(); }
-            if (o.InstallId.Length == 0)
-            {
-                // Random, so reports from one PC can be grouped without saying who it is.
-                o.InstallId = Guid.NewGuid().ToString("N")[..12];
-                try
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(File)!);
-                    System.IO.File.WriteAllText(File, JsonSerializer.Serialize(o));
-                }
-                catch { } // sent with a one-off id
-            }
-            return o;
-        }
     }
 
     /// <summary>
@@ -70,21 +43,44 @@ public static class Reports
         return text;
     }
 
-    /// <summary>The gt4.log as it would be sent (redacted, the tail when long); null when there is none.</summary>
     public static string? LogPreview()
     {
-        // launcher.log's tail goes after the game's log (or alone when the game never wrote one)
-        var launcher = LauncherLog.Tail();
-        var tail = launcher is null ? "" : "\n---- launcher.log ----\n" + launcher;
-        // Linux: what Proton or Wine said last (why a game closed straight away is there, not in gt4.log)
-        if (Platform.Linux && ProtonTail() is { } proton) { tail += "\n---- proton.log ----\n" + proton; launcher ??= ""; }
-        var log = GameLog();
-        if (!File.Exists(log)) return launcher is null ? null : Redact(tail.TrimStart('\n'));
-        if (log == SpecII.Log) tail = "\n---- (Spec II's gt4.log) ----" + tail;
-        using var f = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        if (f.Length > MaxLogBytes - tail.Length) f.Seek(-(MaxLogBytes - tail.Length), SeekOrigin.End);
-        using var r = new StreamReader(f, Encoding.UTF8);
-        return Redact(r.ReadToEnd() + tail);
+        preview = null;
+        var attempt = Latest;
+        try
+        {
+            var path = GameLog();
+            if (attempt != null && (!File.Exists(path) || File.GetLastWriteTimeUtc(path) < attempt.StartedUtc))
+                return preview = Diagnostics.Build([], attempt.Legacy, Updater.LauncherVersion, attempt.Result);
+            if (!File.Exists(path)) return null;
+            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var r = new StreamReader(f, Encoding.UTF8);
+            var text = Diagnostics.Build(Records(r, f), path == SpecII.Log, Updater.LauncherVersion,
+                attempt?.Legacy == (path == SpecII.Log) ? attempt?.Result : null);
+            return preview = text.Length <= 60000 ? text : null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    // Keep startup diagnostics as well as the most recent events, even after a noisy run.
+    static IEnumerable<string> Records(StreamReader r, FileStream f)
+    {
+        const int block = 2 << 20;
+        var length = f.Length;
+        bool skip = length > 2 * block;
+        while (r.ReadLine() is { } line)
+        {
+            yield return line;
+            if (skip && f.Position >= block)
+            {
+                skip = false;
+                r.DiscardBufferedData();
+                f.Position = length - block;
+                r.ReadLine();
+            }
+            if (f.Position > length) break;
+        }
     }
 
     /// <summary>The gt4.log of the game played last: the retail game's, or Spec II's (specii\gt4.log).</summary>
@@ -92,34 +88,6 @@ public static class Reports
     {
         var log = Paths.Log;
         return File.Exists(SpecII.Log) && (!File.Exists(log) || File.GetLastWriteTimeUtc(SpecII.Log) > File.GetLastWriteTimeUtc(log)) ? SpecII.Log : log;
-    }
-
-    /// <summary>
-    /// The built-in mods with an author of their own that were on, for the report's labels. From the whole log when
-    /// it goes along: what was on in that run, also when only its tail is sent or the PC's name hides the word.
-    /// Without a log, what gt4.ini says.
-    /// </summary>
-    static string[] ModsOn(bool withLog)
-    {
-        var log = GameLog();
-        if (!withLog || !File.Exists(log)) return GameSettings.Load().Rygar ? ["rygar"] : [];
-        using var f = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var r = new StreamReader(f, Encoding.UTF8);
-        while (r.ReadLine() is { } line)
-            // ("rygar_off names ..." is a complaint about gt4.ini, written with the mod off too)
-            if (line.StartsWith('[') && line.Contains("] rygar: ") && !line.Contains("] rygar: rygar_off names")) return ["rygar"];
-        return [];
-    }
-
-    static string? ProtonTail()
-    {
-        try
-        {
-            if (!File.Exists(Paths.RunnerLog)) return null;
-            var lines = File.ReadAllLines(Paths.RunnerLog);
-            return string.Join('\n', lines.Skip(Math.Max(0, lines.Length - 40)));
-        }
-        catch (IOException) { return null; }
     }
 
     static string Gzip64(string text)
@@ -134,7 +102,7 @@ public static class Reports
 
     static readonly Lazy<SystemInfo> system = new(() => OperatingSystem.IsWindows() ? ProbeSystem()
         : Platform.Mac ? new SystemInfo($"macOS {Environment.OSVersion.Version}", Sysctl("machdep.cpu.brand_string"), $"{Sysctl("hw.model")}, {(long.TryParse(Sysctl("hw.memsize"), out var m) ? m >> 30 : 0)} GB")
-        : new SystemInfo("", "", ""));
+        : new SystemInfo("Linux", "", ""));
 
     static string Sysctl(string name)
     {
@@ -184,9 +152,18 @@ public static class Reports
         return new SystemInfo(os, gpu, driver);
     }
 
-    static async Task<string> SendAsync(object payload)
+    static async Task<string> SendAsync(object payload, bool privateFiles)
     {
-        using var res = await Http.PostAsJsonAsync(Endpoint, payload);
+        // Require a receiver that understands the structured preview before sending it or contact details.
+        var endpoint = Endpoint;
+        if (privateFiles)
+        {
+            endpoint = Endpoint.Replace("/v1/report", "/v2/report", StringComparison.Ordinal);
+            using var check = await Http.GetAsync(endpoint);
+            if (!check.IsSuccessStatusCode || !check.Headers.TryGetValues("GT4-Private-Files", out var versions) || !versions.Contains("2"))
+                throw new InvalidOperationException("Diagnostic reporting is unavailable. Try later, or turn off Include gt4.log and leave Contact empty.");
+        }
+        using var res = await Http.PostAsJsonAsync(endpoint, payload);
         var body = await res.Content.ReadAsStringAsync();
         if (!res.IsSuccessStatusCode)
         {
@@ -202,7 +179,7 @@ public static class Reports
     {
         if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("Give the report a short title.");
         if (string.IsNullOrWhiteSpace(description)) throw new ArgumentException("Say what happened.");
-        var log = withLog ? LogPreview() : null;
+        var log = withLog ? preview : null;
         return SendAsync(new
         {
             kind = "bug",
@@ -210,10 +187,8 @@ public static class Reports
             description = Redact(description.Trim()),
             contact = contact.Trim(),
             version = Updater.InstalledVersion(),
-            installId = Options.Load().InstallId,
             system = GetSystem(),
-            mods = ModsOn(withLog),
             log = log is null ? null : Gzip64(log),
-        });
+        }, log != null || !string.IsNullOrWhiteSpace(contact));
     }
 }

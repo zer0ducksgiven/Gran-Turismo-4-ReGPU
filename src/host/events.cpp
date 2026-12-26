@@ -18,7 +18,7 @@ extern "C" double GT4_GAME_ABI gt4_race_step_ago(void); // hal/gs.cpp: seconds s
 
 namespace
 {
-constexpr uint32_t kSlots = 40;
+constexpr uint32_t kSlots = 128;
 struct Slot
 {
     std::atomic<uint32_t> number{ 0 }; // the event's number from 1; 0 while it is written
@@ -139,7 +139,10 @@ extern "C" void GT4_GAME_ABI gt4_event_race(const char* course, const char* even
     snprintf(g_raceCourse, sizeof g_raceCourse, "%s", course ? course : "");
     Event("race", "loading: course %s, event %s, %d cars", course ? course : "?", event ? event : "?", cars);
 }
+extern "C" int GT4_GAME_ABI gt4_hfr_on(void);
+extern "C" int GT4_GAME_ABI gt4_race_free(void);
 extern "C" void GT4_GAME_ABI gt4_event_cars(int mode, int cars, const char* codes)
 {
+    Log("diagnostics: interpolation_allowed=%d uncapped_physics=%d", gt4_hfr_on(), gt4_race_free());
     Event("race", "%s: %d cars: %s", mode == 0 ? "starts" : mode == 1 ? "starts (B-Spec)" : "replay", cars, codes);
 }
