@@ -673,8 +673,19 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
                 f.prims.insert(f.prims.begin() + ptrdiff_t(k + 1 + (k >= at ? many : 0)), p);
         }
     } last{ f, cabinAt, cabinMany };
+    // (a frame closed amid the car, its picture in two parts: the cabin is drawn once, with the one that has more of the car to
+    // tell its light and paint by)
+    static bool drew = false, amid = false;
+    const bool rest = drew && amid && !g_insideRun.empty() && g_insideRun.front() <= 8;
+    amid = !g_insideRun.empty() && f.view < 0 && f.prims.size() - g_insideRun.back() <= 8;
     if (g_insideRun.empty() || SeatLooksBack())
         return;
+    if (f.view < 0 && (rest || g_insidePart))
+    {
+        drew = rest;
+        return;
+    }
+    drew = true;
     // a solid piece of the car that is tested and written as depth goes: ours are drawn as it is
     // (a car made from a mod's model, hal/mod_car4.cpp, has its solid ones blended too: then what is lit as paint is)
     size_t like = SIZE_MAX;
@@ -715,7 +726,11 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
         uint32_t n = 0, points = 0;
         float at[3], uv[7][2];
         const float way = side / g_insideUnit;
-        if (const int many = dash::MirrorPaint(n, points, at, uv); many > 0)
+        static struct { float rgb[3], at[3]; uint32_t n, points; } was{}; // (of the last picture: the piece may be in a frame's other part)
+        const int many = dash::MirrorPaint(n, points, at, uv);
+        if (many > 0 && was.n == n && was.points == points && !memcmp(was.at, at, sizeof at))
+            memcpy(doorPaint, was.rgb, sizeof doorPaint);
+        if (many > 0)
             for (const size_t k : g_insideRun)
             {
                 const hal::GsPrim& p = f.prims[k];
@@ -743,6 +758,7 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
                 std::sort(seen.begin(), seen.begin() + many);
                 for (int c = 0; c < 3; c++)
                     doorPaint[c] = std::max(seen[size_t(many / 2)][size_t(c) + 1] / 128, 0.03f);
+                memcpy(was.rgb, doorPaint, sizeof doorPaint), memcpy(was.at, at, sizeof at), was.n = n, was.points = points;
                 break;
             }
     }
@@ -942,17 +958,12 @@ void CockpitDash(hal::GsFrame& f)
     if (!SeatViewShown() || !g_meshRing)
         return;
     InsideCar(f);
-    // A frame can hold two of the race's pictures or more (the renderer behind: merged, or closed late), and any of them may
-    // be the one shown, the display's buffers being taken in turn: each gets its own. Another picture has begun where the
-    // car's pieces go on after drawing into other buffers
-    std::vector<size_t> from{ 0 };
-    for (size_t n = 1; n < g_insideRun.size(); n++)
-        for (size_t k = g_insideRun[n - 1] + 1; k < g_insideRun[n]; k++)
-            if ((f.prims[k].frame ^ f.prims[g_insideRun[n - 1]].frame) & 0x1FF)
-            {
-                from.push_back(k);
-                break;
-            }
+    // (any of a frame's pictures may be the one shown, the display's buffers being taken in turn: each gets its own cabin)
+    std::vector<size_t> from = InsidePictures(f);
+    // GT4_CUT_TEST=n (tests): as if each frame had closed after the first n of the car's pieces; -n: before the last n; one in four stays whole
+    if (static const int cut = getenv("GT4_CUT_TEST") ? std::clamp(atoi(getenv("GT4_CUT_TEST")), -20, 20) : 0; cut && from.size() == 1 && g_insideRun.size() > 40)
+        if (static unsigned frames = 0; ++frames & 3)
+            from.push_back(g_insideRun[size_t(cut > 0 ? cut : ptrdiff_t(g_insideRun.size()) + cut)]);
     if (from.size() == 1)
         CockpitPicture(f);
     else

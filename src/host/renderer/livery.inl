@@ -564,8 +564,26 @@ static const std::vector<uint8_t>& LampPiece(const std::shared_ptr<const cabin::
         it->second = std::move(gone);
     return it->second;
 }
+bool g_insidePart = false; // the frame closed amid the car: here is the lesser part of its pieces
+// Where each picture of a frame begins (g_insideAll is the frame's). A frame can hold two of the race's or more (the renderer
+// behind: merged, or closed late): another has begun where the car's pieces go on after drawing into other buffers
+static std::vector<size_t> InsidePictures(const hal::GsFrame& f);
+std::vector<size_t> g_insideAll; // the car's pieces of every picture the frame holds: the eye is not in quite the same place in each (the head moves)
+static std::vector<size_t> InsidePictures(const hal::GsFrame& f)
+{
+    std::vector<size_t> from{ 0 };
+    for (size_t n = 1; n < g_insideAll.size(); n++)
+        for (size_t k = g_insideAll[n - 1] + 1; k < g_insideAll[n]; k++)
+            if ((f.prims[k].frame ^ f.prims[g_insideAll[n - 1]].frame) & 0x1FF)
+            {
+                from.push_back(k);
+                break;
+            }
+    return from;
+}
 void InsideCar(const hal::GsFrame& f)
 {
+    g_insideAll.clear(), g_insidePart = false;
     g_insideRun.clear(), g_insideSkip.clear(), g_insideTrim.clear(); // (a picture without the car must not find the last one's)
     if (!g_meshMirror)
         return;
@@ -587,6 +605,7 @@ void InsideCar(const hal::GsFrame& f)
             else if (places.size() < 64)
                 places.push_back({ { eye[0], eye[1], eye[2] }, k, 1 });
         }
+    static struct { float eye[3], unit; ULONGLONG at; } last{}; // the car as it was last found
     const auto most = std::max_element(places.begin(), places.end(), [](const Place& a, const Place& b) { return a.n < b.n; });
     if (most != places.end() && most->n >= (SeatViewShown() ? 4u : 12u))
     {
@@ -599,6 +618,29 @@ void InsideCar(const hal::GsFrame& f)
             g_insideEye[c] = float(most->eye[c] / g_insideUnit);
         if (dash::LooksTurned(g_insideEye)) // (of one car, the Eclipse GT '06, most pieces are the turned ones)
             g_insideEye[0] = -g_insideEye[0], g_insideEye[2] = -g_insideEye[2];
+        last = { { g_insideEye[0], g_insideEye[1], g_insideEye[2] }, g_insideUnit, GetTickCount64() };
+    }
+    // (a frame closed amid a picture leaves the rest to the next: of the car a piece or three alone, too few to tell a car by.
+    // They are known by where the eye was in it just now. GT4's black shell showed for a picture)
+    else if (SeatViewShown() && last.unit > 0 && GetTickCount64() - last.at < 300)
+    {
+        double nearest = 0.35;
+        for (const Place& p : places)
+        {
+            const auto& m = f.shapes[f.prims[p.first].shapeIndex].k;
+            const float unit = 1 / std::max(std::sqrt(m[0][3] * m[0][3] + m[1][3] * m[1][3] + m[2][3] * m[2][3]), 1e-6f);
+            const double x = p.eye[0] / last.unit, y = p.eye[1] / last.unit - last.eye[1], z = p.eye[2] / last.unit;
+            const bool same = std::fabs(x - last.eye[0]) + std::fabs(z - last.eye[2]) < 0.2, turn = std::fabs(x + last.eye[0]) + std::fabs(z + last.eye[2]) < 0.2;
+            if (std::fabs(unit / last.unit - 1) > 0.01f || std::fabs(y) > 0.15 || !(same || turn))
+                continue;
+            const float way = same ? 1.0f : -1.0f;
+            // (the nearest: its glass has a place of its own, 11 cm higher in a Silvia, and may come first)
+            const double off = std::fabs(x * way - last.eye[0]) + std::fabs(y) + std::fabs(z * way - last.eye[2]);
+            if (off >= nearest)
+                continue;
+            nearest = off, g_insideRun.assign(1, p.first), g_insideUnit = last.unit;
+            g_insideEye[0] = float(x) * way, g_insideEye[1] = float(y) + last.eye[1], g_insideEye[2] = float(z) * way;
+        }
     }
     if (g_insideRun.empty())
         return;
@@ -614,6 +656,8 @@ void InsideCar(const hal::GsFrame& f)
                 continue;
             const double x = eye[0] / g_insideUnit, y = eye[1] / g_insideUnit - g_insideEye[1], z = eye[2] / g_insideUnit;
             const bool same = std::fabs(x - g_insideEye[0]) + std::fabs(z - g_insideEye[2]) < 0.02, turn = std::fabs(x + g_insideEye[0]) + std::fabs(z + g_insideEye[2]) < 0.02;
+            if (std::fabs(y) < 0.15 && std::min(std::fabs(x - g_insideEye[0]) + std::fabs(z - g_insideEye[2]), std::fabs(x + g_insideEye[0]) + std::fabs(z + g_insideEye[2])) < 0.2)
+                g_insideAll.push_back(k);
             if (std::fabs(y) < 0.02 && (same || turn))
                 g_insideRun.push_back(k), turned[k] = !same;
         }
@@ -808,6 +852,78 @@ void InsideCar(const hal::GsFrame& f)
                 if (std::none_of(g_insideTrim.begin(), g_insideTrim.end(), [&](const InsideTrim& t) { return t.prim == k; }))
                     keep(k, sd.indices / 3, [&](uint32_t n) { return std::binary_search(gone.begin(), gone.end(), triangle(sd, n)); });
             }
+    }
+    // A part of a picture: what of a piece goes may be told by others that are not here (the shine by what it lies on), so it is
+    // as it was in the last whole one
+    if (f.view < 0 && SeatViewShown() && InsidePictures(f).size() == 1) // (of more, each is looked at by itself)
+    {
+        static std::unordered_map<uint64_t, std::vector<std::pair<uint32_t, uint32_t>>> kept; // (what stays; one empty run: nothing)
+        static size_t whole = 0;
+        static int fewer = 0; // (pictures on end with a good deal less of the car: it has changed, then)
+        const bool less = g_insideRun.size() * 5 < whole * 4;
+        fewer = less ? fewer + 1 : 0;
+        const bool edge = g_insideRun.front() <= 8 || f.prims.size() - g_insideRun.back() <= 8;
+        const bool cut = edge || (less && fewer < 6);
+        const auto keyOf = [&](size_t k) {
+            const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
+            uint32_t q[3];
+            memcpy(q, g_meshMirror + sd.mesh, 12);
+            uint64_t h = 0xCBF29CE484222325ull;
+            for (const uint32_t x : { q[0], q[1], q[2], uint32_t(sd.indices), uint32_t(sd.verts), uint32_t(sd.light), uint32_t((f.prims[k].prim >> 6) & 1) })
+                h = (h ^ x) * 0x100000001B3ull;
+            return h;
+        };
+        const auto trimOf = [&](size_t k) { return std::find_if(g_insideTrim.begin(), g_insideTrim.end(), [&](const InsideTrim& t) { return t.prim == k; }); };
+        if (!cut)
+        {
+            whole = g_insideRun.size();
+            if (kept.size() > 2000)
+                kept.clear();
+            for (const size_t k : g_insideRun)
+                if (const auto t = trimOf(k); g_insideSkip[f.prims[k].shapeIndex] == 1)
+                    kept[keyOf(k)] = { { 0, 0 } };
+                else if (t != g_insideTrim.end())
+                    kept[keyOf(k)] = t->runs;
+                else if (!kept.empty())
+                    kept.erase(keyOf(k));
+        }
+        else
+        {
+            g_insidePart = edge && g_insideRun.size() * 2 < whole;
+            for (const size_t k : g_insideRun)
+                if (const auto it = kept.find(keyOf(k)); it != kept.end() && g_insideSkip[f.prims[k].shapeIndex] != 1)
+                {
+                    if (const auto t = trimOf(k); t != g_insideTrim.end())
+                        g_insideTrim.erase(t);
+                    if (it->second[0].second == 0)
+                        g_insideSkip[f.prims[k].shapeIndex] = 1;
+                    else
+                        g_insideTrim.push_back({ k, it->second });
+                }
+        }
+    }
+    // GT4_HIDE_LOG=1 (tests): a piece of the car seen for the first time, or one that is hidden in one picture and not in the next
+    if (static const bool trace = getenv("GT4_HIDE_LOG") != nullptr; trace)
+    {
+        static std::unordered_map<std::string, std::pair<int, uint64_t>> was; // (skipped or trimmed, its picture)
+        static size_t pictures = 0, last = 0;
+        pictures++;
+        if (last != g_insideRun.size() || pictures == 1)
+            Log("hide: picture %zu: %zu pieces of the car, cabin from %zd, unit %.1f", pictures, last = g_insideRun.size(), g_insideCabin == SIZE_MAX ? ptrdiff_t(-1) : ptrdiff_t(g_insideCabin), g_insideUnit);
+        for (const size_t k : g_insideRun)
+        {
+            const hal::GsPrim& p = f.prims[k];
+            const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
+            float q[3];
+            ShapePoint(sd, 0, q);
+            char key[96];
+            snprintf(key, sizeof key, "%u/%u %.0f %.0f %.0f light %u blend %u", sd.indices / 3, sd.verts, q[0], q[1], q[2], sd.light, (p.prim >> 6) & 1);
+            const int now = g_insideSkip[p.shapeIndex] == 1 ? 1 : std::any_of(g_insideTrim.begin(), g_insideTrim.end(), [&](const InsideTrim& t) { return t.prim == k; }) ? 2 : 0;
+            const auto [it, fresh] = was.try_emplace(key, now, pictureOf(p));
+            if (fresh ? pictures > 60 : it->second.first != now || it->second.second != pictureOf(p))
+                Log("hide: picture %zu: piece %zu, %s: %s %d -> %d, texture %016llx -> %016llx", pictures, k, key, fresh ? "new" : "was", it->second.first, now, (unsigned long long)it->second.second, (unsigned long long)pictureOf(p));
+            it->second = { now, pictureOf(p) };
+        }
     }
     if (SeatLooksBack()) // (the seat and the cabin's back would be all there is to see: as GT4 does it in the bumper view, without the car)
     {

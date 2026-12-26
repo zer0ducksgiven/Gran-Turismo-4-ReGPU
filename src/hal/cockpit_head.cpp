@@ -102,6 +102,10 @@ extern "C" void GT4_GAME_ABI gt4_head_picture(unsigned serial, float back)
     }
     const float b = std::clamp(back, 0.0f, 1.0f);
     g_now.right = Mix(h.is.right, h.was.right, b) * much, g_now.up = Mix(h.is.up, h.was.up, b) * much, g_now.ahead = Mix(h.is.ahead, h.was.ahead, b) * much;
+    // GT4_HEAD_JUMP=<metres> (tests): this far aside every other picture (two pictures may come as one frame of the GS)
+    if (static const char* const jump = std::getenv("GT4_HEAD_JUMP"); jump)
+        if (static bool odd = false; odd = !odd)
+            g_now.right += float(std::atof(jump));
     g_now.yaw = Mix(h.is.yaw, h.was.yaw, b) * much, g_now.pitch = Mix(h.is.pitch, h.was.pitch, b) * much, g_now.roll = Mix(h.is.roll, h.was.roll, b) * much;
 }
 
