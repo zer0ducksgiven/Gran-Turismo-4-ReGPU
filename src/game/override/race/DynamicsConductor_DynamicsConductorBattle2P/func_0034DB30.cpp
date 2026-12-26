@@ -99,6 +99,7 @@ static int replay_has_disc_cars = 0; /* the replay last loaded has no tag */
 static int race_has_disc_cars = 0;   /* this race or replay was started so */
 int gt4_vspec_cars(void) throw();
 extern int gt4port_start_used; /* DynamicsConductor__initialize.cpp: the start type this race ran with */
+extern int gt4port_grid_boxes; /* the same: its cars behind the sixth stood in the course's columns */
 int gt4port_start_wait = 0; /* the frames a mission still holds the player's car (func_001016E8 runs them at speed) */
 int gt4_phys_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_DIV */
 int gt4_phys_car_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_AI_FULL=1 keeps every car at the full rate */
@@ -619,9 +620,9 @@ struct ReplayRateTag {
     int div;
     int check;
 };
-struct ReplayStartTag { /* after the rate's: only for a start the player chose */
+struct ReplayStartTag { /* after the rate's: only for a start the player chose, or a grid of more than six */
     char magic[8];
-    int start;
+    int start; /* 0 the course's own; + 0x100: gt4port_grid_boxes */
     int check;
 };
 static const char replay_start_magic[8] = {'G', 'T', '4', 'P', 'C', 'S', 'T', 0};
@@ -665,7 +666,9 @@ extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
     for (int i = 0; i < 8; i++)
         cars &= c->magic[i] == replay_cars_magic[i];
     replay_has_disc_cars = !(cars && c->check == (c->version ^ 0x5A17C0DE));
-    gt4port_start_used = same && s->check == (s->start ^ 0x5A17C0DE) && (s->start == 1 || s->start == 2) ? s->start : 0;
+    same = same && s->check == (s->start ^ 0x5A17C0DE) && (s->start & ~0x100) >= 0 && (s->start & ~0x100) <= 2;
+    gt4port_start_used = same ? s->start & 0xFF : 0;
+    gt4port_grid_boxes = same && (s->start & 0x100) != 0;
     const ReplayDamageTag *d = (const ReplayDamageTag *)(replay + 0xF8);
     same = d->full == 1 && d->check == (1 ^ 0x5A17C0DE);
     for (int i = 0; i < 8; i++)
@@ -690,12 +693,12 @@ extern "C" void gt4port_replay_rate_save(char *replay) throw() {
         c->version = 1;
         c->check = 1 ^ 0x5A17C0DE;
     }
-    if (gt4port_start_used != 0) {
+    if (gt4port_start_used != 0 || gt4port_grid_boxes) {
         ReplayStartTag *s = (ReplayStartTag *)(replay + 0xD8);
         for (int i = 0; i < 8; i++)
             s->magic[i] = replay_start_magic[i];
-        s->start = gt4port_start_used;
-        s->check = gt4port_start_used ^ 0x5A17C0DE;
+        s->start = gt4port_start_used | (gt4port_grid_boxes ? 0x100 : 0);
+        s->check = s->start ^ 0x5A17C0DE;
     }
     if (gt4port_damage_full) {
         ReplayDamageTag *d = (ReplayDamageTag *)(replay + 0xF8);

@@ -117,6 +117,7 @@ static inline I128 vhi(I128 v) { I128 r; (__builtin_memcpy(&(r), (char *)&(v) + 
    hairpin). Standing starts put those cars on the course itself instead (gt4_back_row). */
 extern "C" void gt4_dbg(const char *, ...);
 extern "C" int gt4port_start_used; /* DynamicsConductor__initialize.cpp: the start the player chose */
+extern "C" int gt4port_grid_boxes; /* the same: this race's cars behind the six continue the course's own columns */
 static int gt4_nearest(Con *con, int lane, float bx, float by, int from, int to, int step) {
     int best = from, id;
     float bestErr = 1e30f, x, y, z, a;
@@ -188,7 +189,7 @@ static int gt4_wrap(Con *con, int d) {
     while (d >= length / 2) d -= length;
     return d;
 }
-/* Behind the six: each column a row gap (its real row spacing) per row behind its last real slot (4 or 5),
+/* Behind the six, on the lanes: each column a row gap (its real row spacing) per row behind its last real slot (4 or 5),
    on the course's lanes 1 and 2 (the column nearer lane 1 there takes it), the lanes the AI drives and a
    rolling start uses. The real slots' own sideways offsets carried back from a straight onto a bend left the
    road or stood on the pit entry. Where the lane has no road (or is the pit), the other lane, then the course
@@ -215,13 +216,63 @@ static void gt4_back_grid(Con *con, Race *race, BackGrid *g) {
         if (n > 0.01f) g->t[c] = ((bx - x1) * fx + (by - y1) * fy) / n;
     }
 }
-/* slot's spot, `shift` metres further along than its row puts it; its lane (-1: the course line), 0: none */
+/* The course whose painted boxes follow a bend behind the six: metres to the grid's right, times the row behind them
+   squared (measured on its boxes: 0.5 m in the second row, 5.6 m in the eighth) */
+extern "C" const char *func_004472A0(void *spec); /* the course's name */
+static float gt4_grid_bend(Race *race) {
+    const char *name = func_004472A0(*(void **)((char *)race + 0x70)), *with = "montecarlo";
+    while (*with && *name == *with) name++, with++;
+    return *name == *with ? 0.088f : 0.0f;
+}
+/* Where a car behind the six stands first of all: its column carried on straight back, a row at a time, which is where a
+   course that paints more than six boxes has them (Fuji, Motegi, Suzuka, Grand Valley, Autumn Ring Mini, Trial Mountain).
+   The lanes run metres beside those. As long as every row up to this one is on the course: it runs the grid's way there,
+   and the car stands on the road the six stand on. 0: past that, the lanes. The row is the mean of the column's two:
+   one of them alone is up to 0.4 m off to the side (Akasaka), metres a few rows on. */
+static int gt4_box_spot(Con *con, Race *race, char *owner, const BackGrid *g, int slot, int lane, int *id, float *x, float *y,
+                        float *z, float *ang, int *dist) {
+    const int l = slot & 1;
+    if (!gt4port_grid_boxes || !owner || !g->lanes) return 0;
+    const I128 a = func_003952C0(race->m80, l), b = func_003952C0(race->m80, l + 4);
+    const float bx = vx(b), by = -vx(vhi(b));
+    const float dx = (bx - vx(a)) * 0.5f, dy = (by + vx(vhi(a))) * 0.5f, row = __builtin_sqrtf(dx * dx + dy * dy);
+    if (row < 1.0f) return 0;
+    const float left0[2] = {dy / row, -dx / row}; /* of the way the grid faces */
+    const float bend = gt4_grid_bend(race);
+    float turn = 0.0f;
+    float px, py, pz, pa, lx, ly;
+    if (!gt4_course_at(con, lane, g->dc[l], id, &px, &py, &pz, &pa, &lx, &ly)) return 0;
+    const int road = gt4_surface(owner, bx, by, pz) >> 8;
+    for (int k = 1; k <= (slot >> 1) - 2; k++) {
+        *dist = gt4_wrap(con, g->dc[l] - (int)((float)k * row + 0.5f));
+        if (!gt4_course_at(con, lane, *dist, id, &px, &py, &pz, &pa, &lx, &ly)) return 0;
+        const float right = bend * (float)(k * k);
+        turn = 2.0f * bend * (float)k / row; /* small: its sine, and 1 its cosine */
+        const float left[2] = {left0[0] + turn * dx / row, left0[1] + turn * dy / row};
+        *x = bx + (float)k * dx - right * left0[0];
+        *y = by + (float)k * dy - right * left0[1];
+        if (lx * left[0] + ly * left[1] < 0.9925f) return 0; /* 7 degrees: the lanes themselves wander by 4 on a straight */
+        if (gt4_surface(owner, *x, *y, pz) >> 8 != road) return 0;
+        for (int side = -1; side <= 1; side += 2) /* and 0.7 m from a wall */
+            if (!gt4_spot_ok(owner, *x + 0.7f * side * left[0], *y + 0.7f * side * left[1], pz, left[0], left[1])) return 0;
+    }
+    *z = pz;
+    *ang = func_00395228(race->m80, l + 4) + turn;
+    return 1;
+}
+/* slot's spot, `shift` metres further along than its row puts it; its lane (-1: the course line; + BOX: in
+   its column, the lane beside it), 0: none */
+#define BOX 16
 static int gt4_back_spot(Con *con, Race *race, char *owner, const BackGrid *g, int slot, int shift, int *id, float *x, float *y,
                          float *z, float *ang, int *used, int *dist) {
     const int l = slot & 1, r = slot >> 1;
     const int d = gt4_wrap(con, g->dc[l] - (int)((float)(r - 2) * g->gap[l] + 0.5f) + shift);
     const int mine = (g->t[l] < g->t[l ^ 1] || (g->t[l] == g->t[l ^ 1] && l == 0)) ? 1 : 2;
     const int tries[3] = {g->lanes ? mine : -1, g->lanes ? 3 - mine : -1, -1};
+    if (shift == 0 && gt4_box_spot(con, race, owner, g, slot, mine, id, x, y, z, ang, dist)) {
+        *used = BOX + mine;
+        return 1;
+    }
     *dist = d;
     for (int k = 0; k < 3; k++) {
         if (k > 0 && tries[k] == tries[k - 1]) continue;
@@ -242,7 +293,9 @@ static void gt4_back_row(Con *con, Race *race, char *owner, int slot, int *point
     int id, used, d;
     float x, y, z, ang;
     if (!gt4_back_spot(con, race, owner, &g, slot, 0, &id, &x, &y, &z, &ang, &used, &d)) return;
-    if (slot & 1) {
+    const int box = used >= BOX;
+    if (box) used -= BOX;
+    if ((slot & 1) && !box) {
         float nx[2], ny[2];
         int nn = 0;
         for (int k = 0; k < 2; k++) {
@@ -266,7 +319,7 @@ static void gt4_back_row(Con *con, Race *race, char *owner, int slot, int *point
     }
     if (used == -2) gt4_dbg("grid: slot %d: no clear road at %d m", slot, d);
     *colLane = used < 0 ? 6 : used;
-    gt4_dbg("grid: slot %d lane %d at %d m (row gap %.1f m): %.1f %.1f %.1f, %.2f rad (was %.1f %.1f %.1f, %.2f)", slot, used, d,
+    gt4_dbg("grid: slot %d %s %d at %d m (row gap %.1f m): %.1f %.1f %.1f, %.2f rad (was %.1f %.1f %.1f, %.2f)", slot, box ? "box, lane" : "lane", used, d,
             g.gap[slot & 1], x, y, z, ang, *px, *py, *pz, *pa);
     *point = id; *px = x; *py = y; *pz = z; *pa = ang;
 }
