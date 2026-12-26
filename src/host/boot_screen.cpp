@@ -10,6 +10,7 @@
 // u32 their offsets @18 @1C }, a texture 0x28 bytes from its TEX0, a transfer { u32 data offset,
 // u16 dbp, u16 dbw, u16 w, u16 h } of PSMCT32 words into GS memory.
 #include "boot_screen.h"
+#include "hal/cockpit_seat.h"
 
 #include <windows.h>
 
@@ -797,7 +798,7 @@ void BootScreenPreview(const char* dir)
     Log("boot screen preview written to %s", dir);
 }
 
-void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
+static void ChipCompose(const char* title, float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
 {
     const float s = scale;
     w = uint32_t(std::lround(300 * s)), h = uint32_t(std::lround(52 * s));
@@ -805,10 +806,12 @@ void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t
     Canvas c{ w, h, rgba };
     PanelFrame(c, w, h, s);
     CameraIcon(c, 16 * s, 12 * s, 36 * s, kWhite, 1.0f);
-    c.Text("CHASE CAMERA", 64 * s, 7 * s, 16 * s, FW_SEMIBOLD, 0, kWhite, 1.0f, 1.5f * s);
+    c.Text(title, 64 * s, 7 * s, 16 * s, FW_SEMIBOLD, 0, kWhite, 1.0f, 1.5f * s);
     c.Text("Settings: Tab / View (Select)", 64 * s, 28 * s, 12 * s, FW_NORMAL, 0, kGrey);
 }
 
+void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { ChipCompose("CHASE CAMERA", scale, w, h, rgba); }
+void SeatChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { ChipCompose("COCKPIT SEAT", scale, w, h, rgba); }
 void DebugPanelCompose(float scale, const char* status, const char* note, const char (*labels)[32], int n, int flash, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
 {
     const float s = scale;
@@ -921,6 +924,30 @@ void ChasePageCompose(float scale, const ChasePageRow* rows, int n, int selected
     SettingsPageCompose(scale, pt, rows, n, selected, w, h, rgba);
 }
 
+void SeatPageCompose(float scale, const ChasePageRow* rows, int n, int selected, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
+{
+    if (SeatFitPage())
+    {
+        const PageText fits{ "INTERIOR", "LIVE", "Street or racing, and what it is fitted with",
+                             "Up/Down choose   Left/Right change   F / Square standard   Esc / Circle back",
+                             "For cars with a 3D cabin. Saved when you close this", true, false };
+        SettingsPageCompose(scale, fits, rows, n, selected, w, h, rgba);
+        return;
+    }
+    if (SeatWheelPage())
+    {
+        const PageText wheel{ "STEERING WHEEL", "LIVE", "Your own: a picture or a 3D model from the steering_wheels folder",
+                              "Up/Down choose   Left/Right change   Enter / Cross pick   F / Square undo row   Esc / Circle back",
+                              "VR: \"Same always\", then move it onto your real wheel", true, false };
+        SettingsPageCompose(scale, wheel, rows, n, selected, w, h, rgba);
+        return;
+    }
+    const PageText pt{ "COCKPIT SEAT", "LIVE", "Counted from each car's own driver's seat",
+                       "Up/Down choose   Left/Right change   F / Square undo row   Esc / Circle back",
+                       "\"This car\" goes on top of \"All cars\". Saved when you close this", true, false };
+    SettingsPageCompose(scale, pt, rows, n, selected, w, h, rgba);
+}
+
 void VrHudPageCompose(float scale, const ChasePageRow* rows, int n, int selected, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
 {
     const PageText pt{ "VR HUD", "LIVE", "Changes show at once and are saved when you close this",
@@ -933,5 +960,13 @@ void TriplePageCompose(float scale, const ChasePageRow* rows, int n, int selecte
     const PageText pt{ "TRIPLE SCREENS", "LIVE", "Changes show at once and are saved when you close this",
                        "Up/Down choose   Left/Right change   F / Square undo row   Esc / F7 close",
                        "Screens: your monitors' real size, angles and gaps. Simple: one field of view", true, true };
+    SettingsPageCompose(scale, pt, rows, n, selected, w, h, rgba);
+}
+
+void LiveryPageCompose(float scale, const ChasePageRow* rows, int n, int selected, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
+{
+    const PageText pt{ "LIVERY", "LIVE", "Saved as you go, in the livery folder beside the game",
+                       n > 2 && strcmp(rows[2].value, "Decals") ? "Hold the mouse button on the car and move   Wheel brush size" : "Click the car: the decal goes there   Wheel size   Shift+wheel turn",
+                       "Up/Down choose   Left/Right change   Enter pick   F4 close", true, false };
     SettingsPageCompose(scale, pt, rows, n, selected, w, h, rgba);
 }

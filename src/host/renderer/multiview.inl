@@ -182,6 +182,8 @@ VrImage g_vrPair[kVrRing], g_vrFlat[kVrRing];
 int g_vrPairCur = 0, g_vrFlatCur = 0;
 OverlayPicture g_vrHudPage; // VR's F7 HUD adjust mode's panel (VrHudAdjustOpen), drawn into each eye
 float g_vrHudPageKey = 0;
+OverlayPicture g_vrSeatPage; // the cockpit seat's page likewise (hal/cockpit_seat.h)
+uint32_t g_vrSeatPageVersion = 0;
 bool g_vrPairBad = false; // an eye of the pair being drawn was left out (a split frame)
 int64_t TriNow() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 // the window shows the views' wide picture: from the first view's frame until the game draws something

@@ -727,7 +727,7 @@ public static partial class Options
     /// <summary>The choice v names, or the first (GT4's own).</summary>
     public static string OneOf((string Value, string Name)[] choices, string v) =>
         choices.Select(c => c.Value).FirstOrDefault(c => c == v.Trim().ToLowerInvariant()) ?? choices[0].Value;
-    public static readonly (string Value, string Name)[] CarDetails = [("original", "Original (PS2)"), ("high", "High"), ("ultra", "Ultra")];
+    public static readonly (string Value, string Name)[] CarDetails = [("original", "Original (PS2)"), ("high", "High"), ("ultra", "Ultra"), ("max", "Max"), ("auto", "Auto")];
     public static string CarDetailOf(string v) =>
         CarDetails.Select(d => d.Value).FirstOrDefault(d => d == v.Trim().ToLowerInvariant()) ?? "high";
     /// <summary>The chase view's gauges (race_gauge); each has a preview, wwwroot/gauge_(value).jpg.</summary>

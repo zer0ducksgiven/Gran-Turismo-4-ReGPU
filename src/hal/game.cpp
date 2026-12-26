@@ -676,7 +676,10 @@ extern "C" int GT4_GAME_ABI gt4_driving_aids(void) { return RaceOption("GT4_DRIV
 extern "C" int GT4_GAME_ABI gt4_car_detail_host(void)
 {
     static const int forced = [] { const char* e = getenv("GT4_CAR_DETAIL"); return e ? int(ParseCarDetail(e)) : -1; }();
-    return forced >= 0 ? forced : int(GetSettings().carDetail);
+    const int set = forced >= 0 ? forced : int(GetSettings().carDetail);
+    // auto: every car's full model in a race of GT4's size (it costs next to nothing), high in the bigger fields, which max
+    // makes half as fast
+    return set == 4 ? (gt4_grid_cars_host() <= 8 ? 3 : 1) : set;
 }
 
 // Debug switches for game code (overrides have no getenv): nonzero when the variable is set to

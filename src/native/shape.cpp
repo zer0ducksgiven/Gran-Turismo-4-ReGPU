@@ -1,3 +1,4 @@
+#include "hal/cockpit_seat.h"
 #include "native/shape.h"
 #include "native/mesh_window.h"
 
@@ -100,6 +101,17 @@ struct MeshHash
 const bool g_foldCull = !getenv("GT4_SHAPE_CULL") || atoi(getenv("GT4_SHAPE_CULL")) != 0;
 }
 bool FoldedCull() { return g_foldCull; }
+void FoldCull(ShapeDraw& s)
+{
+    if (!s.whole)
+        return;
+    const uint32_t base = (s.mesh + (((s.pre >= 4 ? s.verts * 2u : s.verts) * kVertexBytes + 15) & ~15u)) / 2;
+    if (s.cull == 2)
+        s.index += s.whole;
+    else if (s.cull == 0)
+        s.index = base + s.whole * 2 + (s.index - base) * 2, s.indices *= 2;
+    s.cull = 1, s.whole = 0;
+}
 namespace
 {
 
@@ -424,7 +436,9 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
     // push fog below 0, matching the pixel shader's fog-off sentinel and
     // flashing bright patches on the road). Fall back on every profile
     // before emitting any registers or GIF commands.
-    if (visible && behind && c.clips && (prim & 32))
+    // (not a car's or its driver's in the cockpit view: the own car is all around the eye, and the renderer hides, lights
+    // and mirrors its pieces as shapes, livery.inl InsideCar, dash.inl OwnCarAside. The courses' have neither light nor pre)
+    if (visible && behind && c.clips && (prim & 32) && !((c.pre || c.light) && SeatViewShown()))
         return g_n.left++, false;
     // The low sun's shine on the road is first drawn into a 64 x 64 picture, then stretched over the whole
     // screen. With some of its shapes clipped by VU1 (above: cut corners truncated to 1/16 pixel) and their
@@ -457,14 +471,7 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
         // triangles that stay: 1 clockwise on the screen, 2 the others)
         if (c.cull)
             s.cull = uint8_t((c.k[4][0] * c.k[4][1] > 0.0f) == (c.cull == 1) ? 1 : 2);
-        if (g_foldCull)
-        {
-            if (s.cull == 2)
-                s.index += m.indices;
-            else if (s.cull == 0)
-                s.index += m.indices * 2, s.indices = m.indices * 2;
-            s.cull = 1;
-        }
+        s.whole = g_foldCull ? m.indices : 0; // (FoldCull, later)
         s.prim = prim, s.verts = uint16_t(c.verts), s.alphaMin = uint8_t(AlphaMin(c, m));
         hal::GifShape(s);
     }

@@ -22,6 +22,7 @@
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include "chase_camera.h"
+#include "cockpit_seat.h"
 
 #include <windows.h>
 
@@ -860,7 +861,7 @@ int ChasePageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version)
     return n;
 }
 
-bool ChaseChipShown() { return !g_open.load() && PresenterRaceMenuUp() && !hal::PauseCameraMenuReady(); }
+bool ChaseChipShown() { return !g_open.load() && !SeatPageOpen() && PresenterRaceMenuUp() && !hal::PauseCameraMenuReady(); }
 
 // ---- the pause menu's Camera Settings page (pause.strb's sliders CAM0.., one a row of kRows, the reset row left out)
 

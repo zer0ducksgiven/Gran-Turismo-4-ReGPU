@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 
+#include "hal/texpack.h"
 #include "host/log.h"
 
 namespace mods
@@ -51,6 +52,7 @@ struct Texture
     int same = -1;   // the pixels of an earlier one, with a palette of its own
     bool clamp = false;
     std::array<uint64_t, 5> record{}; // when it is one of the disc's: its own settings
+    const Image* full = nullptr;      // the picture it was made of, when that is larger
 };
 
 uint32_t Log2(uint32_t v)
@@ -143,6 +145,31 @@ Bytes MakeTextures(const std::vector<Texture>& all, uint32_t* blocksOut = nullpt
     if (blocksOut)
         *blocksOut = block;
     return b;
+}
+
+// the pictures larger than the textures made of them, by the textures' names; those with an alpha that varies stay as they are
+void KeepFull(const std::vector<Texture>& all, std::vector<FullPicture>* out)
+{
+    if (!out) return;
+    for (const Texture& t : all)
+    {
+        if (!t.full || t.record[0] || t.image.palette.size() <= 16 || t.image.w & 15 || t.image.h & 15) continue;
+        uint32_t palette[256] = {};
+        const auto alpha = [&](size_t k) { return uint32_t(std::lround(std::clamp(t.image.palette[k][3] * t.alpha, 0.0f, 255.0f) * 128 / 255)); };
+        std::vector<char> used(256);
+        for (const uint8_t p : t.image.pixels) used[p] = 1;
+        int one = -1;
+        bool same = true;
+        for (size_t k = 0; k < t.image.palette.size() && k < 256; k++)
+        {
+            const auto& c = t.image.palette[k];
+            palette[k] = uint32_t(c[0]) | uint32_t(c[1]) << 8 | uint32_t(c[2]) << 16 | alpha(k) << 24;
+            if (used[k]) same &= one < 0 || one == int(alpha(k)), one = int(alpha(k));
+        }
+        if (!same || one < 0) continue;
+        std::string name = hal::PackName(t.image.pixels.data(), t.image.w, t.image.h, palette, uint32_t(one));
+        if (std::none_of(out->begin(), out->end(), [&](const FullPicture& f) { return f.name == name; })) out->push_back({ std::move(name), t.full->file });
+    }
 }
 
 // ---- shapes
@@ -262,6 +289,7 @@ Bytes MakeShape(const std::vector<Part>& parts, Pass pass, float scale, bool who
     return b;
 }
 
+constexpr uint8_t kHinge = 0x60;
 // ---- a model set ("MDLS") taken apart
 uint32_t ReadPacked(const Bytes& d, size_t& p)
 {
@@ -599,10 +627,14 @@ struct Build
     }
 };
 
+// a command of the port's own (GT4's end at 0x58; 0x59 and 0x5A call back): turn about a way (3 floats) by so many
+// degrees (a float), as far as the car's lights are up
+
 // ---- what the materials are, by their names
 struct Kind
 {
     bool paint = false, glass = false, reflects = false, brake = false, tail = false, head = false;
+    bool only = false; // a lamp's light alone ("brakeonly", "headonly", "tailonly"): nothing there while it is off
     float reflection = 0.5f;
 };
 Kind KindOf(const Material& m)
@@ -613,6 +645,7 @@ Kind KindOf(const Material& m)
     Kind k;
     k.paint = has({ "paint", "body" }) && m.alpha == Material::Opaque;
     k.glass = has({ "glass", "window", "wndw" }) || m.alpha == Material::Blend;
+    k.only = has({ "only" });
     k.brake = has({ "brake" }), k.tail = !k.brake && has({ "tail" });
     k.head = !k.brake && !k.tail && !k.glass && has({ "head", "lamp", "light" });
     k.reflects = k.paint || k.glass || has({ "chrome", "metal" });
@@ -679,12 +712,13 @@ Palette MakePalette(const Model& model, uint32_t blocks, uint32_t side, const st
         if (m.image < 0)
             t.image = white, t.same = 0;
         else if (const auto f = first.find(m.image); f != first.end())
-            t.image = out.textures[size_t(f->second)].image, t.same = f->second;
+            t.image = out.textures[size_t(f->second)].image, t.same = f->second, t.full = out.textures[size_t(f->second)].full;
         else
         {
             const Size s = size[size_t(m.image)];
             t.image = Quantise(Resize(model.images[size_t(m.image)], s.w, s.h), 256);
             if (t.image.palette.size() <= 16) t.image.palette.resize(17); // all of them 8 bits, for the sum above
+            if (const Image& i = model.images[size_t(m.image)]; !i.file.empty() && i.w * i.h > s.w * s.h) t.full = &i;
             first[m.image] = it->second;
         }
         if (alpha < 0)
@@ -766,9 +800,12 @@ Bytes MakeCar(const Bytes& donor, const Model& source, const BodyOptions& option
             v.n[0] = -v.n[0], v.n[2] = -v.n[2];
             for (int k = 0; k < 3; k++) low[k] = std::min(low[k], v.p[k]), high[k] = std::max(high[k], v.p[k]), reach = std::max(reach, std::fabs(v.p[k]));
         }
+    for (Mover& m : model.movers)
+        m.hinge[0] = -m.hinge[0], m.hinge[1] -= options.lift, m.hinge[2] = -m.hinge[2], m.axis[0] = -m.axis[0], m.axis[2] = -m.axis[2];
     if (!(reach > 0.1f && reach < 50))
         return fail("the model's size isn't a car's: it should be in metres");
-    const float scale = reach / 32700;
+    // (4096 steps to the metre, as the disc's cars have: the renderer knows the player's car by it, host/renderer/livery.inl InsideCar)
+    const float scale = std::max(reach / 32700, 1.0f / 4096);
 
     Build build{ set };
     const uint32_t textures = set.sets;
@@ -776,9 +813,12 @@ Bytes MakeCar(const Bytes& donor, const Model& source, const BodyOptions& option
     std::vector<std::function<std::array<float, 17>(const BodyOptions::Paint*)>> looks; // each material's, in a paint
     // materials: each one's colour, then the lit lamps'
     std::vector<int> plain, lit(model.materials.size(), -1);
+    // a model with lights of their own ("headonly", "tailonly"): nothing else on it lights up, whatever its name
+    const bool apart = std::any_of(model.materials.begin(), model.materials.end(), [](const Material& m) { const Kind k = KindOf(m); return k.only && (k.head || k.tail); });
     for (const Material& m : model.materials)
     {
         Kind k = KindOf(m);
+        if (apart && !k.only) k.brake = k.tail = k.head = false;
         const MaterialSettings* own = nullptr; // the longest name in the material's
         std::string name = m.name;
         for (char& c : name) c = char(tolower((unsigned char)c));
@@ -820,8 +860,9 @@ Bytes MakeCar(const Bytes& donor, const Model& source, const BodyOptions& option
 
     std::vector<char> shiny;
     for (const Kind& k : kinds) shiny.push_back(k.reflects && !k.glass);
-    const Palette palette = MakePalette(model, options.menu ? 900 : 600, options.menu ? 512 : 256, shiny);
+    const Palette palette = MakePalette(model, options.menu ? 900 : options.side > 256 ? 1500 : 600, options.side ? options.side : options.menu ? 512 : 256, shiny);
     build.sets.push_back(MakeTextures(palette.textures));
+    KeepFull(palette.textures, options.full);
 
     // three levels, the mod's own where it has them
     size_t all = 0;
@@ -846,15 +887,30 @@ Bytes MakeCar(const Bytes& donor, const Model& source, const BodyOptions& option
             if (have > want)
                 for (Mesh& m : meshes)
                     Simplify(m, std::max<size_t>(2, size_t(double(m.indices.size() / 3) * want / double(have))));
-            enum { Solid, Glass, Shine, GlassShine, Tail, Brake, Head, Count };
+            enum { Solid, Glass, Shine, GlassShine, Tail, Brake, Head, BrakeOnly, LightOnly, Count };
             std::vector<Part> parts[Count], off[Count];
+            std::vector<std::array<std::vector<Part>, Count>> hinged(model.movers.size()); // the moving parts' own
             for (const Mesh& m : meshes)
             {
                 if (m.indices.empty()) continue;
                 const size_t i = size_t(m.material);
                 const Kind& k = kinds[i];
                 const Part p{ palette.of[i], plain[i], &m, k.reflection }, on{ palette.of[i], lit[i], &m };
-                if (k.brake) off[Brake].push_back(p), parts[Brake].push_back(on);
+                if (m.mover >= 0)
+                {
+                    auto& own = hinged[size_t(m.mover)];
+                    if (k.only && k.head) own[LightOnly].push_back(on);
+                    else if (!k.only) own[k.glass ? Glass : Solid].push_back(p);
+                    if (k.reflects && level < 2) own[k.glass ? GlassShine : Shine].push_back(p);
+                    continue;
+                }
+                if (k.brake && k.only) parts[BrakeOnly].push_back(on);
+                else if ((k.tail || k.head) && k.only)
+                {
+                    parts[LightOnly].push_back(on);
+                    if (k.tail) parts[BrakeOnly].push_back(on); // the tail lamps come on for the brakes as well
+                }
+                else if (k.brake) off[Brake].push_back(p), parts[Brake].push_back(on);
                 else if (k.tail) off[Tail].push_back(p), parts[Tail].push_back(on);
                 else if (k.head) off[Head].push_back(p), parts[Head].push_back(on);
                 else (k.glass ? parts[Glass] : parts[Solid]).push_back(p);
@@ -871,8 +927,27 @@ Bytes MakeCar(const Bytes& donor, const Model& source, const BodyOptions& option
             const auto texturesOn = [&] { Add(b, { 0x2C, uint8_t(textures), uint8_t(textures >> 8) }); };
             const auto opaque = [&] { Add(b, { 0x1A, 0x1C, 6, 0, 0x20, 0x44, 0, 0x26, 0x24, 0, 0, 0, 0, 0x23 }), texturesOn(); };
             const auto shine = [&] { Add(b, { 0x1B, 0x20, 0x58, 0, 0x25, 0x24, 0, 0, 0, 0, 0x21, 0, 0, 0, 0, 0x50, 0 }); };
+            // a kind of the moving parts: each about its hinge, as far as it is open (kHinge, runtime/model_render.c)
+            const auto moving = [&](Bytes& to, int kind, Pass pass) {
+                for (size_t i = 0; i < hinged.size(); i++)
+                {
+                    if (hinged[i][size_t(kind)].empty()) continue;
+                    const Mover& h = model.movers[i];
+                    Add(to, { 0x0C, 0x11 });
+                    for (float f : h.hinge) Add(to, f);
+                    to.push_back(kHinge);
+                    for (float f : h.axis) Add(to, f);
+                    Add(to, h.degrees);
+                    to.push_back(0x11);
+                    for (float f : h.hinge) Add(to, -f);
+                    Draw(to, shape(hinged[i][size_t(kind)], pass));
+                    to.push_back(0x0D);
+                }
+            };
+            const auto any = [&](int kind) { return std::any_of(hinged.begin(), hinged.end(), [&](const auto& h) { return !h[size_t(kind)].empty(); }); };
             opaque();
             if (!parts[Solid].empty()) Draw(b, shape(parts[Solid], Pass::Lit));
+            moving(b, Solid, Pass::Lit);
             // lamps: switched on callback 0 (2: the brakes are on) and 7 (the car's lights are on)
             const auto lamp = [&](uint8_t callback, uint8_t ways, int offUntil, const std::vector<Part>& dark, const std::vector<Part>& bright) {
                 if (dark.empty()) return;
@@ -895,20 +970,39 @@ Bytes MakeCar(const Bytes& donor, const Model& source, const BodyOptions& option
                 for (int i = 0; i < ways; i++) jump(table + size_t(i) * 2, i < offUntil ? atDark : atBright);
             };
             lamp(0, 2, 1, off[Brake], parts[Brake]);
+            const auto alone = [&](uint8_t callback, const std::vector<Part>& bright, bool withMoving) { // SW callback: past it, or it
+                withMoving = withMoving && any(LightOnly);
+                if (bright.empty() && !withMoving) return;
+                Bytes draw;
+                if (!bright.empty()) Draw(draw, shape(bright, Pass::Lit));
+                if (withMoving) moving(draw, LightOnly, Pass::Lit);
+                Add(b, { 6, callback, 0, 2 });
+                const size_t table = b.size();
+                b.resize(table + 4);
+                Set<int16_t>(b, table, int16_t(int(table + 4 + draw.size()) - int(table)));
+                Set<int16_t>(b, table + 2, int16_t(2));
+                b.insert(b.end(), draw.begin(), draw.end());
+            };
+            alone(0, parts[BrakeOnly], false);
             lamp(7, 2, 1, off[Tail], parts[Tail]);
             lamp(7, 2, 1, off[Head], parts[Head]);
-            if (!parts[Shine].empty())
+            alone(7, parts[LightOnly], true);
+            if (!parts[Shine].empty() || any(Shine))
             {
                 shine();
                 Add(b, { 0x1D, 0x1F, 2 }); // only where the alpha is under 0x80
-                Draw(b, shape(parts[Shine], Pass::Reflect));
+                if (!parts[Shine].empty()) Draw(b, shape(parts[Shine], Pass::Reflect));
+                moving(b, Shine, Pass::Reflect);
                 Add(b, { 0x1E, 0x1F, 5 }), opaque();
             }
-            if (!parts[Glass].empty())
+            if (!parts[Glass].empty() || any(Glass))
             {
                 Add(b, { 0x1B, 0x1C, 6, 0x20, 0x20, 0x44, 0, 0x25, 0x24, 0, 0, 0, 0xFF, 0x23 }), texturesOn();
-                Draw(b, shape(parts[Glass], Pass::Lit));
-                if (!parts[GlassShine].empty()) shine(), Draw(b, shape(parts[GlassShine], Pass::Reflect));
+                if (!parts[Glass].empty()) Draw(b, shape(parts[Glass], Pass::Lit));
+                moving(b, Glass, Pass::Lit);
+                if (!parts[GlassShine].empty() || any(GlassShine)) shine();
+                if (!parts[GlassShine].empty()) Draw(b, shape(parts[GlassShine], Pass::Reflect));
+                moving(b, GlassShine, Pass::Reflect);
             }
             Add(b, { 0x1A, 0x1C, 6, 0x20, 0x20, 0x44, 0, 0x26, 0x24, 0, 0, 0, 0, 0x23 });
             bodies.push_back(std::move(b));
@@ -993,25 +1087,89 @@ Bytes MakeCar(const Bytes& donor, const Model& source, const BodyOptions& option
     if (const uint32_t info = U32(out, 0x10); info && info + 0x40 < bodyAt)
         for (uint32_t list = 0; list < 3; list++)
         {
-            const uint32_t n = U32(out, info + 0x18 + list * 8), at = info + U32(out, info + 0x1C + list * 8);
+            const uint32_t n = U32(out, info + 0x18 + list * 8), at = U32(out, info + 0x1C + list * 8); // (from the file's start)
             std::map<bool, size_t> next;
-            for (uint32_t i = 0; i < n && n < 32 && at + (i + 1) * 0x70 <= bodyAt; i++)
+            uint32_t used = 0; // (as many glows as this car has lamps: GT4's newer cars have three a side, which would all lie on one of ours)
+            for (uint32_t i = 0; i < n && n < 32 && at >= info && at + (i + 1) * 0x70 <= bodyAt; i++)
             {
                 const uint32_t place = at + i * 0x70 + 0x30;
                 const bool front = F32(out, place + 8) < 0;
                 const std::vector<Lamp>& lamps = front ? options.head : options.brake.empty() ? options.tail : options.brake;
                 if (lamps.empty()) continue;
-                const Lamp& lamp = lamps[next[front]++ % lamps.size()];
-                Set(out, place, -lamp.at[0]), Set(out, place + 4, lamp.at[1] - options.lift), Set(out, place + 8, -lamp.at[2]);
+                if (next[front] >= lamps.size()) continue;
+                const Lamp& lamp = lamps[next[front]++];
+                used = i + 1;
+                if (front) Set(out, place + 0x24, std::max(F32(out, place + 0x24), 0.95f * F32(out, place + 0x28))); // (no donor's green xenon tint: at least nearly white)
+                const float to[3] = { -lamp.at[0], lamp.at[1] - options.lift, -lamp.at[2] };
+                float ahead[3], far = 0; // (a second place, of the same lamp, goes with it: there the glow is drawn. The donor's may lie a hand ahead, in its own longer nose)
+                for (uint32_t k = 0; k < 3; k++) ahead[k] = F32(out, place + 0x18 + k * 4) - F32(out, place + k * 4), far += ahead[k] * ahead[k];
+                const float keep = std::min(1.0f, 0.03f / std::max(std::sqrt(far), 0.0001f));
+                for (uint32_t k = 0; k < 3; k++) Set(out, place + 0x18 + k * 4, to[k] + ahead[k] * keep), Set(out, place + k * 4, to[k]);
             }
+            if (used) Set(out, info + 0x18 + list * 8, used);
         }
+    // the driver: the wheel's middle, its normal, radius, the feet (two), the hip; and further on the passenger's hip
+    if (const uint32_t info = U32(out, 0x10), at = info ? U32(out, info + 0x50) : 0; at > info && at + 0xD4 <= bodyAt)
+    {
+        const auto put = [&](uint32_t where, const std::array<float, 3>& p, float side) {
+            Set(out, where, -p[0] * side), Set(out, where + 4, p[1] - options.lift), Set(out, where + 8, -p[2]);
+        };
+        if (options.wheel) put(at, *options.wheel, 1);
+        if (options.wheelRadius > 0) Set(out, at + 0x18, options.wheelRadius);
+        if (options.seat)
+        {
+            const float was[3] = { F32(out, at + 0x34), F32(out, at + 0x38), F32(out, at + 0x3C) };
+            put(at + 0x34, *options.seat, 1);
+            for (uint32_t foot = 0; foot < 2; foot++)
+                for (uint32_t k = 0; k < 3; k += 2) // (they stay on the floor)
+                    Set(out, at + 0x1C + foot * 12 + k * 4, F32(out, at + 0x1C + foot * 12 + k * 4) + F32(out, at + 0x34 + k * 4) - was[k]);
+            if (std::fabs(F32(out, at + 0xC4) + was[0]) < 0.01f) put(at + 0xC4, *options.seat, -1);
+        }
+    }
+    // the shape other cars and walls hit: 12 corners with normals, 10 planes, a box and its diagonal, stretched to the car
+    if (const uint32_t at = U32(out, 0x14); at && at + 0x298 <= bodyAt && out[at] == 12 && out[at + 1] == 10 && options.size[0] > 0 && options.size[1] > 0 && options.size[2] > 0)
+    {
+        const auto v = [&](uint32_t o) { return F32(out, at + o); };
+        const float middle = (low[2] + high[2]) / 2, half[3] = { options.size[0] / 2, 0, options.size[2] / 2 };
+        const float from[3] = { -half[0], 0, middle - half[2] }, to[3] = { half[0], options.size[1] - options.lift, middle + half[2] };
+        float by[3], move[3];
+        bool good = true;
+        for (uint32_t k = 0; k < 3; k++)
+        {
+            const float a = v(0x27C + k * 4), b = v(0x288 + k * 4);
+            good = good && b - a > 0.3f;
+            by[k] = (to[k] - from[k]) / (b - a), move[k] = from[k] - a * by[k];
+        }
+        if (good)
+        {
+            const auto turn = [&](uint32_t o) { // a normal, for the stretched shape; how long it was made
+                const float n[3] = { v(o) / by[0], v(o + 4) / by[1], v(o + 8) / by[2] }, l = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                for (uint32_t k = 0; k < 3 && l > 0; k++) Set(out, at + o + k * 4, n[k] / l);
+                return l > 0 ? l : 1;
+            };
+            for (uint32_t i = 0; i < 12; i++)
+            {
+                for (uint32_t k = 0; k < 3; k++) Set(out, at + 4 + i * 24 + k * 4, v(4 + i * 24 + k * 4) * by[k] + move[k]);
+                turn(16 + i * 24);
+            }
+            for (uint32_t i = 0; i < 10; i++)
+            {
+                const uint32_t o = 0x184 + i * 16;
+                float d = v(o + 12);
+                for (uint32_t k = 0; k < 3; k++) d -= v(o + k * 4) / by[k] * move[k];
+                Set(out, at + o + 12, d / turn(o));
+            }
+            for (uint32_t k = 0; k < 3; k++) Set(out, at + 0x27C + k * 4, from[k]), Set(out, at + 0x288 + k * 4, to[k]);
+            Set(out, at + 0x294, std::sqrt(options.size[0] * options.size[0] + to[1] * to[1] + options.size[2] * options.size[2]));
+        }
+    }
     paints = pat;
     return out;
 }
 
 namespace
 {
-Bytes MakeWheelOf(const Bytes& donor, const Model& source, double shrink, bool& menu, std::string& error)
+Bytes MakeWheelOf(const Bytes& donor, const Model& source, double shrink, bool& menu, std::string& error, std::vector<FullPicture>* full)
 {
     const auto fail = [&](const char* why) { error = why; return Bytes{}; };
     Set_ set;
@@ -1042,6 +1200,7 @@ Bytes MakeWheelOf(const Bytes& donor, const Model& source, double shrink, bool& 
     const Palette palette = MakePalette(model, 120, menu ? 256 : 128);
     Build build{ set };
     build.sets.push_back(MakeTextures(palette.textures));
+    KeepFull(palette.textures, full);
     for (const Material& m : model.materials)
         build.materials.push_back({ m.color[0], m.color[1], m.color[2], 1, m.color[0], m.color[1], m.color[2], 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
     // the four models are the car's four wheels: one program for all of them
@@ -1054,7 +1213,7 @@ Bytes MakeWheelOf(const Bytes& donor, const Model& source, double shrink, bool& 
         const int own = std::min(level, model.levels - 1);
         for (const Mesh& m : model.meshes)
             if (m.level == own) have += m.indices.size() / 3, meshes.push_back(m);
-        const size_t want = size_t((menu ? 4000 : level == 0 ? 900 : level == 1 ? 240 : 60) * shrink);
+        const size_t want = size_t((menu ? 4000 : level == 0 ? 1200 : level == 1 ? 360 : 80) * shrink);
         std::vector<Part> parts, metal;
         for (Mesh& m : meshes)
         {
@@ -1182,13 +1341,13 @@ Bytes MakeIcon(const Bytes& donor, const Model& model, const std::array<float, 4
     return build.Write();
 }
 
-Bytes MakeWheel(const Bytes& donor, const Model& source, std::string& error)
+Bytes MakeWheel(const Bytes& donor, const Model& source, std::string& error, std::vector<FullPicture>* full)
 {
     // no bigger than the disc's biggest
     for (double shrink = 1; shrink > 0.1; shrink *= 0.8)
     {
         bool menu = false;
-        Bytes out = MakeWheelOf(donor, source, shrink, menu, error);
+        Bytes out = MakeWheelOf(donor, source, shrink, menu, error, full);
         if (out.empty() || out.size() <= (menu ? 175602u : 63342u))
             return out;
     }

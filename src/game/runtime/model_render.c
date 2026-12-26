@@ -36,6 +36,8 @@ void game_4A7988(float deg) __asm__("_func_004A7988");
 void game_4A79B0(float deg) __asm__("_func_004A79B0");
 void game_4A79D8(float deg) __asm__("_func_004A79D8");
 
+float gt4_popup_open(int car, int on); /* hal/mod_cars.cpp */
+
 /* compiled from the decomp */
 void func_004AB040(u32);
 void func_004A1638(u32);
@@ -891,6 +893,16 @@ int model_render(u8 *self, int index, u8 *arg)
             else
                 pc += n * 2;
             break;
+        case 0x60: /* port: a mod car's pop-up headlamp (hal/mod_car4.cpp kHinge): the way, the degrees */
+        {
+            float open;
+            cb = *(u8 **)(arg + 0x14);
+            open = cb ? gt4_popup_open(GI(cb + 4), VCallI(cb, 0x10, 7) != 0) : 0.0f; /* 7: the car's lights are on */
+            if (open > 0.0f)
+                model_4A75D8(RdF(pc + 12) * open, RdF(pc), RdF(pc + 4), RdF(pc + 8));
+            pc += 16;
+            break;
+        }
         case 65:
         case 66: pc += 3; break;
         case 80:

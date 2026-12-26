@@ -26,14 +26,14 @@ void ChasePageInput(uint16_t held, uint8_t lx, uint8_t ly);
 struct ChasePageRow
 {
     char label[40];
-    char value[24];
+    char value[48];
     float fill;    // the slider's fill, 0..1; -1 for none (a switch or a button)
     bool button;
     bool check;    // a tick box: checked
     bool checked;
     int choices;   // tick boxes to pick one of (names), the one picked: choice
     int choice;
-    char names[3][10];
+    char names[3][12];
 };
 // The rows, the one selected, and a number that changes whenever any of it does.
 int ChasePageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version);

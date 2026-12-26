@@ -15,6 +15,11 @@
 
 #include <windows.h>
 
+#include "hal/cockpit_seat.h"
+#include "cockpit_cabin.h"
+#include "cockpit_dash.h"
+#include "cockpit_fit.h"
+#include "cockpit_wheel.h"
 #include "log.h"
 
 namespace
@@ -111,7 +116,7 @@ uint32_t ParseUiUpscale(std::string v)
 uint32_t ParseCarDetail(std::string v)
 {
     std::transform(v.begin(), v.end(), v.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    return v == "original" ? 0 : v == "ultra" ? 2 : 1;
+    return v == "original" ? 0 : v == "ultra" ? 2 : v == "max" ? 3 : v == "auto" ? 4 : 1;
 }
 
 uint32_t ParseRaceGauge(std::string v)
@@ -257,6 +262,13 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "controller_background") s.controllerBackground = ParseBool(value);
         else if (key == "look_camera") s.lookCamera = ParseBool(value);
         else if (key == "showroom_rotate") s.showroomRotate = ParseBool(value);
+        else if (key == "roofs_down") s.roofsDown = ParseBool(value);
+        else if (key == "cabins_others") s.cabinsOthers = value == "off" || value == "false" ? 0.0f : ParseFloat(value, 0.0f, 200.0f, 12.0f);
+        else if (key == "driver_smooth") s.driverSmooth = ParseBool(value);
+        else if (key == "driver_arms") s.driverArms = ParseBool(value);
+        else if (key == "cockpit_sun") s.cockpitSun = ParseBool(value);
+        else if (key == "cockpit_detail") s.cockpitDetail = ParseBool(value);
+        else if (key == "cockpit_mirrors") s.cockpitMirrors = value == "follow" ? 2 : ParseBool(value) ? 1 : 0;
         else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "ui_font") s.uiFont = value;
         else if (key == "disc")
@@ -291,6 +303,11 @@ void LoadSettings(const std::filesystem::path& ini)
                 if (key == k.name)
                     s.chase.*k.field = ParseFloat(value, k.lo, k.hi, s.chase.*k.field), known = true;
             if (!known)
+                Log("settings: unknown key '%s'", key.c_str());
+        }
+        else if (key.rfind("cockpit_", 0) == 0)
+        {
+            if (!SeatKey(key, value) && !dash::SettingsKey(key, value) && !cabin::SettingsKey(key, value) && !fit::SettingsKey(key, value) && !ownwheel::SettingsKey(key, value))
                 Log("settings: unknown key '%s'", key.c_str());
         }
         else if (key.rfind("hud_", 0) == 0)
@@ -590,3 +607,4 @@ extern "C" const ChaseCamSettings* gt4_chase_settings(void)
 {
     return &GetSettings().chase;
 }
+extern "C" int GT4_GAME_ABI gt4_roofs_down() { return GetSettings().roofsDown && Cockpits(); }

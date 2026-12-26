@@ -6,6 +6,9 @@
 #include <pgobootrun.h> // (GT4_PGO=gen)
 #endif
 #include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <sstream>
 #include <set>
 #include <xmmintrin.h>
 #include <float.h>
@@ -48,6 +51,7 @@
 #include "disc/core_gt4.h"
 #include "disc/iso9660.h"
 #include "host/gs_renderer.h"
+#include "hal/mod_car4.h"
 #include "hal/disc_volume.h"
 #include "hal/chase_camera.h"
 #include "hal/dmac.h"
@@ -1878,6 +1882,52 @@ int wmain(int argc, wchar_t** argv)
         }
 #endif
 #ifndef GT4_SPECII
+        // --make-car <a disc car's car/lod file> <its car/menu file> <race .glb> <menu .glb> <out folder> <name>: GT4's own files
+        // of a car with another body (hal/mod_car4.h MakeCar), to stand in a mod's car/lod and car/menu
+        if (wcscmp(argv[i], L"--make-car") == 0 && i + 6 < argc)
+        {
+            const auto read = [](const std::filesystem::path& p) {
+                std::ifstream in(p, std::ios::binary);
+                return mods::Bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            };
+            int rc = 0;
+            const std::filesystem::path out = argv[i + 5];
+            for (const bool menu : { false, true })
+            {
+                mods::Model model;
+                mods::BodyOptions o;
+                mods::Bytes paints;
+                std::string error;
+                o.menu = menu, o.most = menu ? 0xB4000 : 0x96000, o.side = 512;
+                // settings.txt beside the race .glb: <words in a material's name> <17 figures: ambient, diffuse, specular x3, shininess, reflection>
+                std::ifstream notes(std::filesystem::path(argv[i + 3]).parent_path() / "settings.txt");
+                for (std::string line; std::getline(notes, line);)
+                {
+                    std::istringstream v(line);
+                    mods::MaterialSettings m;
+                    std::array<float, 3> a{}, d{}, s{};
+                    float shine = 0, back = 0;
+                    if (v >> m.name >> a[0] >> a[1] >> a[2] >> d[0] >> d[1] >> d[2] >> s[0] >> s[1] >> s[2] >> shine >> back)
+                        m.ambient = a, m.diffuse = d, m.specular = s, m.shininess = shine, m.reflection = back, o.materials.push_back(m);
+                }
+                mods::Bytes made;
+                if (mods::ReadGlb(read(argv[i + (menu ? 4 : 3)]), model, error))
+                    made = mods::MakeCar(read(argv[i + (menu ? 2 : 1)]), model, o, paints, error);
+                Log("make-car: %s: %zu bytes %s", menu ? "menu" : "lod", made.size(), error.c_str());
+                rc |= made.empty();
+                const std::filesystem::path at = out / "car" / (menu ? "menu" : "lod");
+                std::error_code ec;
+                std::filesystem::create_directories(at, ec);
+                const auto write = [](const std::filesystem::path& p, const mods::Bytes& b) { std::ofstream(p, std::ios::binary).write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size())); };
+                if (!made.empty())
+                    write(at / argv[i + 6], made);
+                if (!made.empty() && !menu)
+                    write(at / (std::wstring(argv[i + 6]) + L".pat"), paints);
+            }
+            LogFlush();
+            TerminateProcess(GetCurrentProcess(), UINT(rc));
+            return rc;
+        }
         // --mod-files <image> <folder>: what the mods folder's new cars, makers and rims come to, as files of GT4.VOL;
         // the log says what was left out and why. Nothing is shown and the game doesn't run.
         if (wcscmp(argv[i], L"--mod-files") == 0)

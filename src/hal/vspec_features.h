@@ -77,6 +77,7 @@ inline constexpr VspecFeatureInfo kVspecFeatures[] = {
     { "champ", "New races", "Championship Builder", "Make your own championships." },
     // on track
     { "modern_pad", "On track", "Modern controller layout", "Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself, or chose on the launcher's Controls page, stays as it is." },
+    { "cockpits", "On track", "Cockpit view", "Drive from the driver's seat: change view goes there after the bonnet. The cabins are a download of their own; without them there is a steering wheel and dials. Convertibles race with their roofs down. By braaap-stututu." },
     { "backfires", "On track", "New exhaust flames", "Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs." },
     { "backfire_sounds", "On track", "New backfire sounds", "A bang for every flash of the new exhaust flames, and a different one for each kind of car." },
     { "car_damage", "On track", "Car damage", "Crashes dent the bodywork, scuff the paint, break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee." },

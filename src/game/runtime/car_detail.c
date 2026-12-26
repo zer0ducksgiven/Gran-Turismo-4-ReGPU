@@ -5,15 +5,16 @@
  * each car: the course's (220 on most), half of it for the player's car or the one a replay follows. On a PS2 a rival
  * drops to the second model about 8 m from the chase view, and to the third about 23 m. Lowering the limit moves both
  * out. The wheels have their own sizes (func_003B1750), scaled the same way.
+ * The first of them is the showroom's body, triangle for triangle (car/menu/ has finer wheels and tyres).
  * The mirror and the wet road's reflections ask for the third model by number, so they keep it. */
-extern int gt4_car_detail_host(void); /* src/hal/game.cpp: 0 original, 1 high, 2 ultra */
+extern int gt4_car_detail_host(void); /* src/hal/game.cpp: 0 original, 1 high, 2 ultra, 3 max */
 
 /* How many times GT4's distances. Ultra stops at ten: a rival there is about 75 m away and about a dozen PS2 pixels wide,
  * and drawing a full grid's first models at any distance costs a third of the frame rate. */
 static float Reach(void)
 {
     const int d = gt4_car_detail_host();
-    return d == 0 ? 1.0f : d == 1 ? 3.0f : 10.0f;
+    return d == 0 ? 1.0f : d == 1 ? 3.0f : d == 2 ? 10.0f : 1.0e6f; /* (max: the first model however far) */
 }
 
 float gt4_car_lod_limit(float limit)
