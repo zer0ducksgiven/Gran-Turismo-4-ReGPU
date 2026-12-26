@@ -391,6 +391,11 @@ bool On()
     return mode && g_allowed.load(std::memory_order_relaxed) && (mode != 2 || (int(hal::GameSeconds()) & 1));
 }
 
+static bool CarUnits(const ShapeCall& c)
+{
+    return c.k[0][3] * c.k[0][3] + c.k[1][3] * c.k[1][3] + c.k[2][3] * c.k[2][3] < 0.0008f * 0.0008f;
+}
+
 bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
 {
     static thread_local ShapeCall c;
@@ -437,8 +442,10 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
     // flashing bright patches on the road). Fall back on every profile
     // before emitting any registers or GIF commands.
     // (not a car's or its driver's in the cockpit view: the own car is all around the eye, and the renderer hides, lights
-    // and mirrors its pieces as shapes, livery.inl InsideCar, dash.inl OwnCarAside. The courses' have neither light nor pre)
-    if (visible && behind && c.clips && (prim & 32) && !((c.pre || c.light) && SeatViewShown()))
+    // and mirrors its pieces as shapes, livery.inl InsideCar, dash.inl OwnCarAside. A car's units are told by their size, the
+    // matrix's w in metres: 1/4096 m or a little more, the courses' 1/500. The courses' have a pre and at times a light too:
+    // with those let through, a patch of sky went black for a picture now and then)
+    if (visible && behind && c.clips && (prim & 32) && !(SeatViewShown() && CarUnits(c)))
         return g_n.left++, false;
     // The low sun's shine on the road is first drawn into a 64 x 64 picture, then stretched over the whole
     // screen. With some of its shapes clipped by VU1 (above: cut corners truncated to 1/16 pixel) and their

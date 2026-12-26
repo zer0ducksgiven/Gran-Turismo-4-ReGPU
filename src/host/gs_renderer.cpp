@@ -5816,6 +5816,9 @@ void GsRendererFrame()
             OwnReflections(f);
         }
         g_own = std::move(f.own);
+        // (the picture's new meshes first: what is near the driver's eye is told by its size, and a mesh not here yet was
+        // measured as what lay there before: a panel of the sky, whose middle is the eye, was hidden the first time it was drawn)
+        PullMeshes();
         MirrorOwnCar(f);
         CockpitDash(f);
         SmoothDrivers(f);
