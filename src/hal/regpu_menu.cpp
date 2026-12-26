@@ -191,7 +191,7 @@ const std::vector<Page>& Pages()
                 { { "PS2", 0, "ps2" }, { "Clear", 1, "clear" } } },
               { "Z-tune", "Our GT Mode overhaul. Restart the game to apply it.", "vspec", [] { return g_vspecOn >= 0 ? g_vspecOn : double(hal::VspecOn()); }, nullptr,
                 { { "On", 1, "true" }, { "Off", 0, "false" } } },
-              { "Prize cars", "The cars events give. Randomized deals them out by the seed set in the launcher.", "random_prizes",
+              { "Prize cars", "The cars you win. Randomized deals them out by the seed set in the launcher.", "random_prizes",
                 [] { return double(S().randomPrizes); }, [](double v) { S().randomPrizes = v != 0; }, kRandom },
               { "Event tracks", "Where events race. Randomized deals the tracks out by the seed set in the launcher.", "random_tracks",
                 [] { return double(S().randomTracks); }, [](double v) { S().randomTracks = v != 0; }, kRandom },

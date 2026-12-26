@@ -37,6 +37,7 @@
 
 // the game's side (src/game/runtime/vspec_car.c)
 extern "C" int GT4_GAME_ABI gt4_vspec_event_won(const char* event);
+extern "C" int GT4_GAME_ABI gt4_vspec_prize_given(int row);
 extern "C" const char* GT4_GAME_ABI gt4_vspec_owned(const char* label);
 
 namespace
@@ -325,7 +326,7 @@ bool Vauxhall(std::string& d)
 // The prizes (PresentData): lists of strings, one a prize. Here the places of their strings in the script
 struct Prizes
 {
-    std::vector<size_t> condition, detail, content, content2;
+    std::vector<size_t> condition, detail, type, content, content2;
 };
 std::string StringAt(const std::string& d, size_t at) { return d.substr(at + 2, uint8_t(d[at]) | uint8_t(d[at + 1]) << 8); }
 bool ReadPrizes(const std::string& d, Prizes& p)
@@ -333,7 +334,7 @@ bool ReadPrizes(const std::string& d, Prizes& p)
     Function f;
     if (!Find(d, "", "PresentData", f))
         return false;
-    const std::pair<const char*, std::vector<size_t>*> lists[] = { { "condition_carlist", &p.condition }, { "detail_carlist", &p.detail },
+    const std::pair<const char*, std::vector<size_t>*> lists[] = { { "condition_carlist", &p.condition }, { "detail_carlist", &p.detail }, { "type_carlist", &p.type },
         { "content_carlist", &p.content }, { "content2_carlist", &p.content2 } };
     std::vector<size_t>* list = nullptr;
     bool here = false;
@@ -350,7 +351,7 @@ bool ReadPrizes(const std::string& d, Prizes& p)
         else if (i.op == kStringConst && list)
             list->push_back(i.operands);
     const size_t n = p.condition.size();
-    return n && p.detail.size() == n && p.content.size() == n && p.content2.size() == n;
+    return n && p.detail.size() == n && p.type.size() == n && p.content.size() == n && p.content2.size() == n;
 }
 
 // A list of strings of a script (its first of that name), read as it lies: Spec II's are a later version (ADCH007) than the
@@ -421,10 +422,11 @@ bool AddedPrizes(std::string& d)
 }
 
 std::vector<std::string> g_prizePool; // the cars there are to win, with the randomizer on
-std::map<std::string, std::string> g_ownPrizes; // and what each event gave before it (EarnedPrizes)
-// The randomizer's prize cars (hal::VspecSeed): each event gives a car drawn from all of the disc's by the seed, no car twice.
-// The same seed always gives the same list. A number after a car is its colour and goes with it, a word (ending) belongs to
-// the event. Licences, missions and the rest keep theirs
+std::map<size_t, std::string> g_ownPrizes; // and what each row of the list gave before it (EarnedPrizes)
+// The randomizer's prize cars (hal::VspecSeed): every car the game gives (events, licences, missions, completion) is drawn from
+// all of the disc's by the seed, no car twice. The same seed always gives the same list. A number after a car is its colour and
+// goes with it, a word (ending) belongs to the event. The events are drawn first: a seed's cars for them are those it gave
+// when it dealt out only the events'
 bool ShufflePrizes(std::string& d)
 {
     uint64_t state;
@@ -437,6 +439,10 @@ bool ShufflePrizes(std::string& d)
     std::vector<size_t> rows;
     for (size_t i = 0; i < p.condition.size(); i++)
         if (StringAt(d, p.condition[i]) == "win")
+            rows.push_back(i);
+    const size_t events = rows.size();
+    for (size_t i = 0; i < p.condition.size(); i++)
+        if (StringAt(d, p.condition[i]) != "win" && StringAt(d, p.type[i]) == "car") // (a licence's paper is a row too)
             rows.push_back(i);
     g_prizePool.clear();
     for (const SynthCar& c : kSynthCars) // (every car of the disc's that races)
@@ -452,17 +458,18 @@ bool ShufflePrizes(std::string& d)
         z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9;
         z = (z ^ z >> 27) * 0x94D049BB133111EB;
         std::swap(deck[i], deck[i + size_t((z ^ z >> 31) % (deck.size() - i))]);
-        const std::string event = StringAt(d, p.detail[rows[i]]), own = StringAt(d, p.content2[rows[i]]);
-        g_ownPrizes[event] = StringAt(d, p.content[rows[i]]);
+        const std::string own = StringAt(d, p.content2[rows[i]]);
+        g_ownPrizes[rows[i]] = StringAt(d, p.content[rows[i]]);
         now.emplace_back(p.content[rows[i]], deck[i]);
         if (!own.empty() && own.find_first_not_of("0123456789") == std::string::npos) // its car's colour
             now.emplace_back(p.content2[rows[i]], "-");
-        Log("vspec: prize %s: %s, was %s", event.c_str(), deck[i].c_str(), g_ownPrizes[event].c_str());
+        Log("vspec: prize %s %s: %s, was %s", StringAt(d, p.condition[rows[i]]).c_str(), StringAt(d, p.detail[rows[i]]).c_str(), deck[i].c_str(),
+            g_ownPrizes[rows[i]].c_str());
     }
     std::sort(now.begin(), now.end(), [](const auto& a, const auto& b) { return a.first > b.first; }); // from the end: the places before stay
     for (const auto& [at, text] : now)
         d.replace(at, 2 + StringAt(d, at).size(), Text(text));
-    Log("vspec: prize cars drawn by the seed: %zu events, from %zu cars", rows.size(), g_prizePool.size());
+    Log("vspec: prize cars drawn by the seed: %zu events and %zu others, from %zu cars", events, rows.size() - events, g_prizePool.size());
     return true;
 }
 
@@ -514,12 +521,18 @@ bool EarnedPrizes(std::string& d)
         return false;
     std::vector<std::string> won; // the cars of the events won, as they are dealt out now
     for (size_t i = 0; i < prizes.condition.size(); i++)
-        if (StringAt(d, prizes.condition[i]) == "win" && gt4_vspec_event_won(hal::GameString(StringAt(d, prizes.detail[i]).c_str())))
+    {
+        const auto own = g_ownPrizes.find(i); // (the randomizer's list may not have it)
+        const bool event = StringAt(d, prizes.condition[i]) == "win";
+        if (event && gt4_vspec_event_won(hal::GameString(StringAt(d, prizes.detail[i]).c_str())))
         {
             won.push_back(StringAt(d, prizes.content[i]));
-            if (const auto own = g_ownPrizes.find(StringAt(d, prizes.detail[i])); own != g_ownPrizes.end())
-                won.push_back(own->second); // (the randomizer's list may not have it)
+            if (own != g_ownPrizes.end())
+                won.push_back(own->second);
         }
+        else if (!event && own != g_ownPrizes.end() && gt4_vspec_prize_given(int(i))) // a licence's or a mission's: another car came
+            won.push_back(own->second);
+    }
     std::string names;
     for (const PrizeForSale& p : kPrizesForSale)
         if (all || std::find(won.begin(), won.end(), p.label) != won.end() || *gt4_vspec_owned(hal::GameString(p.label)))
