@@ -97,7 +97,12 @@ stay set for where the driver sits. `GT4_HEADLOG=1` writes every step to the log
 
 ## The driver
 
-In a closed car the driver is ours ("Driver's body" in the game's options, `driver_arms`): race suit, gloves and boots.
+The driver is ours, in closed cars and in GT4's open ones ("Driver's body" in the game's options, `driver_arms`; off: GT4's own
+few triangles in an open car, nobody in a closed one): race suit, light gloves and boots, or in a car up to 1974 (`driver =` in a
+cabin's .ini says otherwise) a leather jacket, tan gloves and brown shoes. All of it is modelled in code (`cockpit_body.inl`):
+the hands are one closed skin over bones, wrapped from distance fields when the first car is read; sleeves and trousers are cloth
+laid over shoulder, elbow and wrist (hip, knee and ankle) anew each picture, with folds at the joints. An open car's steering
+wheel is where GT4 has it; the few cars without a wheel keep GT4's driver.
 
 - **The hands** rest at a quarter to three, as racing drivers are taught: the palm on the rim's outside, the fingers round
   behind it, the thumb over its near face, the elbows hanging. One takes hold again further round when the wheel turns past
@@ -311,5 +316,5 @@ The car the eye is in is known by its shapes' own matrices: the eye, taken back 
 - The built-in wheel and dials are the same for every closed car (without a 3D cabin) but for their place, size and scales. A few cars (the Mitsubishi i concept) have a very coarse steering wheel picture.
 - The mirrors' and wheel's pictures keep their own low resolution; only their outlines are smoothed.
 - VR was tried with made-up head poses, not with a headset on.
-- An open car's seat goes back 8 cm at most: further, the eye is inside its driver.
+- An open car's seat goes back 8 cm at most with GT4's own driver in it (`driver_arms = false`): further, the eye is inside them.
 - Tried: one picture of every car (722) at Deep Forest; a few again at New York, on triple screens and in VR.

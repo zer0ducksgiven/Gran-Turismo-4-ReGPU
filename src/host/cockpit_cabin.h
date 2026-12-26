@@ -40,13 +40,6 @@ struct Live
     float angle[2] = {}, at[3] = {}, lean = 0; // (kWater: at its middle, lean its radius, from how far it stands below the rim)
     int place = 0, figure = 0; // kSpeed; kUnit: figure 1 mph, 0 km/h
 };
-// GT4's own driver's arms (the folder driver beside the exe: modern.glb, vintage.glb, each with an .ini of its joints): how he
-// held the wheel when they were taken, and where his hand, wrist, elbow and shoulder were then
-struct Driver
-{
-    ownwheel::Model model; // pieces "left:hand", "left:sleeve", "right:..."
-    struct Side { bool set = false; float at[7][3] = {}; } side[2]; // grip; the hand's ways: thumb along the rim, out, to the driver; wrist; elbow; shoulder
-};
 struct Cabin
 {
     std::string name;
@@ -83,13 +76,17 @@ struct Cabin
     uint64_t wheel = 0; // the same of its steering wheel
     // A closed car has neither: where the model's own are then, the lever's foot and the wheel's middle (the car's space)
     struct Place { bool set = false; float at[3] = {}; } leverAt, wheelAt;
+    // Where the wheel is that the driver holds: wheelAt, or in an open car where GT4 has its own (Seated). gt4s: it is GT4's own,
+    // the cabin has none
+    Place wheelIs;
+    bool gt4s = false;
     bool closed = false; // (with either: the model is the whole cabin, so no other dials or wheel of ours)
     // The driver's arms of ours (cockpit_arms.inl): "arms = <wider> <higher> <further back> [<arm length scale>]" moves both
     // shoulders (metres), "arms = off" leaves them out; "suit = <r> <g> <b>" (0..1) the sleeves' colour
     struct ArmsAt { bool off = false; float shift[3] = {}; float scale = 1; float suit[3] = { 0.105f, 0.125f, 0.190f }; } arms;
-    std::shared_ptr<const Driver> driver; // whose arms: GT4's modern one, or its vintage one (driver = modern | vintage; else by the car's year)
+    bool vintage = false; // its driver wears a leather jacket and tan gloves, not a race suit (driver = modern | vintage; else by the car's year)
     // Its pedals, found by their shape (all cabins have the same three, hung alike; an automatic has no clutch): the pads' middles
-    // in the car; the driver's feet work them (cockpit_legs.inl). rest: the pad for the left foot, where there is one
+    // in the car; the driver's feet work them (cockpit_arms.inl). rest: the pad for the left foot, where there is one
     struct Pedals { bool any = false, clutch = false, rest = false; float at[3][3] = {}, restAt[3] = {}, floor = 0, seat = 0; } pedals; // (c, b, t; seat: its cushion's top under the thighs, 0: not known)
     float knob[3] = {}, knobHalf = 0; // its own gear lever's knob from the lever's foot, half its width (0: no such lever)
     float rim = 0; // its wheel's rim, its middle line's radius (metres; 0: none of its own)
@@ -98,6 +95,9 @@ struct Cabin
     float rimHalf = 0; // half its thickness
     std::shared_ptr<const grip::Field> wheelNear; // how near its surfaces are, for the fingers to close on
 };
+// An open car's cabin once GT4 has said where its steering wheel is and how large (metres): with all the driver needs to sit in it
+// (its pedals, the wheel's rim). It takes a while
+std::shared_ptr<const Cabin> Seated(const std::shared_ptr<const Cabin>& cabin, const float wheel[3], float radius);
 void Shade(Cabin& c); // its soft shadows (cockpit_shade.cpp), in its points' normals; as it is read
 // The one for the player's car, once read (on a thread of its own); null: none
 std::shared_ptr<const Cabin> Now();

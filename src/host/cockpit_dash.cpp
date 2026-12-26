@@ -69,7 +69,8 @@ std::atomic<ULONGLONG> g_armsAt{ 0 }; // the driver's arms of ours drawn in the 
 std::atomic<ULONGLONG> g_insteadAt{ 0 }; // a wheel of ours drawn in an open car, in place of its own and its driver
 
 // --- the meshes. A part's own space: x right, y up, z towards the driver
-enum { kRim, kSpokes, kHub, kColumn, kFace, kHood, kNeedle, kCap, kGear, kUpper = kGear + 16, kFore, kBallMesh, kCuff, kStrap, kThigh, kShin, kShaft, kGloveL, kPalmL, kGloveR, kPalmR, kBoot, kSole, kMeshes };
+enum { kRim, kSpokes, kHub, kColumn, kFace, kHood, kNeedle, kCap, kGear, kBody = kGear + 16, // the driver (cockpit_arms.inl):
+       kHandL = kBody, kHandR = kHandL + 3, kClothPlain = kHandR + 3, kClothStripe, kGauntlet, kStrap, kKnit, kBootMesh, kSole, kTrunkMesh, kBelt, kMeshes };
 constexpr float kUpperLong = 0.295f, kForeLong = 0.262f, kThighLong = 0.42f, kShinLong = 0.41f; // a driver's bones (metres)
 struct Range { uint32_t mesh, index, verts, indices; } g_range[kMeshes];
 std::vector<uint8_t> g_bytes;
@@ -143,7 +144,7 @@ constexpr float kWide = float(kFaceW) / kFaceH, kDialX = 0.53f, kDialR = 0.42f, 
 
 void Keep(int n, const Mesh& m)
 {
-    const bool own = n == kFace || n == kNeedle || (n >= kGear && n < kUpper); // (a colour, whole numbers, where the lit ones have a normal)
+    const bool own = n == kFace || n == kNeedle || (n >= kGear && n < kBody); // (a colour, whole numbers, where the lit ones have a normal)
     const int32_t full[4] = { 128, 128, 128, 128 }, red[4] = { 235, 62, 22, 128 };
     Range& r = g_range[n];
     r.verts = uint32_t(m.v.size()), r.indices = uint32_t(m.i.size()), r.mesh = uint32_t(g_bytes.size());
@@ -161,8 +162,16 @@ void Keep(int n, const Mesh& m)
     g_bytes.resize((g_bytes.size() + 15) & ~size_t(15));
 }
 
-constexpr int kOurPictures = 2, kCabinPictures = 32, kDriverPictures = 3072; // (from there on the 3D dashboard's)
+// The way the car's wheel faces (towards the driver), upright; and its gear lever's foot (false: not known, or none)
+static V3 WheelFaces()
+{
+    const V3 n = g_car.normal;
+    return n.z > 0.2f ? Unit({ 0, n.y, n.z }) : Unit({ 0, 0.27f, 0.96f });
+}
+static bool LeverFoot(V3& at);
+constexpr int kOurPictures = 2, kCabinPictures = 32; // (from there on the 3D dashboard's)
 #include "cockpit_shift.inl"
+#include "cockpit_body.inl"
 #include "cockpit_grip.inl"
 #include "cockpit_arms.inl"
 
@@ -271,10 +280,49 @@ void Retake()
         Take(&o.c->model, o.ranges, "another car's cabin");
     g_made++;
 }
+// An open car's cabin, once its driver can sit in it: what cabin::Now gives, then that with GT4's wheel's place (made on a thread of
+// its own)
+struct Seating
+{
+    std::shared_ptr<const cabin::Cabin> of, made; // made: null till then
+    V3 wheel;
+    bool making = false;
+    V3 lever;                 // its gear lever's foot, as the renderer saw it
+    float turn = 0;           // GT4's own wheel's turn (radians, + left)
+    ULONGLONG leverAt = 0, turnAt = 0;
+} g_seating;
+static bool LeverFoot(V3& at)
+{
+    if (g_cabin->leverAt.set)
+        return at = { g_cabin->leverAt.at[0], g_cabin->leverAt.at[1], g_cabin->leverAt.at[2] }, true;
+    return at = g_seating.lever, g_seating.leverAt != 0;
+}
+std::shared_ptr<const cabin::Cabin> SeatedNow(const std::shared_ptr<const cabin::Cabin>& c)
+{
+    Seating& s = g_seating;
+    if (!c || c->wheelAt.set || c->arms.off || !GetSettings().driverArms)
+        return c;
+    if (s.of != c)
+        s = {}, s.of = c;
+    const bool known = g_car.known && g_car.radius > 0.1f;
+    const V3 off = g_car.wheel - s.wheel;
+    if (known && !s.making && (!s.made || Dot(off, off) > 0.01f * 0.01f))
+    {
+        s.making = true, s.wheel = g_car.wheel;
+        std::thread([c, w = g_car.wheel, r = g_car.radius] {
+            const float at[3] = { w.x, w.y, w.z };
+            auto made = cabin::Seated(c, at, r);
+            std::lock_guard lock(g_lock);
+            if (g_seating.of == c)
+                g_seating.made = std::move(made), g_seating.making = false;
+        }).detach();
+    }
+    return s.made ? s.made : c;
+}
 void TakeOwn()
 {
     const auto m = ownwheel::Chosen();
-    const auto c = cabin::Now();
+    const auto c = SeatedNow(cabin::Now());
     if (m == g_own && c == g_cabin)
         return;
     g_own = m, g_cabin = c;
@@ -428,14 +476,13 @@ bool Meshes(std::vector<uint8_t>& out, uint32_t& seen)
     return true;
 }
 bool Shown() { return g_shown.load(); }
+bool OursShown() { return GetTickCount64() - g_armsAt.load() < 500; }
 bool OwnFigure() { return GetTickCount64() - g_ownAt.load() < 1000; }
 std::shared_ptr<const hal::GsTexture> Picture(int n)
 {
     std::lock_guard lock(g_lock);
     if (n < kOurPictures)
         return n >= 0 ? g_picture[n] : nullptr;
-    if (n >= kDriverPictures && n < kOtherPictures)
-        return g_cabin && g_cabin->driver && size_t(n - kDriverPictures) < g_cabin->driver->model.pictures.size() ? g_cabin->driver->model.pictures[size_t(n - kDriverPictures)] : nullptr;
     if (n >= kOtherPictures)
     {
         const size_t o = size_t(n - kOtherPictures) / kOtherEach, k = size_t(n - kOtherPictures) % kOtherEach;
@@ -524,15 +571,35 @@ void OwnCar(std::vector<CarPiece>&& pieces)
     g_ownTold++, g_ownShape += other;
     g_ownCar = std::move(pieces);
 }
+bool WantsWheel(float at[3])
+{
+    std::lock_guard lock(g_lock);
+    at[0] = g_car.wheel.x, at[1] = g_car.wheel.y, at[2] = g_car.wheel.z;
+    return SeatViewShown() && g_cabin && g_cabin->gt4s;
+}
+void WheelIs(const double x[3])
+{
+    std::lock_guard lock(g_lock);
+    const V3 n = WheelFaces(), right{ 1, 0, 0 }, up = Unit(Cross(n, right)), way{ float(x[0]), float(x[1]), float(x[2]) };
+    const float turn = std::atan2(Dot(way, up), Dot(way, right)), was = std::remainder(g_seating.turn, 2 * kPi);
+    g_seating.turn += std::remainder(turn - was, 2 * kPi), g_seating.turnAt = GetTickCount64(); // (more than half round, too)
+    if (std::fabs(g_steer) < 0.02f && std::fabs(g_seating.turn) > kPi)
+        g_seating.turn = turn;
+}
+void LeverIs(const double at[3])
+{
+    std::lock_guard lock(g_lock);
+    g_seating.lever = { float(at[0]), float(at[1]), float(at[2]) }, g_seating.leverAt = GetTickCount64();
+}
 uint64_t Lever()
 {
     std::lock_guard lock(g_lock);
     return SeatViewShown() && g_cabin && cabin::On() && !g_cabinRange.empty() ? g_cabin->lever : 0;
 }
-std::vector<uint8_t> TakeFigure()
+void TakeFigure(std::vector<uint8_t>& into)
 {
     std::lock_guard lock(g_lock);
-    return std::exchange(g_figure, {});
+    into.clear(), into.swap(g_figure);
 }
 bool Replacing() { return GetTickCount64() - g_insteadAt.load() < 500; }
 uint64_t Wheel()
@@ -550,6 +617,8 @@ bool Replaced(const float at[3])
 // How the steering wheel is turned now (radians, to the left +): as the player's own wheel is, or as the car steers
 static float WheelTurn(const ownwheel::Settings& set)
 {
+    if (g_cabin && g_cabin->gt4s) // (GT4 turns it: the hands go with it)
+        return g_seating.turn;
     // GT4_TURN_TEST=<degrees>[,<degrees a second>] (tests): to and fro this far each way, from 15 s in
     static const char* const test = std::getenv("GT4_TURN_TEST");
     if (test)
@@ -657,7 +726,7 @@ static void LiningMean(const ownwheel::Piece& from, float mean[3])
     }
     std::copy_n(is, 3, mean);
 }
-static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float light, bool& turned)
+static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float light, bool& turned, bool outside = false)
 {
     std::lock_guard lock(g_lock);
     if (!g_made)
@@ -674,7 +743,8 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
     bool sloshed = false;
     // (g_figure: a frame can hold more than one picture, each with its own; TakeFigure empties it)
     // whether the driver is there to be seen, and so works the lever and the pedals
-    const bool driver = wheelShown && g_cabin->wheelAt.set && g_cabin->rim > 0 && !g_cabin->arms.off && GetSettings().driverArms;
+    const bool driver = wheelShown && g_cabin->wheelIs.set && g_cabin->rim > 0 && !g_cabin->arms.off && GetSettings().driverArms && (g_cabin->wheelAt.set || !outside) &&
+        (!g_cabin->gt4s || GetTickCount64() - g_seating.turnAt < 300);
     StepDriver(driver);
     const bool mirrorsOn = GetSettings().cockpitMirrors && SeatViewShown() && !SeatLooksBack();
     TurnMirrors(eyeNow, turned, mirrorsOn);
@@ -704,21 +774,21 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
         p.mesh = g_cabinRange[k].mesh, p.index = g_cabinRange[k].index, p.verts = g_cabinRange[k].verts, p.indices = indices;
         p.at[0][0] = p.at[1][1] = p.at[2][2] = 1;
         p.cabin = true, p.lever = live.lever, p.wheel = live.wheel, p.paint = live.paint, p.body = live.body;
-        if (live.wheel && g_cabin->wheelAt.set)
+        if (live.wheel && (g_cabin->wheelAt.set || driver))
         {
             if (!wheelShown)
                 continue;
-            V3 n = g_car.normal;
-            n = n.z > 0.2f ? Unit({ 0, n.y, n.z }) : Unit({ 0, 0.27f, 0.96f });
-            const V3 x{ 1, 0, 0 }, up = Unit(Cross(n, x));
+            const V3 n = WheelFaces(), x{ 1, 0, 0 }, up = Unit(Cross(n, x));
             const float turn = WheelTurn(set), c = std::cos(turn), d = std::sin(turn);
-            Rows(p.at, x * c + up * d, up * c - x * d, n, g_cabin->wheelAt.at), p.wheel = false;
+            Rows(p.at, x * c + up * d, up * c - x * d, n, g_cabin->wheelIs.at), p.wheel = false;
+            p.sun = g_cabin->wheelAt.set ? 1.0f : 0.4f; // (an open car's is in full sun all day: bright spokes would be plain white)
         }
-        if (live.lever && g_cabin->leverAt.set)
+        if (V3 foot; live.lever && (g_cabin->leverAt.set || driver) && LeverFoot(foot))
         {
             V3 x, y, z;
             LeverWays(x, y, z);
-            Rows(p.at, x, y, z, g_cabin->leverAt.at), p.lever = false;
+            const float at[3] = { foot.x, foot.y, foot.z };
+            Rows(p.at, x, y, z, at), p.lever = false;
         }
         if (live.pedal)
             PedalWays(p.at, live.pedal);
@@ -779,14 +849,12 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
     if (mirrorsOn)
         for (const char door : { 'l', 'r' })
             FlankParts(out, TurnOf(door));
-    // the driver: his arms, holding the cabin's own wheel or its gear lever, and his legs
+    // the driver, holding the cabin's own wheel or its gear lever
     if (driver)
     {
         LegParts(out, light);
-        V3 n = g_car.normal;
-        n = n.z > 0.2f ? Unit({ 0, n.y, n.z }) : Unit({ 0, 0.27f, 0.96f });
-        const V3 x{ 1, 0, 0 }, up = Unit(Cross(n, x));
-        const V3 c{ g_cabin->wheelAt.at[0], g_cabin->wheelAt.at[1], g_cabin->wheelAt.at[2] };
+        const V3 n = WheelFaces(), x{ 1, 0, 0 }, up = Unit(Cross(n, x));
+        const V3 c{ g_cabin->wheelIs.at[0], g_cabin->wheelIs.at[1], g_cabin->wheelIs.at[2] };
         static const bool timed = std::getenv("GT4_HAND_LOG") != nullptr;
         LARGE_INTEGER t0{}, t1{}, hz{};
         if (timed)
@@ -890,7 +958,7 @@ void OutsideParts(std::vector<Part>& out, float light)
         eye[0] = g_car.eye.x, eye[1] = g_car.eye.y, eye[2] = g_car.eye.z;
     }
     bool turned = false;
-    CabinParts(out, eye, light, turned);
+    CabinParts(out, eye, light, turned, true);
     std::erase_if(out, [](const Part& p) { return p.lever || p.wheel || p.figure || p.mirror || p.door; });
     std::lock_guard lock(g_lock);
     // (g_figure: a frame can hold more than one picture, each with its own; TakeFigure empties it)

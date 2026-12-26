@@ -34,7 +34,8 @@ struct Part
     int car = -1;                 // a piece of the car itself as a door mirror shows it: which of OwnCar's
     uint8_t stuff = 0;            // what it is made of (cockpit_cabin.h Live::Stuff), and how glossy that is
     float gloss = 0;
-    bool figure = false;          // the driver's arms of ours (cockpit_arms.inl): the cockpit view's alone
+    float sun = 1;                // how much of the sun it takes, where that falls on it
+    bool figure = false;          // the driver of ours (cockpit_arms.inl): the cockpit view's alone
     float dark[3] = {}, key[3] = {}, fill[3] = {}, shine[3] = {}; // lit: GT4's units (255 the brightest)
 };
 constexpr uint32_t kBytes = 40u << 20; // room for the meshes
@@ -60,7 +61,7 @@ void OthersWanted(const std::vector<std::shared_ptr<const cabin::Cabin>>& want);
 bool OtherParts(const cabin::Cabin* c, std::vector<Part>& out, float light);
 // The driver's arms' meshes, made anew each picture (Parts' figure parts point at them, in the last 4 MB of the room): taken once
 constexpr uint32_t kFigureAt = kBytes - (4u << 20);
-std::vector<uint8_t> TakeFigure();
+void TakeFigure(std::vector<uint8_t>& into); // (into: the last picture's, whose room is used again)
 bool OwnFigure(); // the car the cockpit view is in is open, its driver modelled
 // Whether the car's own pieces with this texture are gone, its 3D dashboard being drawn in their place
 bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* first, std::vector<std::pair<uint32_t, uint32_t>>* only = nullptr); // (only these of its triangles, from and to; none: all)
@@ -74,6 +75,12 @@ struct CarPiece { std::vector<CarPoint> points; std::vector<uint16_t> order; boo
 void OwnCar(std::vector<CarPiece>&& pieces);
 uint64_t Lever(); // the texture of its gear lever, when the 3D dashboard has one of its own; 0: none
 uint64_t Wheel(); // the same of its steering wheel; 0 as well while one of ours is drawn in its stead
+// GT4's own wheel in an open car whose 3D dashboard has none, as it is drawn now: its middle, and its ways to the right (metres, any
+// length); where its gear lever's foot is
+bool WantsWheel(float at[3]); // whether that is asked for, and about where it is
+void WheelIs(const double x[3]);
+void LeverIs(const double at[3]);
+bool OursShown(); // the driver is ours, just now
 bool Shown(); // it was, the last time it was asked for
 // What of it is drawn (cockpit_dash = full, dials, off)
 enum { kOff, kDials, kFull, kWheelOnly };

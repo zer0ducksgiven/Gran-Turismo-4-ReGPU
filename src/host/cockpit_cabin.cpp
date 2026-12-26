@@ -310,56 +310,14 @@ Live LiveOf(const std::string& whole)
 // the roof down: when it has a model without one, and gt4.ini wants convertibles open
 bool Open(const Note& n) { return !n.openModel.empty() && (n.openAlways || GetSettings().roofsDown); }
 
-// GT4's driver of this style, read once
-std::shared_ptr<const Driver> DriverOf(const std::string& style)
-{
-    static std::mutex lock;
-    static std::map<std::string, std::shared_ptr<const Driver>> all;
-    std::lock_guard hold(lock);
-    if (const auto it = all.find(style); it != all.end())
-        return it->second;
-    std::shared_ptr<const Driver>& kept = all[style];
-    wchar_t exe[MAX_PATH * 4] = {};
-    GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)) - 1);
-    const std::filesystem::path at = std::filesystem::path(exe).parent_path() / L"driver" / style;
-    auto d = std::make_shared<Driver>();
-    std::ifstream ini(at.string() + ".ini"), in(at.string() + ".glb", std::ios::binary);
-    for (std::string line; std::getline(ini, line);)
-        if (const size_t eq = line.find('='); eq != std::string::npos && line[0] != '#')
-        {
-            Driver::Side& s = d->side[Plain(line.substr(0, eq)) == "right"];
-            std::istringstream v(line.substr(eq + 1));
-            s.set = true;
-            for (auto& p : s.at)
-                for (float& q : p)
-                    s.set = s.set && bool(v >> q);
-        }
-    std::string error = "no such files";
-    try
-    {
-        mods::Bytes b;
-        if (std::error_code ec; in)
-            b.resize(size_t(std::filesystem::file_size(at.string() + ".glb", ec))), in.read(reinterpret_cast<char*>(b.data()), std::streamsize(b.size()));
-        if (!b.empty() && d->side[0].set && d->side[1].set && ownwheel::FromGlb(b, style, d->model, error))
-            kept = d;
-    }
-    catch (const std::exception& e)
-    {
-        error = e.what();
-    }
-    Log(kept ? "driver: %s: %zu pieces, %zu pictures" : "driver: %s: none (%zu, %zu)", style.c_str(), d->model.pieces.size(), d->model.pictures.size());
-    if (!kept)
-        Log("driver: %s", error.c_str());
-    return kept;
-}
-// a car's driver: up to 1974 (the year its name ends with) GT4's vintage one, in a leather jacket; else the one in a race suit
-std::string StyleOf(const Note& n)
+// a car's driver: up to 1974 (the year its name ends with) in a leather jacket; else in a race suit
+bool Vintage(const Note& n)
 {
     if (n.driver == "modern" || n.driver == "vintage")
-        return n.driver;
+        return n.driver == "vintage";
     const std::string& car = n.cars[0];
     const int year = car.size() > 2 && isdigit((unsigned char)car[car.size() - 1]) && isdigit((unsigned char)car[car.size() - 2]) ? atoi(car.c_str() + car.size() - 2) : 90;
-    return year >= 15 && year <= 74 ? "vintage" : "modern";
+    return year >= 15 && year <= 74; // (00 to 14: a car of this century)
 }
 
 // A model file's bytes; none: it could not be read
@@ -523,9 +481,9 @@ void Colours(Cabin& c)
 constexpr float kPedalX[3] = { -0.110f, 0.020f, 0.125f }, kPedalZ = -0.430f;
 void SplitPedals(Cabin& c)
 {
-    if (!c.wheelAt.set)
+    if (!c.wheelIs.set)
         return;
-    const float* w = c.wheelAt.at;
+    const float* w = c.wheelIs.at;
     const auto fixed = [&](size_t i) { const Live& l = c.live[i]; return !l.wheel && !l.lever && !l.head && l.kind == Live::kAlways && !l.glow; };
     const auto pad = [&](float x, float z, float y[1]) { // the height the most points of a pad there have in the middle
         std::vector<float> ys;
@@ -542,11 +500,14 @@ void SplitPedals(Cabin& c)
     bool have[3];
     for (int k = 0; k < 3; k++)
         have[k] = pad(kPedalX[k], kPedalZ, &c.pedals.at[k][1]), c.pedals.at[k][0] = w[0] + kPedalX[k], c.pedals.at[k][2] = w[2] + kPedalZ;
-    if (!have[1] || !have[2])
+    const bool model = have[1] && have[2];
+    if (!model && c.wheelAt.set)
         return;
+    for (int k = 0; k < 3 && !model; k++) // (an open car whose footwell is dark: his feet are where pedals would be)
+        c.pedals.at[k][1] = w[1] - 0.385f, have[k] = true;
     c.pedals.any = true, c.pedals.clutch = have[0], c.pedals.floor = c.pedals.at[2][1] - 0.142f;
     // (an automatic's brake is wider, to the left)
-    for (int k = have[0] ? 0 : 1; k < 3; k++)
+    for (int k = have[0] ? 0 : 1; k < 3 && model; k++)
     {
         const float* at = c.pedals.at[k];
         const float left = !have[0] && k == 1 ? 0.095f : 0.0315f;
@@ -612,7 +573,7 @@ void FindKnob(Cabin& c)
         if (c.live[i].lever)
             for (const auto& v : c.model.pieces[i].vertices)
                 top = std::max(top, v.p[1]);
-    if (!c.leverAt.set || top < 0.04f)
+    if (top < 0.04f)
         return;
     float lo[3] = { 1, 1, 1 }, hi[3] = { -1, -1, -1 };
     for (size_t i = 0; i < c.model.pieces.size(); i++)
@@ -625,6 +586,60 @@ void FindKnob(Cabin& c)
         c.knob[k] = (lo[k] + hi[k]) / 2;
     c.knobHalf = std::clamp((hi[0] - lo[0] + hi[2] - lo[2]) / 4, 0.012f, 0.034f);
     Log("cabin: %s: gear knob %.3f above its foot, %.0f mm wide%s", c.name.c_str(), c.knob[1], c.knobHalf * 2000, c.sequential ? ", sequential" : "");
+}
+
+// Its wheel's rim, which the driver holds: the outermost of the wheel's points round its middle, less half the rim's thickness
+void MeasureWheel(Cabin& c)
+{
+    if (!c.wheelIs.set)
+        return;
+    float most = 0;
+    for (size_t i = 0; i < c.model.pieces.size(); i++)
+        if (c.live[i].wheel)
+            for (const auto& v : c.model.pieces[i].vertices)
+                if (std::fabs(v.p[2]) < 0.08f)
+                    most = std::max(most, std::sqrt(v.p[0] * v.p[0] + v.p[1] * v.p[1]));
+    float lo = 1, hi = -1;
+    for (size_t i = 0; i < c.model.pieces.size(); i++)
+        if (c.live[i].wheel)
+            for (const auto& v : c.model.pieces[i].vertices)
+                if (std::fabs(v.p[2]) < 0.08f && std::sqrt(v.p[0] * v.p[0] + v.p[1] * v.p[1]) > most - 0.025f)
+                    lo = std::min(lo, v.p[2]), hi = std::max(hi, v.p[2]);
+    const float half = hi > lo ? std::clamp((hi - lo) / 2, 0.008f, 0.025f) : 0.015f;
+    c.rim = most > 0.08f ? most - half : 0, c.rimAt = hi > lo ? (hi + lo) / 2 : 0, c.rimHalf = half;
+    // round it: where each way's outermost triangle edge crosses it (a flat part has corners at its ends alone)
+    for (size_t i = 0; i < c.model.pieces.size() && c.rim > 0; i++)
+        if (const auto& p = c.model.pieces[i]; c.live[i].wheel)
+            for (size_t t = 0; t < p.indices.size(); t++)
+            {
+                const float* a = p.vertices[p.indices[t]].p;
+                const float* b = p.vertices[p.indices[t % 3 == 2 ? t - 2 : t + 1]].p;
+                if (std::fabs(a[2]) > 0.08f || std::fabs(b[2]) > 0.08f)
+                    continue;
+                for (int k = 0; k < 72; k++)
+                {
+                    const float w = float(k) * 5 * 3.14159265f / 180, dx = -std::sin(w), dy = std::cos(w);
+                    const float sa = a[0] * dy - a[1] * dx, sb = b[0] * dy - b[1] * dx; // (which side of the way each end is)
+                    if ((sa > 0) == (sb > 0))
+                        continue;
+                    const float q = sa / (sa - sb), out = (a[0] + (b[0] - a[0]) * q) * dx + (a[1] + (b[1] - a[1]) * q) * dy;
+                    c.rimBy[k] = std::max(c.rimBy[k], out - half);
+                }
+            }
+    for (float& r : c.rimBy) // (nothing there, or a spoke alone: as if it were round)
+        r = r > c.rim * 0.6f ? r : c.rim;
+    if (c.rim > 0)
+    {
+        const auto nearby = std::make_shared<grip::Field>();
+        nearby->Begin(c.rim, c.rimAt);
+        for (size_t i = 0; i < c.model.pieces.size(); i++)
+            if (const auto& p = c.model.pieces[i]; c.live[i].wheel)
+                for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+                    nearby->Triangle(p.vertices[p.indices[t]].p, p.vertices[p.indices[t + 1]].p, p.vertices[p.indices[t + 2]].p);
+        nearby->End();
+        c.wheelNear = nearby;
+    }
+    Log("cabin: %s: wheel rim %.3f m (outer %.3f)", c.name.c_str(), c.rim, most);
 }
 
 std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, const fit::Fit& f = {})
@@ -645,8 +660,7 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
         c->outside = n.hidden;
     c->leverAt = n.leverAt, c->wheelAt = n.wheelAt, c->closed = n.leverAt.set || n.wheelAt.set;
     c->arms = n.arms;
-    if (c->wheelAt.set && !n.arms.off)
-        c->driver = DriverOf(StyleOf(n));
+    c->wheelIs = c->wheelAt, c->vintage = Vintage(n);
     std::string error;
     try
     {
@@ -682,57 +696,7 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
     }
     Shade(*c);
     SplitPedals(*c), FindKnob(*c);
-    // its wheel's rim (the arms hold it): the outermost of the wheel's points round its middle, less half the rim's thickness
-    if (c->wheelAt.set)
-    {
-        float most = 0;
-        for (size_t i = 0; i < c->model.pieces.size(); i++)
-            if (c->live[i].wheel)
-                for (const auto& v : c->model.pieces[i].vertices)
-                    if (std::fabs(v.p[2]) < 0.08f)
-                        most = std::max(most, std::sqrt(v.p[0] * v.p[0] + v.p[1] * v.p[1]));
-        float lo = 1, hi = -1;
-        for (size_t i = 0; i < c->model.pieces.size(); i++)
-            if (c->live[i].wheel)
-                for (const auto& v : c->model.pieces[i].vertices)
-                    if (std::fabs(v.p[2]) < 0.08f && std::sqrt(v.p[0] * v.p[0] + v.p[1] * v.p[1]) > most - 0.025f)
-                        lo = std::min(lo, v.p[2]), hi = std::max(hi, v.p[2]);
-        const float half = hi > lo ? std::clamp((hi - lo) / 2, 0.008f, 0.025f) : 0.015f;
-        c->rim = most > 0.08f ? most - half : 0, c->rimAt = hi > lo ? (hi + lo) / 2 : 0, c->rimHalf = half;
-        // round it: where each way's outermost triangle edge crosses it (a flat part has corners at its ends alone)
-        for (size_t i = 0; i < c->model.pieces.size() && c->rim > 0; i++)
-            if (const auto& p = c->model.pieces[i]; c->live[i].wheel)
-                for (size_t t = 0; t < p.indices.size(); t++)
-                {
-                    const float* a = p.vertices[p.indices[t]].p;
-                    const float* b = p.vertices[p.indices[t % 3 == 2 ? t - 2 : t + 1]].p;
-                    if (std::fabs(a[2]) > 0.08f || std::fabs(b[2]) > 0.08f)
-                        continue;
-                    for (int k = 0; k < 72; k++)
-                    {
-                        const float w = float(k) * 5 * 3.14159265f / 180, dx = -std::sin(w), dy = std::cos(w);
-                        const float sa = a[0] * dy - a[1] * dx, sb = b[0] * dy - b[1] * dx; // (which side of the way each end is)
-                        if ((sa > 0) == (sb > 0))
-                            continue;
-                        const float q = sa / (sa - sb), out = (a[0] + (b[0] - a[0]) * q) * dx + (a[1] + (b[1] - a[1]) * q) * dy;
-                        c->rimBy[k] = std::max(c->rimBy[k], out - half);
-                    }
-                }
-        for (float& r : c->rimBy) // (nothing there, or a spoke alone: as if it were round)
-            r = r > c->rim * 0.6f ? r : c->rim;
-        if (c->rim > 0 && !c->driver)
-        {
-            const auto nearby = std::make_shared<grip::Field>();
-            nearby->Begin(c->rim, c->rimAt);
-            for (size_t i = 0; i < c->model.pieces.size(); i++)
-                if (const auto& p = c->model.pieces[i]; c->live[i].wheel)
-                    for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
-                        nearby->Triangle(p.vertices[p.indices[t]].p, p.vertices[p.indices[t + 1]].p, p.vertices[p.indices[t + 2]].p);
-            nearby->End();
-            c->wheelNear = nearby;
-        }
-        Log("cabin: %s: wheel rim %.3f m (outer %.3f)", n.name.c_str(), c->rim, most);
-    }
+    MeasureWheel(*c);
     Log("cabin: %s: %zu pieces, %zu triangles, %zu pictures, read in %llu ms", n.name.c_str(), c->model.pieces.size(), triangles, c->model.pictures.size(), GetTickCount64() - t0);
     return c;
 }
@@ -776,6 +740,25 @@ static std::shared_ptr<const Cabin> WithMirrors(const std::shared_ptr<const Cabi
     if (int n = 0; sscanf(at->second.paint.c_str(), "%u/%u@%f,%f,%f%n", &c->paintAt.triangles, &c->paintAt.points, &c->paintAt.at[0], &c->paintAt.at[1], &c->paintAt.at[2], &n) == 5)
         for (int more = 0; c->paintAt.many < 7 && sscanf(at->second.paint.c_str() + n, ",%f,%f%n", &c->paintAt.uv[c->paintAt.many][0], &c->paintAt.uv[c->paintAt.many][1], &more) == 2; n += more)
             c->paintAt.many++;
+    return c;
+}
+
+std::shared_ptr<const Cabin> Seated(const std::shared_ptr<const Cabin>& cabin, const float wheel[3], float radius)
+{
+    auto c = std::make_shared<Cabin>(*cabin);
+    c->wheelIs.set = true, std::copy(wheel, wheel + 3, c->wheelIs.at);
+    SplitPedals(*c), FindKnob(*c);
+    c->gt4s = std::none_of(c->live.begin(), c->live.end(), [](const Live& l) { return l.wheel; });
+    if (!c->gt4s)
+        MeasureWheel(*c);
+    else // (GT4's own, round: its radius is all there is)
+    {
+        c->rimHalf = 0.014f, c->rim = std::clamp(radius, 0.14f, 0.24f) - c->rimHalf;
+        std::fill(std::begin(c->rimBy), std::end(c->rimBy), c->rim);
+        Log("cabin: %s: GT4's own wheel, %.3f m", c->name.c_str(), radius);
+    }
+    if (c->rim < 0.11f) // (nothing two hands can hold: a tiller, handlebars)
+        c->rim = 0;
     return c;
 }
 

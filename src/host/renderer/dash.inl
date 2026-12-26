@@ -628,7 +628,7 @@ static void SunOnPart(const SunWays& w, const dash::Part& p, const native::Shape
     if (s.light != 2)
         return;
     for (int c = 0; c < 3; c++)
-        l.colour[c] = s.k[11][c] / 255 * 2.3f * w.strong[c];
+        l.colour[c] = s.k[11][c] / 255 * 2.3f * w.strong[c] * p.sun;
     g_sunOf.resize(std::max(g_sunOf.size(), shape + 1), -1);
     g_sunOf[shape] = int32_t(g_sunLit.size()), g_sunLit.push_back(l);
 }

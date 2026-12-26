@@ -820,7 +820,7 @@ extern "C" void GT4_GAME_ABI gt4_seat_move(float* m, int mount, const float* ang
         if ((g_measure || (g_screens.load() == kAtWindscreen && RealScreens())) && !g_known[g_car].measured)
             head = HeadPose{}; // (its windscreen is being measured from here)
         s.ahead += ForScreens() + ForFraming();
-        if (dash::OwnFigure()) // (an open car's driver is all there but the head: further back is inside them)
+        if (dash::OwnFigure() && !dash::OursShown()) // (GT4's own driver in an open car is all there but the head: further back is inside them)
             s.ahead = std::max(s.ahead, -0.08f);
         if (g_drawn[0] != s.right || g_drawn[1] != s.up || g_drawn[2] != s.ahead)
             g_drawn[0] = s.right, g_drawn[1] = s.up, g_drawn[2] = s.ahead, g_drawnAt = GetTickCount64();

@@ -809,6 +809,16 @@ void InsideCar(const hal::GsFrame& f)
     };
     moving(dash::Lever(), 0, 0.25, 0.5, g_insideLever);
     moving(dash::Wheel(), 0, 0.6, 0.9, g_insideWheel);
+    // (the driver of ours needs to know where the lever is, and how GT4's own wheel is turned where the dashboard has none)
+    if (double at[3]; g_insideLever < f.shapes.size() && PlaceInCar(f, g_insideLever, at))
+        dash::LeverIs(at);
+    if (float want[3]; dash::WantsWheel(want))
+        for (const hal::GsPrim& p : f.prims)
+            if (double at[3], w[3][3]; Gt4Shape(f, p) && InsideOf(p.shapeIndex) == 0 && PlaceInCar(f, p.shapeIndex, at, w) && std::fabs(at[0] - want[0]) + std::fabs(at[1] - want[1]) + std::fabs(at[2] - want[2]) < 0.012)
+            {
+                dash::WheelIs(w[0]);
+                break;
+            }
     if (g_insideCabin != SIZE_MAX) // and the shine GT4 lays over them: the same triangles once more, blended, at the start or the end of pieces that may have others too
     {
         using Corner = std::array<int, 3>;

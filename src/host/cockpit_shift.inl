@@ -51,7 +51,8 @@ static void StepShift(bool driver, bool free, float dt)
         GateOf(s.gear, s.to), std::copy(s.to, s.to + 2, s.from);
         g_feet = {};
     }
-    s.can = driver && g_cabin->knobHalf > 0;
+    V3 foot;
+    s.can = driver && g_cabin->knobHalf > 0 && LeverFoot(foot);
     const bool moving = s.t < 1;
     if (moving)
     {

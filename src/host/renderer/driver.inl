@@ -11,7 +11,7 @@ static_assert(kDriverAt + kDriverBytes == native::kMeshRing + livery::kBytes + d
 
 static void SmoothDrivers(hal::GsFrame& f)
 {
-    g_driverBytes = dash::TakeFigure(); // (a closed car's driver's arms, cockpit_arms.inl; GT4's own go after them)
+    dash::TakeFigure(g_driverBytes); // (a closed car's driver's arms, cockpit_arms.inl; GT4's own go after them)
     if (!GetSettings().driverSmooth || !Cockpits())
         return;
     PullMeshes(); // (the legs are new each picture: in g_meshMirror now)
