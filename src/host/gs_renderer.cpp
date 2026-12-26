@@ -7565,9 +7565,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     const float fix = float((p0.alpha >> 32) & 0xFF) / 128.0f;
                     if (eq)
                         g_bound.Factor(list, std::min(fix, 1.0f));
-                    const bool ordinary = !mem && uiScale == 1.0f && !shaderBlend && paintCoat == 0.0f, plain = ordinary && !fb && !date;
+                    // (a pack texture carries its cut bits in uiScale, so !pack keeps it off the PLAIN/FILTERED shaders
+                    //  without shadowing the outer `pack` SRV that drives m6.z below)
+                    const bool ordinary = !mem && !pack && uiScale == 1.0f && !shaderBlend && paintCoat == 0.0f, plain = ordinary && !fb && !date;
                     const uint32_t tex1 = uint32_t(p0.tex1), mmin = (tex1 >> 6) & 7;
-                    const bool pack = p0.pack >= 0, filtered = plain && textured && !pack && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && !pack && (p0.clamp & 15) == 0;
+                    const bool filtered = plain && textured && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && (p0.clamp & 15) == 0;
                     unsigned psoKinds = darkens && !mem && fb && !date && uiScale == 1.0f && paintCoat == 0.0f ? (ontoDisplay ? 15u : 11u) : plain ? 1u | unsigned(filtered) << 1 | unsigned(repeated) << 2 : ordinary && fb ? (curved && date ? 0u : date ? 25u : curved ? 13u : 9u) : 0u;
                     const unsigned scanMask = (p0.regBits >> 4) & 3;
                     if (scanMask >= 2)
