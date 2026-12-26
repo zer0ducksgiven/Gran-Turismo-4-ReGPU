@@ -46,16 +46,25 @@ const Field kFields[] = {
     { "Forward / back", "cockpit_forward", &SeatSettings::ahead, -0.25f, 0.40f, 0.01f }, // (further back is the seat's own back)
     { "Left / right", "cockpit_right", &SeatSettings::right, -0.30f, 0.30f, 0.01f },
     { "Tilt", "cockpit_tilt", &SeatSettings::tilt, -20.0f, 20.0f, 0.5f },
-    { "Field of view", "cockpit_fov", &SeatSettings::fov, -30.0f, 30.0f, 1.0f },
+    { "Field of view", "cockpit_fov", &SeatSettings::fov, -30.0f, 40.0f, 1.0f },
+    { "Turn", "cockpit_turn", &SeatSettings::turn, -30.0f, 30.0f, 0.5f }, // (last: cars' keys written before it have five numbers)
 };
 constexpr int kFieldCount = int(sizeof kFields / sizeof kFields[0]);
 // the page's rows: which cars, (triple screens) where they stand, the fields, reset
-enum { kRowWho, kRowField, kRowReset = kRowField + kFieldCount, kRowScreens, kRowDash, kRowWheel, kRowFit, kMaxRows };
-constexpr char kCarKey[] = "cockpit_car_"; // + the car's name: its five numbers, in kFields' order
+enum { kRowWho, kRowField, kRowReset = kRowField + kFieldCount, kRowFraming, kRowScreens, kRowDash, kRowWheel, kRowFit, kMaxRows };
+constexpr char kCarKey[] = "cockpit_car_"; // + the car's name: its numbers, in kFields' order
 
 std::mutex g_lock; // the settings
 SeatSettings g_all;
 std::map<std::string, SeatSettings> g_cars;
+
+// The framings: what is seen from top to bottom, how far the eye is from the steering wheel, how it looks down. Measured on
+// pictures of Gran Turismo 7, Forza Horizon 5 and Driveclub (docs/COCKPIT.md): the wheel a third of the picture wide or more, the
+// dashboard's edge at three fifths of its height, little of the roof. (fov 0: GT4's lens, from the car's own seat)
+struct Framing { float fov, wheel, tilt; };
+constexpr Framing kFraming[kFramings] = { { 55, 0.50f, -3 }, { 46, 0.48f, -3 }, { 0, 0, 0 } };
+constexpr float kFramedBack = -0.08f, kFramedAhead = 0.15f; // (how far that takes the eye from the seat's, at most)
+std::atomic<int> g_framing{ kFramingStandard };
 
 // where triple screens stand (cockpit_screens): the car's seat as it is, just past its steering wheel, at the windscreen's
 // foot
@@ -66,6 +75,7 @@ constexpr float kPastWheel = 0.08f; // (metres: room for it)
 struct Car // what is known of the car, from its own seat's eye
 {
     float wheel = 0;             // its steering wheel, metres ahead
+    float under = 0;             // and below
     bool measured = false;       // its windscreen looked for
     float level = 0, foot = 0;   // it, metres ahead (0: none)
     ULONGLONG asked = 0;         // when it was first looked for
@@ -77,6 +87,33 @@ float g_drawn[3] = {};       // the eye from the seat in the pictures drawn now
 ULONGLONG g_drawnAt = 0;     // since when
 
 bool RealScreens() { return TripleOn() && GetSettings().triple.physical; }
+
+const Framing& FramedAs()
+{
+    static constexpr Framing none{};
+    const TripleSettings& t = GetSettings().triple;
+    return MultiviewVr() || (TripleOn() && (t.physical || t.fov > 1.0f)) ? none : kFraming[g_framing.load()];
+}
+
+// the seat moved ahead for the framing. Under g_lock
+float ForFraming()
+{
+    const Framing& as = FramedAs();
+    const auto it = g_known.find(g_car);
+    return as.wheel > 0 && it != g_known.end() && it->second.wheel > 0 ? std::clamp(it->second.wheel - as.wheel, kFramedBack, kFramedAhead) : 0.0f;
+}
+
+// how it looks down (degrees, up +): further in a car one sits upright in, its wheel low before one (vans, the Midget), or the
+// wheel and the hands on it would be out of the picture. Under g_lock
+float FramedTilt()
+{
+    const Framing& as = FramedAs();
+    const auto it = g_known.find(g_car);
+    if (!(as.wheel > 0) || it == g_known.end() || !(it->second.wheel > 0))
+        return as.tilt;
+    const float below = float(std::atan2(it->second.under, std::max(it->second.wheel - ForFraming(), 0.2f)) * 180 / kPi);
+    return as.tilt - std::clamp((below - 27) * 0.7f, 0.0f, 6.0f);
+}
 
 // the seat moved ahead for the screens to stand there. Under g_lock
 float ForScreens()
@@ -101,6 +138,7 @@ float ForScreens()
 std::atomic<bool> g_shown{ false }, g_back{ false };
 std::atomic<ULONGLONG> g_shownAt{ 0 };
 std::atomic<float> g_ownFov{ 0 }; // GT4's camera's, degrees
+std::atomic<float> g_near{ 1 };   // how much narrower than that the picture is (its tangent)
 const bool g_measure = std::getenv("GT4_GLASS_LOG") != nullptr; // (tests: the windscreen measured whatever the settings, for cockpit_cars.inl)
 const bool g_trace = std::getenv("GT4_SEATLOG") != nullptr;
 
@@ -119,6 +157,18 @@ std::string CarKey()
 }
 
 float Clamp(const Field& f, float v) { return std::clamp(v, f.lo, f.hi); }
+
+// GT4's lens or the framing's, before the seat's setting
+float BaseFov() { const float f = FramedAs().fov; return f > 0 ? f : g_ownFov.load(); }
+
+// the head's movement as it is seen: what is far more so through a narrower lens, so as much less of it
+HeadPose HeadSeen()
+{
+    HeadPose h = HeadNow();
+    const float k = g_near.load();
+    h.right *= k, h.up *= k, h.ahead *= k, h.yaw *= k, h.pitch *= k;
+    return h;
+}
 
 // what the picture is drawn with: every car's and this one's together
 SeatSettings Now()
@@ -150,6 +200,8 @@ int RowList(int* rows)
 {
     int n = 0;
     rows[n++] = kRowWho;
+    if (!MultiviewVr())
+        rows[n++] = kRowFraming;
     if (TripleOn())
         rows[n++] = kRowScreens;
     for (int k = 0; k < kFieldCount; k++)
@@ -177,6 +229,13 @@ void Adjust(int row, int dir)
         const int to = std::clamp(g_screens.load() + dir, 0, 2);
         if (RealScreens() && to != g_screens.load())
             g_screens = to, g_changed = true, g_version++;
+        return;
+    }
+    if (row == kRowFraming)
+    {
+        const int to = std::clamp(g_framing.load() + dir, 0, kFramings - 1);
+        if (to != g_framing.load())
+            g_framing = to, g_changed = true, g_version++;
         return;
     }
     if (row == kRowDash)
@@ -216,6 +275,7 @@ void Save()
         std::lock_guard lock(g_lock);
         for (const Field& f : kFields)
             want.emplace_back(f.key, Number(g_all.*f.at));
+        want.emplace_back("cockpit_framing", kFramingNames[g_framing.load()]);
         want.emplace_back("cockpit_screens", kScreens[g_screens.load()]);
         want.emplace_back("cockpit_dash", dash::kModes[dash::Mode()]);
         ownwheel::SettingsWanted(want), fit::SettingsWanted(want);
@@ -241,6 +301,10 @@ void Close()
 }
 }
 
+const char* const kFramingNames[kFramings] = { "standard", "close", "wide" };
+int SeatFraming() { return g_framing.load(); }
+void SetSeatFraming(int framing) { g_framing = std::clamp(framing, 0, kFramings - 1), g_version++; }
+
 bool SeatKey(const std::string& key, const std::string& value)
 {
     std::lock_guard lock(g_lock);
@@ -251,6 +315,13 @@ bool SeatKey(const std::string& key, const std::string& value)
             g_all.*f.at = Clamp(f, num(value.c_str(), nullptr));
             return true;
         }
+    if (key == "cockpit_framing")
+    {
+        for (int k = 0; k < kFramings; k++)
+            if (value == kFramingNames[k])
+                g_framing = k;
+        return true;
+    }
     if (key == "cockpit_screens")
     {
         for (int k = 0; k < 3; k++)
@@ -363,11 +434,13 @@ void SeatPageInput(uint16_t held, uint8_t lx, uint8_t ly)
         g_repeatDir = 0;
     else if (dir != g_repeatDir)
         g_repeatDir = dir, g_repeatAt = now + 350, Adjust(row, dir);
-    else if (now >= g_repeatAt && row != kRowWho && row != kRowScreens && row != kRowDash)
+    else if (now >= g_repeatAt && row != kRowWho && row != kRowFraming && row != kRowScreens && row != kRowDash)
         g_repeatAt = now + 60, Adjust(row, dir);
     // Cross: the other choice, or the reset; Square: this row back to none
     if (down(14) && row == kRowScreens)
         Adjust(row, g_screens.load() == 2 ? -2 : 1);
+    if (down(14) && row == kRowFraming)
+        Adjust(row, g_framing.load() == kFramings - 1 ? 1 - kFramings : 1);
     if (down(14) && row == kRowDash)
         Adjust(row, 1);
     if (down(14) && row == kRowWheel)
@@ -432,18 +505,30 @@ int SeatPageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version)
     rows[0].choices = 2, rows[0].choice = thisCar ? 1 : 0;
     strncpy_s(rows[0].names[0], "All cars", _TRUNCATE);
     strncpy_s(rows[0].names[1], "This car", _TRUNCATE);
-    if (list[1] == kRowScreens)
+    for (int i = 1; i < 3; i++)
     {
-        strncpy_s(rows[1].label, "Screens stand at", _TRUNCATE);
-        if (RealScreens())
+        ChasePageRow& r = rows[i];
+        if (list[i] == kRowFraming)
         {
-            rows[1].choices = 3, rows[1].choice = g_screens.load();
-            strncpy_s(rows[1].names[0], "Own seat", _TRUNCATE);
-            strncpy_s(rows[1].names[1], "Wheel", _TRUNCATE);
-            strncpy_s(rows[1].names[2], "Windscreen", _TRUNCATE);
+            strncpy_s(r.label, "Framing", _TRUNCATE);
+            r.choices = kFramings, r.choice = g_framing.load();
+            strncpy_s(r.names[0], "Standard", _TRUNCATE);
+            strncpy_s(r.names[1], "Close", _TRUNCATE);
+            strncpy_s(r.names[2], "Wide", _TRUNCATE);
         }
-        else
-            strncpy_s(rows[1].value, "Set their sizes first (F7)", _TRUNCATE);
+        else if (list[i] == kRowScreens)
+        {
+            strncpy_s(r.label, "Screens stand at", _TRUNCATE);
+            if (RealScreens())
+            {
+                r.choices = 3, r.choice = g_screens.load();
+                strncpy_s(r.names[0], "Own seat", _TRUNCATE);
+                strncpy_s(r.names[1], "Wheel", _TRUNCATE);
+                strncpy_s(r.names[2], "Windscreen", _TRUNCATE);
+            }
+            else
+                strncpy_s(r.value, "Set their sizes first (F7)", _TRUNCATE);
+        }
     }
     const int fields = n - 4 - kFieldCount;
     const TripleSettings& t = GetSettings().triple;
@@ -454,7 +539,7 @@ int SeatPageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version)
         ChasePageRow& r = rows[fields + k];
         const float v = s.*f.at;
         strncpy_s(r.label, f.label, _TRUNCATE);
-        const bool fov = f.at == &SeatSettings::fov, tilt = f.at == &SeatSettings::tilt;
+        const bool fov = f.at == &SeatSettings::fov, tilt = f.at == &SeatSettings::tilt || f.at == &SeatSettings::turn;
         if (vr && (fov || tilt))
         {
             strncpy_s(r.value, "Your headset's", _TRUNCATE);
@@ -466,7 +551,7 @@ int SeatPageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version)
             continue;
         }
         if (fov && !thisCar)
-            snprintf(r.value, sizeof r.value, "%.0f deg", double(g_ownFov.load() + v));
+            snprintf(r.value, sizeof r.value, "%.0f deg", double(BaseFov() + v));
         else if (fov || tilt)
             snprintf(r.value, sizeof r.value, v == 0 ? "0 deg" : "%+.*f deg", fov ? 0 : 1, double(v));
         else
@@ -532,7 +617,8 @@ extern "C" void GT4_GAME_ABI gt4_seat_car(const float* seat, const float* wheel,
     HeadReset();
     const float d = eye[2] - wheel[2];
     Car& c = g_known[g_car];
-    c.wheel = d > 0.2f && d < 1.0f ? d : 0.0f;
+    c.wheel = d > 0.2f && d < 1.1f ? d : 0.0f;
+    c.under = eye[1] - wheel[1];
     // (its windscreen as measured beforehand: every car of the game's; another's is looked for in the race)
     static const struct { float seatY, seatZ, wheelY, wheelZ, up, level, foot; } cars[] = {
 #define COCKPIT_CAR(...) { __VA_ARGS__ },
@@ -559,12 +645,12 @@ extern "C" void GT4_GAME_ABI gt4_seat_move(float* m, int mount, const float* ang
     const double forward = std::sin(double(ang[2])) * m[2] + std::cos(double(ang[2])) * m[10];
     g_back = forward < 0;
     SeatSettings s = Now();
-    HeadPose head = HeadNow();
+    HeadPose head = HeadSeen();
     {
         std::lock_guard lock(g_lock);
         if ((g_measure || (g_screens.load() == kAtWindscreen && RealScreens())) && !g_known[g_car].measured)
             head = HeadPose{}; // (its windscreen is being measured from here)
-        s.ahead += ForScreens();
+        s.ahead += ForScreens() + ForFraming();
         if (dash::OwnFigure()) // (an open car's driver is all there but the head: further back is inside them)
             s.ahead = std::max(s.ahead, -0.08f);
         if (g_drawn[0] != s.right || g_drawn[1] != s.up || g_drawn[2] != s.ahead)
@@ -585,8 +671,16 @@ extern "C" void GT4_GAME_ABI gt4_seat_tilt(float* m, int mount)
 {
     if (mount != kMount || MultiviewVr())
         return;
-    const HeadPose head = g_back.load() ? HeadPose{} : HeadNow();
-    const double a = double(Now().tilt + head.pitch) * kPi / 180, turn = double(head.yaw) * kPi / 180, lean = double(head.roll) * kPi / 180;
+    const bool back = g_back.load();
+    const HeadPose head = back ? HeadPose{} : HeadSeen();
+    const SeatSettings s0 = Now();
+    float framed = 0;
+    if (!back)
+    {
+        std::lock_guard lock(g_lock);
+        framed = FramedTilt();
+    }
+    const double a = double(s0.tilt + framed + head.pitch) * kPi / 180, turn = double((back ? 0 : s0.turn) + head.yaw) * kPi / 180, lean = double(head.roll) * kPi / 180;
     if (a == 0 && turn == 0 && lean == 0)
         return;
     const double c = std::cos(a), s = std::sin(a), ct = std::cos(turn), st = std::sin(turn), cl = std::cos(lean), sl = std::sin(lean);
@@ -607,10 +701,16 @@ extern "C" void GT4_GAME_ABI gt4_seat_projection(float* p, int mount)
         return;
     const double own = 2 * std::atan(1 / fy) * 180 / kPi;
     g_ownFov = float(own);
-    const double wider = Now().fov;
-    if (wider == 0)
+    if (static bool once = false; g_trace && !once)
+        once = true, Log("seat: GT4's own field of view %.2f high (p0 %.4f p5 %.4f)", own, p[0], p[5]);
+    const double want = BaseFov() + double(Now().fov);
+    if (want == own)
+    {
+        g_near = 1;
         return;
-    const double k = 1 / (fy * std::tan(std::clamp(own + wider, 15.0, 120.0) * kPi / 360));
+    }
+    const double k = 1 / (fy * std::tan(std::clamp(want, 15.0, 120.0) * kPi / 360));
+    g_near = float(std::min(1 / k, 1.0));
     p[0] = float(p[0] * k), p[1] = float(p[1] * k);
     p[4] = float(p[4] * k), p[5] = float(p[5] * k);
 }

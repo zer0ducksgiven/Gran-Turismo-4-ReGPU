@@ -20,20 +20,40 @@ and steering wheel are, so those with the same cabin share a line.
 
 GT4 Spec II has such a view as well. Only its idea is used: none of its code, data or camera positions is here.
 
+## The framing
+
+On one screen the picture starts from one of three framings (`cockpit_framing`, "Framing" on the page below, "Cockpit framing"
+in the game's Options):
+
+| | Field of view, top to bottom | Eye to steering wheel | Looks |
+|---|---|---|---|
+| `standard` | 55 degrees | 50 cm | 3 degrees down |
+| `close` | 46 degrees | 48 cm | 3 degrees down |
+| `wide` | GT4's own lens (77) | as the car's seat has it | level |
+
+`standard` was set beside pictures of Gran Turismo 7, Forza Horizon 5 (the same NSX in both) and Driveclub: their steering wheels
+fill 30 to 47 % of the picture's width, ours filled 19 % of it (`wide`); the dashboard's edge is at three fifths of the height, and
+there is little of the roof. The eye goes to that distance from each car's wheel, 8 cm back or 15 cm ahead at most, as the seats
+of GT4's data are 23 cm to 1 m from it. In cars one sits upright in, the wheel low before one, it looks further down, by 6 degrees
+at most, so that the hands stay in the picture. The head's movement is made less by as much as the lens is narrower: it looks
+the same through each. Triple screens with their own field of view and VR have none of this.
+
 ## Moving the seat
 
-In the cockpit view, pause the race and press Tab / View (Select): the seat's page opens (in the other views that opens the
-chase camera's). Height, forward / back, left / right, tilt and field of view, seen at once; kept in `gt4.ini` when the page
-shuts. All count from the car's own seat, so one setting fits every car; "This car" adds to it for the car being driven.
+In the cockpit view, pause the race and press Tab / View (Select), as the hint under the pause menu says: the page "Cockpit
+camera" opens (in the other views that opens the chase camera's). Framing, height, forward / back, left / right, tilt, field of
+view and turn, seen at once; kept in `gt4.ini` when the page shuts. All count from the framing, so one setting fits every car;
+"This car" adds to it for the car being driven.
 
 | `gt4.ini` | Range | |
 |---|---|---|
 | `cockpit_height`, `cockpit_forward`, `cockpit_right` | -0.3 to 0.3, -0.25 to 0.4, -0.3 to 0.3 | metres |
 | `cockpit_tilt` | -20 to 20 | degrees, up + |
-| `cockpit_fov` | -30 to 30 | degrees wider |
+| `cockpit_fov` | -30 to 40 | degrees wider |
+| `cockpit_turn` | -30 to 30 | degrees, to the right + |
 | `cockpit_screens` | `seat`, `wheel`, `windscreen` | triple screens, below |
 | `cockpit_dash` | `full`, `dials`, `wheel`, `off` | the wheel and dials, below |
-| `cockpit_car_<name>` | | one car's own, the five numbers in that order |
+| `cockpit_car_<name>` | | one car's own, the six numbers in that order |
 
 In VR the tilt and the field of view are the headset's. On triple screens the field of view is the screens' where their page
 (F7) sets it. The race's view is moved as each picture is drawn (`src/hal/cockpit_seat.cpp`), GT4's own camera stays put.

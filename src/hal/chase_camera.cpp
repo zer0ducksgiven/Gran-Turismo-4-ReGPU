@@ -861,7 +861,8 @@ int ChasePageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version)
     return n;
 }
 
-bool ChaseChipShown() { return !g_open.load() && !SeatPageOpen() && PresenterRaceMenuUp() && !hal::PauseCameraMenuReady(); }
+// (the pause menu has a button for the chase camera; the cockpit seat's page has only this to say it is there)
+bool ChaseChipShown() { return !g_open.load() && !SeatPageOpen() && PresenterRaceMenuUp() && (SeatViewShown() || !hal::PauseCameraMenuReady()); }
 
 // ---- the pause menu's Camera Settings page (pause.strb's sliders CAM0.., one a row of kRows, the reset row left out)
 

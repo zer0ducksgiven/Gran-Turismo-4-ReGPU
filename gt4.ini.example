@@ -135,11 +135,14 @@ chase_shake = 65
 # the camera moved as chase_fov is changed, so the car keeps its size (%; 0: off)
 chase_fov_distance = 100
 # the cockpit view's seat, from each car's own (its page: the race pause menu in that view, Tab / View): metres and degrees
+# where that starts from: standard, close, or wide (one screen only; the numbers below are on top of it)
+cockpit_framing = standard
 cockpit_height = 0
 cockpit_forward = 0
 cockpit_right = 0
 cockpit_tilt = 0
 cockpit_fov = 0
+cockpit_turn = 0
 # triple screens with their real sizes: where in the car they stand: seat (the car's own seat), wheel or windscreen
 cockpit_screens = seat
 # the steering wheel and dials GT4's closed cars do not have: full, dials (no wheel: for a real one before the screen), wheel or off

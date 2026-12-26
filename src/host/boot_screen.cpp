@@ -811,7 +811,7 @@ static void ChipCompose(const char* title, float scale, uint32_t& w, uint32_t& h
 }
 
 void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { ChipCompose("CHASE CAMERA", scale, w, h, rgba); }
-void SeatChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { ChipCompose("COCKPIT SEAT", scale, w, h, rgba); }
+void SeatChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { ChipCompose("COCKPIT CAMERA", scale, w, h, rgba); }
 void DebugPanelCompose(float scale, const char* status, const char* note, const char (*labels)[32], int n, int flash, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
 {
     const float s = scale;
@@ -942,7 +942,7 @@ void SeatPageCompose(float scale, const ChasePageRow* rows, int n, int selected,
         SettingsPageCompose(scale, wheel, rows, n, selected, w, h, rgba);
         return;
     }
-    const PageText pt{ "COCKPIT SEAT", "LIVE", "Counted from each car's own driver's seat",
+    const PageText pt{ "COCKPIT CAMERA", "LIVE", "Counted from each car's own driver's seat",
                        "Up/Down choose   Left/Right change   F / Square undo row   Esc / Circle back",
                        "\"This car\" goes on top of \"All cars\". Saved when you close this", true, false };
     SettingsPageCompose(scale, pt, rows, n, selected, w, h, rgba);

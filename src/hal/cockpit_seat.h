@@ -11,8 +11,17 @@ struct SeatSettings
     float up = 0, ahead = 0, right = 0; // metres
     float tilt = 0;                     // degrees, up +
     float fov = 0;                      // degrees wider, vertically
+    float turn = 0;                     // degrees, to the right +
 };
 struct ChasePageRow;
+
+// Where the seat's settings start from (cockpit_framing): the view as other games frame theirs, the head at a set distance
+// from the car's own steering wheel; closer still; or wide, with GT4's lens and the head where the car's seat has it. Only on
+// one screen: triple screens and VR start from the seat
+enum { kFramingStandard, kFramingClose, kFramingWide, kFramings };
+extern const char* const kFramingNames[kFramings]; // (gt4.ini's)
+int SeatFraming();
+void SetSeatFraming(int framing);
 
 // Whether the cockpit is the view on screen (paused too)
 // The cockpit view, its 3D cabins and convertibles raced open: Z-tune's feature "cockpits" is on (GT4_COCKPIT=0 or 1 goes before it)

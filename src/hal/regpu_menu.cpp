@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "hal/cockpit_seat.h"
 #include "hal/menu_scripts.h"
 #include "hal/modules.h"
 #include "hal/rygar/features.h"
@@ -213,6 +214,8 @@ const std::vector<Page>& Pages()
                 { { "Off", 0, "false" }, { "On", 1, "true" } } },
               { "Cockpit mirrors", "The cockpit's mirrors show the road behind; this lowers the frame rate. Follow: they turn with your head (VR).", "cockpit_mirrors", [] { return double(S().cockpitMirrors); }, [](double v) { S().cockpitMirrors = uint32_t(v); },
                 { { "Off", 0, "off" }, { "On", 1, "on" }, { "Follow", 2, "follow" } } },
+              { "Cockpit framing", "How close the cockpit view is. Its height, distance, angle and more: Tab / View on the pause menu in that view.", "cockpit_framing", [] { return double(SeatFraming()); }, [](double v) { SetSeatFraming(int(v)); },
+                { { "Standard", kFramingStandard, "standard" }, { "Close", kFramingClose, "close" }, { "Wide", kFramingWide, "wide" } } },
               { "Head movement", "The cockpit view moves with the driver's head: in corners, under braking, over bumps. Not in VR.", "cockpit_head", [] { return double(S().cockpitHead); }, [](double v) { S().cockpitHead = float(v); },
                 { { "Off", 0, "0" }, { "Slight", 50, "50" }, { "Normal", 100, "100" }, { "Strong", 150, "150" } } },
               { "Cockpit sunlight", "In 3D cabins: sun through the windows, and the shadows of pillars and roof.", "cockpit_sun", [] { return double(S().cockpitSun); }, [](double v) { S().cockpitSun = v != 0; },
