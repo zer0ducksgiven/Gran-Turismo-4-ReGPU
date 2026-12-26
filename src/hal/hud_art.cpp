@@ -1926,7 +1926,8 @@ std::list<LaterOne>& g_later = *new std::list<LaterOne>; // (never freed: a thre
 // (th: its rows, those past the part drawn left out where it is tall)
 template <class Get> const GsTexture* Later(uint64_t hash, uint32_t tw, uint32_t th, const char* name, Get&& get)
 {
-    constexpr size_t kTexels = 160 << 18; // 160 MB of them
+    // 160 MB of them (GT4_HUD_ART_MB: tests, to have them dropped early)
+    static const size_t kTexels = size_t(getenv("GT4_HUD_ART_MB") ? std::max(1, atoi(getenv("GT4_HUD_ART_MB"))) : 160) << 18;
     for (auto it = g_later.begin(); it != g_later.end(); ++it)
         if (it->hash == hash)
         {
@@ -2041,7 +2042,9 @@ const GsTexture* hal::HudArt(const GsTexture& tx, uint64_t clamp, float& room, i
         live = &colours;
     }
     const GsTexture* res = known.later ? Later(known.hash, known.tw, Rows(known), known.name, [&] { return known.draw; }) : &g_made[what];
-    if (!known.live && res)
+    // (not Later's: it drops the pictures longest unused, and the slot would go on giving out the address of one that is
+    // gone, which the renderer then read: a crash as a page came back after enough others)
+    if (!known.live && !known.later && res)
         slot = { fastKey, ready, res, known.room, known.some, true };
     return res;
 }
