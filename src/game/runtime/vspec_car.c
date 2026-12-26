@@ -107,6 +107,14 @@ int gt4_vspec_event_won(const char *event)
     return i > 1;
 }
 
+/* The prizes given (the script's main::game.present.getByRace): a bit per row of the list, 0x364 of them */
+s32 func_00439DC8(void *present, s32 row);
+
+int gt4_vspec_prize_given(int row)
+{
+    return g_vc_game && row >= 0 && row < 0x364 && func_00439DC8(g_vc_game + 0x348 + 0x38838, row) != 0;
+}
+
 /* The garage (its 1000 records of 0x20 bytes at +8): the car you are in is whole at +0x7D08, with the paint in each of its
  * three setup sheets (func_00441298), and its record's number at +0x81C8. A record has the paint too, bits 2 to 8 of the
  * word at +8, which the lists show and the car is made from when the save has no more of it. */

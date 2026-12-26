@@ -73,7 +73,7 @@ ai_drivers = auto
 ai_strength = 100
 # run through the waits in missions 25 to 34, which hold your car while the others drive off
 skip_mission_wait = false
-# Vspec: new rules, cars and events for GT Mode. Its randomizer deals the events' prize cars and tracks out again by
+# Vspec: new rules, cars and events for GT Mode. Its randomizer deals every prize car and the events' tracks out again by
 # random_seed: any text; the same seed always gives the same cars and tracks
 vspec = false
 random_prizes = false

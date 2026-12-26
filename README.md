@@ -98,7 +98,7 @@ the ones you like and leave the rest.
   is saved, so you can come back to it. Winning a championship wins a prize car.
 - **Driver levels:** both give XP, up to level 30. Levels raise their prize money and bring discounts at the maker you
   race most.
-- **Randomizers:** draw GT Mode's prize cars from every car in the game, and its event tracks from every tarmac circuit, by a seed. The same seed always gives the same
+- **Randomizers:** draw GT Mode's prize cars (events, licences, missions and game completion) from every car in the game, and its event tracks from every tarmac circuit, by a seed. The same seed always gives the same
   game, so you can share it.
 
 ### Buying and selling cars
@@ -659,7 +659,7 @@ The main game settings (the launcher's Options write them):
 | `vspec` | `true`, `false` (default) | [Z-tune](#z-tune), the GT Mode overhaul |
 | `evo_off` | feature keys, separated by commas (default none) | the Z-tune features to turn off, such as `car_damage,random_lots`; the launcher's Z-tune page writes it |
 | `damage_driving` | `true`, `false` (default) | with Z-tune's car damage: it also acts on how cars drive |
-| `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: the events' prize cars and tracks dealt out again, by the seed |
+| `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: every prize car, and the events' tracks, dealt out again by the seed |
 | `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |
 | `gt3_camera` | `true`, `false` (default) | GT4's own chase view follows the car as loosely as GT3's did |
 | `look_camera` | `true` (default), `false` | use the right stick to turn the race camera |
