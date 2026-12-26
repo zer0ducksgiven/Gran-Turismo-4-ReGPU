@@ -106,6 +106,21 @@ class Disc:
             out.append(d[at + 2:at + 2 + size].split(b'\0')[0].decode('latin-1'))
         return out
 
+    def rtext(s, path):
+        """a menu text file (RT03): {group: {key: text}}"""
+        d = s.vol.read(path)
+        assert d[:4] == b'RT03', path
+        u = lambda o: struct.unpack_from('<I', d, o)[0]
+        text = lambda o: d[o:d.index(b'\0', o)].decode('utf-8')
+        return {text(u(16 + 16 * i)): {text(u(u(24 + 16 * i) + 8 * k)): text(u(u(24 + 16 * i) + 8 * k + 4)) for k in range(u(20 + 16 * i))}
+                for i in range(u(12))}
+
+    def car_names(s):
+        """{label: the name a player sees, maker and model} of every car (CAR_NAME_american +0: the text's number)"""
+        text, rows = s.texts('american_StrDB.sdb'), s.table('CAR_NAME_american').rows
+        return {n: one_line(text[struct.unpack_from('<I', rows[k])[0]].encode('latin-1').decode('utf-8'))
+                for n, k in s.ids('GENERIC_CAR').items()}
+
     def lists(s, path, module):
         """{name: [strings]} of one module's static lists in a compiled script"""
         _, code, end = adc_dump.parse(s.vol.read(path))
@@ -127,6 +142,10 @@ class Disc:
                     assert inst[j][3][0] == len(values) and args[0] not in out, (path, module, args[0])
                     out[args[0]] = values
         return out
+
+
+def one_line(text):
+    return ' '.join(text.split())
 
 
 # ---------------------------------------------------------------- Z-tune's tables
@@ -166,6 +185,9 @@ def read_ztune_lists():
     z.tune_slots = [(int(a), b) for a, b in re.findall(r'\{ (\d+), "([A-Z]+)" \}', block(cpp, 'kTuneSlots[] =', '};'))]
     assert len(z.tune_slots) == 12
     assert z.superchargers and z.turbos and z.new_close and z.close and z.na and z.awd
+    # the slips gt4_vspec_car_name puts right in every name on screen
+    z.slips = re.findall(r'\{ "([^"]*)", "([^"]*)" \}', block(cpp, 'kSlips[][2] =', ';'))
+    assert len(z.slips) >= 8
     # the hidden cars' rows: TABLE +name from other @offset:type=value
     z.hidden_rows = []
     for line in block(hidden, 'kHiddenTables[] = R"(', ')";').splitlines()[1:]:
@@ -178,10 +200,33 @@ def read_ztune_lists():
     # and their paints: { label, model, name, { { number, name, colour }, ... } }
     z.hidden_paints = {}
     cars = block(hidden, 'kHiddenCars = {', '\n};')
+    z.hidden_names = {}
     for car in re.split(r'\n    \{ "', cars)[1:]:
         label, model = car.split('"')[0], car.split('"')[2]
+        z.hidden_names[label] = car.split('"')[4]
         z.hidden_paints[label] = (model, {int(n): (name, int(c, 16)) for n, name, c in re.findall(r'\{ (\d+), "([^"]*)", 0x([0-9A-Fa-f]+) \}', car)})
     return z
+
+
+def shown_name(name, slips):
+    """a car's name as Z-tune draws it: gt4_vspec_car_name's rules (vspec.cpp), and the game's ` as the apostrophe it shows"""
+    s = ''
+    for c in name:
+        gap = not s or s[-1] == ' '
+        if c == ' ' and gap:
+            continue
+        if not gap and (c == '`' or (c == '(' and s[-1].isascii() and s[-1].isalnum())):
+            s += ' '
+        s += c
+    maker = s.find(' ')
+    if maker >= 0 and s[maker + 1:2 * maker + 1].lower() == s[:maker].lower():
+        if s[2 * maker + 1:2 * maker + 2] in (' ', '') or len(s) <= 2:   # "Subaru SUBARU 360"
+            s = s[:maker] + s[2 * maker + 1:]
+        else:                                                           # "Mazda Mazda6"
+            s = s[maker + 1:]
+    for slip, right in slips:
+        s = s.replace(slip, right, 1)
+    return s.replace('`', "'")
 
 
 def car_of(name, cars):
@@ -314,11 +359,19 @@ def cars(out, retail, specii, zt):
         out.add('car', theirs[n], ours[n], n)
     car_map = {k: ours[n] for n, k in theirs.items()}  # Spec II key: Z-tune key
     assert len(set(car_map.values())) == len(car_map), 'two cars onto one'
-    text = specii.texts('american_StrDB.sdb')
+    # the name a player sees in Z-tune: GT4's for the disc's cars, Z-tune's own for the hidden ones, Spec II's for the ten
+    name, on_disc = specii.car_names(), retail.car_names()
+    assert len(name) == 744 and all(name.values()) and set(hidden) <= set(z.hidden_names)
+    name.update(on_disc)
+    name.update({n: z.hidden_names[n] for n in hidden})
+    name = {n: shown_name(v, z.slips) for n, v in name.items()}
+    for n, k in theirs.items():
+        out.add('carname', k, 0, '%s %s' % (n, name[n]))
+        if n in hidden:
+            out.add('carname', ours[n], 0, '%s %s' % (n, name[n]))
     for n in z.imported:
         assert n not in disc and ours[n] == theirs[n]
-        name = text[struct.unpack_from('<I', specii.table('CAR_NAME_american').rows[theirs[n]])[0]]  # +0: the name's text
-        out.add('carneed', theirs[n], theirs[n], '%s %s' % (n, name))
+        out.add('carneed', theirs[n], theirs[n], '%s %s' % (n, name[n]))
     # ENEMY_CARS ids (table 38) of rows the disc has not: the car the row is (its +0), as func_00447BB8 would look it up
     mine, rows, label = retail.ids('ENEMY_CARS'), specii.table('ENEMY_CARS').rows, {k: n for n, k in theirs.items()}
     assert all(specii.ids('ENEMY_CARS')[n] == k for n, k in mine.items() if n in specii.ids('ENEMY_CARS'))
@@ -327,6 +380,12 @@ def cars(out, retail, specii, zt):
             car = struct.unpack_from('<I', rows[k])[0]
             assert car in label, ('enemy row of no car', n)
             out.add('enemy', k, car_map[car], n)
+    # and of the disc's rows: a diary entry of getting or selling a car names it by its GENERIC_CAR id
+    for n, k in specii.ids('ENEMY_CARS').items():
+        if n in mine:
+            car = struct.unpack_from('<I', rows[k])[0]
+            if car in label:
+                out.add('diarycar', k, car_map[car], n)
 
 
 def parts(out, retail, specii, zt):
@@ -638,6 +697,11 @@ def presents(out, retail, specii, zt):
             renumbered.append(j)
         if i is not None:
             out.add('present', j, i, name)
+    # the prizes whose car is another in the two games (retail's one for missions 1 to 10 against Spec II's two)
+    for j, (cond, detail, kind, car, car2) in enumerate(S):
+        i = 164 if j in (164, 165) else out.rows['present'].get(j, (None,))[0]
+        if i is not None and i < len(R) and R[i][3:] != (car, car2):
+            out.add('prizediff', j, 0, '%s:%s' % (cond, detail))
     assert renumbered == [18, 19, 21, 48, 61, 65, 85, 88, 89, 97, 98], renumbered
     assert moved == 21 and [out.rows['present'][j][0] for j in (34, 57)] == [180, 182]
     assert [j for j in range(len(S)) if j not in out.rows['present']] == [164, 165, 170, 179, 180, 181] + list(range(193, 201))
@@ -737,11 +801,37 @@ def car_list(out, retail, specii):
     assert len(out.rows['carlist']) == 4, sorted(r - s)
 
 
+def titles(out, retail, specii):
+    """names of courses and events as the menus of Spec II show them"""
+    menus = [specii.rtext('projects/%s/US/rtext.rt2' % p) for p in ('arcade', 'gtmode')]
+    for name, key in specii.ids('COURSE').items():
+        title = next((m['CourseName'][name] for m in menus if name in m.get('CourseName', {})), None)
+        assert title, ('a course with no name', name)
+        out.add('coursename', key, 0, '%s %s' % (name, one_line(title)))
+    events = menus[1]['EventName']
+    for name in specii.ids('RACE'):
+        if re.match(r'jp_(mazda_testnew1|suzuki_escudo)_', name):   # (test rows, under a developer's text)
+            continue
+        mission = re.fullmatch(r'usl0m00(\d\d)', name)
+        title = 'Mission %d' % int(mission[1]) if mission else events.get(re.sub(r'_\d{4}$', '', name))
+        if title:
+            out.add('racetitle', name, 0, one_line(title))
+
+
+def ztune_only(out, retail, zt):
+    """the part ids Z-tune has that GT4's disc has not: a car wearing one is Z-tune's alone"""
+    for table in PART_TABLES:
+        disc = set(retail.ids(table).values())
+        for name, key in zt.ids(retail, table).items():
+            if key not in disc and NUMBER[table] << 32 | key not in out.rows['zonly']:
+                out.add('zonly', NUMBER[table] << 32 | key, 0, name)
+
+
 def check(out, retail, zt):
     """every target is a row of Z-tune's tables as they are with the Spec II image"""
     keys = {NUMBER[t]: set(zt.ids(retail, t).values()) for t in TABLES if zt.ids(retail, t)}
     cars_, to = keys[NUMBER['GENERIC_CAR']], lambda kind: [v[0] for v in out.rows[kind].values()]
-    for kind in ('car', 'carneed', 'enemy', 'carlist'):
+    for kind in ('car', 'carneed', 'enemy', 'carlist', 'diarycar'):
         assert set(to(kind)) <= cars_, kind
     assert set(out.rows['paint']) <= cars_
     for packed in to('part') + to('partneed') + [v for values in out.rows['stock'].values() for v in values]:
@@ -766,6 +856,11 @@ HEADER = """\
 # partneed Z-tune table<<32|key (after `part`) -> the part to fit instead: one Z-tune has only with Spec II's disc
 # wheelonly wheel key -> 0: a wheel only Spec II has: Z-tune adds its row from Spec II's disc or specii_cars.bin
 # wheelnone wheel key -> 0: a wheel with no model on either disc: taken off
+# carname  Spec II car key (and a hidden car's Z-tune key) -> 0; name: the label, and the name a player sees
+# coursename Spec II course key -> 0; name: the label and the title
+# racetitle Spec II race label -> 0; name: the title of its event, or "Mission N"
+# diarycar Spec II ENEMY_CARS key of a row the disc has too -> Z-tune car key (diary entries of getting or selling a car)
+# zonly    table<<32|key -> 0: a part Z-tune has and GT4's disc has not
 # rival    Spec II ENEMY_CARS key -> 0: an opponent's row Z-tune copies from Spec II's disc under the same key
 # race     Spec II result-word ordinal -> retail ordinal (every race that has a place in the save)
 # racekey  Spec II RACE key -> Z-tune key, where they differ (0xFFFFFFF0: no such race)
@@ -779,6 +874,7 @@ HEADER = """\
 # new key (Spec II's VARIATION keys are other numbers, and some equal other cars' keys).
 # paint    car key -> the paints it has without Spec II's disc (the cars Spec II gives more)
 # present  Spec II prize bit -> Z-tune bit. 164 and 165 (missions 1-5 and 6-10) have no row: retail's bit 164
+# prizediff Spec II prize bit -> 0: its car is another than the one GT4 gives there
 #          (missions 1-10) is set only when both are, by the converter
 # carlist  car key, the same: available in a new game of Z-tune's, not in Spec II's
 # count2   Spec II ordinal -> 0: a word Spec II adds up in its GT Mode totals (A-spec points, wins)
@@ -786,7 +882,8 @@ HEADER = """\
 # arcourse course key -> 0: a course retail's arcade knows: the only ones a favourite course may be
 # speciicar car key -> 0: a car of Spec II v1.10
 """
-KINDS = 'car carneed enemy rival part partdrop partneed stock wheelonly wheelnone race racekey racename serieslen modrace racelost course colour paint present carlist count2 countz arcourse speciicar'.split()
+KINDS = ('car carneed carname enemy diarycar rival part partdrop partneed stock wheelonly wheelnone zonly race racekey racename '
+         'serieslen racetitle modrace racelost course coursename colour paint present prizediff carlist count2 countz arcourse speciicar').split()
 
 
 def main():
@@ -807,6 +904,8 @@ def main():
     counted(out, retail, specii)
     arcade_courses(out, retail)
     spec_cars(out, specii)
+    titles(out, retail, specii)
+    ztune_only(out, retail, zt)
     check(out, retail, zt)
     assert set(out.rows) == set(KINDS), set(KINDS) ^ set(out.rows)
     lines = []

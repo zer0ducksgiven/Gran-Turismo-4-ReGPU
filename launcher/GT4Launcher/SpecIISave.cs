@@ -15,18 +15,22 @@ public static class SpecIISave
 {
     public sealed class Options
     {
-        /// <summary>Keep the paints Spec II adds to the disc's cars: Z-tune shows them with the Spec II disc set up.</summary>
-        public bool KeepSpecIIPaints { get; init; } = true;
         /// <summary>Write over a GT4 save (and modevents.ini) already in the output card.</summary>
         public bool Overwrite { get; init; }
+        /// <summary>The player's Spec II disc is set up in Z-tune: what needs it stays as it is, with nothing to report.</summary>
+        public bool SpecIIImage { get; init; }
     }
 
-    public sealed record Note(string Code, string Text, int Count);
+    /// <summary>A line for the player. Kind: "do" (they must or can do something), "lost" (something isn't in Z-tune) or
+    /// "changed" (kept in another form). Count: how many of something they know (cars, tracks, races), 0 where that means
+    /// nothing. Items: the names, all of them.</summary>
+    public sealed record Note(string Code, string Kind, string Text, int Count, IReadOnlyList<string> Items);
 
-    /// <summary>What a save holds. CarKey is the car driven (its key on the Spec II disc), Car its name where the map has
-    /// one. The A-spec points are as Spec II totals them, and as GT Mode in Z-tune will.</summary>
-    public sealed record Summary(uint? CarKey, string? Car, long Credits, int Cars, int Days, int LicencesPassed, int RacesWon,
-        int LapRecords, int ASpecPoints, int ASpecPointsZTune);
+    /// <summary>What a save holds. CarKey is the car driven (its key on the Spec II disc), Car its name ("" for none, or a
+    /// car the map doesn't know). The A-spec points are as Spec II totals them, and as GT Mode in Z-tune will. UsesZtune:
+    /// the converted save holds something only Z-tune has.</summary>
+    public sealed record Summary(uint? CarKey, string Car, long Credits, int Cars, int Days, int LicencesPassed, int RacesWon,
+        int LapRecords, int ASpecPoints, int ASpecPointsZTune, bool UsesZtune);
 
     public sealed record Result(string SaveDir, string ModEvents, Summary Summary, IReadOnlyList<Note> Report);
 
@@ -38,6 +42,7 @@ public static class SpecIISave
     const ulong None = ulong.MaxValue;
     const uint Magic = 0xFF60BAD3, NoTime = 0x157529FF, NoResult = 0x0000FFF0;
     const uint NoRace = 0xFFFFFFF0; // a RACE key neither disc has (the map's racekey rows)
+    const uint ValenciaCourse = 177; // Spec II's time trial course that Z-tune has, with the disc
     const int DayZero = 2453462; // the diary's first day, 2005-04-02 (func_0042F4F0)
 
     // table numbers of the 64-bit ids, table << 32 | row key (retail D_006234B0, the same list in the beta)
@@ -51,12 +56,6 @@ public static class SpecIISave
 
     // ---------------------------------------------------------------- the entry points
 
-    public static Summary Read(string saveDir) => Guard(() =>
-    {
-        var map = IdMap.Load();
-        return Summarize(Source.Load(saveDir), map);
-    });
-
     public static Result Convert(string specIISaveDir, string outCardDir, Options? options = null) => Guard(() =>
     {
         options ??= new Options();
@@ -69,33 +68,40 @@ public static class SpecIISave
         var files = SaveFiles(src, job);
         // the card's photos, films and slide show list go into the same write
         var photos = src.Card == null ? null : SpecIIPhotos.Convert(src.Card, card);
-        foreach (var n in photos?.Report ?? []) job.Report.Add(n.Code, n.Text, count: n.Count);
-        job.Report.Add("arcade-open", "Spec II has every Arcade car and track open; Z-tune opens what the save has earned (the launcher's \"All of Arcade\" cheat opens the rest)");
-        StaysBehind(photos, job.Resume, job.Report);
+        foreach (var n in photos?.Report ?? []) job.Report.Add(n);
+        StaysBehind(photos, job.Report);
+        var summary = Summarize(src, map, job, options);
+        Totals(src, map, summary, job.Report);
         var more = (photos?.Files ?? []).Select(f => (f.Path, f.Bytes)).ToList();
         var (saveDir, modEvents) = Commit(card, files, more, options.Overwrite, job.Report);
-        return new Result(saveDir, modEvents, Summarize(src, map), job.Report.Notes());
+        return new Result(saveDir, modEvents, summary, job.Report.Notes(options.SpecIIImage));
     });
 
     // replays and ghosts are another stream version in GT4 (func_0044D140), so they and their play list stay
-    static void StaysBehind(SpecIIPhotos.Result? card, bool resume, ReportList report)
+    static void StaysBehind(SpecIIPhotos.Result? card, ReportList report)
     {
-        const string text = "The online account and online settings stay on the Spec II card";
-        var end = resume ? "" : "; the menus start at their top";
         if (card == null)
         {
-            report.Add("stays-behind", text + end + ". Only the save's own folder was read: photos and films come along when the memory "
-                + "card's folder is chosen, and any replays and ghosts stay");
+            report.Add("card-not-read");
             return;
         }
-        static string Count(int n, string what) => n == 1 ? "1 " + what : $"{n} {what}s";
-        var more = new List<string>();
         var replays = card.Replays + card.DemoReplays;
-        if (replays > 0) more.Add(Count(replays, "replay"));
-        if (card.Ghosts > 0) more.Add(Count(card.Ghosts, "ghost"));
-        if (card.ReplayLists > 0) more.Add("the replay play list");
-        var list = more.Count < 2 ? string.Concat(more) : string.Join(", ", more.Take(more.Count - 1)) + " and " + more[^1];
-        report.Add("stays-behind", text + end + (more.Count == 0 ? "" : ". Z-tune can't load Spec II's replays or ghosts, so these stay there too: " + list));
+        if (replays > 0) report.Add("stays-behind", "Replays", n: replays);
+        if (card.Ghosts > 0) report.Add("stays-behind", "Ghosts", n: card.Ghosts);
+        if (card.ReplayLists > 0) report.Add("stays-behind", "Replay play list", n: 0);
+    }
+
+    // where the two games' GT Mode totals come out differently
+    static void Totals(Source src, IdMap map, Summary summary, ReportList report)
+    {
+        static string N(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
+        bool Won(int i) => (U32(src.Payload, 0x13B40 + 4 * i) >> 4 & 15) == 0;
+        var countZ = map.CountZ.ToHashSet();
+        long won = map.Count2.Count(Won), mine = map.Race.Count(r => countZ.Contains(r.Value) && Won(r.Key));
+        if (won * map.CountZ.Count != mine * map.Count2.Count) report.Add("completion");
+        if (summary.ASpecPoints != summary.ASpecPointsZTune)
+            report.Add("aspec", text: $"Your A-spec points will show as {N(summary.ASpecPointsZTune)} instead of {N(summary.ASpecPoints)}: "
+                + "Z-tune counts some different races.");
     }
 
     static T Guard<T>(Func<T> work)
@@ -172,30 +178,35 @@ public static class SpecIISave
 
     internal sealed class IdMap
     {
-        public readonly Dictionary<uint, uint> Car = [], Enemy = [], Course = [], RaceKey = [], SpecCar = [];
-        public readonly Dictionary<uint, string> CarName = [], NeedsDisc = [];
+        public readonly Dictionary<uint, uint> Car = [], Enemy = [], DiaryCar = [], Course = [], RaceKey = [], SpecCar = [];
+        public readonly Dictionary<uint, string> CarName = [], CourseName = [], RaceKeyLabel = [];
+        public readonly Dictionary<string, string> RaceTitle = new(StringComparer.Ordinal); // a race label's event, as shown
         public readonly Dictionary<uint, int> Colour = [], PaintCount = [];
-        public readonly Dictionary<ulong, ulong> Part = [];
-        public readonly Dictionary<ulong, string> PartDrop = [];
-        public readonly Dictionary<ulong, (ulong To, string Name)> PartNeed = []; // Z-tune's ids that need the disc
-        public readonly Dictionary<uint, string> WheelNone = [];
-        public readonly HashSet<uint> Rival = [];
+        public readonly Dictionary<ulong, ulong> Part = [], PartNeed = []; // (PartNeed: ids that need the disc)
+        public readonly HashSet<ulong> PartDrop = [], ZOnly = [];          // (ZOnly: parts GT4's disc hasn't)
+        public readonly HashSet<uint> NeedsDisc = [], WheelNone = [], Rival = [];
         public readonly Dictionary<uint, List<ulong>> Stock = [];
         public readonly HashSet<uint> WheelOnly = [], CarList = [];
         public readonly HashSet<uint> ArcCourse = [], SpecCars = []; // the Arcade's courses; Spec II 1.10's cars
         public readonly List<int> Count2 = [], CountZ = [];          // the result words each game's GT Mode totals
         public readonly Dictionary<int, int> Race = [], Present = [];
+        public readonly HashSet<int> PrizeDiff = [];
         public readonly Dictionary<int, string> ModRace = [];
         public readonly Dictionary<int, string> RaceLost = [];
         public readonly Dictionary<string, string> RaceName = new(StringComparer.Ordinal);
         public readonly HashSet<string> SeriesLen = new(StringComparer.Ordinal);
-        public int Family = -1; // the Family Cup's result word: GT4 counts its points, Spec II doesn't
 
         public static IdMap Load()
         {
             using var stream = typeof(SpecIISave).Assembly.GetManifestResourceStream(MapResource)
                 ?? throw new SaveException("The launcher's Spec II id map is missing.");
             using var reader = new StreamReader(stream, Encoding.UTF8);
+            return Load(reader);
+        }
+
+        /// <summary>Lines may end in LF or CR LF.</summary>
+        public static IdMap Load(TextReader reader)
+        {
             var m = new IdMap();
             while (reader.ReadLine() is { } line)
             {
@@ -204,21 +215,26 @@ public static class SpecIISave
                 string from = f[1], to = f[2], name = f.Length > 3 ? f[3] : "-";
                 switch (f[0])
                 {
-                    case "car": m.Car[N(from)] = N(to); m.SpecCar[N(to)] = N(from); m.CarName[N(from)] = name; break;
-                    case "carneed": m.NeedsDisc[N(from)] = name; m.CarName[N(from)] = name[(name.IndexOf(' ') + 1)..]; break;
+                    case "car": m.Car[N(from)] = N(to); m.SpecCar[N(to)] = N(from); break;
+                    case "carname": m.CarName[N(from)] = Shown(name); break;
+                    case "coursename": m.CourseName[N(from)] = Shown(name); break;
+                    case "racetitle": m.RaceTitle[from] = name; break;
+                    case "carneed": m.NeedsDisc.Add(N(from)); break;
                     case "enemy": m.Enemy[N(from)] = N(to); break;
+                    case "diarycar": m.DiaryCar[N(from)] = N(to); break;
                     case "part": m.Part[L(from)] = L(to); break;
-                    case "partdrop": m.PartDrop[L(from)] = name; break;
+                    case "partdrop": m.PartDrop.Add(L(from)); break;
                     case "stock":
                         if (!m.Stock.TryGetValue(N(from), out var parts)) m.Stock[N(from)] = parts = [];
                         parts.Add(L(to));
                         break;
-                    case "partneed": m.PartNeed[L(from)] = (L(to), name); break;
+                    case "partneed": m.PartNeed[L(from)] = L(to); break;
                     case "wheelonly": m.WheelOnly.Add(N(from)); break;
-                    case "wheelnone": m.WheelNone[N(from)] = name; break;
+                    case "wheelnone": m.WheelNone.Add(N(from)); break;
+                    case "zonly": m.ZOnly.Add(L(from)); break;
                     case "rival": m.Rival.Add(N(from)); break;
-                    case "race": m.Race[(int)N(from)] = (int)N(to); if (name == "family") m.Family = (int)N(from); break;
-                    case "racekey": m.RaceKey[N(from)] = N(to); break;
+                    case "race": m.Race[(int)N(from)] = (int)N(to); break;
+                    case "racekey": m.RaceKey[N(from)] = N(to); m.RaceKeyLabel[N(from)] = name; break;
                     case "racename": m.RaceName[from] = to; break;
                     case "serieslen": m.SeriesLen.Add(from); break;
                     case "modrace": m.ModRace[(int)N(from)] = name; break;
@@ -226,6 +242,7 @@ public static class SpecIISave
                     case "course": m.Course[N(from)] = N(to); break;
                     case "colour": m.Colour[N(from)] = (int)N(to); break;
                     case "paint": m.PaintCount[N(from)] = (int)N(to); break;
+                    case "prizediff": m.PrizeDiff.Add((int)N(from)); break;
                     case "present": m.Present[(int)N(from)] = (int)N(to); break;
                     case "carlist": m.CarList.Add(N(from)); break;
                     case "count2": m.Count2.Add((int)N(from)); break;
@@ -237,6 +254,9 @@ public static class SpecIISave
             }
             return m;
         }
+
+        // (a name row holds the label, a space, then what a player sees)
+        static string Shown(string name) => name[(name.IndexOf(' ') + 1)..];
 
         static ulong L(string s) => s.StartsWith("0x", StringComparison.Ordinal)
             ? ulong.Parse(s.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture) : ulong.Parse(s, CultureInfo.InvariantCulture);
@@ -261,32 +281,120 @@ public static class SpecIISave
             if (table == EnemyTable && Enemy.TryGetValue(key, out var car)) return SpecCar.GetValueOrDefault(car, car);
             return null;
         }
+
+        /// <summary>The car's name, "" where the map has none.</summary>
+        public string Named(uint? specKey) => specKey is { } k ? CarName.GetValueOrDefault(k, "") : "";
+
+        /// <summary>A car Z-tune has and GT4's disc hasn't: a hidden one, or one of Spec II's.</summary>
+        public bool ZtuneCar(uint specKey) => Car.ContainsKey(specKey) || NeedsDisc.Contains(specKey);
     }
 
     // ---------------------------------------------------------------- the report
 
+    const string Do = "do", Lost = "lost", Changed = "changed";
+
+    // Every line there can be, in the order shown: what the player can do, what is lost, what is kept another way. Counted:
+    // whether its count is of something they know. A code ending "-needs-disc" has nothing to say once the disc is set up.
+    internal static readonly (string Code, string Kind, bool Counted, string Text)[] Lines =
+    [
+        ("driving-needs-disc", Do, false, "The car you're driving needs your Spec II disc: set it up in Z-tune before you play."),
+        ("championship-needs-disc", Do, false, "Set up your Spec II disc in Z-tune before you play, or your championship in progress is cancelled."),
+        ("car-needs-disc", Do, true, "Set up your Spec II disc in Z-tune to use these cars."),
+        ("part-needs-disc", Do, true, "Set up your Spec II disc in Z-tune to keep these parts: without it, each car gets the nearest stage Z-tune has."),
+        ("paint-needs-disc", Do, true, "Set up your Spec II disc in Z-tune to see these cars in their Spec II paint."),
+        ("wheel-needs-disc", Do, true, "Set up your Spec II disc in Z-tune to see these cars on their Spec II wheels."),
+        ("events-needs-disc", Do, true, "Set up your Spec II disc in Z-tune to see your results in Spec II's own events."),
+        ("course-needs-disc", Do, true, "Set up your Spec II disc in Z-tune to see your Valencia lap times."),
+        ("rivals-needs-disc", Do, false, "Set up your Spec II disc in Z-tune to race the same rivals in your championship."),
+        ("film-needs-disc", Do, true, "Set up your Spec II disc in Z-tune before you develop the films of these cars."),
+        ("film-paint-needs-disc", Do, true, "Set up your Spec II disc in Z-tune to see the Spec II paint in your films."),
+        ("unknown-car", Do, true, "Some of your cars aren't Spec II v1.10's, and only v1.10 saves are known to convert whole."),
+        ("licence-cheat", Do, true, "Turn the licence cheat on in Z-tune too, or the tests it passed for you will show as not passed."),
+        ("championship-laps", Do, false, "Before you carry on your championship, set Z-tune's lap multiplier to match Spec II's."),
+        ("lap-multiplier", Do, false, "If you want Spec II's lap multiplier, set it again in Z-tune's launcher."),
+        ("card-not-read", Do, false, "To bring your photos and films too, choose the memory card's folder."),
+
+        ("championship-cleared", Lost, false, "Your championship in progress has to be started again."),
+        ("car-restocked", Lost, true, "These cars' parts couldn't be read, so they're back to the way you bought them."),
+        ("part-removed", Lost, true, "Z-tune doesn't have these parts, so they were taken off."),
+        ("race-numbers", Lost, true, "GT4 has no race numbers, so these cars lose theirs."),
+        ("setting-dropped", Lost, true, "These cars used suspension or weight settings of Spec II's that GT4 doesn't have."),
+        ("events-lost", Lost, true, "Z-tune can't show your results for these races and missions."),
+        ("lap-record-dropped", Lost, true, "A course keeps only its ten best times, so some slower ones were left out."),
+        ("course-dropped", Lost, true, "Z-tune's course list doesn't have Spec II's time trial courses."),
+        ("favourite-course-dropped", Lost, true, "Z-tune's Arcade doesn't have these courses, so they're no longer favourites."),
+        ("list-full", Lost, true, "The save had more cars or courses than GT4 can hold, so some were left off."),
+        ("options-dropped", Lost, false, "GT4 doesn't have these Spec II options."),
+        ("spec2-settings", Lost, false, "A GT4 save doesn't hold Spec II's own settings, so set them again in Z-tune's launcher where it has them."),
+        ("deleted-car-stock", Lost, true, "Some cars you no longer have lost their old parts."),
+        ("stays-behind", Lost, true, "Z-tune can't load Spec II's replays or ghosts, so they stay on the Spec II card."),
+        ("online", Lost, false, "Your online account and online settings stay on the Spec II card."),
+        ("film-course", Lost, true, "Films taken on Spec II's time trial courses stay on the Spec II card."),
+        ("photo-damaged", Lost, true, "Some photos, films or slide shows are damaged and were left on the Spec II card."),
+        ("other-saves", Lost, true, "Other Spec II saves stay on the card."),
+        ("bad-id", Lost, false, "Some damaged entries in the save were cleared."),
+
+        ("aspec", Changed, false, "Your A-spec points will show differently: Z-tune counts some different races."),
+        ("completion", Changed, false, "Your game completion will show a different percentage: Z-tune counts some different races."),
+        ("part-replaced", Changed, true, "Z-tune doesn't have these parts, so each car got its stock one instead."),
+        ("wheel-removed", Changed, true, "Neither disc has a model of these cars' wheels, so they're on their stock ones."),
+        ("lap-record-moved", Changed, true, "Your times on Spec II's time trial courses are now on the normal course."),
+        ("favourite-course", Changed, true, "Favourite time trial courses are now the normal course."),
+        ("diary", Changed, true, "Some days in your diary are shown a little differently from Spec II."),
+        ("prizes", Changed, true, "Spec II's prize cars for some of what you've won aren't GT4's. Those prizes count as collected."),
+        ("used-cars", Changed, false, "Used cars you bought this week may be for sale again."),
+        ("arcade-tuner", Changed, false, "The arcade tuner was switched off, because GT4 hides Gran Turismo Mode while one is on."),
+        ("game-zone", Changed, false, "The game zone setting was put back to the US one."),
+        ("language", Changed, false, "The language setting was put back to English."),
+        ("counter-repaired", Changed, false, "The save and its garage file didn't quite match, which Spec II allows, so they were matched up."),
+        ("garage-key", Changed, false, "A damaged entry in the garage file was put right."),
+        ("photo-exists", Changed, true, "The Z-tune card already had some of these photos or films, so they were left as they are."),
+        ("slide-exists", Changed, false, "The Z-tune card has its own slide show list, so Spec II's wasn't copied."),
+        ("card-has-file", Changed, true, "The card already had some of these, so they were left as they are."),
+        ("no-icon", Changed, false, "The save had no icon, so the new one has none."),
+    ];
+
     internal sealed class ReportList
     {
-        readonly List<string> _order = [];
-        readonly Dictionary<string, (string Text, int Count, List<string> Details)> _notes = [];
-
-        public void Add(string code, string text, string? detail = null, int count = 1)
+        sealed class Line
         {
-            if (!_notes.TryGetValue(code, out var n))
-            {
-                _order.Add(code);
-                n = (text, 0, []);
-            }
-            if (detail != null && !n.Details.Contains(detail)) n.Details.Add(detail);
-            _notes[code] = (n.Text, n.Count + count, n.Details);
+            public readonly HashSet<string> Keys = [];                              // things counted once each
+            public readonly SortedSet<string> Items = new(StringComparer.Ordinal);  // their names
+            public int More;                                                        // things with no key of their own
+            public string? Text;
         }
 
-        public List<Note> Notes() => _order.Select(code =>
+        readonly Dictionary<string, Line> _lines = [];
+
+        /// <summary>item: a name for the list. key: what is counted, once however often it is added; without one, n.</summary>
+        public void Add(string code, string? item = null, string? key = null, int n = 1, string? text = null)
         {
-            var (text, count, details) = _notes[code];
-            if (details.Count > 0) text += ": " + string.Join(", ", details.Take(8)) + (details.Count > 8 ? ", ..." : "");
-            return new Note(code, text, count);
-        }).ToList();
+            if (!_lines.TryGetValue(code, out var line)) _lines[code] = line = new Line();
+            if (!string.IsNullOrEmpty(item)) line.Items.Add(item);
+            if (key != null) line.Keys.Add(key);
+            else line.More += n;
+            line.Text = text ?? line.Text;
+        }
+
+        /// <summary>A line made by another list (the photos').</summary>
+        public void Add(Note n)
+        {
+            Add(n.Code, n: n.Count);
+            foreach (var item in n.Items) _lines[n.Code].Items.Add(item);
+        }
+
+        public List<Note> Notes(bool image = false)
+        {
+            var notes = Lines.Where(l => _lines.ContainsKey(l.Code) && !(image && l.Code.EndsWith("-needs-disc", StringComparison.Ordinal)))
+                .Select(l =>
+                {
+                    var line = _lines[l.Code];
+                    return new Note(l.Code, l.Kind, line.Text ?? l.Text, l.Counted ? line.Keys.Count + line.More : 0, [.. line.Items]);
+                }).ToList();
+            if (notes.Count(n => _lines.ContainsKey(n.Code)) != _lines.Keys.Count(c => !(image && c.EndsWith("-needs-disc", StringComparison.Ordinal))))
+                throw new InvalidOperationException("a report line that isn't in the table");
+            return notes;
+        }
     }
 
     // ---------------------------------------------------------------- the conversion
@@ -299,6 +407,7 @@ public static class SpecIISave
         public readonly ReportList Report = new();
         readonly byte[] _in = src.Payload;
         public bool Resume;       // a championship to be resumed: the menu position goes with it
+        public bool UsesZtune;    // the save holds something only Z-tune has
         bool _noFavourites;       // every favourite course was one Z-tune hasn't
 
         public void Run()
@@ -327,19 +436,21 @@ public static class SpecIISave
         ulong Good(ulong id)
         {
             if (!Senseless(id)) return id;
-            Report.Add("bad-id", BadIds);
+            Report.Add("bad-id");
             return None;
         }
 
-        const string BadIds = "Ids that made no sense were cleared";
-
-        // names, records, money won, B-spec experience (func_0043B168 copies the block raw); the beta's has three fields more
+        // names, records, money won, B-spec experience (func_0043B168 copies the block raw); the beta's has three fields more,
+        // among them the online account and its password, which are left where they are
         void Common()
         {
-            if (U32(_in, 0x90) != 0) Report.Add("gt4-import", "Spec II's note that a GT4 save was imported has no place in GT4");
             _in.AsSpan(0x10, 0x80).CopyTo(Out.AsSpan(0x10));
             Out[0x90] = Math.Min(_in[0x94], (byte)2);             // met_type
             _in.AsSpan(0xE8, 0x180).CopyTo(Out.AsSpan(0xA4));     // B-spec experience
+            // (also the entrance server's port and the like; its address field holds Spec II's settings string instead)
+            if (_in.AsSpan(0x95, 0x40).ContainsAnyExcept((byte)0) || _in.AsSpan(0x39B94, 0x44).ContainsAnyExcept((byte)0)
+                || _in[0x39B54] != 0 && !Regex.IsMatch(Text(_in.AsSpan(0x39B54, 0x40)), SettingsForm, RegexOptions.CultureInvariant))
+                Report.Add("online");
         }
 
         // the calendar ring: a count, 2922 days of 16 bytes, today's number (func_0042F578)
@@ -357,64 +468,53 @@ public static class SpecIISave
                 var id = U64(Out, e + 8);
                 if (type is < 1 or > 8 || id == None) continue; // (a day with nothing has stack bytes there)
                 uint table = (uint)(id >> 32), key = (uint)id;
-                if (type is 1 or 2 && map.SpecKey(id) is { } car) Out[e + 1] = (byte)NotePaint(car, Out[e + 1]);
+                var day = $"{i}";
                 if (table >= TableCount)
                 {
                     id = (ulong)RaceTable << 32 | NoRace; // (func_00443E90 doesn't check the table number)
-                    Report.Add("bad-id", BadIds);
+                    Report.Add("bad-id");
                 }
-                else if (table is CarTable or EnemyTable) id = CarNoted(id);
+                else if (table is CarTable or EnemyTable)
+                {
+                    if (type is 1 or 2) // got or sold a car: the diary names it from the car's own row; the paint is at +1
+                    {
+                        if (table == EnemyTable && (map.Enemy.TryGetValue(key, out var car) || map.DiaryCar.TryGetValue(key, out car)))
+                        {
+                            Out[e + 1] = (byte)Paint(map.SpecCar.GetValueOrDefault(car, car), Out[e + 1]).Paint;
+                            id = car;
+                        }
+                        else
+                        {
+                            if (map.SpecKey(id) is { } spec) Out[e + 1] = (byte)Paint(spec, Out[e + 1]).Paint;
+                            id = map.CarId(id);
+                        }
+                    }
+                    else id = map.CarId(id);
+                }
                 else if (table == RaceTable && map.RaceKey.TryGetValue(key, out var race))
                 {
                     id = (ulong)RaceTable << 32 | race;
-                    if (race == NoRace) Report.Add("diary-unnamed", "Diary days of races Z-tune doesn't have keep the day, without the race's name");
+                    if (race == NoRace) Report.Add("diary", map.RaceTitle.GetValueOrDefault(map.RaceKeyLabel.GetValueOrDefault(key, "")), day);
                 }
                 else if (table == CourseTable && map.Course.TryGetValue(key, out var course))
                 {
                     id = (ulong)CourseTable << 32 | course;
-                    Report.Add("diary-course", "Diary runs on Spec II's time trial courses are on the course itself");
+                    Report.Add("diary", map.CourseName.GetValueOrDefault(course), day);
                 }
-                else if (table == WheelTable && (map.WheelOnly.Contains(key) || map.WheelNone.ContainsKey(key)))
-                    Report.Add("diary-wheel", "Diary days of buying wheels only Spec II has may show no wheel name");
+                else if (table == WheelTable && !options.SpecIIImage && (map.WheelOnly.Contains(key) || map.WheelNone.Contains(key)))
+                    Report.Add("diary", key: day);
                 Put64(Out, e + 8, id);
             }
         }
 
-        // the paint number byte (variation order) of a car, by its Spec II key
+        // the paint number byte (variation order) of a car, by its Spec II key: the two Altezzas have each other's model in
+        // Z-tune, so the same paint has another number. Extra: a paint only Spec II's disc has
         (int Paint, bool Extra) Paint(uint car, int paint)
         {
             if (paint is < 0 or > 0x7F) return (paint, false);
-            if (map.Colour.TryGetValue(car << 8 | (uint)paint, out var mine)) paint = mine;
-            var extra = map.PaintCount.TryGetValue(car, out var count) && paint >= count;
-            return (extra && !options.KeepSpecIIPaints ? 0 : paint, extra);
-        }
-
-        // the same, for a paint that is shown (the Altezzas' numbers differ)
-        int NotePaint(uint car, int paint)
-        {
-            if (paint is >= 0 and <= 0x7F && map.Colour.TryGetValue(car << 8 | (uint)paint, out var mine) && mine != paint)
-                Report.Add("colour", "Paint numbers were changed so that cars keep their colour (Altezza)");
-            return Paint(car, paint).Paint;
-        }
-
-        // a car id as Z-tune knows it
-        ulong CarNoted(ulong id)
-        {
-            if (id != None && (uint)(id >> 32) == EnemyTable && map.Enemy.ContainsKey((uint)id))
-                Report.Add("enemy-row", "Cars noted as one of Spec II's own prize or opponent rows are noted as the plain car");
-            return map.CarId(id);
-        }
-
-        void ReportPaint()
-        {
-            if (options.KeepSpecIIPaints) Report.Add("paint-needs-disc", "Cars in a paint Spec II added: it shows only with your Spec II disc set up in Z-tune");
-            else Report.Add("paint-reset", "Cars in a paint Spec II added were given their first paint");
-        }
-
-        void ReportImported(uint car)
-        {
-            if (map.NeedsDisc.ContainsKey(car))
-                Report.Add("car-needs-disc", "Cars that need your Spec II disc (or specii_cars.bin beside gt4pc.exe) to show in Z-tune", map.CarName[car]);
+            // (the rows are keyed by key << 8: a damaged id's key past 24 bits is no car of theirs)
+            if (car < 1 << 24 && map.Colour.TryGetValue(car << 8 | (uint)paint, out var mine)) paint = mine;
+            return (paint, map.PaintCount.TryGetValue(car, out var count) && paint >= count);
         }
 
         // 1000 records of 32 bytes, the tail, the car being driven (func_00435A90); the other developed cars are in `garage`
@@ -424,7 +524,7 @@ public static class SpecIISave
             if (riding is < -1 or >= 1000)
             {
                 riding = -1;
-                Report.Add("bad-id", BadIds);
+                Report.Add("bad-id");
             }
             _in.AsSpan(0x13620, 0x1C).CopyTo(Out.AsSpan(0x135E0));
             Put32(Out, 0x135E0, (uint)riding);
@@ -437,7 +537,7 @@ public static class SpecIISave
             EncryptIndexForAll(index, src.Key).CopyTo(Garage, 0);
 
             for (var i = 0; i < 1000; i++) Record(i, riding);
-            var (current, _) = Car(_in.AsSpan(0x1363C, BetaCar), count: riding >= 0);
+            var (current, _) = Car(_in.AsSpan(0x1363C, BetaCar), count: riding >= 0, $"car{riding}");
             current.CopyTo(Out, 0x135FC);
         }
 
@@ -449,9 +549,9 @@ public static class SpecIISave
             if (counter != a && counter != b)
             {
                 Put32(Out, 0x135F8, a != 0 ? a : b); // what the beta adopts (0x1A8F10); GT4 would refuse the pair
-                Report.Add("counter-repaired", "The save and its garage file were a step apart, which Spec II allows: they were matched");
+                Report.Add("counter-repaired");
             }
-            if (U32(index, 0x38) != src.Key) Report.Add("garage-key", "The garage file's key was put right");
+            if (U32(index, 0x38) != src.Key) Report.Add("garage-key");
             Put32(index, 0x38, src.Key);
             if (U32(index, 0x3C) == 0) Put32(index, 0x3C, 1);
             return index;
@@ -463,23 +563,28 @@ public static class SpecIISave
             int from = 0xB920 + 0x20 * i, to = 0xB8E0 + 0x20 * i;
             ulong id = Good(U64(_in, from)), flags = U64(_in, from + 8), more = U64(_in, from + 0x18);
             var occupied = (flags & 1) != 0;
-            if (map.SpecKey(id) is { } car)
+            var spec = map.SpecKey(id);
+            var mine = $"car{i}";
+            if (spec is { } car)
             {
-                var (_, extra) = Paint(car, (int)(flags >> 2 & 0x7F));
-                var paint = NotePaint(car, (int)(flags >> 2 & 0x7F));
+                var (paint, extra) = Paint(car, (int)(flags >> 2 & 0x7F));
                 flags = flags & ~(0x7FUL << 2) | (ulong)paint << 2;
-                if (occupied && !map.SpecCars.Contains(car))
-                    Report.Add("unknown-car", "Cars that Spec II 1.10 doesn't have were carried as they are: only Spec II 1.10 saves are supported");
-                if (occupied && i == riding && map.NeedsDisc.ContainsKey(car))
-                    Report.Add("driving-needs-disc", "The car you are driving needs your Spec II disc (or specii_cars.bin beside gt4pc.exe): without it Z-tune closes when you open Home",
-                        map.CarName[car]);
-                if (occupied) ReportImported(car);
-                if (occupied && extra) ReportPaint();
+                if (occupied)
+                {
+                    if (!map.SpecCars.Contains(car)) Report.Add("unknown-car", key: mine);
+                    if (map.NeedsDisc.Contains(car))
+                    {
+                        Report.Add("car-needs-disc", map.Named(car), mine);
+                        if (i == riding) Report.Add("driving-needs-disc", map.Named(car), mine);
+                    }
+                    if (extra) Report.Add("paint-needs-disc", map.Named(car), mine);
+                    UsesZtune |= map.ZtuneCar(car) || extra;
+                }
             }
             flags &= (1UL << 45) - 1; // bits 45 up are Z-tune's driving aids mark
-            if (occupied && (more >> 10 & 0x7F) != 127) Report.Add("race-numbers", "Cars had a race number, which GT4 doesn't keep");
+            if (occupied && (more >> 10 & 0x7F) != 127) Report.Add("race-numbers", map.Named(spec), mine);
             more &= 0xFFFFFFFF000003FF; // bits 0..9: how lately driven; 10..16 are the beta's race number
-            Put64(Out, to, CarNoted(id));
+            Put64(Out, to, map.CarId(id));
             Put64(Out, to + 0x10, U64(_in, from + 0x10));
 
             if ((flags & 2) != 0)
@@ -488,7 +593,7 @@ public static class SpecIISave
                 if (Crc32(plain.AsSpan(0, BetaCar)) == check)
                 {
                     // (the driven car's slot is old or filler: its car is the one in GAMEDATA)
-                    var (converted, oil) = Car(plain.AsSpan(0, BetaCar), count: i != riding);
+                    var (converted, oil) = Car(plain.AsSpan(0, BetaCar), count: i != riding, mine);
                     var slot = new byte[RetailSlot - 8];
                     converted.CopyTo(slot, 0);
                     var seed = Crc32(slot.AsSpan(0, RetailCar)) ^ unchecked((uint)i * 0x9E3779B1);
@@ -500,10 +605,7 @@ public static class SpecIISave
                 else if (i != riding)
                 {
                     flags &= ~2UL; // the game builds it again from the record
-                    if (occupied)
-                        Report.Add("car-restocked", "Developed cars couldn't be read from the garage file and come back as they were bought",
-                            map.SpecKey(id) is { } k ? map.CarName.GetValueOrDefault(k, $"car {k}") : null);
-                    else Report.Add("deleted-car-stock", "Sold or deleted cars had no readable copy of their parts");
+                    Report.Add(occupied ? "car-restocked" : "deleted-car-stock", map.Named(spec), mine);
                 }
             }
             Put64(Out, to + 8, flags);
@@ -511,16 +613,18 @@ public static class SpecIISave
         }
 
         // A packed car: three settings sheets (0x190 bytes in the beta, 0x178 in GT4), then wheels, sheet in use, parts owned
-        // and wear, the same in both. Returns the car, and how much of its oil is used (0..100).
-        (byte[] Car, uint Oil) Car(ReadOnlySpan<byte> from, bool count)
+        // and wear, the same in both. Returns the car, and how much of its oil is used (0..100). count: a car the player has,
+        // whose notes are reported under `mine`
+        (byte[] Car, uint Oil) Car(ReadOnlySpan<byte> from, bool count, string mine)
         {
             var car = new byte[CarData];
-            var notes = new Dictionary<(string Code, string? Detail), string>();
-            void Say(string code, string text, string? detail = null) => notes[(code, detail)] = text;
+            var notes = new List<(string Code, string? Slot)>();
+            var zonly = false;
+            void Say(string code, string? slot = null) => notes.Add((code, slot));
             ulong Checked(ulong id)
             {
                 if (!Senseless(id)) return id;
-                Say("bad-id", BadIds);
+                Say("bad-id");
                 return None;
             }
             var first = map.SpecKey(U64(from, 0));
@@ -528,78 +632,92 @@ public static class SpecIISave
             {
                 int b = k * 0x190, a = k * 0x178;
                 from.Slice(b, 0x169).CopyTo(car.AsSpan(a));
-                if (from.Slice(b + 0x16A, 5).ContainsAnyExcept((byte)0))
-                    Say("setting-dropped", "Cars had settings GT4 doesn't have (Spec II's weight roller or extra suspension ones)");
-                const string prize = "Cars noted as one of Spec II's own prize or opponent rows are noted as the plain car";
+                if (from.Slice(b + 0x16A, 5).ContainsAnyExcept((byte)0)) Say("setting-dropped");
                 ulong id = Checked(U64(car, a)), made = Checked(U64(car, a + 8)), variation = Checked(U64(car, a + 0x10));
                 var key = map.SpecKey(id);
-                if (id != None && (uint)(id >> 32) == EnemyTable && map.Enemy.ContainsKey((uint)id)) Say("enemy-row", prize);
                 // +8: the opponent row a prize car was made from (func_00444690), none for a plain car (func_00444480)
-                if (made != None && (uint)(made >> 32) == EnemyTable && map.Enemy.ContainsKey((uint)made))
-                {
-                    Say("enemy-row", prize);
-                    made = None;
-                }
+                if (made != None && (uint)(made >> 32) == EnemyTable && map.Enemy.ContainsKey((uint)made)) made = None;
                 Put64(car, a, map.CarId(id));
                 Put64(car, a + 8, map.CarId(made));
                 Put64(car, a + 0x10, variation);
                 if (key is { } spec)
                 {
                     // the variation (the car's paint set) of a car Z-tune keeps under a new key is that key
-                    if (map.Car.TryGetValue(spec, out var mine) && variation != None)
-                        Put64(car, a + 0x10, (ulong)VariationTable << 32 | mine);
+                    if (map.Car.TryGetValue(spec, out var moved) && variation != None)
+                        Put64(car, a + 0x10, (ulong)VariationTable << 32 | moved);
                     car[a + 0x18] = (byte)Paint(spec, (sbyte)car[a + 0x18]).Paint; // (reported from the car's record)
                 }
-                for (var at = 0x20; at <= 0x108; at += 8) Put64(car, a + at, PartId(U64(car, a + at), key, Say));
+                for (var at = 0x20; at <= 0x108; at += 8) Put64(car, a + at, Fitted(U64(car, a + at), key));
             }
             from.Slice(0x4B0, 0x50).CopyTo(car.AsSpan(0x468));
-            for (var at = 0x468; at < 0x488; at += 8) Put64(car, at, PartId(U64(car, at), first, Say)); // wheels, by tyre kind
+            for (var at = 0x468; at < 0x488; at += 8) Put64(car, at, Fitted(U64(car, at), first)); // wheels, by tyre kind
             var sheet = (int)U32(car, 0x488); // the sheet in use (func_00441248 doesn't check it)
             if (sheet is < 0 or > 2)
             {
-                Say("bad-id", BadIds);
+                Say("bad-id");
                 Put32(car, 0x488, (uint)Math.Clamp(sheet, 0, 2));
             }
             if (count)
-                foreach (var ((code, detail), text) in notes) Report.Add(code, text, detail);
+            {
+                var name = map.Named(first);
+                UsesZtune |= zonly;
+                foreach (var (code, slot) in notes)
+                    Report.Add(code, slot == null ? name : name.Length == 0 ? slot : $"{name}: {slot}", code == "bad-id" ? null : mine);
+            }
             return (car, OilUsed(car.AsSpan(0x498, 0x20)));
+
+            ulong Fitted(ulong id, uint? of)
+            {
+                var fitted = PartId(id, of, Say);
+                if (fitted == None) return fitted;
+                zonly |= (uint)(fitted >> 32) == WheelTable ? map.WheelOnly.Contains((uint)fitted) : map.ZOnly.Contains(fitted);
+                return fitted;
+            }
         }
 
-        ulong PartId(ulong id, uint? car, Action<string, string, string?> say)
+        // the slots a part id's table names, for the report
+        static readonly string[] Slots = ["car", "brakes", "brake controller", "suspension", "stability control", "traction control",
+            "body reinforcement", "racing modification", "weight reduction", "steering", "drivetrain", "gearbox", "engine", "engine tune",
+            "turbo kit", "port polishing", "engine balancing", "displacement increase", "computer chip", "intercooler", "exhaust",
+            "clutch", "flywheel", "propeller shaft", "limited slip differential", "front tires", "rear tires", "nitrous",
+            "supercharger", "wheels", "wing", "tire size", "tire compound", "tire grip"];
+
+        ulong PartId(ulong id, uint? car, Action<string, string?> say)
         {
             if (id == None) return id;
             uint table = (uint)(id >> 32), key = (uint)id;
             if (table >= TableCount)
             {
-                say("bad-id", BadIds, null);
+                say("bad-id", null);
                 return None;
             }
-            if (table == WheelTable && map.WheelNone.TryGetValue(key, out var wheel))
+            var slot = table < Slots.Length ? Slots[table] : "part";
+            if (table == WheelTable && map.WheelNone.Contains(key))
             {
-                say("wheel-removed", "Cars had wheels with no model on either disc: they're on their stock ones", wheel);
+                say("wheel-removed", null);
                 return None;
             }
             if (table == WheelTable && map.WheelOnly.Contains(key))
             {
-                say("wheel-needs-disc", "Cars keep wheels only Spec II has: they need your Spec II disc set up in Z-tune, else they show as the car's own wheels", null);
+                say("wheel-needs-disc", null);
                 return id;
             }
             if (map.Part.TryGetValue(id, out var mine))
             {
                 // no row without the disc, and then the game would build the car from another part's numbers
-                if (!map.PartNeed.TryGetValue(mine, out var near)) return mine;
-                say("part-needs-disc", "Parts Z-tune has only with your Spec II disc were changed to the nearest stage it always has", near.Name);
-                return near.To;
+                if (options.SpecIIImage || !map.PartNeed.TryGetValue(mine, out var near)) return mine;
+                say("part-needs-disc", slot);
+                return near;
             }
-            if (!map.PartDrop.TryGetValue(id, out var name)) return id;
+            if (!map.PartDrop.Contains(id)) return id;
             if (car is { } c && map.Stock.TryGetValue(c, out var stock))
                 foreach (var part in stock)
                     if (part >> 32 == table)
                     {
-                        say("part-replaced", "Parts Z-tune doesn't have were replaced with the car's stock ones", name);
+                        say("part-replaced", slot);
                         return part;
                     }
-            say("part-removed", "Parts Z-tune doesn't have were taken off", name);
+            say("part-removed", slot);
             return None;
         }
 
@@ -611,25 +729,25 @@ public static class SpecIISave
             {
                 var word = U32(_in, 0x13B40 + 4 * i);
                 // a licence passed by the cheat alone (gt4_cheat_licence_record, src/hal/cheats.cpp) is taken back without it
-                if ((word & 15) == 1 && (word >> 4 & 15) == 12 && word >> 28 == 0xA)
-                    Report.Add("licence-cheat", "Licence tests passed by the licence cheat need the cheat on in Z-tune too (cheats.ini)");
+                if ((word & 15) == 1 && (word >> 4 & 15) == 12 && word >> 28 == 0xA) Report.Add("licence-cheat");
                 if (map.Race.TryGetValue(i, out var mine)) Put32(Out, 0x13AC0 + 4 * mine, word);
                 else if (word == NoResult) continue;
                 else if (map.ModRace.TryGetValue(i, out var code))
                 {
                     ModEvents[code] = word;
-                    Report.Add("events-in-modevents",
-                        "Results of Spec II's own events are kept in modevents.ini beside the save: they show with your Spec II disc, and don't count in the GT Mode totals");
+                    // the race's label inside Z-tune's code: am_zzs2fourcylx_0001 is am_fourcyl_0001
+                    var label = code[..3] + code[7..^6] + code[^5..];
+                    Report.Add("events-needs-disc", map.RaceTitle.GetValueOrDefault(label), $"{i}");
                 }
                 else if (map.RaceLost.TryGetValue(i, out var lost))
                 {
                     ModEvents[lost] = word;
-                    Report.Add("events-lost", "Results of races Z-tune doesn't have (such as Spec II's missions 35 to 40) are kept in modevents.ini, but don't show or count in Z-tune");
+                    // (a row with no title is a test row of the disc's: nothing to tell)
+                    if (map.RaceTitle.GetValueOrDefault(lost) is { } title) Report.Add("events-lost", title, title);
                 }
-                else Report.Add("events-lost-row", "Result words in rows that hold no race were left out");
+                // (else a row that holds no race: nothing a player has)
             }
-            if (map.Count2.Any(i => (U32(_in, 0x13B40 + 4 * i) >> 4 & 15) == 0))
-                Report.Add("completion", "Z-tune's GT Mode counts GT4's own races, and some events have more of them than in Spec II: the completion percentage and some event pages will show less done than Spec II did");
+            UsesZtune |= ModEvents.Count > 0;
         }
 
         // 128 course records sorted by course (func_00433C10), then 4 machine test records; rows of 0x238 bytes
@@ -650,27 +768,38 @@ public static class SpecIISave
                 {
                     if (!rows.TryGetValue(id, out var same)) rows[id] = same = [];
                     same.Add(r);
-                    if (id == ((ulong)CourseTable << 32 | 177) && HasTime(r))
-                        Report.Add("course-needs-disc", "Records on the Valencia time trial course show only with your Spec II disc set up in Z-tune");
+                    if (id == ((ulong)CourseTable << 32 | ValenciaCourse))
+                        for (var k = 0; k < Times(r).Count; k++)
+                        {
+                            Report.Add("course-needs-disc", map.CourseName.GetValueOrDefault(ValenciaCourse));
+                            UsesZtune = true;
+                        }
                 }
             }
-            // Spec II's time trial courses that GT4 hasn't: their records go to the course itself, if it has no time there
+            // Spec II's time trial courses that GT4 hasn't: their records go to the course itself, among its own
             foreach (var r in moved)
             {
                 // the nine bytes from 0x228: the B-spec driver's knowledge of the course, the best A-spec points
-                if (!HasTime(r) && !r.AsSpan(0x228, 9).ContainsAnyExcept((byte)0)) continue;
-                var id = (ulong)CourseTable << 32 | map.Course[(uint)U64(r, 0)];
-                rows.TryGetValue(id, out var there);
-                if (there != null && there.Any(HasTime))
+                var times = Times(r);
+                if (times.Count == 0 && !r.AsSpan(0x228, 9).ContainsAnyExcept((byte)0)) continue;
+                var course = map.Course[(uint)U64(r, 0)];
+                var id = (ulong)CourseTable << 32 | course;
+                var name = map.CourseName.GetValueOrDefault(course);
+                foreach (var _ in times) Report.Add("lap-record-moved", name);
+                if (!rows.TryGetValue(id, out var there))
                 {
-                    Report.Add("lap-record-dropped", "Records of Spec II's time trial courses are left out where the course has its own");
+                    Put64(r, 0, id);
+                    rows[id] = [r];
                     continue;
                 }
-                Put64(r, 0, id);
-                foreach (var old in there ?? [])
-                    for (var b = 0x228; b <= 0x230; b++) r[b] = Math.Max(r[b], old[b]);
-                rows[id] = [r];
-                Report.Add("lap-record-moved", "Records of Spec II's time trial courses moved to the course itself");
+                var into = there[0];
+                for (var b = 0x228; b <= 0x230; b++) into[b] = Math.Max(into[b], r[b]);
+                if (times.Count == 0) continue;
+                // as the game puts a time in (func_00433178, func_00433028): after those as fast, the eleventh falls off
+                var all = Times(into).Concat(times).OrderBy(e => U32(e, 0)).ToList();
+                var none = EmptyRecord().AsSpan(8, 0x30).ToArray();
+                for (var k = 0; k < 10; k++) (k < all.Count ? all[k] : none).CopyTo(into, 8 + 0x30 * k);
+                for (var k = 10; k < all.Count; k++) Report.Add("lap-record-dropped", name);
             }
             var n = 0;
             foreach (var r in rows.Values.SelectMany(x => x).Concat(empty).Take(128)) r.CopyTo(Out, 0x146C0 + row * n++);
@@ -681,18 +810,20 @@ public static class SpecIISave
             for (var i = 0; i < 132; i++) // the car of each of a row's 10 times
                 for (var k = 0; k < 10; k++)
                 {
-                    var at = (i < 128 ? 0x146C0 + row * i : 0x262C0 + row * (i - 128)) + 8 + 0x30 * k + 8;
-                    Put64(Out, at, CarNoted(Good(U64(Out, at))));
+                    var time = (i < 128 ? 0x146C0 + row * i : 0x262C0 + row * (i - 128)) + 8 + 0x30 * k;
+                    var id = Good(U64(Out, time + 8));
+                    if (i < 128 && U32(Out, time) != NoTime && map.SpecKey(id) is { } car) UsesZtune |= map.ZtuneCar(car);
+                    Put64(Out, time + 8, RecordCar(id));
                 }
         }
 
-        static bool HasTime(byte[] record)
-        {
-            for (var k = 0; k < 10; k++)
-                if (U32(record, 8 + 0x30 * k) != NoTime)
-                    return true;
-            return false;
-        }
+        // the rankings name no car for an opponent's row, the disc's own too: it becomes the car it is
+        ulong RecordCar(ulong id) =>
+            (uint)(id >> 32) == EnemyTable && map.DiaryCar.TryGetValue((uint)id, out var car) ? car : map.CarId(id);
+
+        // a row's times that are set, 0x30 bytes each, best first
+        static List<byte[]> Times(byte[] record) => Enumerable.Range(0, 10).Where(k => U32(record, 8 + 0x30 * k) != NoTime)
+            .Select(k => record.AsSpan(8 + 0x30 * k, 0x30).ToArray()).ToList();
 
         // a record with no course yet (func_00432EB8)
         static byte[] EmptyRecord()
@@ -714,11 +845,13 @@ public static class SpecIISave
         void Licences()
         {
             _in.AsSpan(0x26C20, 0xF618).CopyTo(Out.AsSpan(0x26BA0));
-            for (var i = 119; i < 125; i++)
+            for (var i = 119; i < 125; i++) // missions 35 to 40, which GT4 hasn't
                 for (var k = 0; k < 10; k++)
                     if (U32(_in, 0x26C20 + 0x1F8 * i + 0x2C * k) != NoTime)
                     {
-                        Report.Add("mission-35", "Times of Spec II's missions 35 to 40 are kept in the save, but Z-tune has no such missions");
+                        var mission = $"usl0m00{i - 84}";
+                        var title = map.RaceTitle.GetValueOrDefault(mission);
+                        Report.Add("events-lost", title, title ?? mission);
                         break;
                     }
         }
@@ -730,7 +863,7 @@ public static class SpecIISave
             for (var i = 0; i < 1024; i++)
             {
                 var id = Good(U64(_in, 0x36240 + 8 * i));
-                if (id != None) cars.Add(CarNoted(id));
+                if (id != None) cars.Add(map.CarId(id));
             }
             var courses = new SortedSet<ulong>();
             for (var i = 0; i < 128; i++)
@@ -739,7 +872,7 @@ public static class SpecIISave
                 if (id == None) continue;
                 // (table 0: a course id an older build cut to its key, which GT4 still finds by func_0042EAE8's retry)
                 if ((uint)(id >> 32) is 0 or CourseTable && map.Course.ContainsKey((uint)id))
-                    Report.Add("course-dropped", "Spec II's time trial courses were taken off the course list");
+                    Report.Add("course-dropped", map.CourseName.GetValueOrDefault((uint)id), $"{(uint)id}");
                 else courses.Add(id);
             }
             WriteList(0x361C0, cars, 1024);
@@ -752,7 +885,7 @@ public static class SpecIISave
             var i = 0;
             foreach (var id in ids.Take(size)) Put64(Out, at + 8 * i++, id);
             while (i < size) Put64(Out, at + 8 * i++, None);
-            if (ids.Count > size) Report.Add("list-full", "More cars or courses than GT4's lists hold were left off", count: ids.Count - size);
+            if (ids.Count > size) Report.Add("list-full", n: ids.Count - size);
         }
 
         // capacity, count, 32 ids (func_004303F8)
@@ -763,15 +896,15 @@ public static class SpecIISave
             for (var i = 0; i < count; i++)
             {
                 var id = Good(U64(_in, from + 8 + 8 * i));
-                if (!courses) id = CarNoted(id);
+                if (!courses) id = map.CarId(id);
                 else if (id != None && map.Course.TryGetValue((uint)id, out var course))
                 {
                     id = (ulong)CourseTable << 32 | course;
-                    Report.Add("favourite-course", "Favourite Spec II time trial courses became the course itself");
+                    Report.Add("favourite-course", map.CourseName.GetValueOrDefault(course), $"{course}");
                 }
                 if (courses && id != None && ((uint)(id >> 32) is not (0 or CourseTable) || !map.ArcCourse.Contains((uint)id)))
                 {
-                    Report.Add("favourite-course-dropped", "A favourite course Z-tune's Arcade doesn't have (Spec II's Valencia time trial) was taken off the list");
+                    Report.Add("favourite-course-dropped", map.CourseName.GetValueOrDefault((uint)id), $"{(uint)id}");
                     id = None;
                 }
                 if (id != None && !ids.Contains(id)) ids.Add(id);
@@ -791,9 +924,9 @@ public static class SpecIISave
             for (var bit = 0; bit < 29 * 32; bit++)
             {
                 if (!Had(bit)) continue;
+                // (a bit with no home: a prize GT4 doesn't give. A car won with it is in the garage)
                 if (map.Present.TryGetValue(bit, out var mine)) Set(mine);
-                else if (bit is not (164 or 165))
-                    Report.Add("prizes-lost", "Prize flags with no place in GT4 were left out (the cars stay in your garage)");
+                if (map.PrizeDiff.Contains(bit)) Report.Add("prizes");
             }
             if (Had(164) && Had(165)) Set(164); // missions 1 to 5 and 6 to 10: one prize in GT4, missions 1 to 10
         }
@@ -805,10 +938,14 @@ public static class SpecIISave
             var label = Text(_in.AsSpan(from, 0x20));
             var live = _in[from + 0x20] != 0;
             var mine = label;
+            var title = map.RaceTitle.GetValueOrDefault(label);
             if ((label.Length != 0 || live)
                 && (!map.RaceName.TryGetValue(label, out mine!) || map.SeriesLen.Contains(label) || mine.Length >= 0x20))
             {
-                if (live) Report.Add("championship-cleared", "A championship in progress couldn't be carried over: start it again");
+                var why = map.RaceName.ContainsKey(label) ? "it has a different number of races in Z-tune" : "Z-tune doesn't have it";
+                if (live)
+                    Report.Add("championship-cleared", title, text: title == null ? $"Your championship in progress has to be started again, because {why}."
+                        : $"Your {title} championship in progress has to be started again, because {why}.");
                 return;
             }
             _in.AsSpan(from, 0x88).CopyTo(Out.AsSpan(to));
@@ -823,16 +960,28 @@ public static class SpecIISave
             {
                 var at = to + 0x28 + 16 * k;
                 var id = Good(U64(Out, at));
-                if (map.SpecKey(id) is { } car) Put32(Out, at + 8, (uint)NotePaint(car, (int)U32(Out, at + 8)));
+                if (map.SpecKey(id) is { } car)
+                {
+                    Put32(Out, at + 8, (uint)Paint(car, (int)U32(Out, at + 8)).Paint);
+                    UsesZtune |= live && map.ZtuneCar(car);
+                }
                 // Spec II's own tuned rival: Z-tune copies its row from the disc under the same key (func_00444690)
                 var rival = k > 0 && id != None && (uint)(id >> 32) == EnemyTable && map.Rival.Contains((uint)id);
                 rivals |= rival;
-                Put64(Out, at, rival ? id : CarNoted(id));
+                Put64(Out, at, rival ? id : map.CarId(id));
+            }
+            // Spec II's own series (Z-tune's label for it) is there only with the disc: without it the game drops the championship
+            if (live && mine.Contains("zzs2", StringComparison.Ordinal))
+            {
+                Report.Add("championship-needs-disc", title);
+                UsesZtune = true;
             }
             if (rivals && live)
-                Report.Add("rivals-need-disc", "The championship in progress keeps Spec II's own tuned rivals: they need your Spec II disc set up in Z-tune, else other cars take their places");
-            if (live && U32(_in, 0x39D54) > 1)
-                Report.Add("championship-laps", "The championship in progress ran on Spec II's lap multiplier: set Z-tune's to match before going on");
+            {
+                Report.Add("rivals-needs-disc", title);
+                UsesZtune = true;
+            }
+            if (live && U32(_in, 0x39D54) > 1) Report.Add("championship-laps", title);
         }
 
         // used cars bought this week, by their place in the disc's own lot lists, which differ (func_0043B690)
@@ -840,7 +989,7 @@ public static class SpecIISave
         {
             Put32(Out, 0x38920, U32(_in, 0x389A0)); // the week
             if (_in.AsSpan(0x38980, 0x20).ContainsAnyExcept((byte)0))
-                Report.Add("used-cars", "Used cars bought this week may be offered again");
+                Report.Add("used-cars");
         }
 
         // the options (func_004374A8) and the menu position after them
@@ -863,17 +1012,17 @@ public static class SpecIISave
             if (U32(Out, r + 0x1154) != 0) // special_arcade_tuner: any takes GT Mode off GT4's title page
             {
                 Put32(Out, r + 0x1154, 0);
-                Report.Add("options-dropped", "The arcade tuner setting was cleared: with one, GT4 has no Gran Turismo Mode");
+                Report.Add("arcade-tuner");
             }
             if (U32(Out, r + 0x11C0) != 2) // game zone: US, the disc's only car list and scripts
             {
                 Put32(Out, r + 0x11C0, 2);
-                Report.Add("game-zone", "The game zone setting wasn't the US one: it was reset");
+                Report.Add("game-zone");
             }
             if (U32(Out, r + 4) != 1) // language: the only one the US disc has texts for
             {
                 Put32(Out, r + 4, 1);
-                Report.Add("language", "The language setting was one the US game has no texts for: it was reset");
+                Report.Add("language");
             }
             if (_noFavourites) Put32(Out, r + 0x10E4, 0); // limit_favorite_course_only with no course left
             Resume &= U32(_in, 0x3A060) <= 0x100; // (a stack was saved)
@@ -881,33 +1030,33 @@ public static class SpecIISave
                 _in.AsSpan(0x3A020, 0x144).CopyTo(Out.AsSpan(r + 0x1600));
             else Put32(Out, r + 0x1600 + 0x40, uint.MaxValue);       // menus: no saved position (func_0042FB48)
 
-            // professional controls, strict penalties, the licence test's line
-            if (U32(_in, b + 0x10D4) != 0 || U32(_in, b + 0x10D8) != 0 || U32(_in, b + 0x10F4) != 0 || U32(_in, b + 0x10F8) != 1)
-                Report.Add("options-dropped", "Settings GT4 doesn't have were left out");
-            if (U32(_in, 0x39D54) > 1) Report.Add("lap-multiplier", "Spec II's lap multiplier isn't in a GT4 save: set Z-tune's in the launcher");
+            // what only the beta has: professional controls, strict penalties, the licence test's racing line
+            if (U32(_in, b + 0x10D4) != 0 || U32(_in, b + 0x10D8) != 0) Report.Add("options-dropped", "Professional controls");
+            if (U32(_in, b + 0x10F4) != 0) Report.Add("options-dropped", "Strict penalties");
+            if (U32(_in, b + 0x10F8) != 1) Report.Add("options-dropped", "Licence test racing line setting");
+            if (U32(_in, 0x39D54) > 1 && Out[0x38890] == 0) Report.Add("lap-multiplier"); // (else the championship's own line)
             Spec2Settings();
         }
 
         // Spec II's own settings, a string where the beta keeps the online entrance address: only its known form is read
         void Spec2Settings()
         {
-            var text = Text(_in.AsSpan(0x39B54, 0x40));
-            var m = Regex.Match(text, @"\Ar=(-?\d{1,4});o=(-?\d{1,4});u=(-?\d{1,4});t=(-?\d{1,4});as=(-?\d{1,4});so=(-?\d{1,4});vm=(-?\d{1,4});c=(-?\d{1,4});g=(-?\d{1,4});tm=(-?\d{1,4})\z",
-                RegexOptions.CultureInvariant);
+            var m = Regex.Match(Text(_in.AsSpan(0x39B54, 0x40)), SettingsForm, RegexOptions.CultureInvariant);
             if (!m.Success) return;
             var v = m.Groups.Values.Skip(1).Select(g => int.Parse(g.Value, CultureInfo.InvariantCulture)).ToArray();
-            void Say(string detail) => Report.Add("spec2-settings", "Spec II settings aren't part of a GT4 save (Z-tune has its own)", detail);
-            if (v[0] > 0 && (v[0] & 1) != 0) Say("random prize cars");
-            if (v[0] > 0 && (v[0] & 2) != 0) Say("random tracks");
-            if (v[1] != -1 || v[2] != -1 || v[3] != -1) Say("stability and traction overrides (cars keep the values set)");
-            if (v[4] > 0) Say("A-spec point reward gifts already given");
-            if (v[5] != 1) Say("owned cars not marked");
-            if (v[6] != 1) Say("video mode");
-            if (v[7] != 8) Say("race cameras");
-            if (v[8] != -1) Say("gauge");
-            if (v[9] != 2) Say("transmission volume");
+            void Say(string setting) => Report.Add("spec2-settings", setting);
+            if (v[0] > 0 && (v[0] & 1) != 0) Say("Random prize cars");
+            if (v[0] > 0 && (v[0] & 2) != 0) Say("Random tracks");
+            if (v[1] != -1 || v[2] != -1 || v[3] != -1) Say("Stability and traction overrides");
+            if (v[5] != 1) Say("Owned car marks");
+            if (v[6] != 1) Say("Video mode");
+            if (v[7] != 8) Say("Race cameras");
+            if (v[8] != -1) Say("Gauge");
+            if (v[9] != 2) Say("Transmission volume");
         }
     }
+
+    const string SettingsForm = @"\Ar=(-?\d{1,4});o=(-?\d{1,4});u=(-?\d{1,4});t=(-?\d{1,4});as=(-?\d{1,4});so=(-?\d{1,4});vm=(-?\d{1,4});c=(-?\d{1,4});g=(-?\d{1,4});tm=(-?\d{1,4})\z";
 
     // how much of the oil is used, 0..100 (func_003437F0; a fresh engine's oil counts from -300000 to 6000000)
     static uint OilUsed(ReadOnlySpan<byte> wear)
@@ -926,7 +1075,7 @@ public static class SpecIISave
         return Encoding.ASCII.GetString(end < 0 ? field : field[..end]);
     }
 
-    static Summary Summarize(Source src, IdMap map)
+    static Summary Summarize(Source src, IdMap map, Job job, Options options)
     {
         var p = src.Payload;
         var cars = 0;
@@ -940,11 +1089,16 @@ public static class SpecIISave
         var licences = 0;
         for (var i = 0; i < 768; i++)
             if ((Word(i) & 15) == 1 && (Word(i) >> 4 & 15) is >= 9 and <= 12) licences++; // gold, silver, bronze, passed
-        // wins and points as each game's GT Mode totals them
-        var won = map.Count2.Count(i => (Word(i) >> 4 & 15) == 0);
+        // the wins the Status page shows: first places among the finishing-position counts at 0x5C (func_0043AFF0)
+        var won = Math.Max(0, (int)U32(p, 0x60));
+        // the points as each game's GT Mode totals them; with the disc, Z-tune adds Spec II's own events and its
+        // missions 35 to 40, whose words are in modevents.ini
         var points = map.Count2.Sum(i => Score(Word(i)));
         var countZ = map.CountZ.ToHashSet();
         var mine = map.Race.Where(r => countZ.Contains(r.Value)).Sum(r => Score(Word(r.Key)));
+        if (options.SpecIIImage)
+            mine += map.ModRace.Keys.Concat(map.RaceLost.Where(r => r.Value.StartsWith("usl0m", StringComparison.Ordinal)).Select(r => r.Key))
+                .Sum(i => Score(Word(i)));
         var laps = 0;
         for (var i = 0; i < 128; i++)
         {
@@ -956,7 +1110,7 @@ public static class SpecIISave
         }
         var money = (long)((ulong)U32(src.Index, 0) << 32 | U32(src.Index, 4));
         var days = (int)Math.Clamp((long)U32(p, 0xB914) - DayZero + 1, 0, int.MaxValue); // (a new game is on day 1)
-        return new Summary(key, key is { } k2 ? map.CarName.GetValueOrDefault(k2) : null, money, cars, days, licences, won, laps, points, mine);
+        return new Summary(key, map.Named(key), money, cars, days, licences, won, laps, points, mine, job.UsesZtune);
     }
 
     // ---------------------------------------------------------------- the output
@@ -966,7 +1120,7 @@ public static class SpecIISave
     {
         var files = new List<(string Name, byte[] Bytes)> { (Saves.Gt4Save, EncryptData(job.Out, src.Nonce)), ("garage", job.Garage), ("icon.sys", IconSys(src.IconSys)) };
         if (src.Icon != null) files.Add(("icon0.ico", src.Icon));
-        else job.Report.Add("no-icon", "The Spec II save had no icon file, so the new one has none");
+        else job.Report.Add("no-icon");
         // as the game writes it (src/hal/mod_events.cpp); specii: the single races' prize cars were already given
         var text = new StringBuilder("; Results of the mod events (the events folder), by race. Written with the game's saves.\r\n[results]\r\n");
         foreach (var (code, word) in job.ModEvents) text.Append(code).Append('=').Append(word.ToString("X8", CultureInfo.InvariantCulture)).Append("\r\n");
@@ -1085,7 +1239,7 @@ public static class SpecIISave
             if (top.Equals(Saves.Gt4Save, StringComparison.OrdinalIgnoreCase) || top.Equals(ModEventsName, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("an extra file in the save's place: " + top);
             if (Entry(card, top) == null) tops.Add(top);
-            else report.Add("card-has-file", "The card had these already, so they were left as they are", top);
+            else report.Add("card-has-file", key: top);
         }
         tops.Add(ModEventsName);
 
@@ -1314,6 +1468,7 @@ public static class SpecIISave
     internal enum Draw { Ztune, Ps2, Pcsx2 }
 
     static readonly Draw[] Draws = [Draw.Ztune, Draw.Ps2, Draw.Pcsx2]; // what a block written here reads the same under
+    const int Tries = 4096; // for some keys no block does (the bits that must agree can't): then Z-tune's own rule alone
 
     /// <summary>The integer up to n that the word y gives.</summary>
     internal static int Target(uint y, int n, Draw rule)
@@ -1450,19 +1605,24 @@ public static class SpecIISave
         return d;
     }
 
-    /// <summary>Z-tune's index block that every build reads: the stamp counts up from the save's until it does.</summary>
+    /// <summary>Z-tune's index block that every build reads: the stamp counts up from the save's until it does. Where none
+    /// does, the save's stamp, and Z-tune's reading alone.</summary>
     internal static byte[] EncryptIndexForAll(byte[] plain, uint key)
     {
         var lcg = new Lcg(key, beta: false);
         uint r0 = lcg.Next(), r1 = lcg.Next();
         var pairs = MustAgree(r1, 0x40 * 8);
-        for (var stamp = U32(plain, 0x3C); ; stamp++)
+        var first = U32(plain, 0x3C) == 0 ? 1 : U32(plain, 0x3C);
+        byte[]? d = null;
+        for (var i = 0u; i < Tries && d == null; i++)
         {
-            var d = IndexBody(plain, key, stamp, r0);
-            if (stamp == 0 || !Agree(d, pairs)) continue;
-            Shuffle(d, r1, undo: false);
-            return d;
+            var stamp = first + i;
+            var body = IndexBody(plain, key, stamp, r0);
+            if (stamp != 0 && Agree(body, pairs)) d = body;
         }
+        d ??= IndexBody(plain, key, first, r0);
+        Shuffle(d, r1, undo: false);
+        return d;
     }
 
     // a car's slot in `garage`: seed, checksum of the car, the car (func_001CEAA8 / 001CEEC0)
@@ -1504,17 +1664,20 @@ public static class SpecIISave
         return d;
     }
 
-    /// <summary>Z-tune's slot that every build reads: the seed counts up from the one given until it does.</summary>
+    /// <summary>Z-tune's slot that every build reads: the seed counts up from the one given until it does. Where none
+    /// does, the seed given, and Z-tune's reading alone.</summary>
     internal static byte[] EncryptSlotForAll(byte[] plain, uint key, int index, uint seed, int carSize)
     {
         var check = Crc32(plain.AsSpan(0, carSize));
         var pairs = MustAgree(key + (uint)index, (plain.Length + 8) * 8);
-        for (; ; seed++)
+        byte[]? d = null;
+        for (var i = 0u; i < Tries && d == null; i++)
         {
-            var d = SlotBody(plain, key, seed, check, beta: false);
-            if (!Agree(d, pairs)) continue;
-            Shuffle(d, key + (uint)index, undo: false);
-            return d;
+            var body = SlotBody(plain, key, seed + i, check, beta: false);
+            if (Agree(body, pairs)) d = body;
         }
+        d ??= SlotBody(plain, key, seed, check, beta: false);
+        Shuffle(d, key + (uint)index, undo: false);
+        return d;
     }
 }

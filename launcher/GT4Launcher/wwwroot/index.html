@@ -502,7 +502,7 @@ time the game starts.</p>
 </section>
 <section class="panel side" data-side="saves saves/backups" id="card-side" data-title="Card" hidden>
 <div class="kv" id="card-info"></div>
-<div id="card-convert-box" hidden><p class="hint">This is a Spec II save. Converting it makes a new GT4 card for Z-tune with everything in it, and leaves this one as it is.</p>
+<div id="card-convert-box" hidden><p class="hint">This is a Spec II save. Converting it makes a new GT4 card for Z-tune with your career in it, and leaves this one as it is.</p>
 <div class="bt"><button class="pill" id="card-convert" data-help="Convert for Z-tune: Your money, cars, licences, results and lap times, on a new card">Convert for Z-tune</button></div></div>
 <div class="bt"><button class="pill" id="card-manage" data-tip="Back up, duplicate, rename, export or delete this card, or copy its save to another.">Manage…</button></div>
 <div class="sub-head">Cheats</div>
@@ -707,10 +707,11 @@ time the game starts.</p>
 </div><div class="modal" id="convert-box" hidden>
 <div class="dialog convert-dialog">
 <h2 id="convert-title">Save converted</h2>
-<div class="convert-body"><div class="kv" id="convert-info"></div>
-<div id="convert-needs" hidden><p class="hint" id="convert-needs-text"></p></div>
-<div class="sub-head" id="convert-notes-head">What changed on the way</div>
-<div class="list" id="convert-notes"></div></div>
+<div class="convert-body"><div><div class="kv" id="convert-info"></div>
+<div id="convert-needs" hidden><p class="hint" id="convert-needs-text"></p></div></div>
+<div class="convert-side"><div class="sub-head" id="convert-notes-head">What changed on the way</div>
+<div class="list" id="convert-notes"></div>
+<p class="hint">The whole list is in <b>converted.txt</b>, in the card's folder.</p></div></div>
 <div class="buttons">
 <button class="ghost" id="convert-close" data-help="Close: The new card stays in the list">Close</button>
 <button class="ghost" id="convert-disc" data-help="Spec II disc: Choose your own Spec II 1.10 disc image" hidden>Choose Spec II disc</button>

@@ -53,7 +53,8 @@ public static class SpecIIPhotos
     {
         public readonly Dictionary<uint, uint> Car = [], Course = [];
         public readonly HashSet<string> NoCourse = new(StringComparer.Ordinal);                  // labels Z-tune hasn't
-        public readonly Dictionary<string, string> DiscCar = new(StringComparer.Ordinal);        // label -> name
+        public readonly HashSet<string> DiscCar = new(StringComparer.Ordinal);                   // labels that need the disc
+        public readonly Dictionary<string, string> Name = new(StringComparer.Ordinal);           // a car's or course's label -> name
         public readonly Dictionary<(string Car, int Paint), int> Colour = [];
         public readonly Dictionary<string, int> PaintCount = new(StringComparer.Ordinal);        // without the disc
 
@@ -72,7 +73,8 @@ public static class SpecIIPhotos
                 switch (f[0])
                 {
                     case "car": m.Car[Number(f[1])] = Number(f[2]); break;
-                    case "carneed": m.DiscCar[label] = f[3][(space + 1)..]; break;
+                    case "carneed": m.DiscCar.Add(label); break;
+                    case "carname" or "coursename": m.Name[label] = f[3][(space + 1)..]; break;
                     case "course": m.Course[Number(f[1])] = Number(f[2]); m.NoCourse.Add(label); break;
                     case "colour": m.Colour[(label, (int)(Number(f[1]) & 0xFF))] = (int)Number(f[2]); break;
                     case "paint": m.PaintCount[label] = (int)Number(f[2]); break;
@@ -92,41 +94,33 @@ public static class SpecIIPhotos
     sealed class Job(Map map, string? target)
     {
         readonly List<Entry> _files = [];
-        readonly List<string> _codes = [];
-        readonly Dictionary<string, (string Text, int Count, SortedSet<string> Details)> _notes = [];
+        readonly SpecIISave.ReportList _report = new();
         int _photos, _films, _replays, _ghosts, _demos, _lists;
 
-        void Note(string code, string text, IEnumerable<string>? details = null)
+        // one line's thing counted: a photo, a film, a folder
+        void Note(string code, IEnumerable<string>? names = null)
         {
-            if (!_notes.TryGetValue(code, out var n))
-            {
-                _codes.Add(code);
-                n = (text, 0, new SortedSet<string>(StringComparer.Ordinal));
-            }
-            foreach (var d in details ?? []) n.Details.Add(d);
-            _notes[code] = (n.Text, n.Count + 1, n.Details);
+            _report.Add(code);
+            foreach (var name in names ?? []) _report.Add(code, map.Name.GetValueOrDefault(name), n: 0);
         }
 
-        public Result Done() => new(_files, _codes.Select(code =>
-        {
-            var (text, count, details) = _notes[code];
-            if (details.Count > 0) text += ": " + string.Join(", ", details.Take(8)) + (details.Count > 8 ? ", ..." : "");
-            return new SpecIISave.Note(code, text, count);
-        }).ToList(), _photos, _films, _replays, _ghosts, _demos, _lists);
+        public Result Done() => new(_files, _report.Notes(), _photos, _films, _replays, _ghosts, _demos, _lists);
 
         public void Folder(string dir)
         {
             var name = System.IO.Path.GetFileName(dir);
             if (!name.StartsWith(BetaId, StringComparison.OrdinalIgnoreCase)) return;
             var rest = name[BetaId.Length..];
-            if (rest.Equals("GAMEDATA", StringComparison.OrdinalIgnoreCase)) return;
-            if (rest.Equals("LSTSLIDE", StringComparison.OrdinalIgnoreCase)) Guarded(() => SlideShow(dir, name, RetailId + rest));
-            else if (rest.Equals("LSTRPLAY", StringComparison.OrdinalIgnoreCase)) _lists++;
-            else if (rest.Length == 8 && rest[0] is 'P' or 'F') Guarded(() => Picture(dir, name, RetailId + rest, rest[0]));
-            else if (rest.Length == 8 && rest[0] == 'R') _replays++;
-            else if (rest.Length == 8 && rest[0] == 'B') _ghosts++;
-            else if (rest.Length == 8 && rest[0] == 'D') _demos++;
-            else Note("other-saves", "Other Spec II saves on the card stay there");
+            var suffix = rest.ToUpperInvariant(); // (a card's names are told apart by no case)
+            var kind = suffix.Length == 8 ? suffix[0] : ' ';
+            if (suffix == "GAMEDATA") return;
+            if (suffix == "LSTSLIDE") Guarded(() => SlideShow(dir, name, RetailId + rest));
+            else if (suffix == "LSTRPLAY") _lists++;
+            else if (kind is 'P' or 'F') Guarded(() => Picture(dir, name, RetailId + rest, kind));
+            else if (kind == 'R') _replays++;
+            else if (kind == 'B') _ghosts++;
+            else if (kind == 'D') _demos++;
+            else Note("other-saves");
         }
 
         void Guarded(Action work)
@@ -134,7 +128,7 @@ public static class SpecIIPhotos
             try { work(); }
             catch (Exception e) when (e is Damaged or IOException or UnauthorizedAccessException)
             {
-                Note("photo-damaged", "Photos, films or a slide show list on the Spec II card are damaged and were left there");
+                Note("photo-damaged");
             }
         }
 
@@ -146,7 +140,7 @@ public static class SpecIIPhotos
         {
             if (Taken(to))
             {
-                Note("photo-exists", "Photos or films that the GT4 card already has were left as they are");
+                Note("photo-exists");
                 return;
             }
             var cipher = kind == 'P' ? Cipher.Photo : Cipher.Film;
@@ -163,7 +157,7 @@ public static class SpecIIPhotos
                 var missing = film.Courses.Where(map.NoCourse.Contains).ToList();
                 if (missing.Count > 0)
                 {
-                    Note("film-course", "Films taken on Spec II's time trial courses stay on the Spec II card, as Z-tune doesn't have those courses", missing);
+                    Note("film-course", missing);
                     return;
                 }
             }
@@ -191,25 +185,19 @@ public static class SpecIIPhotos
         // Altezzas' change in the film's body; the colour's label beside it is not read.
         void FilmNotes(byte[] body, Scene film)
         {
-            var needs = new List<string>();
-            bool painted = false, extra = false;
+            var needs = new List<string>(); // cars the disc is needed for
+            var painted = new List<string>();
+            var disc = false;
             foreach (var (car, at) in film.Cars)
             {
-                if (map.DiscCar.TryGetValue(car, out var title)) needs.Add(title);
-                if (map.Colour.TryGetValue((car, body[at]), out var mine) && mine != body[at])
-                {
-                    body[at] = (byte)mine;
-                    painted = true;
-                }
-                if (map.PaintCount.TryGetValue(car, out var count) && body[at] >= count) extra = true;
+                if (map.DiscCar.Contains(car)) needs.Add(car);
+                if (map.Colour.TryGetValue((car, body[at]), out var mine)) body[at] = (byte)mine;
+                if (map.PaintCount.TryGetValue(car, out var count) && body[at] >= count) painted.Add(car);
             }
-            // (tt_valencia is Z-tune's only with the disc)
-            needs.AddRange(film.Courses.Where(c => c == "tt_valencia"));
-            needs.AddRange(film.Wheels.Where(SpecIIWheelModels.Contains).Select(w => "wheels " + w));
-            if (needs.Count > 0)
-                Note("film-needs-disc", "Films that need your Spec II disc (or specii_cars.bin beside gt4pc.exe) in Z-tune: don't develop them without it", needs);
-            if (painted) Note("film-colour", "Paint numbers in films were changed so that cars keep their colour (Altezza)");
-            if (extra) Note("film-paint", "Films of cars in a paint Spec II added show it only with your Spec II disc set up in Z-tune");
+            // (tt_valencia is Z-tune's only with the disc, and so are Spec II's own wheels)
+            disc = needs.Count > 0 || film.Courses.Contains("tt_valencia") || film.Wheels.Any(SpecIIWheelModels.Contains);
+            if (disc) Note("film-needs-disc", needs);
+            if (painted.Count > 0) Note("film-paint-needs-disc", painted);
         }
 
         // The thumbnail's plain: the car's id, the course's, then names (func_001CF1E8 rewrites the car's from its id).
@@ -229,7 +217,7 @@ public static class SpecIIPhotos
         {
             if (Taken(to))
             {
-                Note("slide-exists", "The GT4 card has its own slide show list, so Spec II's wasn't copied");
+                Note("slide-exists");
                 return;
             }
             var list = Read(dir, name, ListSize);

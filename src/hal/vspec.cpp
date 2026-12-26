@@ -639,8 +639,25 @@ std::set<std::string> g_specIIReplaces; // those that take the place of the disc
 // A save with one of Spec II's cars must still load without the image (moved, left out of the settings, or Z-tune off: the
 // garage's car page crashed on a car with no rows). Whenever the image gives them, the new cars' rows and files are kept
 // beside the program in specii_cars.bin, and that is used when the image is not there. (Not their opponents' rows, nor the
-// disc cars' extra paints and engine sounds: those are the image's alone.)
+// disc cars' extra paints and engine sounds: those are the image's alone.) So are the rows of Spec II's parts that Z-tune
+// makes none of its own for (a fourth turbo stage, ...): a save's car may be fitted with one.
 std::vector<std::pair<std::string, Bytes>> g_cachedFiles;
+const std::map<std::string, std::pair<std::string, Bytes>>& SpecIIParts();
+// a turbo kit stage, supercharger or AWD conversion that Z-tune makes itself (vspec_super.h): Spec II's of that name gives way
+bool OwnPart(const std::string& name)
+{
+    for (const Supercharger& c : kSuperchargers)
+        if (name == std::string("sc_") + c.car + "_b")
+            return true;
+    for (const TurboKit& t : kTurboKits)
+        for (const char stage : { 'b', 'c', 'd' })
+            if (name == std::string("tk_") + t.car + "_" + stage)
+                return true;
+    for (const char* car : kAwdSwaps)
+        if (name == std::string("dt_") + car + "_b")
+            return true;
+    return false;
+}
 std::filesystem::path SpecIICacheFile()
 {
     wchar_t p[MAX_PATH] = {};
@@ -696,6 +713,17 @@ void SaveSpecIICache(const std::vector<Edit>& edits, size_t firstEdit, size_t fi
     for (size_t i = firstEdit; i < edits.size(); i++)
         if (const Edit& e = edits[i]; e.sets.empty() && !e.rows.empty() && !e.append && e.table != "ENEMY_CARS" && e.table != "ARCADEINFO_NORMAL")
             keep.push_back(&e);
+    std::vector<Edit> parts; // (Spec II's parts for the disc's cars are not among SpecIICars' rows)
+    for (const auto& [name, row] : SpecIIParts())
+        if (!OwnPart(name))
+        {
+            Edit e;
+            e.table = row.first, e.name = name, e.key = hal::VspecNewKey(name);
+            e.rows.push_back(row.second);
+            parts.push_back(std::move(e));
+        }
+    for (const Edit& e : parts)
+        keep.push_back(&e);
     std::vector<const Edit*> files;
     for (size_t i = firstFile; i < g_specIIFiles.size(); i++)
     {

@@ -1,7 +1,6 @@
 // The Spec II save converter (SpecIISave.cs) on a save made here, and a console for a real one:
 //   dotnet run --project tests/launcher/settings.csproj --artifacts-path <its own> --property:StartupObject=SpecIISaveTests -- test
-//     ... -- convert <Spec II save or card folder> <new card folder> [--no-specii-paints] [--overwrite]
-//     ... -- read <Spec II save or card folder>
+//     ... -- convert <Spec II save or card folder> <new card folder> [--overwrite] [--specii-image]
 //     ... -- roundtrip <Spec II save folder>     (its ciphers undone and done again, byte for byte)
 using System.Buffers.Binary;
 using GT4Launcher;
@@ -19,6 +18,7 @@ static class SpecIISaveTests
 
     static int Main(string[] args)
     {
+        Console.OutputEncoding = new System.Text.UTF8Encoding(false);
         try
         {
             switch (args.Length > 0 ? args[0] : "test")
@@ -26,16 +26,17 @@ static class SpecIISaveTests
                 case "convert" when args.Length >= 3:
                     var result = SpecIISave.Convert(args[1], args[2], new SpecIISave.Options
                     {
-                        KeepSpecIIPaints = !args.Contains("--no-specii-paints"),
                         Overwrite = args.Contains("--overwrite"),
+                        SpecIIImage = args.Contains("--specii-image"),
                     });
                     Console.WriteLine(result.SaveDir);
                     if (result.ModEvents != null) Console.WriteLine(result.ModEvents);
                     Print(result.Summary);
-                    foreach (var n in result.Report) Console.WriteLine($"  [{n.Code} x{n.Count}] {n.Text}");
-                    return 0;
-                case "read" when args.Length >= 2:
-                    Print(SpecIISave.Read(args[1]));
+                    foreach (var n in result.Report)
+                    {
+                        Console.WriteLine($"  [{n.Code} {n.Kind} x{n.Count}] {n.Text}");
+                        foreach (var item in n.Items) Console.WriteLine($"      {item}");
+                    }
                     return 0;
                 case "roundtrip" when args.Length >= 2:
                     Roundtrip(args[1]);
@@ -45,13 +46,15 @@ static class SpecIISaveTests
                     try
                     {
                         Shuffles();
+                        Unsatisfiable();
+                        LineEnds();
                         Test(dir);
                         _bad += SpecIIPhotosTests.Test(Path.Combine(dir, "photos"));
                     }
                     finally { Directory.Delete(dir, true); }
                     break;
                 default:
-                    Console.WriteLine("test | convert <save> <card> [--no-specii-paints] [--overwrite] | read <save> | roundtrip <save>");
+                    Console.WriteLine("test | convert <save> <card> [--overwrite] [--specii-image] | roundtrip <save>");
                     return 2;
             }
         }
@@ -67,7 +70,7 @@ static class SpecIISaveTests
 
     static void Print(SpecIISave.Summary s) =>
         Console.WriteLine($"car {s.CarKey} {s.Car}, {s.Credits} Cr., {s.Cars} cars, {s.Days} days, {s.LicencesPassed} licence tests, "
-            + $"{s.RacesWon} races won, {s.LapRecords} lap records, A-spec {s.ASpecPoints} (Z-tune {s.ASpecPointsZTune})");
+            + $"{s.RacesWon} races won, {s.LapRecords} lap records, A-spec {s.ASpecPoints} (Z-tune {s.ASpecPointsZTune}), uses Z-tune {s.UsesZtune}");
 
     static uint U32(byte[] b, int at) => BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(at));
     static ulong U64(byte[] b, int at) => BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(at));
@@ -209,9 +212,9 @@ static class SpecIISaveTests
         var lost = map.RaceLost.First().Key;
         var mission = map.RaceLost.First(x => x.Value == "usl0m0035").Key;
         var counted = map.Count2.First(i => map.Race.TryGetValue(i, out var to) && map.CountZ.Contains(to));
-        var drop = map.PartDrop.First(d => d.Value == "en_mustang_gt_05_b").Key;
+        var drop = Rows("partdrop").First(row => row.Name == "en_mustang_gt_05_b").From;
         var wheel = map.WheelOnly.Min();
-        var noModel = map.WheelNone.Keys.Min();
+        var noModel = map.WheelNone.Min();
         var kit = map.Part.First(x => map.PartNeed.ContainsKey(x.Value) && x.Key >> 32 == 14);
         uint rival = map.Rival.Min(), stranger = map.Enemy.Keys.Where(k => !map.Rival.Contains(k)).Min();
         var renamed = map.RaceName.First(n => n.Key != n.Value && !map.SeriesLen.Contains(n.Key) && !n.Value.Contains("_zz"));
@@ -228,6 +231,8 @@ static class SpecIISaveTests
         Put32(p, 0x13620, 1);
         Put32(p, 0x13624, Key);
         Put32(p, 0x13638, 5);
+        Put32(p, 0x5C, 1); // the Status page's counts: not finished once, first place seven times
+        Put32(p, 0x60, 7);
         Car(876, 4, -300000f, drop, Id(29, wheel)).CopyTo(p, 0x1363C);
         Put64(p, 0x1363C + 8, Id(38, stranger));  // the note of a prize row only Spec II has
         Put64(p, 0x1363C + 0x88, kit.Key);        // a turbo kit Z-tune has only with the disc
@@ -350,7 +355,7 @@ static class SpecIISaveTests
         Same(map.Stock[876].Any(s => s >> 32 == 12) ? map.Stock[876].First(s => s >> 32 == 12) : None, U64(r, 0x135FC + 0x38), "the missing engine");
         Same(Id(29, wheel), U64(r, 0x135FC + 0x468), "the wheel only Spec II has stays");
         Same(None, U64(r, 0x135FC + 0x470), "the one with no model doesn't");
-        Same(map.PartNeed[kit.Value].To, U64(r, 0x135FC + 0x88), "the kit that needs the disc: the nearest one");
+        Same(map.PartNeed[kit.Value], U64(r, 0x135FC + 0x88), "the kit that needs the disc: the nearest one");
         Same(None, U64(r, 0x135FC + 8), "no note of a prize row");
         Same(Id(38, rival), U64(r, 0x38870 + 0x38), "championship: Spec II's own rival");
         Same(Id(0, map.Enemy[stranger]), U64(r, 0x38870 + 0x48), "championship: another is its plain car");
@@ -375,7 +380,9 @@ static class SpecIISaveTests
         Same(58000u, U32(r, 0x146C0 + 8), "with the time trial's time");
         Same(Id(0, mine), U64(r, 0x146C0 + 16), "and its car");
         Same(Id(34, 67), U64(r, 0x146C0 + 0x238), "then course 67");
-        Same(60000u, U32(r, 0x146C0 + 0x238 + 8), "which keeps its own");
+        Same(59000u, U32(r, 0x146C0 + 0x238 + 8), "where the time trial's faster time goes first");
+        Same(60000u, U32(r, 0x146C0 + 0x238 + 8 + 0x30), "and its own second");
+        Same(0x157529FFu, U32(r, 0x146C0 + 0x238 + 8 + 0x60), "and no third");
         Same(None, U64(r, 0x146C0 + 2 * 0x238), "then nothing");
 
         var cars = Enumerable.Range(0, 1024).Select(i => U64(r, 0x361C0 + 8 * i)).ToList();
@@ -402,11 +409,26 @@ static class SpecIISaveTests
         Same(1u, U32(r, 0x39C64), "LAN machines");
         Same(true, r.AsSpan(0x39F30, 0x144).SequenceEqual(p.AsSpan(0x3A020, 0x144)), "the championship's menu stack");
 
-        var codes = string.Join(" ", result.Report.Select(n => n.Code));
-        foreach (var code in new[] { "car-restocked", "wheel-removed", "wheel-needs-disc", "part-needs-disc", "rivals-need-disc", "game-zone", "enemy-row", "events-in-modevents", "events-lost", "lap-record-moved", "lap-record-dropped", "course-dropped",
-            "prizes-lost", "championship-laps", "used-cars", "lap-multiplier", "diary-unnamed", "diary-course", "favourite-course", "stays-behind",
-            "favourite-course-dropped", "language", "options-dropped", "completion", "arcade-open" })
-            Same(true, codes.Split(' ').Contains(code), "report: " + code);
+        Same("part-needs-disc wheel-needs-disc events-needs-disc rivals-needs-disc championship-laps car-restocked part-removed events-lost "
+                + "course-dropped favourite-course-dropped options-dropped aspec completion wheel-removed lap-record-moved favourite-course diary "
+                + "used-cars arcade-tuner game-zone language no-icon",
+            string.Join(' ', result.Report.Select(n => n.Code)), "the report's lines, in order");
+        SpecIISave.Note Line(string code) => result.Report.Single(n => n.Code == code);
+        foreach (var n in result.Report)
+        {
+            Same(true, n.Kind is "do" or "lost" or "changed", "a kind: " + n.Code);
+            Same(true, n.Text.EndsWith('.') && !n.Text.Contains(": _") && !n.Items.Any(t => t.Contains('_')), "plain text: " + n.Code);
+        }
+        Same("2|" + map.CourseName[10] + "|" + map.CourseName[67], $"{Line("lap-record-moved").Count}|{string.Join('|', Line("lap-record-moved").Items.OrderBy(t => t == map.CourseName[67]))}",
+            "report: the times moved, by course");
+        Same(true, result.Summary.UsesZtune, "something only Z-tune has");
+
+        // with the disc: the parts stay, there is nothing to set up, and Z-tune counts Spec II's own events and missions
+        var disc = SpecIISave.Convert(save, Path.Combine(dir, "disc"), new SpecIISave.Options { SpecIIImage = true });
+        var d = SpecIISave.DecryptData(File.ReadAllBytes(Path.Combine(disc.SaveDir, Saves.Gt4Save)), beta: false)!.Value.Payload;
+        Same(map.Part[kit.Key], U64(d, 0x135FC + 0x88), "with the disc: the kit itself");
+        Same(false, disc.Report.Any(n => n.Code.EndsWith("-needs-disc", StringComparison.Ordinal) || n.Code == "aspec"), "with the disc: nothing to do about it");
+        Same(26, disc.Summary.ASpecPointsZTune, "with the disc: A-spec points");
         Same(1234567L, result.Summary.Credits, "summary: credits");
         Same(3, result.Summary.Cars, "summary: cars");
         Same(4, result.Summary.Days, "summary: days");
@@ -414,24 +436,32 @@ static class SpecIISaveTests
         // (a retail race that moved 5 and another 9, a Spec II event's 1, mission 35 11; Z-tune's total has the retail ones)
         Same(26, result.Summary.ASpecPoints, "summary: A-spec points");
         Same(14, result.Summary.ASpecPointsZTune, "summary: A-spec points in Z-tune");
-        Same(4, result.Summary.RacesWon, "summary: races won");
+        Same(7, result.Summary.RacesWon, "summary: races won");
+        Same(7u, U32(r, 0x60), "the count the Status page shows");
+        // (the lost row of a test race has no title: its word is kept, and nobody is told)
+        Same("6 Mission 35|Mission 36|Mission 37|Mission 38|Mission 39|Mission 40",
+            $"{Line("events-lost").Count} {string.Join('|', Line("events-lost").Items)}", "report: the races and missions lost");
 
         // the same input gives the same files; a card with a save isn't written over unasked
         var again = SpecIISave.Convert(save, Path.Combine(dir, "again"));
         Same(true, File.ReadAllBytes(Path.Combine(again.SaveDir, "garage")).SequenceEqual(g), "the same garage again");
         Same("That memory card already holds a GT4 save: it isn't written over.", Message(() => SpecIISave.Convert(save, outCard)), "not written over");
         Same(false, Refused(() => SpecIISave.Convert(save, outCard, Over)), "unless asked");
-        Same(true, Refused(() => SpecIISave.Read(result.SaveDir)), "a GT4 save is refused");
+        var none = Path.Combine(dir, "none");
+        Same(true, Refused(() => SpecIISave.Convert(result.SaveDir, none)), "a GT4 save is refused");
 
         Cleared(dir, map, p);
+        File.WriteAllBytes(Path.Combine(save, Saves.SpecIISave), data);
         Writing(dir, card, save, data, garage);
+        Merged(dir, map, p);
         BadIds(dir, save, p);
 
         data[100] ^= 1;
         File.WriteAllBytes(Path.Combine(save, Saves.SpecIISave), data);
-        Same(true, Refused(() => SpecIISave.Read(save)), "a damaged file is refused");
+        Same(true, Refused(() => SpecIISave.Convert(save, none)), "a damaged file is refused");
         File.WriteAllBytes(Path.Combine(save, Saves.SpecIISave), data[..1000]);
-        Same(true, Refused(() => SpecIISave.Read(save)), "a short one too");
+        Same(true, Refused(() => SpecIISave.Convert(save, none)), "a short one too");
+        Same(false, Directory.Exists(none), "and no card is made for them");
     }
 
     // no championship: the menus start fresh. No favourite course left: the limit goes. Cars to be told of
@@ -445,7 +475,7 @@ static class SpecIISaveTests
         p[0x388F0 + 0x20] = 0;
         Favourite(p, 0x38760, Id(34, 177));
         Put32(p, 0x389B0 + 0x10E4, 1); // favourite courses only
-        Record(p, 1, Id(0, map.NeedsDisc.Keys.Min()), 3);
+        Record(p, 1, Id(0, map.NeedsDisc.Min()), 3);
         Record(p, 3, Id(0, 999999), 1);
         var (r, result) = Converted(save, p, Path.Combine(dir, "cleared", "card"));
         Same(uint.MaxValue, U32(r, 0x39F70), "menus start fresh");
@@ -458,6 +488,25 @@ static class SpecIISaveTests
         Put32(p, 0x3A060, uint.MaxValue);
         (r, result) = Converted(save, p, Path.Combine(dir, "cleared", "card2"));
         Same(true, r.AsSpan(0x39F30, 0x40).IndexOfAnyExcept((byte)0) < 0 && U32(r, 0x39F70) == uint.MaxValue, "menus start fresh with no stack saved");
+        Same(false, result.Report.Any(n => n.Code == "championship-needs-disc"), "GT4's own series needs no disc");
+
+        // a championship in one of Spec II's own series; three rows of one lost race are one race to the player
+        var series = map.RaceName.First(n => n.Value.Contains("zzs2") && n.Key.EndsWith("00", StringComparison.Ordinal) && !map.SeriesLen.Contains(n.Key));
+        p.AsSpan(0x388F0, 0x20).Clear();
+        System.Text.Encoding.ASCII.GetBytes(series.Key).CopyTo(p, 0x388F0);
+        foreach (var row in map.RaceLost.Where(x => x.Value.StartsWith("sp_mazda_mx5nc", StringComparison.Ordinal)))
+            Put32(p, 0x13B40 + 4 * row.Key, 0x00030002);
+        (r, result) = Converted(save, p, Path.Combine(dir, "cleared", "card3"));
+        Same(series.Value, System.Text.Encoding.ASCII.GetString(r, 0x38870, 0x20).TrimEnd('\0'), "Spec II's series under Z-tune's label");
+        Same(1u, U32(r, 0x38870 + 0x20) & 0xFF, "still in progress");
+        var needs = result.Report[1];
+        Same("championship-needs-disc do 0 " + map.RaceTitle[series.Key], $"{needs.Code} {needs.Kind} {needs.Count} {string.Join('|', needs.Items)}",
+            "report: after the driven car, that the championship needs the disc");
+        Same(true, result.Summary.UsesZtune, "a Spec II series is Z-tune's alone");
+        var lost = result.Report.Single(n => n.Code == "events-lost");
+        Same("7 1", $"{lost.Count} {lost.Items.Count(t => t == "NC Roadster Race")}", "report: a lost race once, whatever its rows");
+        var disc = SpecIISave.Convert(save, Path.Combine(dir, "cleared", "card4"), new SpecIISave.Options { SpecIIImage = true });
+        Same(false, disc.Report.Any(n => n.Code.EndsWith("-needs-disc", StringComparison.Ordinal)), "with the disc: nothing to set up");
     }
 
     static SpecIISave.Options Over => new() { Overwrite = true };
@@ -545,10 +594,15 @@ static class SpecIISaveTests
         Same(true, report.Notes().Any(n => n.Code == "card-has-file"), "reported");
 
         // what stays behind is counted when the card was given
-        foreach (var name in new[] { "BASCUS-97436R0000001", "BASCUS-97436R0000002", "BASCUS-97436B0000001", "BASCUS-97436LSTRPLAY", "BASCUS-97436P0000001" })
+        foreach (var name in new[] { "BASCUS-97436R0000001", "BASCUS-97436R0000002", "BASCUS-97436B0000001", "BASCUS-97436LSTRPLAY",
+            "BASCUS-97436P0000001", "BASCUS-97436d0000003", "BASCUS-97436EXTRA" })
             Directory.CreateDirectory(Path.Combine(card, name));
-        Same(true, Stays(SpecIISave.Convert(card, Path.Combine(dir, "counted"))).Contains("2 replays, 1 ghost and the replay play list"), "counted");
-        Same(true, Stays(SpecIISave.Convert(save, Path.Combine(dir, "uncounted"))).Contains("Only the save's own folder was read"), "only the save given");
+        var stays = SpecIISave.Convert(card, Path.Combine(dir, "counted")).Report;
+        var left = stays.Single(n => n.Code == "stays-behind");
+        Same("4 Ghosts|Replay play list|Replays", $"{left.Count} {string.Join('|', left.Items)}", "counted, whatever the case");
+        Same(1, stays.Single(n => n.Code == "other-saves").Count, "another save of the game's");
+        Same(false, stays.Any(n => n.Code == "card-not-read" || n.Text.Contains("folder")), "nothing about folders with the card given");
+        Same(true, SpecIISave.Convert(save, Path.Combine(dir, "uncounted")).Report.Any(n => n.Code == "card-not-read"), "only the save given");
 
         // the card's slide show list goes in with the save, or not at all
         var slides = Path.Combine(card, "BASCUS-97436LSTSLIDE");
@@ -563,7 +617,87 @@ static class SpecIISaveTests
         Same(true, File.Exists(Path.Combine(with, "BASCUS-97328LSTSLIDE", "BASCUS-97328LSTSLIDE")), "the slide show list comes along");
     }
 
-    static string Stays(SpecIISave.Result result) => result.Report.First(n => n.Code == "stays-behind").Text;
+    // the id map's rows of one kind
+    static IEnumerable<(ulong From, ulong To, string Name)> Rows(string kind)
+    {
+        foreach (var line in MapText().Split('\n'))
+        {
+            var f = line.TrimEnd('\r').Split('\t');
+            if (f.Length == 4 && f[0] == kind) yield return (Number(f[1]), Number(f[2]), f[3]);
+        }
+        static ulong Number(string s) => s.StartsWith("0x", StringComparison.Ordinal)
+            ? Convert.ToUInt64(s[2..], 16) : ulong.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    static string MapText()
+    {
+        using var reader = new StreamReader(typeof(SpecIISave).Assembly.GetManifestResourceStream("specii_save_map.tsv")!, System.Text.Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    // the map reads the same whichever way its lines end
+    static void LineEnds()
+    {
+        var text = MapText().Replace("\r\n", "\n");
+        static string All(SpecIISave.IdMap m) => $"{m.Car.Count} {m.CarName.Count} {m.CourseName.Count} {m.RaceTitle.Count} {m.Part.Count} {m.DiaryCar.Count} "
+            + $"{m.Race.Count} {string.Join('|', m.CarName.Values)}|{string.Join('|', m.RaceTitle)}|{string.Join('|', m.RaceName)}|{string.Join('|', m.ModRace)}";
+        var lf = SpecIISave.IdMap.Load(new StringReader(text));
+        Same(All(lf), All(SpecIISave.IdMap.Load(new StringReader(text.Replace("\n", "\r\n")))), "the map with CR LF");
+        Same(744 + 12, lf.CarName.Count, "a name for every car");
+        Same(false, lf.CarName.Values.Any(n => n.Length == 0 || n.Contains('_') || n.Contains('`')), "and none of them a label");
+        // the names Z-tune shows: GT4's for the disc's cars, its own for the hidden ones
+        foreach (var name in new[] { "AMG Mercedes CLK-GTR Race Car '98", "Peugeot 106 Rallye '03", "Vauxhall Calibra Touring Car '94", "Mazda6 5-door '03" })
+            Same(true, lf.CarName.Values.Contains(name), "the car is named " + name);
+        Same(false, lf.RaceTitle.ContainsKey("jp_mazda_testnew1_0001"), "a test race has no title");
+    }
+
+    // a key for which no block reads the same everywhere: the search gives up, and Z-tune reads what was written
+    static void Unsatisfiable()
+    {
+        const uint key = 0x0000DE05;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var block = new byte[0x40];
+        Put32(block, 0x38, key);
+        Put32(block, 0x3C, 6);
+        var head = SpecIISave.EncryptIndexForAll(block, key);
+        var body = new byte[SpecIISave.RetailSlot - 8];
+        for (var i = 0; i < 4; i++)
+        {
+            var slot = SpecIISave.EncryptSlotForAll(body, key, i, 99, SpecIISave.RetailCar);
+            Same(true, SpecIISave.DecryptSlot(slot, key, i, beta: false).Plain.SequenceEqual(body), "Z-tune reads the slot");
+        }
+        Same(key, U32(SpecIISave.DecryptIndex(head, key, beta: false), 0x38), "Z-tune reads the index");
+        Same(true, watch.ElapsedMilliseconds < 2000, $"and soon ({watch.ElapsedMilliseconds} ms)");
+    }
+
+    // times past a course's ten fall off; a diary entry of a car bought by one of GT4's own opponent rows names the car
+    static void Merged(string dir, SpecIISave.IdMap map, byte[] good)
+    {
+        var save = Path.Combine(dir, "spec2", Saves.SpecIISave);
+        var p = (byte[])good.Clone();
+        Course(p, 1, 67, 60000, Id(0, 915));
+        Course(p, 2, 178, 59000, Id(0, 915));
+        for (var k = 0; k < 10; k++)
+        {
+            Put32(p, 0x14740 + 0x238 + 8 + 0x30 * k, 60000 + (uint)k);
+            Put32(p, 0x14740 + 2 * 0x238 + 8 + 0x30 * k, 59995 + 2 * (uint)k);
+        }
+        var (row, car) = map.DiaryCar.OrderBy(x => x.Key).First();
+        p[0x274] = 1;
+        Put64(p, 0x274 + 8, Id(38, row));
+        Put64(p, 0x14740 + 0x238 + 16, Id(38, row)); // and a time under such a row
+        // a car key past 24 bits whose low bits are the Altezza's: its paint number is nobody's to change
+        var paint = map.Colour.Keys.First(k => k >> 8 == 429) & 0xFF;
+        Record(p, 3, Id(0, 0xC3000000 | 429), 1 | paint << 2);
+        var (r, result) = Converted(save, p, Path.Combine(dir, "merged"));
+        Same("59995 59997 59999 60000 60001 60001 60002 60003 60003 60004",
+            string.Join(' ', Enumerable.Range(0, 10).Select(k => U32(r, 0x146C0 + 0x238 + 8 + 0x30 * k))), "the ten best of twenty");
+        var dropped = result.Report.Single(n => n.Code == "lap-record-dropped");
+        Same("10 " + map.CourseName[67], $"{dropped.Count} {string.Join('|', dropped.Items)}", "and the ten that fell off are told");
+        Same(Id(0, car), U64(r, 0x234 + 8), "diary: a car bought, by its own row");
+        Same(Id(0, car), U64(r, 0x146C0 + 0x238 + 8 + 0x30 * 3 + 8), "rankings: the car, not the opponent's row");
+        Same(paint, U32(r, 0xB8E0 + 0x60 + 8) >> 2 & 0x7F, "a damaged id keeps its paint number");
+    }
 
     // a table number of none of the game's, everywhere an id is copied
     static void BadIds(string dir, string save, byte[] good)

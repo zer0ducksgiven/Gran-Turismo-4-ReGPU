@@ -402,6 +402,7 @@ update keeps your settings and saves, and asks none of it again.
   trouble on your PC.
 - **Memory cards** (Saves): any number of cards, with backups, export, and copying a save from card to card.
   It imports PCSX2 memory cards and `.psu` saves, so a save from PCSX2 or a real PS2 carries on here.
+  A Spec II save can be [converted for Z-tune](#bring-your-spec-ii-career-to-z-tune).
 - **Cheats** (Saves): infinite money, all licenses complete and everything unlocked in Arcade, switched on for
   each card. Turn one off and the card's own money, licenses and unlocks come back.
 - **Gran Turismo 2 music** (Options, Sound): an optional pack that adds GT2's nine menu songs to GT4's menus,
@@ -456,9 +457,21 @@ for you, it stays on your PC, and the launcher's Options still have it.
 If you have your own Spec II 1.10 disc image, Z-tune can still
 [add its cars, events and engine sounds](#spec-ii-content-from-your-own-copy).
 
-**Coming from Spec II?** Your saves should work with Z-tune. If one doesn't, or something in it looks
-wrong, please send a report from the launcher's **Report a bug** page or open an
-[issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues), and keep a backup of the card (Saves).
+### Bring your Spec II career to Z-tune
+
+GT4 can't load a Spec II save, so the launcher converts it. In **Saves**, choose **Import a file** and pick your PCSX2
+memory card or `.psu` save (a Spec II card already in the list works too), then choose **Convert for Z-tune**. You get a
+new card, and the Spec II one is left as it was.
+
+- **What comes along:** money, days, every car with its tuning, paint, wheels and mileage, race results and A-spec points,
+  a championship in progress, licenses, missions, lap records, prize cars, the diary, garage photos and most options.
+- **What can't:** replays and ghosts, the online account, and results of the few races Z-tune doesn't have.
+- **What looks different:** Z-tune has some other races than Spec II, so the completion percentage and A-spec total can
+  be a little lower. The launcher says what changed, and keeps the whole list in `converted.txt` on the new card.
+- **Your Spec II 1.10 disc image** isn't needed to convert, but a save with one of Spec II's own cars, paints or wheels
+  needs it to show them. [Choose it](#spec-ii-content-from-your-own-copy) before you convert.
+- Only saves from **Spec II 1.10** have been tried. If something looks wrong, please send a report from the launcher's
+  **Report a bug** page or open an [issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues).
 
 ## Known issues
 

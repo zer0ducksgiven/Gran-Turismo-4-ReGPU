@@ -74,10 +74,10 @@ static class SpecIIPhotosTests
              "BASCUS-97328LSTSLIDE/BASCUS-97328LSTSLIDE BASCUS-97328LSTSLIDE/icon.sys " +
              "BASCUS-97328PAAAAAAA/BASCUS-97328PAAAAAAA BASCUS-97328PAAAAAAA/thumbnail BASCUS-97328PAAAAAAA/icon.sys BASCUS-97328PAAAAAAA/icon0.ico",
             string.Join(' ', r.Files.Select(f => f.Path)), "files");
-        Same("film-colour film-course film-needs-disc film-paint", Codes(r), "report");
+        Same("film-course film-needs-disc film-paint-needs-disc", Codes(r), "report");
         Same(false, r.Report.Any(n => n.Text.Contains(Driver)), "no name from a film in the report");
-        foreach (var part in new[] { "Peugeot 206", "wheels pdit0001" })
-            Same(true, r.Report.Single(n => n.Code == "film-needs-disc").Text.Contains(part), "needs the disc: " + part);
+        var needs = r.Report.Single(n => n.Code == "film-needs-disc");
+        Same("do 1 Peugeot 206 Rally Car '99", $"{needs.Kind} {needs.Count} {string.Join('|', needs.Items)}", "the film's car that needs the disc");
 
         // the photo's body as it was, under GT4's cipher and rounding
         var made = File(r, "BASCUS-97328PAAAAAAA/BASCUS-97328PAAAAAAA");

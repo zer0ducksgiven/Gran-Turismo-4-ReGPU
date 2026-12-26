@@ -24,6 +24,13 @@ TABLES = ('GENERIC_CAR BRAKE BRAKECONTROLLER SUSPENSION ASCC TCSC CHASSIS RACING
           'PROPELLERSHAFT LSD FRONTTIRE REARTIRE NOS SUPERCHARGER WHEEL WING TIRESIZE TIRECOMPOUND TIREFORCEVOL COURSE '
           'RACE DEFAULT_PARTS DEFAULT_PARAM ENEMY_CARS CAR_NAME_ COURSE_NAME_ CAR_VARIATION_ VARIATION').split()
 T_CAR, T_WHEEL, T_COURSE, T_RACE, T_ENEMY, T_VARIATION = 0, 29, 34, 35, 38, 42
+VALENCIA = 177   # Spec II's time trial course that Z-tune has, with the disc
+# the slots a part id's table names, for the report
+SLOT_NAMES = ('car', 'brakes', 'brake controller', 'suspension', 'stability control', 'traction control', 'body reinforcement',
+              'racing modification', 'weight reduction', 'steering', 'drivetrain', 'gearbox', 'engine', 'engine tune', 'turbo kit',
+              'port polishing', 'engine balancing', 'displacement increase', 'computer chip', 'intercooler', 'exhaust', 'clutch',
+              'flywheel', 'propeller shaft', 'limited slip differential', 'front tires', 'rear tires', 'nitrous', 'supercharger',
+              'wheels', 'wing', 'tire size', 'tire compound', 'tire grip')
 
 
 class SaveError(Exception):
@@ -112,6 +119,7 @@ ZTUNE_DRAW = (True, True)    # Z-tune: the conversion to float is native (round 
 PS2_DRAW = (False, True)     # a PS2, or an EE-exact build: cut to 24 bits, the EE's multiply
 PCSX2_DRAW = (False, False)  # PCSX2: cut to 24 bits, the exact product
 DRAWS = (ZTUNE_DRAW, PS2_DRAW, PCSX2_DRAW)   # what a shuffled block written here must read the same under
+TRIES = 4096                                  # of a stamp or a seed that does
 
 
 def booth_short(a, b):
@@ -223,15 +231,17 @@ def enc_index(plain, key, beta, rule=None):
 
 
 def enc_index_for_all(plain, key):
-    """Z-tune's index block that every build reads: the stamp counts up from the save's until it does"""
+    """Z-tune's index block that every build reads: the stamp counts up from the save's until it does. Where none does
+    (for some keys the bits that must agree cannot), the save's stamp, and Z-tune's reading alone."""
     r = lcg(key, 2, False)
     swaps, pairs = shuffle_for_all(r[1], 0x40)
-    stamp = struct.unpack_from('<I', plain, 0x3C)[0]
-    while True:
+    first = struct.unpack_from('<I', plain, 0x3C)[0] or 1
+    for i in range(TRIES):
+        stamp = (first + i) & M
         body = index_body(plain, key, stamp, r[0])
         if stamp and agree(body, pairs):
             return swap_bits(body, swaps)
-        stamp = (stamp + 1) & M
+    return swap_bits(index_body(plain, key, first, r[0]), swaps)
 
 
 def dec_slot(slot, key, i, beta):
@@ -262,20 +272,41 @@ def enc_slot(plain, key, i, seed, car_size, beta, rule=None):
 
 
 def enc_slot_for_all(plain, key, i, seed, car_size):
-    """Z-tune's slot that every build reads: the seed counts up from the one given until it does"""
+    """Z-tune's slot that every build reads: the seed counts up from the one given until it does. Where none does, the
+    seed given, and Z-tune's reading alone."""
     crc = zlib.crc32(plain[:car_size])
     stream = lcg(crc, len(plain) // 4, False)
     swaps, pairs = shuffle_for_all(key + i, len(plain) + 8)
-    while True:
-        body = slot_body(plain, key, seed, crc, stream)
+    for n in range(TRIES):
+        body = slot_body(plain, key, (seed + n) & M, crc, stream)
         if agree(body, pairs):
             return swap_bits(body, swaps)
-        seed = (seed + 1) & M
+    return swap_bits(slot_body(plain, key, seed, crc, stream), swaps)
+
+
+def xor(a, b):
+    return (int.from_bytes(a, 'little') ^ int.from_bytes(b, 'little')).to_bytes(len(a), 'little')
 
 
 def filler(key, n, beta):
     """what a new garage file holds past its index (func_001CE630): a byte of MT(key) XOR LCG(key) each"""
-    return bytes((a ^ b) & 0xFF for a, b in zip(words_of(mt_bytes(key, n)), lcg(key, n, beta)))
+    # (over a million of them: the generator's low bytes LANES at a time, in the 64-bit places of one big number)
+    lanes_n, first, v, a, c = 2048, [], key & M, 1, 0
+    for _ in range(lanes_n):
+        v = (v * 17 + 17) & M
+        first.append(v)
+        a, c = a * 17 & M, (c * 17 + 17) & M          # v after lanes_n more steps is a * v + c
+    ones = int.from_bytes(b'\x01\0\0\0\0\0\0\0' * lanes_n, 'little')
+    lanes, mask, out = int.from_bytes(struct.pack('<%dQ' % lanes_n, *first), 'little'), ones * M, bytearray()
+    while len(out) < n:
+        raw = lanes.to_bytes(8 * lanes_n, 'little')
+        if beta:     # y: the value through SBOX; then y ^ rotl16(y * 257 + 257)
+            y = int.from_bytes(raw.translate(SBOX), 'little') & mask
+            out += xor(y.to_bytes(8 * lanes_n, 'little')[0::8], (y * 257 + 257 * ones).to_bytes(8 * lanes_n, 'little')[2::8])
+        else:        # v ^ rotl16(v)
+            out += xor(raw[0::8], raw[2::8])
+        lanes = lanes * a + c * ones & mask
+    return xor(out[:n], mt_bytes(key, n)[0::4])
 
 
 # ================================================================ the two layouts
@@ -338,7 +369,8 @@ def load_save(folder, L):
     for name in ('icon.sys', 'icon0.ico'):
         path = os.path.join(d, name)
         extra[name] = read_file(path, name) if os.path.isfile(path) and os.path.getsize(path) <= 1 << 20 else None
-    return Layout(folder=d, payload=payload, k0=k0, garage=garage, icon_sys=extra['icon.sys'], icon=extra['icon0.ico'])
+    return Layout(folder=d, card=folder if d != folder else None, payload=payload, k0=k0, garage=garage, icon_sys=extra['icon.sys'],
+                  icon=extra['icon0.ico'])
 
 
 # ================================================================ the id map
@@ -347,12 +379,13 @@ class IdMap:
     """specii_save_map.tsv: only the ids that are not the same number in both games (race, racename, present: all)"""
 
     def __init__(s, path=MAP):
-        kinds = ('car carneed enemy rival part partdrop partneed stock wheelonly wheelnone race racekey racename serieslen '
-                 'modrace racelost course colour paint present carlist count2 countz arcourse speciicar').split()
+        kinds = ('car carneed carname enemy diarycar rival part partdrop partneed stock wheelonly wheelnone zonly race racekey '
+                 'racename serieslen racetitle modrace racelost course coursename colour paint present prizediff carlist count2 countz '
+                 'arcourse speciicar').split()
         rows = {k: {} for k in kinds}
         try:
-            with open(path, encoding='utf-8') as f:
-                lines = f.read().splitlines()
+            with open(path, encoding='utf-8') as f:     # (universal newlines: LF or CR LF)
+                lines = f.read().split('\n')
         except OSError:
             raise SaveError('The id map (specii_save_map.tsv) is missing.')
         for line in lines:
@@ -361,7 +394,7 @@ class IdMap:
             kind, frm, to, name = line.split('\t')
             if kind not in rows:
                 raise SaveError('The id map has a kind of row this converter does not know: ' + kind)
-            if kind not in ('racename', 'serieslen'):
+            if kind not in ('racename', 'serieslen', 'racetitle'):
                 frm = int(frm, 0)
             if kind != 'racename':
                 to = int(to, 0)
@@ -369,60 +402,150 @@ class IdMap:
                 rows[kind].setdefault(frm, []).append(to)
             else:
                 rows[kind][frm] = (to, name)
-        s.names = {}   # car keys that have a label: in either game
-        for kind in ('car', 'carneed', 'carlist', 'paint'):
+        shown = lambda kind: {k: v[1].partition(' ')[2] for k, v in rows[kind].items()}   # "label Name"
+        s.car_names, s.course_names = shown('carname'), shown('coursename')
+        s.titles = {k: v[1] for k, v in rows['racetitle'].items()}
+        s.racekey_label = {k: v[1] for k, v in rows['racekey'].items()}
+        s.labels = {}   # car keys' labels, for dump --names
+        for kind in ('carname', 'car'):
             for frm, (to, name) in rows[kind].items():
-                label = name.split(' ')[0]
-                s.names[frm] = label
+                s.labels[frm] = name.split(' ')[0]
                 if kind == 'car':
-                    s.names[to] = label
-        s.carneed = {k: v[1] for k, v in rows['carneed'].items()}
+                    s.labels[to] = name.split(' ')[0]
+        s.carneed = set(rows['carneed'])
         s.stock = rows['stock']
         s.partdrop = {k: v[1] for k, v in rows['partdrop'].items()}
-        s.wheelonly = {k: v[1] for k, v in rows['wheelonly'].items()}
+        s.wheelonly = set(rows['wheelonly'])
         s.wheelnone = {k: v[1] for k, v in rows['wheelnone'].items()}
+        s.zonly = set(rows['zonly'])          # parts GT4's disc has not
         s.rival = set(rows['rival'])
-        s.partneed = dict(rows['partneed'])   # Z-tune id: (the id to fit instead, name)
+        s.partneed = {k: v[0] for k, v in rows['partneed'].items()}   # Z-tune id: the id to fit without the disc
         s.modrace = {k: v[1] for k, v in rows['modrace'].items()}
         s.racelost = {k: v[1] for k, v in rows['racelost'].items()}
-        for kind in ('car', 'enemy', 'part', 'race', 'racekey', 'racename', 'serieslen', 'course', 'colour', 'paint', 'present'):
+        for kind in ('car', 'enemy', 'diarycar', 'part', 'race', 'racekey', 'racename', 'serieslen', 'course', 'colour', 'paint',
+                     'present'):
             setattr(s, kind, {k: v[0] for k, v in rows[kind].items()})
         s.carlist = sorted(rows['carlist'])
         s.count2, s.countz = sorted(rows['count2']), sorted(rows['countz'])
+        s.prizediff = set(rows['prizediff'])
         s.arcourse, s.speciicar = set(rows['arcourse']), set(rows['speciicar'])
+
+    def named(s, key):
+        """the car's name, '' where the map has none"""
+        return s.car_names.get(key, '') if key is not None else ''
+
+    def ztune_car(s, key):
+        """a car Z-tune has and GT4's disc has not"""
+        return key in s.car or key in s.carneed
 
 
 # ================================================================ Spec II -> Z-tune
 
+# Every line there can be, in the order shown: what the player can do, what is lost, what is kept another way. The third:
+# whether its count is of something they know. A code ending -needs-disc has nothing to say once the disc is set up.
+LINES = (
+    ('driving-needs-disc', 'do', False, "The car you're driving needs your Spec II disc: set it up in Z-tune before you play."),
+    ('championship-needs-disc', 'do', False, 'Set up your Spec II disc in Z-tune before you play, or your championship in progress is cancelled.'),
+    ('car-needs-disc', 'do', True, 'Set up your Spec II disc in Z-tune to use these cars.'),
+    ('part-needs-disc', 'do', True, 'Set up your Spec II disc in Z-tune to keep these parts: without it, each car gets the nearest stage Z-tune has.'),
+    ('paint-needs-disc', 'do', True, 'Set up your Spec II disc in Z-tune to see these cars in their Spec II paint.'),
+    ('wheel-needs-disc', 'do', True, 'Set up your Spec II disc in Z-tune to see these cars on their Spec II wheels.'),
+    ('events-needs-disc', 'do', True, "Set up your Spec II disc in Z-tune to see your results in Spec II's own events."),
+    ('course-needs-disc', 'do', True, 'Set up your Spec II disc in Z-tune to see your Valencia lap times.'),
+    ('rivals-needs-disc', 'do', False, 'Set up your Spec II disc in Z-tune to race the same rivals in your championship.'),
+    ('film-needs-disc', 'do', True, 'Set up your Spec II disc in Z-tune before you develop the films of these cars.'),
+    ('film-paint-needs-disc', 'do', True, 'Set up your Spec II disc in Z-tune to see the Spec II paint in your films.'),
+    ('unknown-car', 'do', True, "Some of your cars aren't Spec II v1.10's, and only v1.10 saves are known to convert whole."),
+    ('licence-cheat', 'do', True, 'Turn the licence cheat on in Z-tune too, or the tests it passed for you will show as not passed.'),
+    ('championship-laps', 'do', False, "Before you carry on your championship, set Z-tune's lap multiplier to match Spec II's."),
+    ('lap-multiplier', 'do', False, "If you want Spec II's lap multiplier, set it again in Z-tune's launcher."),
+    ('card-not-read', 'do', False, "To bring your photos and films too, choose the memory card's folder."),
+
+    ('championship-cleared', 'lost', False, 'Your championship in progress has to be started again.'),
+    ('car-restocked', 'lost', True, "These cars' parts couldn't be read, so they're back to the way you bought them."),
+    ('part-removed', 'lost', True, "Z-tune doesn't have these parts, so they were taken off."),
+    ('race-numbers', 'lost', True, 'GT4 has no race numbers, so these cars lose theirs.'),
+    ('setting-dropped', 'lost', True, "These cars used suspension or weight settings of Spec II's that GT4 doesn't have."),
+    ('events-lost', 'lost', True, "Z-tune can't show your results for these races and missions."),
+    ('lap-record-dropped', 'lost', True, 'A course keeps only its ten best times, so some slower ones were left out.'),
+    ('course-dropped', 'lost', True, "Z-tune's course list doesn't have Spec II's time trial courses."),
+    ('favourite-course-dropped', 'lost', True, "Z-tune's Arcade doesn't have these courses, so they're no longer favourites."),
+    ('list-full', 'lost', True, 'The save had more cars or courses than GT4 can hold, so some were left off.'),
+    ('options-dropped', 'lost', False, "GT4 doesn't have these Spec II options."),
+    ('spec2-settings', 'lost', False, "A GT4 save doesn't hold Spec II's own settings, so set them again in Z-tune's launcher where it has them."),
+    ('deleted-car-stock', 'lost', True, 'Some cars you no longer have lost their old parts.'),
+    ('stays-behind', 'lost', True, "Z-tune can't load Spec II's replays or ghosts, so they stay on the Spec II card."),
+    ('online', 'lost', False, 'Your online account and online settings stay on the Spec II card.'),
+    ('film-course', 'lost', True, "Films taken on Spec II's time trial courses stay on the Spec II card."),
+    ('photo-damaged', 'lost', True, 'Some photos, films or slide shows are damaged and were left on the Spec II card.'),
+    ('other-saves', 'lost', True, 'Other Spec II saves stay on the card.'),
+    ('bad-id', 'lost', False, 'Some damaged entries in the save were cleared.'),
+
+    ('aspec', 'changed', False, 'Your A-spec points will show differently: Z-tune counts some different races.'),
+    ('completion', 'changed', False, 'Your game completion will show a different percentage: Z-tune counts some different races.'),
+    ('part-replaced', 'changed', True, "Z-tune doesn't have these parts, so each car got its stock one instead."),
+    ('wheel-removed', 'changed', True, "Neither disc has a model of these cars' wheels, so they're on their stock ones."),
+    ('lap-record-moved', 'changed', True, "Your times on Spec II's time trial courses are now on the normal course."),
+    ('favourite-course', 'changed', True, 'Favourite time trial courses are now the normal course.'),
+    ('diary', 'changed', True, 'Some days in your diary are shown a little differently from Spec II.'),
+    ('prizes', 'changed', True, "Spec II's prize cars for some of what you've won aren't GT4's. Those prizes count as collected."),
+    ('used-cars', 'changed', False, 'Used cars you bought this week may be for sale again.'),
+    ('arcade-tuner', 'changed', False, 'The arcade tuner was switched off, because GT4 hides Gran Turismo Mode while one is on.'),
+    ('game-zone', 'changed', False, 'The game zone setting was put back to the US one.'),
+    ('language', 'changed', False, 'The language setting was put back to English.'),
+    ('counter-repaired', 'changed', False, "The save and its garage file didn't quite match, which Spec II allows, so they were matched up."),
+    ('garage-key', 'changed', False, 'A damaged entry in the garage file was put right.'),
+    ('photo-exists', 'changed', True, 'The Z-tune card already had some of these photos or films, so they were left as they are.'),
+    ('slide-exists', 'changed', False, "The Z-tune card has its own slide show list, so Spec II's wasn't copied."),
+    ('card-has-file', 'changed', True, 'The card already had some of these, so they were left as they are.'),
+    ('no-icon', 'changed', False, 'The save had no icon, so the new one has none.'),
+    # (this script alone: the launcher turns the Arcade cheat on instead)
+    ('arcade-open', 'changed', False, 'Spec II has every Arcade car and track open; Z-tune opens what the save has earned.'),
+)
+
+
 class Report:
-    """what was changed or could not come along: {code, text, count}"""
+    """the lines for the player: {code, kind, text, count, items}"""
 
     def __init__(s): s.rows = {}
 
-    def add(s, code, text, key=None, n=1):
-        row = s.rows.setdefault((code, text), [0, set()])
+    def add(s, code, item=None, key=None, n=1, text=None):
+        """item: a name for the list. key: what is counted, once however often it is added; without one, n"""
+        row = s.rows.setdefault(code, {'keys': set(), 'items': set(), 'more': 0, 'text': None})
+        if item:
+            row['items'].add(item)
         if key is None:
-            row[0] += n
-        elif key not in row[1]:
-            row[1].add(key)
-            row[0] += n
+            row['more'] += n
+        else:
+            row['keys'].add(key)
+        row['text'] = text or row['text']
 
-    def list(s):
-        return [{'code': c, 'text': t, 'count': row[0]} for (c, t), row in s.rows.items()]
+    def list(s, image=False):
+        assert set(s.rows) <= {line[0] for line in LINES}
+        out = []
+        for code, kind, counted, text in LINES:
+            row = s.rows.get(code)
+            if row is None or (image and code.endswith('-needs-disc')):
+                continue
+            out.append({'code': code, 'kind': kind, 'text': row['text'] or text,
+                        'count': len(row['keys']) + row['more'] if counted else 0, 'items': sorted(row['items'])})
+        return out
 
 
 class Converter:
-    def __init__(s, ids):
+    def __init__(s, ids, image=False):
         s.ids, s.report = ids, Report()
+        s.image = image           # the player's Spec II disc is set up in Z-tune
+        s.uses_ztune = False      # the converted save holds something only Z-tune has
         s.resume = False          # a championship to be resumed: the menu position goes with it
         s.no_favourites = False   # every favourite course was one Z-tune has not
 
     # ---------------------------------------------------------------- ids
 
-    def good(s, v, where):
+    def good(s, v):
         """any 64-bit id copied: the game indexes its tables by the high word without looking (func_00443E90)"""
         if v != NONE and v >> 32 >= len(TABLES):
-            s.report.add('bad-id', 'Ids that made no sense were cleared.', key=(where, v))
+            s.report.add('bad-id')
             return NONE
         return v
 
@@ -434,7 +557,6 @@ class Converter:
         if table == T_CAR:
             return s.ids.car.get(key, key)
         if table == T_ENEMY and key in s.ids.enemy:
-            s.report.add('enemy-row', "A car noted as one of Spec II's own prize or opponent rows is noted as the plain car.", key=key)
             return s.ids.enemy[key]
         return v
 
@@ -454,82 +576,89 @@ class Converter:
         """the two Altezzas have each other's model in Z-tune: the same paint has another number"""
         if car is None or not 0 <= paint < 256:
             return paint
-        to = s.ids.colour.get(car << 8 | paint, paint)
-        if to != paint:
-            s.report.add('colour', 'A paint number was changed so that the car keeps its colour (Altezza).', key=car)
-        return to
+        return s.ids.colour.get(car << 8 | paint, paint)
 
-    def part(s, v, car, where):
+    def part(s, v, car, say):
         """a part id of a settings sheet or a wheel slot; car: Spec II's key of the car it is in"""
-        v = s.good(v, where)
         if v == NONE:
             return v
         ids, table, key = s.ids, v >> 32, v & M
+        if table >= len(TABLES):
+            say('bad-id')
+            return NONE
+        slot = SLOT_NAMES[table] if table < len(SLOT_NAMES) else 'part'
         if table == T_WHEEL and key in ids.wheelnone:
-            s.report.add('wheel-removed', 'Wheels with no model on either disc were taken off (%s); the car has its stock wheels.'
-                         % ids.wheelnone[key], key=(where, v))
+            say('wheel-removed')
             return NONE
         if table == T_WHEEL and key in ids.wheelonly:
-            s.report.add('wheel-needs-disc', 'Wheels only Spec II has are kept: they need your Spec II disc set up in Z-tune, '
-                         "else they show as the car's own wheels.", key=(where, v))
+            say('wheel-needs-disc')
             return v
         if v in ids.part:
             to = ids.part[v]
-            if to in ids.partneed:   # (no row without the disc: the game would build the car from another part's numbers)
-                to, name = ids.partneed[to]
-                s.report.add('part-needs-disc', 'Z-tune has %s only with your Spec II disc: the nearest stage it always has '
-                             'is fitted instead.' % name, key=(where, v))
-            return to
+            if s.image or to not in ids.partneed:
+                return to
+            say('part-needs-disc', slot)   # (no row without the disc: the game would build the car from another part's numbers)
+            return ids.partneed[to]
         if v in ids.partdrop:
             stock = [p for p in ids.stock.get(car, ()) if p >> 32 == table]
-            s.report.add('part-replaced' if stock else 'part-removed',
-                         'Z-tune has no %s: %s.' % (ids.partdrop[v], 'the stock part is fitted instead' if stock else 'it was taken off'), key=(where, v))
+            say('part-replaced' if stock else 'part-removed', slot)
             return stock[0] if stock else NONE
         return v
 
     # ---------------------------------------------------------------- one packed car (func_0043E098)
 
-    def car(s, src, where, count=True):
-        """count: False for a car the player does not see (the driven car's old slot, no car driven): nothing is reported"""
-        kept = s.report
-        if not count:
-            s.report = Report()
-        out = s.packed(src, where)
-        s.report = kept
-        return out
+    def car(s, src, mine, count=True):
+        """Spec II's 0x500 bytes -> retail's 0x4B8: three settings sheets (0x190 -> 0x178) and the same 0x50 bytes.
+        count: a car the player has, whose notes are reported under `mine`"""
+        out, notes, zonly = bytearray(0x4B8), [], [False]
+        say = lambda code, slot=None: notes.append((code, slot))
 
-    def packed(s, src, where):
-        """Spec II's 0x500 bytes -> retail's 0x4B8: three settings sheets (0x190 -> 0x178) and the same 0x50 bytes"""
-        out = bytearray(0x4B8)
+        def checked(v):
+            if v != NONE and v >> 32 >= len(TABLES):
+                say('bad-id')
+                return NONE
+            return v
+
+        def fitted(v, of):
+            to = s.part(v, of, say)
+            if to != NONE and (to & M in s.ids.wheelonly if to >> 32 == T_WHEEL else to in s.ids.zonly):
+                zonly[0] = True
+            return to
+
+        first = s.spec_car(u64(src, 0))
         for k in range(3):
             sheet = bytearray(src[k * 0x190:k * 0x190 + 0x169])   # 0x169..0x177 stay zero (func_004442B8)
             if any(src[k * 0x190 + 0x16A:k * 0x190 + 0x16F]):
-                s.report.add('setting-dropped', 'A setting only Spec II has (weight roller or extra suspension values) was left out.', key=where)
-            car = s.good(u64(sheet, 0), (where, k, 0))
+                say('setting-dropped')
+            car = checked(u64(sheet, 0))
             spec = s.spec_car(car)
             put64(sheet, 0, s.car_id(car))
-            made = s.good(u64(sheet, 8), (where, k, 8))           # the ENEMY_CARS row it was built from, or -1
+            made = checked(u64(sheet, 8))                         # the ENEMY_CARS row it was built from, or -1
             if made != NONE and made >> 32 == T_ENEMY and made & M in s.ids.enemy:
-                s.report.add('enemy-row', "A car noted as one of Spec II's own prize or opponent rows is noted as the plain car.", key=made & M)
                 made = NONE                                       # (a plain car's: func_00444480)
             put64(sheet, 8, s.car_id(made))
-            var = s.good(u64(sheet, 0x10), (where, k, 0x10))
+            var = checked(u64(sheet, 0x10))
             put64(sheet, 0x10, var)
             if spec in s.ids.car and var != NONE:
                 put64(sheet, 0x10, T_VARIATION << 32 | (s.ids.car[spec] & M))   # a hidden car's VARIATION key is its own
             if 0 <= sheet[0x18] < 0x80:
                 sheet[0x18] = s.colour(spec, sheet[0x18])
             for o in range(0x20, 0x110, 8):
-                put64(sheet, o, s.part(u64(sheet, o), spec, where))
+                put64(sheet, o, fitted(u64(sheet, o), spec))
             out[k * 0x178:k * 0x178 + 0x169] = sheet
         out[0x468:0x4B8] = src[0x4B0:0x500]                        # wheels, current sheet, parts owned, wear
-        car = s.spec_car(u64(src, 0))
         for o in range(0x468, 0x488, 8):
-            put64(out, o, s.part(u64(out, o), car, where))
+            put64(out, o, fitted(u64(out, o), first))
         sheet = s32(out, 0x488)
         if not 0 <= sheet <= 2:                                    # (func_0043E2E8 does not check)
-            s.report.add('bad-id', 'A settings sheet number out of range was put right.')
+            say('bad-id')
             put32(out, 0x488, min(max(sheet, 0), 2))
+        if count:
+            name = s.ids.named(first)
+            s.uses_ztune = s.uses_ztune or zonly[0]
+            for code, slot in notes:
+                item = name if slot is None else slot if not name else '%s: %s' % (name, slot)
+                s.report.add(code, item, None if code == 'bad-id' else mine)
         return bytes(out)
 
     # ---------------------------------------------------------------- the data file, section by section
@@ -538,8 +667,11 @@ class Converter:
         out[0x10:0x90] = src[0x10:0x90]                # name .. withdrawnGT4p: the same words (func_0043B168)
         out[0x90] = min(src[0x94], 2)                  # met_type
         out[0xA4:0x224] = src[0xE8:0x268]              # B-spec experience
-        if u32(src, 0x90):
-            s.report.add('gt4-import', "Spec II's note that a GT4 save was imported has no place in GT4.")
+        # the online account and its password stay (and the entrance server's port and the like); its address field holds
+        # Spec II's settings string instead
+        address = src[0x39B54:0x39B94].split(b'\0')[0]
+        if any(src[0x95:0xD5]) or any(src[0x39B94:0x39BD8]) or (address and not settings_text(address)):
+            s.report.add('online')
 
     def diary(s, src, out):
         a, b = SPECII.diary, ZTUNE.diary
@@ -555,22 +687,29 @@ class Converter:
                 continue
             table, key = v >> 32, v & M
             if table >= len(TABLES):                           # (func_00443E90 does not check the table number)
-                s.report.add('bad-id', 'Ids that made no sense were cleared.', key=('diary', i))
+                s.report.add('bad-id')
                 put64(block, e + 8, T_RACE << 32 | 0xFFFFFFF0)
             elif table in (T_CAR, T_ENEMY):
-                if kind in (1, 2):                             # got or sold a car: the paint is at +1
-                    block[e + 1] = s.colour(s.spec_car(v), block[e + 1])
-                put64(block, e + 8, s.car_id(v))
+                if kind in (1, 2):   # got or sold a car: the diary names it from the car's own row; the paint is at +1
+                    car = s.ids.enemy.get(key, s.ids.diarycar.get(key)) if table == T_ENEMY else None
+                    if car is not None:
+                        block[e + 1] = s.colour(next((k for k, t in s.ids.car.items() if t == car), car), block[e + 1])
+                        put64(block, e + 8, car)
+                    else:
+                        block[e + 1] = s.colour(s.spec_car(v), block[e + 1])
+                        put64(block, e + 8, s.car_id(v))
+                else:
+                    put64(block, e + 8, s.car_id(v))
             elif table == T_RACE and key in s.ids.racekey:
                 to = s.ids.racekey[key]
                 if to == 0xFFFFFFF0:
-                    s.report.add('diary-unnamed', 'Diary days of races Z-tune does not have are kept, without the race name.', key=i)
+                    s.report.add('diary', s.ids.titles.get(s.ids.racekey_label.get(key, '')), i)
                 put64(block, e + 8, T_RACE << 32 | to)
             elif table == T_COURSE and key in s.ids.course:
-                s.report.add('diary-course', 'Diary runs on a Spec II time trial course are on the normal course.', key=i)
+                s.report.add('diary', s.ids.course_names.get(s.ids.course[key]), i)
                 put64(block, e + 8, T_COURSE << 32 | s.ids.course[key])
-            elif table == T_WHEEL and (key in s.ids.wheelonly or key in s.ids.wheelnone):
-                s.report.add('diary-wheel', 'Diary days of buying wheels only Spec II has may show no wheel name.', key=i)
+            elif table == T_WHEEL and not s.image and (key in s.ids.wheelonly or key in s.ids.wheelnone):
+                s.report.add('diary', key=i)
         out[b:b + 0xB6B0] = block
 
     def records(s, src):
@@ -578,25 +717,26 @@ class Converter:
         records = []
         for i in range(SLOTS):
             r = bytearray(src[SPECII.records + 32 * i:SPECII.records + 32 * i + 32])
-            car, w, o = s.good(u64(r, 0), ('record', i)), u64(r, 8), u64(r, 0x18)
-            spec, key = s.spec_car(car), None
+            car, w, o = s.good(u64(r, 0)), u64(r, 8), u64(r, 0x18)
+            spec = s.spec_car(car)
             occupied = w & 1
-            if occupied:
-                if (o >> 10) & 0x7F != 127:
-                    s.report.add('race-numbers', 'Race numbers are left out: Z-tune cars have none.', key=i)
-                key = spec
-                if key is not None and key not in s.ids.speciicar:
-                    s.report.add('unknown-car', 'Cars that Spec II 1.10 does not have were carried as they are: only Spec II 1.10 saves are supported.', key=i)
-                if i == s32(src, SPECII.tail) and key in s.ids.carneed:
-                    s.report.add('driving-needs-disc', 'The car you are driving needs your Spec II disc (or specii_cars.bin): without it '
-                                 'Z-tune closes when you open Home (%s).' % s.ids.carneed[key].partition(' ')[2], key=i)
-                if key in s.ids.carneed:
-                    s.report.add('car-needs-disc', 'This car needs your Spec II disc image in Z-tune: %s.' % s.ids.carneed[key].partition(' ')[2], key=i)
-                if key in s.ids.paint and (w >> 2 & 0x7F) >= s.ids.paint[key]:
-                    s.report.add('paint-needs-disc', 'A paint only Spec II has shows only with your Spec II disc image set.', key=i)
+            paint = w >> 2 & 0x7F
+            if spec is not None and occupied:
+                name = s.ids.named(spec)
+                if spec not in s.ids.speciicar:
+                    s.report.add('unknown-car', key=i)
+                if spec in s.ids.carneed:
+                    s.report.add('car-needs-disc', name, i)
+                    if i == s32(src, SPECII.tail):
+                        s.report.add('driving-needs-disc', name, i)
+                extra = spec in s.ids.paint and s.colour(spec, paint) >= s.ids.paint[spec]
+                if extra:
+                    s.report.add('paint-needs-disc', name, i)
+                s.uses_ztune = s.uses_ztune or s.ids.ztune_car(spec) or extra
+            if occupied and (o >> 10) & 0x7F != 127:
+                s.report.add('race-numbers', s.ids.named(spec), i)
             put64(r, 0, s.car_id(car))
             w &= (1 << 45) - 1                        # bits 45..63: Z-tune's driving aids mark
-            paint = w >> 2 & 0x7F
             w = w & ~(0x7F << 2) | (s.colour(spec, paint) & 0x7F) << 2
             put64(r, 8, w)
             put64(r, 0x18, o & 0xFFFFFFFF000003FF)    # the recency rank stays; the race number goes
@@ -609,7 +749,7 @@ class Converter:
         tail = bytearray(src[SPECII.tail:SPECII.tail + 0x1C])
         riding, key = s32(tail, 0), u32(tail, 4)
         if not -1 <= riding < SLOTS:
-            s.report.add('bad-id', 'The number of the car being driven was out of range and was cleared.')
+            s.report.add('bad-id')
             riding = -1
             put32(tail, 0, M)
 
@@ -619,11 +759,11 @@ class Converter:
             if any(index[8:0x2C]):   # (never written by the game: not zero means the key was wrong)
                 raise SaveError("The save's garage file does not belong to its data file (they are from different saves).")
             put32(index, 0x38, key)
-            s.report.add('garage-key', "The garage file's key was put right.")
+            s.report.add('garage-key')
         a, b, counter = u32(index, 0x2C), u32(index, 0x30), u32(tail, 0x18)
         if counter != a and counter != b:           # Spec II forgives this at load (beta 0x1ABEB0); GT4 does not
             put32(tail, 0x18, a or b)
-            s.report.add('counter-repaired', "The garage file's save counter was put right.")
+            s.report.add('counter-repaired')
         if not u32(index, 0x3C):
             put32(index, 0x3C, 1)
         money = struct.unpack('<q', struct.pack('<II', u32(index, 4), u32(index, 0)))[0]
@@ -644,7 +784,7 @@ class Converter:
                 plain, _, crc = dec_slot(slot, key, i, True)
                 good = zlib.crc32(plain[:SPECII.car]) == crc
             if good:
-                car = s.car(plain[:0x500], ('slot', i), count=i != riding)
+                car = s.car(plain[:0x500], i, count=i != riding)
                 body = car + bytes(ZTUNE.slot - 8 - len(car))
                 seed = (zlib.crc32(body[:ZTUNE.car]) ^ i * 0x9E3779B1) & M
                 garage[0x40 + i * ZTUNE.slot:0x40 + (i + 1) * ZTUNE.slot] = enc_slot_for_all(body, key, i, seed, ZTUNE.car)
@@ -653,15 +793,12 @@ class Converter:
                     put64(r, 0x18, o & 0xFFFFFFFF00000000 | oil_word(o & M, car))
             elif i != riding:
                 put64(r, 8, w & ~2)
-                if w & 1:
-                    s.report.add('car-restocked', 'A car came back as standard: the save has no readable copy of its parts and settings.', key=i)
-                else:
-                    s.report.add('deleted-car-stock', 'A sold or deleted car has no readable copy of its parts.', key=i)
+                s.report.add('car-restocked' if w & 1 else 'deleted-car-stock', s.ids.named(s.spec_car(u64(save.payload, SPECII.records + 32 * i))), i)
 
         for i, r in enumerate(records):
             out[ZTUNE.records + 32 * i:ZTUNE.records + 32 * i + 32] = r
         out[ZTUNE.tail:ZTUNE.tail + 0x1C] = tail
-        out[ZTUNE.current:ZTUNE.current + 0x4B8] = s.car(src[SPECII.current:SPECII.current + 0x500], 'current', count=riding >= 0)
+        out[ZTUNE.current:ZTUNE.current + 0x4B8] = s.car(src[SPECII.current:SPECII.current + 0x500], riding, count=riding >= 0)
         return bytes(garage), money
 
     def races(s, src, out):
@@ -673,42 +810,43 @@ class Converter:
                 continue
             # a licence passed by the cheat alone (gt4_cheat_licence_record, src/hal/cheats.cpp) is taken back without it
             if w & 15 == 1 and w >> 4 & 15 == 12 and w >> 28 == 0xA:
-                s.report.add('licence-cheat', 'Licence tests passed by the licence cheat need the cheat on in Z-tune too (cheats.ini).')
+                s.report.add('licence-cheat')
             if i in s.ids.race:
                 words[s.ids.race[i]] = w
             elif i in s.ids.modrace:
-                mod[s.ids.modrace[i]] = w
-                s.report.add('events-in-modevents', "Results of Spec II's own events are kept in modevents.ini; they need your Spec II disc image "
-                                          "and do not count in Z-tune's totals.")
+                code = s.ids.modrace[i]
+                mod[code] = w
+                # the race's label inside Z-tune's code: am_zzs2fourcylx_0001 is am_fourcyl_0001
+                s.report.add('events-needs-disc', s.ids.titles.get(code[:3] + code[7:-6] + code[-5:]), i)
             elif i in s.ids.racelost:
                 mod[s.ids.racelost[i]] = w
-                s.report.add('events-lost', "Results of races Z-tune does not have (such as Spec II's missions 35 to 40) are kept in modevents.ini, "
-                                            'but do not show or count in Z-tune.')
-            else:
-                s.report.add('events-lost-row', 'Result words in rows that hold no race were left out.')
-        if any(u32(src, SPECII.race + 4 * i) >> 4 & 15 == 0 for i in s.ids.count2):
-            s.report.add('completion', "Z-tune's GT Mode counts GT4's own races, and some events have more of them than in Spec II: the completion "
-                                       'percentage and some event pages will show less done than Spec II did.')
+                title = s.ids.titles.get(s.ids.racelost[i])
+                if title:   # (a row with no title is a test row of the disc's: nothing to tell)
+                    s.report.add('events-lost', title, title)
+            # (else a row that holds no race: nothing a player has)
+        s.uses_ztune = s.uses_ztune or bool(mod)
         out[ZTUNE.race:ZTUNE.race + 0xC00] = pack_words(words)
         return words, mod
 
     def courses(s, src, out):
         """128 course record rows sorted by course, empty ones last (func_00433AA0); 4 machine test rows"""
-        def cars(row, where):
+        def cars(row):
             for j in range(10):
                 o = 8 + j * 0x30 + 8
-                put64(row, o, s.car_id(s.good(u64(row, o), (where, j))))
+                v = s.good(u64(row, o))
+                # the rankings name no car for an opponent's row, the disc's own too: it becomes the car it is
+                car = s.ids.diarycar.get(v & M) if v >> 32 == T_ENEMY else None
+                put64(row, o, s.car_id(v) if car is None else car)
             return row
 
-        def timed(row):
-            return any(u32(row, 8 + j * 0x30) != NO_TIME for j in range(10))
+        def times(row):
+            """the times that are set, 0x30 bytes each, best first"""
+            return [bytes(row[8 + j * 0x30:8 + j * 0x30 + 0x30]) for j in range(10) if u32(row, 8 + j * 0x30) != NO_TIME]
 
         keyed, empty = {}, []
-        if any(u64(src, o) == T_COURSE << 32 | 177 and timed(src[o:o + 0x238]) for o in range(SPECII.courses, SPECII.machine, 0x238)):
-            s.report.add('course-needs-disc', 'Records on the Valencia time trial course show only with your Spec II disc image set.')
         rows = [bytearray(src[SPECII.courses + i * 0x238:SPECII.courses + (i + 1) * 0x238]) for i in range(128)]
         for i, row in enumerate(rows):
-            if s.good(u64(row, 0), ('course', i)) != u64(row, 0):
+            if s.good(u64(row, 0)) != u64(row, 0):
                 rows[i] = bytearray(empty_row())                 # a course that makes no sense: nothing to keep
         moved = []
         for row in rows:
@@ -719,52 +857,74 @@ class Converter:
                 moved.append(row)
             else:
                 keyed.setdefault(key, []).append(row)
-        for row in moved:
-            if not timed(row) and not any(row[0x228:0x231]):
+                if key == T_COURSE << 32 | VALENCIA:
+                    for _ in times(row):
+                        s.report.add('course-needs-disc', s.ids.course_names.get(VALENCIA))
+                        s.uses_ztune = True
+        none = empty_row()[8:8 + 0x30]
+        for row in moved:    # Spec II's time trial courses that GT4 has not: their records go to the course itself
+            mine = times(row)
+            if not mine and not any(row[0x228:0x231]):
                 continue                                 # nothing on it
-            to = T_COURSE << 32 | s.ids.course[u64(row, 0) & M]
-            if any(timed(r) for r in keyed.get(to, ())):
-                s.report.add('lap-record-dropped', 'Records of a Spec II time trial course are left out: the normal course has its own.')
+            course = s.ids.course[u64(row, 0) & M]
+            to, name = T_COURSE << 32 | course, s.ids.course_names.get(course)
+            for _ in mine:
+                s.report.add('lap-record-moved', name)
+            if to not in keyed:
+                put64(row, 0, to)
+                keyed[to] = [row]
                 continue
-            put64(row, 0, to)
-            for old in keyed.get(to, ()):                # keep the familiarity the normal course has
-                row[0x228:0x231] = bytes(map(max, row[0x228:0x231], old[0x228:0x231]))
-            keyed[to] = [row]
-            s.report.add('lap-record-moved', 'Records of a Spec II time trial course were moved to the normal course.')
+            into = keyed[to][0]                          # the familiarity and the best points: the higher of the two
+            into[0x228:0x231] = bytes(map(max, into[0x228:0x231], row[0x228:0x231]))
+            if not mine:
+                continue
+            # as the game puts a time in (func_00433178, func_00433028): after those as fast, the eleventh falls off
+            every = sorted(times(into) + mine, key=lambda e: u32(e, 0))
+            for k in range(10):
+                into[8 + 0x30 * k:8 + 0x30 * k + 0x30] = every[k] if k < len(every) else none
+            for _ in every[10:]:
+                s.report.add('lap-record-dropped', name)
         table = [r for k in sorted(keyed) for r in keyed[k]] + empty
         table = table[:128] + [bytearray(empty_row()) for _ in range(128 - len(table))]
-        out[ZTUNE.courses:ZTUNE.courses + 0x11C00] = b''.join(bytes(cars(r, ('row', i))) for i, r in enumerate(table))
+        for row in table:    # (a hidden car's time is something only Z-tune has)
+            for j in range(10):
+                car = s.spec_car(s.good(u64(row, 8 + j * 0x30 + 8)))
+                if u32(row, 8 + j * 0x30) != NO_TIME and car is not None and s.ids.ztune_car(car):
+                    s.uses_ztune = True
+        out[ZTUNE.courses:ZTUNE.courses + 0x11C00] = b''.join(bytes(cars(r)) for r in table)
         for i in range(4):
             row = bytearray(src[SPECII.machine + i * 0x238:SPECII.machine + (i + 1) * 0x238])
-            put64(row, 0, s.good(u64(row, 0), ('machine', i)))
-            cars(row, ('machine', i))
+            put64(row, 0, s.good(u64(row, 0)))
+            cars(row)
             out[ZTUNE.machine + i * 0x238:ZTUNE.machine + (i + 1) * 0x238] = row
 
     def licences(s, src, out):
         """125 x 0x1F8, indexed by the test's label (func_004323D0): the same on both sides"""
         data = src[SPECII.licences:SPECII.licences + 125 * 0x1F8]
         out[ZTUNE.licences:ZTUNE.licences + len(data)] = data
-        for i in range(119, 125):
+        for i in range(119, 125):   # missions 35 to 40, which GT4 has not
             if any(u32(data, i * 0x1F8 + k * 0x2C) != NO_TIME for k in range(10)):
-                s.report.add('mission-35', "Times of Spec II's missions 35 to 40 are kept in the save, but Z-tune has no such missions.", key=i)
+                mission = 'usl0m00%02d' % (i - 84)
+                title = s.ids.titles.get(mission)
+                s.report.add('events-lost', title, title or mission)
 
     def available(s, src, out):
         """the cars and courses a player may pick: two sorted lists, -1 fill (func_0042EA18)"""
         a, b = SPECII.available, ZTUNE.available
-        cars = [s.good(v, 'available') for v in struct.unpack_from('<1024Q', src, a)]
+        cars = [s.good(v) for v in struct.unpack_from('<1024Q', src, a)]
         cars = {s.car_id(v) for v in cars if v != NONE}
         cars |= {T_CAR << 32 | k for k in s.ids.carlist}
         courses = set()
         for v in struct.unpack_from('<128Q', src, a + 0x2000):
-            v = s.good(v, 'available')
+            v = s.good(v)
             if v == NONE:
                 continue
             if (v >> 32) in (0, T_COURSE) and (v & M) in s.ids.course:
-                s.report.add('course-dropped', "Spec II's extra time trial courses are not in Z-tune's course list.")
+                s.report.add('course-dropped', s.ids.course_names.get(v & M), v & M)
                 continue
             courses.add(v)
         if len(cars) > 1024 or len(courses) > 128:
-            s.report.add('list-full', "More cars or courses than GT4's lists hold were left off.", n=max(len(cars) - 1024, 0) + max(len(courses) - 128, 0))
+            s.report.add('list-full', n=max(len(cars) - 1024, 0) + max(len(courses) - 128, 0))
         cars, courses = sorted(cars)[:1024], sorted(courses)[:128]
         struct.pack_into('<1024Q', out, b, *cars + [NONE] * (1024 - len(cars)))
         struct.pack_into('<128Q', out, b + 0x2000, *courses + [NONE] * (128 - len(courses)))
@@ -774,15 +934,14 @@ class Converter:
         """capacity 30, a count and 32 ids (func_004303F8)"""
         n, ids = min(max(s32(src, a + 4), 0), 32), []
         for i in range(n):
-            v = s.good(u64(src, a + 8 + 8 * i), ('favourite', courses))
+            v = s.good(u64(src, a + 8 + 8 * i))
             if not courses:
                 v = s.car_id(v)
             elif v != NONE and (v & M) in s.ids.course:
                 v = T_COURSE << 32 | s.ids.course[v & M]
-                s.report.add('favourite-course', 'A favourite Spec II time trial course became the normal course.')
+                s.report.add('favourite-course', s.ids.course_names.get(v & M), v & M)
             if courses and v != NONE and (v >> 32 not in (0, T_COURSE) or v & M not in s.ids.arcourse):
-                s.report.add('favourite-course-dropped', "A favourite course Z-tune's Arcade does not have (Spec II's Valencia time trial) "
-                                                         'was taken off the list.')
+                s.report.add('favourite-course-dropped', s.ids.course_names.get(v & M), v & M)
                 v = NONE
             if v != NONE and v not in ids:
                 ids.append(v)
@@ -799,9 +958,9 @@ class Converter:
         give = {s.ids.present[i] for i in have if i in s.ids.present}
         if 164 in have and 165 in have:     # missions 1-5 and 6-10: retail's one prize for 1-10
             give.add(164)
-        lost = [i for i in have if i not in s.ids.present and not (i in (164, 165) and 164 in have and 165 in have)]
-        if lost:
-            s.report.add('prizes-lost', "Prize notes with no counterpart in Z-tune are left out (the cars already won are in the garage).", n=len(lost))
+        for i in sorted(have & s.ids.prizediff):
+            s.report.add('prizes', key=i)
+        # (a bit with no home: a prize GT4 does not give. A car won with it is in the garage)
         for i in give:
             out[ZTUNE.presents + i // 8] |= 1 << (i % 8)
 
@@ -810,12 +969,14 @@ class Converter:
         a = SPECII.series
         block = bytearray(src[a:a + 0x88])
         label = bytes(block[:32]).split(b'\0')[0].decode('latin-1')
+        title = s.ids.titles.get(label)
         if label or block[0x20]:
             to = s.ids.racename.get(label)
             if to is None or s.ids.serieslen.get(label):
-                why = 'Z-tune does not have it' if to is None else 'it has another number of races in Z-tune'
+                why = "Z-tune doesn't have it" if to is None else 'it has a different number of races in Z-tune'
                 if block[0x20]:
-                    s.report.add('championship-cleared', 'The championship left unfinished (%s) has to be started again: %s.' % (label or '?', why))
+                    s.report.add('championship-cleared', title, text='Your %s has to be started again, because %s.'
+                                 % ('%s championship in progress' % title if title else 'championship in progress', why))
                 return
             if to != label:
                 block[:32] = to.encode('latin-1')[:32].ljust(32, b'\0')
@@ -823,25 +984,32 @@ class Converter:
         rivals = False
         for i in range(6):               # the player's car, then five opponents' ENEMY_CARS ids
             o = 0x28 + 16 * i
-            car = s.good(u64(block, o), ('driver', i))
+            car = s.good(u64(block, o))
             paint = s32(block, o + 8)
-            put32(block, o + 8, s.colour(s.spec_car(car), paint))
+            spec = s.spec_car(car)
+            put32(block, o + 8, s.colour(spec, paint))
+            if spec is not None and block[0x20] and s.ids.ztune_car(spec):
+                s.uses_ztune = True
             if i and car != NONE and car >> 32 == T_ENEMY and car & M in s.ids.rival:
                 rivals = True            # Spec II's own tuned rival: Z-tune copies its row from the disc (func_00444690)
                 put64(block, o, car)
             else:
                 put64(block, o, s.car_id(car))
+        # Spec II's own series (Z-tune's label for it) is there only with the disc: without it the game drops the championship
+        if block[0x20] and b'zzs2' in bytes(block[:32]).split(b'\0')[0]:
+            s.report.add('championship-needs-disc', title)
+            s.uses_ztune = True
         if rivals and block[0x20]:
-            s.report.add('rivals-need-disc', "The championship in progress keeps Spec II's own tuned rivals: they need your Spec II "
-                                             'disc set up in Z-tune, else other cars take their places.')
+            s.report.add('rivals-needs-disc', title)
+            s.uses_ztune = True
         out[ZTUNE.series:ZTUNE.series + 0x88] = block
         if block[0x20] and u32(src, 0x39D54) > 1:                  # LAN_auto_machine_num: the lap multiplier
-            s.report.add('championship-laps', "The championship in progress ran on Spec II's lap multiplier: set Z-tune's to match before going on.")
+            s.report.add('championship-laps', title)
 
     def used_cars(s, src, out):
         """the week's sold cars are places in Spec II's own lots: only the week stays (func_0043B608)"""
         if any(src[SPECII.used:SPECII.used + 32]):
-            s.report.add('used-cars', "Used cars bought this week may be on sale again (Z-tune's lots are different).")
+            s.report.add('used-cars')
         out[ZTUNE.used + 32:ZTUNE.used + 36] = src[SPECII.used + 32:SPECII.used + 36]
 
     def options(s, src, out):
@@ -864,23 +1032,33 @@ class Converter:
             put32(o, 0x10F4, 2)                            # split_race_laps: the default (func_004363A0)
         if u32(o, 0x1154):                                 # special_arcade_tuner: any takes GT Mode off GT4's title page
             put32(o, 0x1154, 0)
-            s.report.add('options-dropped', 'The arcade tuner setting was cleared: with one, GT4 has no Gran Turismo Mode.')
+            s.report.add('arcade-tuner')
         if u32(o, 0x11C0) != 2:                            # game_zone: US, the disc's only car list and scripts
             put32(o, 0x11C0, 2)
-            s.report.add('game-zone', 'The game zone setting was not the US one: it was reset.')
+            s.report.add('game-zone')
         if u32(o, 4) != 1:                                 # language: the only one the US disc has texts for
             put32(o, 4, 1)
-            s.report.add('language', 'The language setting was one the US game has no texts for: it was reset.')
+            s.report.add('language')
         if s.no_favourites:                                # limit_favorite_course_only with no course left
             put32(o, 0x10E4, 0)
-        # professional controls, strict penalties, the licence test's line
-        if u32(src, a + 0x10D4) or u32(src, a + 0x10D8) or u32(src, a + 0x10F4) or u32(src, a + 0x10F8) != 1:
-            s.report.add('options-dropped', 'Settings GT4 does not have were left out (professional controls, penalties, the licence line).')
+        # what only the beta has: professional controls, strict penalties, the licence test's racing line
+        if u32(src, a + 0x10D4) or u32(src, a + 0x10D8):
+            s.report.add('options-dropped', 'Professional controls')
+        if u32(src, a + 0x10F4):
+            s.report.add('options-dropped', 'Strict penalties')
+        if u32(src, a + 0x10F8) != 1:
+            s.report.add('options-dropped', 'Licence test racing line setting')
+        if u32(src, 0x39D54) > 1 and not out[ZTUNE.series + 0x20]:  # LAN_auto_machine_num (else the championship's own line)
+            s.report.add('lap-multiplier')
         text = settings_text(src[a + 0x11A4:a + 0x11E4])
-        if text and text != NEW_SETTINGS:
-            s.report.add('spec2-settings', "Spec II's own settings (randomizer, assists, cameras, gauge) are not part of a GT4 save: %s." % text)
-        if u32(src, 0x39D54) > 1:                          # LAN_auto_machine_num
-            s.report.add('lap-multiplier', "Spec II's lap multiplier is not part of a GT4 save: set it in Z-tune.")
+        if text:
+            v = [int(x.partition('=')[2]) for x in text.split(';')]
+            for on, name in ((v[0] > 0 and v[0] & 1, 'Random prize cars'), (v[0] > 0 and v[0] & 2, 'Random tracks'),
+                             (v[1] != -1 or v[2] != -1 or v[3] != -1, 'Stability and traction overrides'),
+                             (v[5] != 1, 'Owned car marks'), (v[6] != 1, 'Video mode'), (v[7] != 8, 'Race cameras'),
+                             (v[8] != -1, 'Gauge'), (v[9] != 2, 'Transmission volume')):
+                if on:
+                    s.report.add('spec2-settings', name)
         out[ZTUNE.options:ZTUNE.options + 0x1600] = o
         s.resume = s.resume and 0 <= s32(src, SPECII.menu + 0x40) <= 0x100   # (a stack was saved)
         if s.resume:   # project, page and menu stack: resuming the championship needs them (loadMenuStack)
@@ -889,7 +1067,6 @@ class Converter:
             put32(out, ZTUNE.menu + 0x40, M)               # no saved menu position (func_0042FB48)
 
 
-NEW_SETTINGS = 'r=0;o=-1;u=-1;t=-1;as=-1;so=1;vm=1;c=8;g=-1;tm=2'   # a new Spec II game's
 SETTINGS_FORM = ';'.join(k + r'=-?[0-9]{1,4}' for k in 'r o u t as so vm c g tm'.split())
 
 
@@ -956,9 +1133,32 @@ def mod_ini(mod):
     return (text + '[prizes]\r\nspecii=1\r\n').encode('ascii')
 
 
-def convert_save(save, ids):
-    """a loaded Spec II save -> ({path in the card folder: bytes}, report, summary); writes nothing"""
-    c, src = Converter(ids), save.payload
+def card_leftovers(card):
+    """what stays on the Spec II card: replays (with the demo ones), ghosts, the replay list, other saves of the game's. The
+    photos, films and slide show list are the launcher's converter's (SpecIIPhotos.cs)"""
+    replays = ghosts = lists = others = 0
+    for name in os.listdir(card):
+        if not name.upper().startswith('BASCUS-97436') or not os.path.isdir(os.path.join(card, name)):
+            continue
+        rest = name[12:].upper()
+        kind = rest[0] if len(rest) == 8 else ' '
+        if rest in ('GAMEDATA', 'LSTSLIDE') or kind in ('P', 'F'):
+            continue
+        if rest == 'LSTRPLAY':
+            lists += 1
+        elif kind in ('R', 'D'):
+            replays += 1
+        elif kind == 'B':
+            ghosts += 1
+        else:
+            others += 1
+    return replays, ghosts, lists, others
+
+
+def convert_save(save, ids, image=False):
+    """a loaded Spec II save -> ({path in the card folder: bytes}, report, summary); writes nothing. image: the player's
+    Spec II disc is set up in Z-tune. The card's photos and films are the launcher's converter's alone."""
+    c, src = Converter(ids, image), save.payload
     out = bytearray(ZTUNE.payload)
     c.common(src, out)
     c.diary(src, out)
@@ -973,11 +1173,19 @@ def convert_save(save, ids):
     c.series(src, out)
     c.used_cars(src, out)
     c.options(src, out)
-    c.report.add('arcade-open', 'Spec II has every Arcade car and track open; Z-tune opens what the save has earned (the '
-                                'launcher\'s "All of Arcade" cheat opens the rest).')
-    c.report.add('stays-behind', 'The online account and online settings stay on the Spec II card, as do any photos, films, replays, '
-                                 'ghosts and replay play list on it (this script converts the save alone)%s.'
-                 % ('' if c.resume else '; the menus start at their top'))
+    c.report.add('arcade-open')
+    if save.card is None:
+        c.report.add('card-not-read')
+    else:
+        replays, ghosts, lists, others = card_leftovers(save.card)
+        if others:
+            c.report.add('other-saves', n=others)
+        if replays:
+            c.report.add('stays-behind', 'Replays', n=replays)
+        if ghosts:
+            c.report.add('stays-behind', 'Ghosts', n=ghosts)
+        if lists:
+            c.report.add('stays-behind', 'Replay play list', n=0)
     struct.pack_into('<IiII', out, 0, 0xFF60BAD3, -(ZTUNE.game - 0x10), zlib.crc32(out[0x10:ZTUNE.game]), 0)
 
     folder = ZTUNE.name + '/'
@@ -986,30 +1194,47 @@ def convert_save(save, ids):
     if save.icon is not None:
         files[folder + 'icon0.ico'] = save.icon
     else:
-        c.report.add('no-icon', 'The Spec II save had no icon file, so the new one has none.')
+        c.report.add('no-icon')
     files['modevents.ini'] = mod_ini(mod)
-    return files, c.report.list(), summary(src, ids, money, words)
+    total = summary(src, ids, money, words, image)
+    total['uses_ztune'] = c.uses_ztune
+    # where the two games' GT Mode totals come out differently
+    won = lambda i: u32(src, SPECII.race + 4 * i) >> 4 & 15 == 0
+    z = set(ids.countz)
+    if sum(map(won, ids.count2)) * len(ids.countz) != sum(won(i) for i, to in ids.race.items() if to in z) * len(ids.count2):
+        c.report.add('completion')
+    if total['aspec_specii'] != total['aspec_ztune']:
+        c.report.add('aspec', text='Your A-spec points will show as {:,} instead of {:,}: Z-tune counts some different races.'
+                     .format(total['aspec_ztune'], total['aspec_specii']))
+    return files, c.report.list(image), total
 
 
-def summary(src, ids, money, ztune_words):
-    riding, car = s32(src, SPECII.tail), None
+def summary(src, ids, money, ztune_words, image=False):
+    riding, car = s32(src, SPECII.tail), ''
     cars = sum(u64(src, SPECII.records + 32 * i + 8) & 1 for i in range(SLOTS))
+    key = None
     if 0 <= riding < SLOTS:
         v = u64(src, SPECII.records + 32 * riding)
-        if v != NONE:
-            key = ids.enemy.get(v & M, v & M) if v >> 32 == T_ENEMY else v & M
-            car = ids.names.get(key, 'car %d' % key)
+        if v != NONE and v >> 32 == T_CAR:
+            key = v & M
+        elif v != NONE and v >> 32 == T_ENEMY and v & M in ids.enemy:
+            to = ids.enemy[v & M]
+            key = next((k for k, t in ids.car.items() if t == to), to)
+        car = ids.named(key)
     words = [u32(src, SPECII.race + 4 * i) for i in range(768)]
     points = lambda w, rows: sum(w[i] >> 16 & 255 for i in rows if w[i] != NO_RESULT)
     records = sum(u64(src, SPECII.courses + i * 0x238) != NONE and u32(src, SPECII.courses + i * 0x238 + 8 + j * 0x30) != NO_TIME
                   for i in range(128) for j in range(10))
-    return {'car_driven': car, 'credits': money, 'cars': cars,
+    # with the disc Z-tune adds Spec II's own events and its missions 35 to 40, whose words are in modevents.ini
+    extra = list(ids.modrace) + [i for i, label in ids.racelost.items() if label.startswith('usl0m')] if image else []
+    return {'car_key': key, 'car_driven': car, 'credits': money, 'cars': cars,
             'days': min(max(u32(src, SPECII.diary + 0xB6A4) - FIRST_DAY + 1, 0), 0x7FFFFFFF),   # (a new game is on day 1)
             'licences_passed': sum(w & 15 == 1 and 9 <= w >> 4 & 15 <= 12 for w in words),
-            'races_won': sum(words[i] >> 4 & 15 == 0 for i in ids.count2),    # first places, as GT Mode counts them
+            # as the Status page shows: first places among the finishing-position counts at 0x5C (func_0043AFF0)
+            'races_won': max(s32(src, 0x60), 0),
             'lap_records': records,
             'aspec_specii': points(words, ids.count2),
-            'aspec_ztune': points(ztune_words, ids.countz)}
+            'aspec_ztune': points(ztune_words, ids.countz) + points(words, extra)}
 
 
 def inside(path, folder):
@@ -1473,8 +1698,8 @@ def first_difference(where, got, want):
 
 
 class Compare:
-    def __init__(s, a, b, ids, mod):
-        s.a, s.b, s.ids = a, b, ids
+    def __init__(s, a, b, ids, mod, image=False):
+        s.a, s.b, s.ids, s.image = a, b, ids, image
         s.mod, s.prizes = mod
         s.wrong, s.left, s.changed, s.checked = [], {}, {}, 0
 
@@ -1550,10 +1775,9 @@ class Compare:
         elif x >> 32 == T_WHEEL and x & M in s.ids.wheelonly:
             s.rule("wheel only Spec II has, kept (shows with its disc)")
             s.same(where, y, x)
-        elif x in s.ids.part and s.ids.part[x] in s.ids.partneed:
-            to, name = s.ids.partneed[s.ids.part[x]]
-            s.lost('part Z-tune has only with the disc: ' + name)
-            s.same(where, y, to)
+        elif x in s.ids.part and s.ids.part[x] in s.ids.partneed and not s.image:
+            s.lost('part Z-tune has only with the disc')
+            s.same(where, y, s.ids.partneed[s.ids.part[x]])
         elif x in s.ids.part:
             s.rule("part under Z-tune's id")
             s.same(where, y, s.ids.part[x])
@@ -1594,7 +1818,13 @@ class Compare:
                 if table in (T_CAR, T_ENEMY):
                     want['id'] = s.car(v)
                     if x['type'] in (1, 2):
-                        want['b1'] = s.paint(v, x['b1'])
+                        to = s.ids.enemy.get(key, s.ids.diarycar.get(key)) if table == T_ENEMY else None
+                        if to is None:
+                            want['b1'] = s.paint(v, x['b1'])
+                        else:
+                            s.rule("diary car got or sold, named by its own row")
+                            want['id'] = to
+                            want['b1'] = s.paint(next((k for k, t in s.ids.car.items() if t == to), to), x['b1'])
                 elif table == T_RACE and key in s.ids.racekey:
                     want['id'] = T_RACE << 32 | s.ids.racekey[key]
                     if s.ids.racekey[key] == 0xFFFFFFF0:
@@ -1604,7 +1834,7 @@ class Compare:
                 elif table == T_COURSE and key in s.ids.course:
                     want['id'] = T_COURSE << 32 | s.ids.course[key]
                     s.lost('diary: time trial course shown as the normal one')
-                elif table == T_WHEEL and (key in s.ids.wheelonly or key in s.ids.wheelnone):
+                elif table == T_WHEEL and not s.image and (key in s.ids.wheelonly or key in s.ids.wheelnone):
                     s.lost('diary: a wheel that may show without a name')
             for k in want:
                 s.same('diary[%d].%s' % (i, k), y[k], want[k])
@@ -1690,7 +1920,11 @@ class Compare:
 
     def course_row(s, where, x, y):
         for j, (e, f) in enumerate(zip(x['entries'], y['entries'])):
-            s.same('%s[%d].car' % (where, j), f['car'], s.car(e['car']))
+            v = e['car']
+            if v != NONE and v >> 32 == T_ENEMY and v & M in s.ids.diarycar:
+                s.rule("a time under an opponent's row noted as its car")
+                v = s.ids.diarycar[v & M]
+            s.same('%s[%d].car' % (where, j), f['car'], s.car(v))
             s.fields('%s[%d]' % (where, j), e, f, skip=('car',))
         s.fields(where, x, y, skip=('course', 'entries'))
 
@@ -1698,32 +1932,36 @@ class Compare:
         a, b = s.a['courses']['rows'], s.b['courses']['rows']
         target = {r['course']: r for r in b}
         timed = lambda r: any(e['value'] != NO_TIME for e in r['entries'])
-        used = set()
-        by_key = {r['course']: r for r in a}
+        none = read_course_row(Reader(empty_row()), 0, False)['entries'][0]
+        want, moved = {}, []
         for x in a:
             key = x['course']
             if key == NONE:
                 continue
             if key >> 32 == T_COURSE and key & M in s.ids.course:
-                to = T_COURSE << 32 | s.ids.course[key & M]
-                if not timed(x) and not any(x['bspec']) and not x['aspec']:
-                    continue
-                if to in by_key and timed(by_key[to]):
-                    s.lost('records of a Spec II time trial course (the normal course has its own)')
-                    continue
-                s.rule('time trial records moved to the normal course')
-                if to in by_key:          # the higher of the two courses' familiarity stays
-                    x = dict(x, bspec=[max(p, q) for p, q in zip(x['bspec'], by_key[to]['bspec'])],
-                             aspec=max(x['aspec'], by_key[to]['aspec']))
+                moved.append(x)
             else:
-                to = key
-                moved = [r for r in a if r['course'] >> 32 == T_COURSE and s.ids.course.get(r['course'] & M) == to & M
-                         and (timed(r) or any(r['bspec']) or r['aspec'])]
-                if moved and not timed(x):
-                    continue
+                want.setdefault(key, x)
+        for x in moved:
+            if not timed(x) and not any(x['bspec']) and not x['aspec']:
+                continue
+            to = T_COURSE << 32 | s.ids.course[x['course'] & M]
+            s.rule('time trial records moved to the normal course')
+            if to not in want:
+                want[to] = x
+                continue
+            into = dict(want[to], bspec=[max(p, q) for p, q in zip(x['bspec'], want[to]['bspec'])], aspec=max(x['aspec'], want[to]['aspec']))
+            if timed(x):
+                every = sorted([e for r in (into, x) for e in r['entries'] if e['value'] != NO_TIME], key=lambda e: e['value'])
+                if len(every) > 10:
+                    s.lost("records slower than a course's ten best", len(every) - 10)
+                into['entries'] = (every + [none] * 10)[:10]
+            want[to] = into
+        used = set()
+        for to, x in want.items():
             y = target.get(to)
             if y is None:
-                s.wrong.append('courses: no row for %s' % id_text(key))
+                s.wrong.append('courses: no row for %s' % id_text(to))
                 continue
             used.add(to)
             s.course_row('courses[%s]' % id_text(to), x, y)
@@ -1897,11 +2135,11 @@ class Compare:
         return s
 
 
-def compare_saves(specii_dir, ztune_dir, ids):
+def compare_saves(specii_dir, ztune_dir, ids, image=False):
     a, b = read_save(specii_dir, names=True), read_save(ztune_dir, names=True)
     if a['game'] != 'Spec II' or b['game'] != 'GT4':
         raise SaveError('compare wants a Spec II save, then a GT4 save.')
-    return Compare(a, b, ids, read_mod_ini(ztune_dir)).run()
+    return Compare(a, b, ids, read_mod_ini(ztune_dir), image).run()
 
 
 # ================================================================ selftest: a made-up Spec II save through it all
@@ -1912,7 +2150,7 @@ def made_up_save(folder, ids):
     p = bytearray(L.payload)
     put64_at = lambda o, v: put64(p, o, v)
     car = lambda key: T_CAR << 32 | key
-    by_label = {v: k for k, v in ids.names.items() if k in ids.car}
+    by_label = {v: k for k, v in ids.labels.items() if k in ids.car}
     rs200, supra = by_label['altezza_rs200_98'], by_label['esso_supra_01']
     hidden_part = next(k for k in ids.part)
     dropped = next(k for k, v in ids.partdrop.items() if v == 'toyota_vsc')
@@ -1922,6 +2160,8 @@ def made_up_save(folder, ids):
     rival, stranger = T_ENEMY << 32 | min(ids.rival), T_ENEMY << 32 | min(set(ids.enemy) - ids.rival)
     p[0x10:0x14] = b'TEST'
     put64_at(0x48, 12345)
+    put32(p, 0x5C, 1)    # the Status page's counts: not finished once, first place seven times
+    put32(p, 0x60, 7)
     put32(p, 0x90, 1)
     p[0x94] = 2
     p[0x95:0x97] = b'xx'
@@ -2072,6 +2312,28 @@ def selftest(ids):
         seed = lcg(key, 2, False)[1]
         check('index for every rule', len({shuffle(head, seed, True, r) for r in DRAWS}) == 1
               and dec_index(head, key, False)[:0x3C] == bytes(block[:0x3C]))
+    # a key for which no block reads the same everywhere: the search gives up, and Z-tune reads what was written
+    head = bytearray(0x40)
+    put32(head, 0x38, 0xDE05)
+    put32(head, 0x3C, 6)
+    check('index, no seed reads alike', dec_index(enc_index_for_all(bytes(head), 0xDE05), 0xDE05, False)[:0x3C] == bytes(head[:0x3C]))
+    for i in range(4):
+        body = bytes(0x4F8)
+        check('slot, no seed reads alike', dec_slot(enc_slot_for_all(body, 0xDE05, i, 99, 0x4C0), 0xDE05, i, False)[0] == body)
+    # the map reads the same whichever way its lines end
+    with tempfile.TemporaryDirectory() as tmp:
+        other = os.path.join(tmp, 'map.tsv')
+        with open(MAP, 'rb') as f:
+            text = f.read().replace(b'\r\n', b'\n')
+        for ends in (b'\n', b'\r\n'):
+            with open(other, 'wb') as f:
+                f.write(text.replace(b'\n', ends))
+            check('the map with these line ends', vars(IdMap(other)) == vars(ids))
+    names = set(ids.car_names.values())
+    check('a name for every car', len(ids.car_names) == 744 + 12 and all(n and '_' not in n and '`' not in n for n in names))
+    check('the names Z-tune shows', {"AMG Mercedes CLK-GTR Race Car '98", "Peugeot 106 Rallye '03",
+                                     "Vauxhall Calibra Touring Car '94", "Mazda6 5-door '03"} <= names)
+    check('a test race has no title', 'jp_mazda_testnew1_0001' not in ids.titles)
     check('icon title', len(ICON_TITLE) == 68 and ICON_TITLE.startswith(bytes.fromhex('82668271')))
     check('empty rows', len(empty_row()) == 0x238 and len(EMPTY_LICENCE) == 0x1F8)
 
@@ -2107,12 +2369,64 @@ def selftest(ids):
         for w in result.wrong:
             fails.append('compare: ' + w)
         codes = {r['code'] for r in report}
-        for code in ('stays-behind', 'car-restocked', 'wheel-removed', 'wheel-needs-disc', 'part-needs-disc', 'rivals-need-disc',
-                     'game-zone', 'part-replaced', 'setting-dropped', 'colour', 'events-in-modevents',
-                     'events-lost', 'lap-record-moved', 'prizes-lost', 'used-cars', 'options-dropped', 'lap-multiplier', 'car-needs-disc',
-                     'mission-35', 'counter-repaired', 'gt4-import', 'enemy-row', 'championship-laps', 'diary-course',
-                     'favourite-course-dropped', 'language', 'completion', 'arcade-open'):
+        for code in ('car-restocked', 'wheel-removed', 'wheel-needs-disc', 'part-needs-disc', 'rivals-needs-disc',
+                     'game-zone', 'part-replaced', 'setting-dropped', 'events-needs-disc', 'events-lost', 'lap-record-moved',
+                     'used-cars', 'options-dropped', 'counter-repaired', 'championship-laps', 'diary', 'favourite-course-dropped',
+                     'language', 'completion', 'aspec', 'arcade-open'):
             check('report has ' + code, code in codes)
+        for row in report:
+            check('a plain line: ' + row['code'], row['kind'] in ('do', 'lost', 'changed') and row['text'].endswith('.')
+                  and not any('_' in item for item in row['items']))
+        check('something only Z-tune has', totals['uses_ztune'])
+        # the save's folder alone: the card is not read; the card's: what stays on it, and nothing about folders
+        check('only the save given', 'card-not-read' in {r['code'] for r in convert_save(load_save(sources[1], SPECII), ids)[1]}
+              and 'card-not-read' not in codes and 'stays-behind' not in codes)
+        there = [os.path.join(src, 'BASCUS-97436' + n)
+                 for n in ('R0000001', 'R0000002', 'B0000001', 'LSTRPLAY', 'P0000001', 'd0000003', 'EXTRA')]
+        for n in there:
+            os.mkdir(n)
+        rows = {r['code']: r for r in convert_save(load_save(src, SPECII), ids)[1]}
+        check('what stays behind', (rows['stays-behind']['count'], rows['stays-behind']['items'])
+              == (4, ['Ghosts', 'Replay play list', 'Replays']))
+        check('another save of the game\'s', rows.get('other-saves', {}).get('count') == 1)
+        for n in there:
+            os.rmdir(n)
+        # with the disc: nothing to set up, the part itself, Spec II's own events and missions counted
+        with_disc = convert_save(load_save(src, SPECII), ids, image=True)
+        check('with the disc: nothing to do about it', not any(r['code'].endswith('-needs-disc') for r in with_disc[1]))
+        check('with the disc: A-spec', with_disc[2]['aspec_ztune'] == 25 and 'aspec' not in {r['code'] for r in with_disc[1]})
+        disc = dec_main(with_disc[0]['%s/%s' % (ZTUNE.name, ZTUNE.name)], False)[0]
+        kit = next(v for k, v in ids.part.items() if v in ids.partneed and k >> 32 == 14)
+        check('with the disc: the kit itself', u64(disc, ZTUNE.current + 0x88) == kit)
+        # a course's ten best of twenty; a car bought by one of GT4's own opponent rows
+        save = load_save(src, SPECII)
+        p = bytearray(save.payload)
+        row = bytearray(p[SPECII.courses + 2 * 0x238:SPECII.courses + 3 * 0x238])
+        for n, (course, times) in enumerate(((99, range(60000, 60010)), (179, range(59995, 60015, 2)))):
+            put64(row, 0, T_COURSE << 32 | course)
+            for j, t in enumerate(times):
+                put32(row, 8 + j * 0x30, t)
+                put64(row, 16 + j * 0x30, T_CAR << 32 | 915)
+            p[SPECII.courses + (1 + n) * 0x238:SPECII.courses + (2 + n) * 0x238] = row
+        enemy, bought = sorted(ids.diarycar.items())[0]
+        put64(p, SPECII.diary + 4 + 8, T_ENEMY << 32 | enemy)
+        put64(p, SPECII.courses + 0x238 + 16, T_ENEMY << 32 | enemy)    # and a time under such a row
+        # a car key past 24 bits whose low bits are the Altezza's: its paint number is nobody's to change
+        paint = next(k for k in ids.colour if k >> 8 == 429) & 0xFF
+        put64(p, SPECII.records + 32 * 3, T_CAR << 32 | 0xC3000000 | 429)
+        put64(p, SPECII.records + 32 * 3 + 8, 1 | paint << 2)
+        save.payload = bytes(p)
+        merged = convert_save(save, ids)
+        data = dec_main(merged[0]['%s/%s' % (ZTUNE.name, ZTUNE.name)], False)[0]
+        best = [u32(data, ZTUNE.courses + i * 0x238 + 8 + j * 0x30) for i in range(128) for j in range(10)
+                if u64(data, ZTUNE.courses + i * 0x238) == T_COURSE << 32 | 99]
+        check('the ten best of twenty', best == [59995, 59997, 59999, 60000, 60001, 60001, 60002, 60003, 60003, 60004])
+        dropped = next(r for r in merged[1] if r['code'] == 'lap-record-dropped')
+        check('the ten that fell off are told', dropped['count'] == 10 and dropped['items'] == [ids.course_names[99]])
+        check('diary: a car bought, by its own row', u64(data, ZTUNE.diary + 4 + 8) == bought)
+        check('rankings: the car, not the opponent\'s row', bought in {u64(data, ZTUNE.courses + i * 0x238 + 8 + j * 0x30 + 8)
+                                                                      for i in range(128) for j in range(10)})
+        check('a damaged id keeps its paint number', u64(data, ZTUNE.records + 32 * 3 + 8) >> 2 & 0x7F == paint)
         d = read_save(out)
         r = d['garage']['records']
         check('slot bit cleared for a car with no slot', r[1]['has_slot'] == 1 and r[2]['has_slot'] == 0 and r[0]['has_slot'] == 1)
@@ -2134,7 +2448,7 @@ def selftest(ids):
                                                        ids.racelost[next(iter(ids.racelost))]: 0x00070002, 'usl0m0035': 0x000B0002}, True))
         # (A-spec: a retail race 9, a Spec II event's 5, mission 35 11; Z-tune counts only the first)
         check('summary counts what GT Mode counts',
-              (totals['aspec_specii'], totals['aspec_ztune'], totals['races_won'], totals['days']) == (25, 9, 3, 6))
+              (totals['aspec_specii'], totals['aspec_ztune'], totals['races_won'], totals['days']) == (25, 9, 7, 6))
 
         save = load_save(src, SPECII)
         p = bytearray(save.payload)
@@ -2199,6 +2513,13 @@ def selftest(ids):
 
 # ================================================================ command line
 
+def print_report(report):
+    for row in report:
+        print('  [%s %s x%d] %s' % (row['code'], row['kind'], row['count'], row['text']))
+        for item in row['items']:
+            print('      %s' % item)
+
+
 def main(argv):
     p = argparse.ArgumentParser(description='A Spec II save as a Z-tune save.')
     p.add_argument('--map', default=MAP, help='specii_save_map.tsv')
@@ -2206,17 +2527,19 @@ def main(argv):
     c = sub.add_parser('convert')
     c.add_argument('specii_save_dir')
     c.add_argument('out_card_dir')
+    c.add_argument('--specii-image', action='store_true', help="Spec II's disc is set up in Z-tune")
     c = sub.add_parser('dump')
     c.add_argument('save_dir')
     c.add_argument('--names', action='store_true', help='show the profile name and other names')
     c = sub.add_parser('compare')
     c.add_argument('specii_save_dir')
     c.add_argument('ztune_save_dir')
+    c.add_argument('--specii-image', action='store_true', help='the save was converted with it')
     sub.add_parser('selftest')
     a = p.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):   # (a damaged save's strings must not stop the printing)
         if hasattr(stream, 'reconfigure'):
-            stream.reconfigure(errors='replace')
+            stream.reconfigure(encoding='utf-8', errors='replace')
     try:
         if a.command == 'dump':
             print(json.dumps(pretty(read_save(a.save_dir, a.names)), indent=1))
@@ -2226,15 +2549,14 @@ def main(argv):
             return selftest(ids)
         if a.command == 'convert':
             save = load_save(a.specii_save_dir, SPECII)
-            files, report, totals = convert_save(save, ids)
+            files, report, totals = convert_save(save, ids, a.specii_image)
             write_card(files, a.out_card_dir, (a.specii_save_dir, save.folder))
             for k, v in totals.items():
                 print('%-16s %s' % (k, '-' if v is None else v))
-            for row in report:
-                print('%3d x %-18s %s' % (row['count'], row['code'], row['text']))
+            print_report(report)
             print('written:', ', '.join(files))
             return 0
-        result = compare_saves(a.specii_save_dir, a.ztune_save_dir, ids)
+        result = compare_saves(a.specii_save_dir, a.ztune_save_dir, ids, a.specii_image)
         for title, rows in (('changed by rule', result.changed), ('not carried', result.left)):
             print(title + ':')
             for what, n in rows.items():

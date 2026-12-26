@@ -51,8 +51,9 @@ export const fake = (platform, { first = false } = {}) => `(() => {
     if (cmd === "saves.import") { test.cards = [test.specCard]; return { name: test.specCard.name, state: saves() } }
     if (cmd === "saves.convertSpecII") {
       test.cards.push({ ...test.specCard, name: a.name + " Z-tune", gt4: true, specii: false })
-      return { name: a.name + " Z-tune", state: saves(), needsDisc: true, needsZtune: false, summary: { car: "Nissan SKYLINE GT-R V-spec II Nur (R34) '02", credits: 8874400, cars: 76, days: 161, licencesPassed: 85, racesWon: 212, lapRecords: 581 },
-        notes: [{ code: "stays-behind", text: "Replays and ghosts stay on the Spec II card: Z-tune can't play them.", count: 1 }, { code: "part-replaced", text: "A part Z-tune doesn't have: the stock part is fitted instead.", count: 3 }] }
+      return { name: a.name + " Z-tune", state: saves(), needsDisc: true, needsZtune: false, summary: { carKey: 859, car: "Nissan SKYLINE GT-R V-spec II Nur (R34) '02", credits: 8874400, cars: 76, days: 161, licencesPassed: 85, racesWon: 212, lapRecords: 581, aSpecPoints: 71902, aSpecPointsZTune: 67388, usesZtune: true },
+        notes: test.notes || [{ code: "colour", kind: "changed", text: "Paint numbers changed, so that cars keep their colour.", count: 0, items: [] }, { code: "stays-behind", kind: "lost", text: "Replays and ghosts stay on the Spec II card: Z-tune can't play them.", count: 1, items: [] },
+          { code: "part-replaced", kind: "lost", text: "Parts Z-tune doesn't have: the stock ones are fitted instead.", count: 6, items: ["Mini Cooper 1.3i '98: turbo kit", "Mercedes-Benz SL 600 '04: gearbox", "Audi TT Coupe 3.2 quattro '03: tyres", "Ford Mustang GT '05: engine", "Toyota VSC: tyres", "Mazda RX-7: brakes"] }] }
     }
     if (cmd === "wheel.bindings") return { bindings: {}, names: {}, running: false }
     if (cmd === "wheel.saveBindings") { test.bindings = copy(a.bindings); return { running: false } }

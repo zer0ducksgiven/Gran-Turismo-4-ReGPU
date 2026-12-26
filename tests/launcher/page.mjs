@@ -382,8 +382,8 @@ try {
   same(await js(`return [layer().id, $("confirm-title").textContent, $("side-title").textContent, seen($("card-convert"))]`), ["confirm", "This is a Spec II save", "Mcd001", true], "a Spec II save imported: converting it is offered")
   await shot("specii-card")
   await js(`$("confirm-yes").click()`); await wait(250)
-  same(await js(`return [layer().id, $("convert-title").textContent, $("convert-info").children[3].textContent, $("convert-notes").children[1].textContent, seen($("convert-disc")), document.activeElement.id]`),
-    ["convert-box", "Converted: Mcd001 Z-tune", "8,874,400", "A part Z-tune doesn't have: the stock part is fitted instead. (3)", true, "convert-play"], "what came of it")
+  same(await js(`return [layer().id, $("convert-title").textContent, $("convert-info").children[3].textContent, [...$("convert-notes").querySelectorAll(".meta, .names")].map((x) => x.textContent), seen($("convert-disc")), document.activeElement.id]`),
+    ["convert-box", "Converted: Mcd001 Z-tune", "8,874,400", ["Replays and ghosts stay on the Spec II card: Z-tune can't play them.", "Parts Z-tune doesn't have: the stock ones are fitted instead. (6)", "Mini Cooper 1.3i '98: turbo kit, Mercedes-Benz SL 600 '04: gearbox, Audi TT Coupe 3.2 quattro '03: tyres, and 3 more", "Paint numbers changed, so that cars keep their colour."], true, "convert-disc"], "what came of it: what is gone before what is only different")
   same(await js(`const d = document.querySelector(".convert-dialog").getBoundingClientRect(), b = $("convert-play").getBoundingClientRect(); return [d.bottom <= innerHeight, b.bottom <= d.bottom]`), [true, true], "its box fits, buttons and all")
   await shot("specii-converted")
   await js(`$("convert-play").click()`); await wait(200)

@@ -900,7 +900,7 @@ async function importCard(cmd) {
   let made = null
   const specii = () => { const x = made && saves.cards.find((c) => c.name === made.name); return !!x && x.specii && !x.gt4 }
   await savesCall(cmd, {}, (r) => { made = r; return r && !specii() ? imported(r) : null })
-  if (specii() && await confirmBox("This is a Spec II save", "Convert it for Z-tune now? That makes a new GT4 card with everything in it. The imported card stays as it is.", "Convert")) convertCard()
+  if (specii() && await confirmBox("This is a Spec II save", "Convert it for Z-tune now? That makes a new GT4 card with your career in it. The imported card stays as it is.", "Convert")) convertCard()
 }
 $("card-import").onclick = () => importCard("saves.import")
 $("card-import-folder").onclick = () => importCard("saves.importFolder")
@@ -929,23 +929,26 @@ function showConverted(r) {
   $("convert-title").textContent = `Converted: ${r.name}`
   const info = $("convert-info")
   info.replaceChildren()
-  for (const [k, v] of [["Driving", s.car || "No car"], ["Credits", n(s.credits)], ["Cars in the garage", n(s.cars)], ["Days", n(s.days)], ["Licence tests passed", n(s.licencesPassed)], ["Races won", n(s.racesWon)], ["Lap records", n(s.lapRecords)]])
-    info.append(el("div", "k", k), el("div", "v", v))
+  for (const [k, v] of [["Driving", s.car || (s.carKey == null ? "No car" : "")], ["Credits", n(s.credits)], ["Cars in the garage", n(s.cars)], ["Days", n(s.days)], ["Licence tests passed", n(s.licencesPassed)], ["Races won", n(s.racesWon)], ["A-spec points", n(s.aSpecPointsZTune)], ["Lap records", n(s.lapRecords)]])
+    if (v) info.append(el("div", "k", k), el("div", "v", v))
   const needs = [r.needsZtune && "Turn Z-tune on to play this card: some of its cars, parts and events are Z-tune's.",
-    r.needsDisc && "Some of its cars, parts or wheels are read from your own Spec II 1.10 disc image. Choose it before you play this card."].filter(Boolean)
+    r.needsDisc && "Some of its cars, parts or wheels are read from your own Spec II 1.10 disc image. Choose it, then convert the Spec II card again, so nothing is swapped for Z-tune's nearest."].filter(Boolean)
   $("convert-needs").hidden = !needs.length
   $("convert-needs-text").textContent = needs.join(" ")
   $("convert-disc").hidden = !r.needsDisc
   const list = $("convert-notes")
   list.replaceChildren()
   $("convert-notes-head").hidden = !r.notes.length
-  for (const x of r.notes) {
-    const main = el("div", "main"), it = el("div", "item")
-    main.append(el("div", "meta", x.count > 1 ? `${x.text} (${n(x.count)})` : x.text))
-    it.append(main)
-    list.append(it)
-  }
-  openLayer($("convert-box"), $("convert-play"))
+  // what the player can do about something first, then what is gone, then what is only different
+  for (const kind of ["do", "lost", "changed"])
+    for (const x of r.notes.filter((v) => v.kind === kind)) {
+      const main = el("div", "main"), it = el("div", "item"), more = x.items.length - 3
+      main.append(el("div", "meta", x.count > 1 ? `${x.text} (${n(x.count)})` : x.text))
+      if (x.items.length) main.append(el("div", "names", x.items.slice(0, more > 1 ? 3 : 4).join(", ") + (more > 1 ? `, and ${n(more)} more` : "")))
+      it.append(main)
+      list.append(it)
+    }
+  openLayer($("convert-box"), $(r.needsDisc ? "convert-disc" : "convert-play"))
 }
 $("card-convert").onclick = () => convertCard()
 $("convert-close").onclick = () => closeLayer()
