@@ -19,9 +19,11 @@ Usage:
 from __future__ import annotations
 
 import os
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -47,11 +49,11 @@ def controls(c: gt4_auto.GT4Client, wheel: bool = False) -> Dict[str, int]:
     return dict(zip(names, struct.unpack(f"{len(names)}b", raw)))
 
 
-def launch(name: str, ini: List[str], card: Optional[Path] = None) -> gtmode.GTModeSession:
+def launch(name: str, ini: List[str], card: Optional[Path] = None, variant: str = "original", mods: Optional[Path] = None) -> gtmode.GTModeSession:
     original = gtmode.variant_ini
-    gtmode.variant_ini = lambda variant: original(variant) + ini
+    gtmode.variant_ini = lambda v: original(v) + ini
     try:
-        return gtmode.GTModeSession.launch(name, "original", memcard=card)
+        return gtmode.GTModeSession.launch(name, variant, memcard=card, mods=mods)
     finally:
         gtmode.variant_ini = original
 
@@ -231,6 +233,82 @@ class ControlsRegression(unittest.TestCase):
             cmd = [str(proton), "run", str(exe)]
         r = subprocess.run([*cmd, "--wheel-pull", "no such wheel"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
         self.assertEqual(r.returncode, 2)
+
+    def check_ffb_strength_5_steps(self, s: gtmode.GTModeSession, start_gain: str, next_gain: str) -> None:
+        """Open ReGPU Wheel from GT Mode map, verify start_gain is shown, step Strength down once, and verify next_gain."""
+        s.open_map_icon("Home", "HomeRoot")
+        s.move_focus_to("Option")
+        s.press("cross", settle=1.5)
+        s.wait_page("OptionRoot")
+        ui = s.ui()
+        at = next(w for w in ui["words"] if w["words"].strip() == "Wheel")
+        item = next(w["text"] for w in ui["widgets"] if w["addr"] == at["parent"])
+        s.move_focus_to(item)
+        s.press("cross", settle=0.8)
+        s.wait_page("RegpuWheel")
+        self.assertIn(start_gain, [t["words"].strip() for t in s.ui()["words"]], f"Strength should display {start_gain}")
+        s.press("down", settle=0.25)   # Row 1: Strength
+        s.press("cross", settle=0.4)   # open dropdown
+        s.screenshot("ffb_strength_dropdown")
+        s.press("down", settle=0.25)   # +5%
+        s.press("cross", settle=0.4)   # select
+        for _ in range(6):
+            s.press("down", settle=0.2)
+            if s.focus(s.ui()) in ("Cancel", "OK"):
+                break
+        if s.focus(s.ui()) != "OK":
+            s.press("right", settle=0.25)
+        self.assertEqual(s.focus(s.ui()), "OK")
+        s.press("cross", settle=0.8)
+        s.wait_page("OptionRoot")
+        self.assertEqual(ini_value(s, "ffb_gain"), next_gain)
+        # Reopen to confirm the 5% value stays exact
+        s.move_focus_to(item)
+        s.press("cross", settle=0.8)
+        s.wait_page("RegpuWheel")
+        self.assertIn(next_gain, [t["words"].strip() for t in s.ui()["words"]], f"Strength should display {next_gain}")
+
+    def test_wheel_ffb_strength_steps_no_mods(self) -> None:
+        """No mods: ReGPU Wheel Strength steps in 5% increments (matching the launcher)."""
+        s = launch("wheel_ffb_no_mods", ["rygar = false", "ffb_gain = 50"], gtmode.existing_save_card(), variant="original")
+        failed = True
+        try:
+            s.boot_to_map()
+            self.check_ffb_strength_5_steps(s, "50", "55")
+            failed = False
+        finally:
+            s.close(failed)
+
+    def test_wheel_ffb_strength_steps_mods_and_gone(self) -> None:
+        """With mods (Z-tune + Rygar + Spec II if present + sample mod), then reloading that card with mods gone."""
+        sample_mod = gtmode.ROOT / "docs" / "sample-mod"
+        variant = "ztune_specii" if gtmode.specii_image() else "ztune"
+        tmp = Path(tempfile.mkdtemp(prefix="gt4_ffb_card_"))
+        saved_card = tmp / "memcard"
+        try:
+            s = launch("wheel_ffb_mods", ["rygar = true", "ffb_gain = 35"], gtmode.existing_save_card(),
+                       variant=variant, mods=sample_mod if sample_mod.is_dir() else None)
+            failed = True
+            try:
+                s.boot_to_map()
+                self.assertTrue([w for w in s.ui()["widgets"] if w.get("text") == "RygarCircuit"], "Rygar Edition active on map")
+                self.check_ffb_strength_5_steps(s, "35", "40")
+                shutil.copytree(s.inst.work_dir / "memcard", saved_card)
+                failed = False
+            finally:
+                s.close(failed)
+
+            s2 = launch("wheel_ffb_mods_gone", ["rygar = false", "ffb_gain = 35"], saved_card, variant="original")
+            failed = True
+            try:
+                s2.boot_to_map()
+                self.assertFalse([w for w in s2.ui()["widgets"] if w.get("text") == "RygarCircuit"], "Rygar Edition gone from map")
+                self.check_ffb_strength_5_steps(s2, "35", "40")
+                failed = False
+            finally:
+                s2.close(failed)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":
