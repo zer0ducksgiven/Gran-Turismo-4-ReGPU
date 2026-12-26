@@ -828,7 +828,10 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
             p.own = 0.24f + 0.26f * day; // (seen by day, not dazzling at night)
         else
         {
-            const float most = (from.picture >= 0 ? 0.55f : 1.0f) * b; // (as the own wheel's)
+            // (an open car's stands under the whole sky: as bright as a closed one's, black vinyl would be a plain grey)
+            const float most = (from.picture >= 0 ? 0.55f : 1.0f) * (g_cabin->closed ? 1.0f : 0.62f) * b; // (as the own wheel's)
+            if (!g_cabin->closed)
+                p.sun = 0.40f;
             if (!g_lining[3] && from.material == "lining")
             {
                 float mean[3];
@@ -842,7 +845,7 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
             // (a mirror that shows nothing: pale silver, whichever way it faces; lit as the cabin is, it was a black hole)
             if (!mirrorsOn && live.head && from.material.rfind("mirror", 0) == 0)
                 for (int c = 0; c < 3; c++)
-                    p.dark[c] = (live.door ? 0.45f : 1.0f) * (84.0f + 7.0f * float(c)) * b, p.key[c] = p.fill[c] = (live.door ? 6.0f : 14.0f) * b, p.shine[c] = 0; // (a door's glass has brighter points)
+                    p.dark[c] = (live.door ? 0.45f : 1.0f) * (58.0f + 6.0f * float(c)) * b, p.key[c] = p.fill[c] = (live.door ? 6.0f : 14.0f) * b, p.shine[c] = 0; // (a door's glass has brighter points)
         }
         out.push_back(p);
     }

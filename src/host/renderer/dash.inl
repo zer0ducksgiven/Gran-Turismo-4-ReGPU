@@ -685,6 +685,13 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
         drew = rest;
         return;
     }
+    // (some cars' first few pieces come in small frames of their own before the rest, the Caterham's: the cabin waits for that one)
+    if (static size_t most = 0; f.view < 0)
+    {
+        most = std::max(g_insideRun.size(), most - (most > 0));
+        if (g_insideRun.size() * 4 < most)
+            return;
+    }
     drew = true;
     // a solid piece of the car that is tested and written as depth goes: ours are drawn as it is
     // (a car made from a mod's model, hal/mod_car4.cpp, has its solid ones blended too: then what is lit as paint is)

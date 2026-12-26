@@ -797,7 +797,7 @@ void InsideCar(const hal::GsFrame& f)
         double foot[3] = {};
         for (const hal::GsPrim& p : f.prims)
             if (double at[3]; Gt4Shape(f, p) && InsideOf(p.shapeIndex) == 0 && p.tex >= 0 && size_t(p.tex) < f.textures.size() && f.textures[size_t(p.tex)] && f.textures[size_t(p.tex)]->hash == texture &&
-                PlaceInCar(f, p.shapeIndex, at) && std::fabs(at[0]) >= side0 && std::fabs(at[0]) < side1 && at[1] > 0.2 && at[1] < 0.9 && std::fabs(at[2]) < along)
+                PlaceInCar(f, p.shapeIndex, at) && std::fabs(at[0]) >= side0 && std::fabs(at[0]) < side1 && at[1] > 0.2 && at[1] < 1.4 && std::fabs(at[2]) < along) // (a Model T's wheel is over a metre up)
             {
                 shape = p.shapeIndex, memcpy(foot, at, sizeof foot);
                 break;
@@ -808,7 +808,7 @@ void InsideCar(const hal::GsFrame& f)
                     g_insideSkip[p.shapeIndex] = 1;
     };
     moving(dash::Lever(), 0, 0.25, 0.5, g_insideLever);
-    moving(dash::Wheel(), 0, 0.6, 0.9, g_insideWheel);
+    moving(dash::Wheel(), 0, 0.6, 1.3, g_insideWheel);
     // (the driver of ours needs to know where the lever is, and how GT4's own wheel is turned where the dashboard has none)
     if (double at[3]; g_insideLever < f.shapes.size() && PlaceInCar(f, g_insideLever, at))
         dash::LeverIs(at);
