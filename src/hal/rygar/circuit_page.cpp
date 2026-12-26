@@ -20,6 +20,7 @@
 #include "hal/rygar/circuit_data.h"
 #include "hal/rygar/circuit_hall.h"
 #include "hal/rygar/circuit_map.h"
+#include "hal/rygar/circuit_prize.h"
 #include "hal/rygar/cup_model.h"
 #include "hal/rygar/icons.h"
 #include "hal/rygar/page.h"
@@ -43,6 +44,7 @@ constexpr int kCardTipX = 11, kCardTipY = 9, kSlotTipX = 20;
 constexpr uint32_t kPhotoW = 584, kPhotoTall = 172, kMapW = 496, kMapH = 330;
 constexpr const char* kLicences[] = { "", "l0b", "l0a", "lib", "lia" };
 constexpr int kLicenceCount = int(std::size(kLicences));
+constexpr const char* kAzureCup = "piece/prize/rygar_azure.mdl"; // the prize page's cup for a platinum lap
 // A circuit's page: seven trials on the screen at a time
 constexpr int kSlots = 7, kSlotLeft = 27, kSlotStep = 84, kSlotTop = 300, kSlotW = 82, kSlotH = 126;
 
@@ -165,7 +167,8 @@ std::string Trials()
     page.push_back(Node("Composite", Box("Bar", "28 430 584 5", Children({ Plain("bg", "0 0 584 5", Rgba(0, 0, 0, 120), "round digit {4}\n"), Plain("pinch", "0 0 60 5", Rgba(255, 255, 255, 204), "round digit {2}\n") }))));
     return "RootWindow {\nname string {\"RygarTrialRoot\"}\nhas_script digit {1}\n" + Children(page) + "bgm string {\"HALL\"}\n}\n";
 }
-// In the project of the menu before a run: the credits for new cups, in the look of the page GT4 pays a race's prize on
+// In the project of the menu before a run: the credits for new cups, on the page GT4 pays a race's prize on (PrizeRoot of
+// quick-event.mproject): the same places, letters and light, with the cup that was won for the place's
 std::string Prize()
 {
     const auto frame = [](const char* name, const char* on, const std::string& more) {
@@ -175,17 +178,25 @@ std::string Prize()
             t += std::string(part) + "_image_path string {\"image/DesignWork/bt_" + on + N(n++) + ".png\"}\n";
         return Node("FrameImageFace", Box(name, "3.04 0 137.91 32", t));
     };
-    const std::string orange = Rgba(230, 134, 0, 192), grey = Rgba(77, 77, 77, 255), white = Rgba(255, 255, 255, 255), dark = "shadow digit {2}\nshadow_color RGBA {0 0 0 203}\n";
+    const auto light = [](const char* n, const char* place, const char* ambient, const char* diffuse, const char* shine) {
+        const std::string l = std::string("l") + n;
+        return l + "_pos [4] {\n" + place + "}\n" + l + "_amb RGBA {" + ambient + " 255}\n" + l + "_dif RGBA {" + diffuse + " 255}\n" + l + "_spe RGBA {" + shine + " 255}\n";
+    };
+    const std::string orange = Rgba(230, 134, 0, 192), grey = Rgba(77, 77, 77, 255), dark = "shadow digit {2}\nshadow_color RGBA {0 0 0 203}\n";
     return "RootWindow {\nname string {\"RygarPrizeRoot\"}\nhas_script digit {1}\n" + Children({
         Image("bg", "0 0 640 480", "image/gtmode/prize/event.png", "color [1] {\n" + Rgba(115, 119, 124, 255) + "\n}\n"),
         Node("Composite", Box("Paper", "0 0 640 480", Children({
             Image("base", "105 20 430 400", "image/gtmode/prize/paper.png"),
-            Words("Info", "125 50 390 60", grey, "hm_16", "4", "1.15", "multiline digit {1}\nshadow digit {0.5}\nshadow_color RGBA {77 77 77 192}\n"),
-            Image("Cup", "260 122 120 100", "image/rygar/no_cup.png"),
-            Words("Prize", "112 236 416 64", orange, "FC_26", "4", "1", dark),
-            Plain("MoneyBack", "125 333 390 25", grey),
-            Words("yourmoney", "130 334 169 25", white, "hm_16", "3", "1", {}, Say("circuit.money")),
-            Words("Money", "315 334 193 25", white, "hc_20", "5", "1", {}) }))),
+            Node("Composite", Box("Info", "155 56 330 44", Children({ Words("label", "0 0 330 44", grey, "hm_16", "4", "1.2", "multiline digit {1}\nshadow digit {0.5}\nshadow_color RGBA {77 77 77 192}\n") }))),
+            Node("ModelFace", Box("model", "0 0 640 480", "env_image_path string {\"image/arcade/car/env0.png\"}\nmodel_rotate vector3 {0 140 0}\nmodel_rotate_v vector3 {0 1.7143 0}\nview_angle digit {39}\n"
+                "camera_trans [3] {\ndigit {0}\ndigit {1.5}\ndigit {4.2}\n}\ncamera_rotate [3] {\ndigit {-15.44}\ndigit {0}\ndigit {0}\n}\nl1_enable digit {1}\n" +
+                light("0", "digit {-0.408248}\ndigit {0.41}\ndigit {0.816497}\ndigit {0}\n", "80 80 80", "150 150 150", "190 190 190") +
+                light("1", "digit {0.991837}\ndigit {0.090167}\ndigit {-0.090167}\ndigit {0}\n", "0 0 0", "90 90 90", "59 59 59"))),
+            Words("Prize", "112 224 416 64", orange, "FC_26", "4", "1", dark),
+            Node("Composite", Box("Money", "125 335 390 25", Children({
+                Plain("bg", "0 -2 390 25", grey),
+                Node("TextFace", Box("yourmoney", "5 -1 169 25", "font string {\"hm_16\"}\nalign digit {3}\ntext string {\"" + std::string(Say("circuit.money")) + "\"}\n")),
+                Node("TextFace", Box("label", "200 -1 183 25", "font string {\"hc_20\"}\nalign digit {5}\nscale_x digit {1.25}\n")) }))) }))),
         Node("Composite", Box("OK", "244 368 140 32", "can_focus digit {1}\nhas_script digit {1}\n" + Children({
             frame("bg", "", {}), frame("bgf", "o", "visible_condition digit {2}\nvisible_compare digit {2}\n"),
             Words("TextFace", "2 1.19 140 32", Rgba(0, 0, 0, 255), "hm_16", "4", "1", {}, "OK") }))),
@@ -427,47 +438,68 @@ const char kPrizeOpen[] = R"~(
     RygarPrizeRoot::OK.visible = 0;
     RygarPrizeRoot::Paper.visible = CIRCUIT("prize|info") != "";
     RygarPrizeRoot::Paper::Prize.text = "";
-    RygarPrizeRoot::Paper::Info.text = CIRCUIT("prize|info");
-    RygarPrizeRoot::Paper::Cup.image_path = CIRCUIT("prize|cup");
-    RygarPrizeRoot::Paper::Cup.doInitialize(context);
-    RygarPrizeRoot::Paper::Money.text = CIRCUIT("prize|money|" + main::game.money);
+    RygarPrizeRoot::Paper::Info::label.text = CIRCUIT("prize|info");
+    RygarPrizeRoot::Paper::Info::label.adjustScale();
+    if (CIRCUIT("prize|cup") != "") {
+        RygarPrizeRoot::Paper::model.setModelSetPath(CIRCUIT("prize|cup"), 0, 1, 0);
+        RygarPrizeRoot::Paper::model.doInitialize(context);
+    }
+    RygarPrizeRoot::Paper::Money::label.text = CIRCUIT("prize|money|" + main::game.money);
     context.pushEvent(main::menu::MScriptEvent(context, RygarPrizeRoot, "rygarCount"));
 )~";
+// As a race's prize is paid (GT4's share/prize_action.ad): the credits written letter by letter, then taken over to the player's by
+// a watcher, a unit every third frame. No key gets to a page while a function called by an event waits, so the count is not in here
 const char kPrizeCount[] = R"~(
     if (CIRCUIT("prize|info") == "") {
         rygarGo(context);
         return;
     }
+    prize = RygarPrizeRoot::Paper::Prize;
+    prize.actor = main::menu::MFadeActor(prize, 1.0);
+    prize.actor.out = 0;
+    prize.actor.warp();
     context.sync(1.0);
     if (CIRCUIT("prize|left") != "0") {
-    amount = "C." + main::menu::MUtility::GetMoneyString(CIRCUIT("prize|left").toInt());
-    i = 1;
-    while (i <= amount.size) {
+        amount = "C." + main::menu::MUtility::GetMoneyString(CIRCUIT("prize|left").toInt());
+        i = 1;
+        while (i < amount.size) {
+            main::sound.play("select");
+            prize.text = amount.substr(0, i);
+            context.sync(main::menu::MRandom::GetValue(10, 50).toFloat() / 100.0);
+            i = i + 1;
+        }
         main::sound.play("select");
-        RygarPrizeRoot::Paper::Prize.text = amount.substr(0, i);
-        context.sync(0.1);
-        i = i + 1;
+        prize.text = amount;
+        context.sync(0.5);
+        main::sound.play("next");
+        context.sync(2.0);
     }
-    main::sound.play("next");
-    context.sync(1.0);
-    left = CIRCUIT("prize|left").toInt();
-    while (left > 0) {
-        left = CIRCUIT("prize|step").toInt();
-        RygarPrizeRoot::Paper::Prize.text = "C." + main::menu::MUtility::GetMoneyString(left);
-        RygarPrizeRoot::Paper::Money.text = CIRCUIT("prize|money|" + main::game.money);
+    global rygarWatcher = main::menu::MScriptWatcher(context, rygarStep);
+    rygarWatcher.interval = 3;
+    rygarWatcher.append();
+)~";
+const char kPrizeStep[] = R"~(
+    prize = RygarPrizeRoot::Paper::Prize;
+    if (CIRCUIT("prize|left") != "0") {
+        prize.text = "C." + main::menu::MUtility::GetMoneyString(CIRCUIT("prize|step").toInt());
+        RygarPrizeRoot::Paper::Money::label.text = CIRCUIT("prize|money|" + main::game.money);
         main::sound.play("cursor");
-        context.sync(0.05);
+        return;
     }
-    context.sync(0.5);
-    }
-    RygarPrizeRoot::Paper::Prize.text = "";
+    prize.actor.out = 1;
+    context.sync(1.0);
     main::sound.play("next");
     RygarPrizeRoot::OK.visible = 1;
     RygarPrizeRoot.setFocus(RygarPrizeRoot::OK);
     context.flushKeyEvent();
     context.cursor_visible = 1;
+    rygarWatcher.remove();
+    global rygarWatcher = nil;
+    prize.actor = nil;
+    prize.text = "";
 )~";
-const char kPrizeKey[] = R"~(CIRCUIT("prize|fast");)~";
+const char kPrizeKey[] = R"~(CIRCUIT("prize|fast");)~"; // held, as the race's: ten times the unit or more
+const char kPrizeKeyUp[] = R"~(CIRCUIT("prize|slow");)~";
 const char kPrizeGo[] = R"~(
     if (CIRCUIT("prize|car") != "") {
         if (!main::game.garage.isFull()) {
@@ -668,7 +700,9 @@ bool hal::rygar::TrialMenuScript(std::string& d)
         at--;
     if (!at || render == ~0u || !InsertText(now, "onLoad", "LicenseRoot", at - 1, { { "context", 0 }, { "render_context", render } }, Asking(kPrizeFirst).c_str()) ||
         !AddFunctions(now, { "LicenseProject", "RygarPrizeRoot" }, { FunctionText("onInitialize", C1, Asking(kPrizeOpen).c_str()), FunctionText("rygarGo", C1, Asking(kPrizeGo).c_str()),
-            FunctionText("rygarCount", C1, Asking(kPrizeCount).c_str()), FunctionText("onKeyPress", C1, Asking(kPrizeKey).c_str()), FunctionText("onCancel", C1, kPrizeDone) }, true, next) ||
+            FunctionText("rygarCount", C1, Asking(kPrizeCount).c_str()), FunctionText("rygarStep", C1, Asking(kPrizeStep).c_str()), FunctionText("onKeyPress", C1, Asking(kPrizeKey).c_str()),
+            FunctionText("onKeyRelease", C1, Asking(kPrizeKeyUp).c_str()), FunctionText("onCancel", C1, kPrizeDone) }, true, next) ||
+        !AddStatic(now, { "LicenseProject", "RygarPrizeRoot" }, "LicenseProject::RygarPrizeRoot", "rygarWatcher") ||
         !AddFunctions(now, { "LicenseProject", "RygarPrizeRoot", "OK" }, { FunctionText("onActivate", C1, kPrizeDone) }, true, next))
         return false;
     if (!InsertText(now, "displaying_next", "race_record", 0, { { "license_code", 0 } }, Asking(kNextShown).c_str()) ||
@@ -897,14 +931,14 @@ std::string PrizeText(const std::vector<std::string>& w)
 {
     const std::string& q = w[1];
     static std::vector<TrialRun> won;
-    static int left, step;
+    static PrizeCount count;
+    int& left = count.left;
     if (q == "due")
     {
         won = CircuitWon();
-        left = 0;
+        count = {};
         for (const TrialRun& r : won)
             left += r.credits;
-        step = std::max(10, left / 60 / 10 * 10);
         return !won.empty() || (CircuitRun().platinum && CircuitDue() >= 0) ? "1" : "";
     }
     if (q == "left")
@@ -916,17 +950,23 @@ std::string PrizeText(const std::vector<std::string>& w)
         return Money(std::max(0, atoi(digits.c_str()) - left));
     }
     if (q == "fast")
-        return step = left, "";
+        return count.Fast(), "";
+    if (q == "slow")
+        return count.Slow(), "";
     if (q == "step")
-        return N(left = std::max(0, left - step));
+        return N(count.Step());
     if (q == "car") // only the lap just driven gives its car now
         return CircuitRun().platinum && CircuitDue() >= 0 ? "1" : "";
     if (q == "again")
         return g.again = CircuitRun().trial, "";
     if (won.empty())
         return "";
-    if (q == "cup")
-        return CupPicture(CircuitTrial(won.back().trial));
+    if (q == "cup") // the model of the place that has this cup in a race
+    {
+        static constexpr const char* kModel[] = { "", "3rd", "2nd", "1st" };
+        const TrialNow now = CircuitTrial(won.back().trial);
+        return now.platinum ? kAzureCup : "piece/prize/" + std::string(kModel[std::clamp(int(won.back().cup), 1, 3)]) + ".mdl";
+    }
     static constexpr const char* kCup[] = { "", "circuit.cup.bronze", "circuit.cup.silver", "circuit.cup.gold", "circuit.cup.platinum" };
     const TrialRun& last = won.back();
     return std::string(C(kTrials[last.trial].circuit).name) + "\n" + With(kCup[CircuitTrial(last.trial).platinum ? 4 : last.cup], TrialName(last.trial).c_str());
@@ -1088,6 +1128,10 @@ void hal::rygar::CircuitFiles(const ReadVolume& read, std::vector<VolumeFile>& f
         Log("rygar: circuit: no azure cup at the finish: race/trophy.mdl, %s", wrong);
     else
         files.push_back({ "race/trophy.mdl", std::move(cup.f()) });
+    PrizeCupModel azure(read("piece/prize/2nd.mdl")); // and the one on the page of the credits
+    if (const char* wrong = azure.MakeAzure(); *wrong)
+        Log("rygar: circuit: no azure cup on the prize page: piece/prize/2nd.mdl, %s", wrong);
+    files.push_back({ kAzureCup, std::move(azure.f()) });
     // photos and maps are made as a page first shows them
     const uint32_t photo = SizeOf(kPhotoW, kPhotoTall), map = SizeOf(kMapW, kMapH);
     for (const Circuit& c : kCircuits)

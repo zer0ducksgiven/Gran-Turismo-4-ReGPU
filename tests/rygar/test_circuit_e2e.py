@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from career import Career, rich, saved  # noqa: E402
+from career import Career, gt4_auto, rich, saved  # noqa: E402
 from common import ROOT  # noqa: E402
 from test_career_e2e import Game, ms  # noqa: E402
 
@@ -156,6 +156,7 @@ class Pages(Game):
         car of a first platinum lap. self.passed: those pages in order, each with all it said."""
         s, self.passed = self.s, []
         s.look(3.0)  # (the result takes no keys while it comes in; a lost one would be RETRY)
+        counting = False
         s.press("down", settle=0.5)
         s.press("cross", settle=0.5)
         for _ in range(150):
@@ -163,6 +164,9 @@ class Pages(Game):
             page, focus = s.page(ui), s.focus(ui)
             if page == "LicenseRoot" and focus:
                 break
+            if counting != (page == "RygarPrizeRoot" and focus != "OK"):  # a button held while the credits go over: some are many
+                counting = not counting
+                s.c.set_input(buttons=["square"], replace=True) if counting else s.c.clear_inputs()
             if page in ("RygarPrizeRoot", "PresentRoot"):
                 if not self.passed or self.passed[-1][0] != page:
                     self.passed.append((page, set()))
@@ -326,6 +330,143 @@ class TestLoop(Pages):
         self.circuit("20r60r")  # (no second car: the page opens, not the ceremony)
         self.assertEqual(self.shown(), shown)
         self.assertEqual(self.credits(), money + 5250)
+
+
+PLACES = {"Info": (155, 56, 330, 44), "Money": (125, 335, 390, 25), "OK": (244, 368, 140, 32)}  # on GT4's page for a race's prize
+
+
+class PrizePage:
+    """How a page pays: TestRacePays has it from GT4's own after a race, TestTrialPays from the one after a trial."""
+
+    def pays(self):
+        """From the page's first picture to its OK in real time, a button held twice on the way: the credits it paid. All that it
+        is measured by is in here, the same for both pages."""
+        s, c = self.s, self.s.c
+        rows, held, begun = [], [], time.monotonic()  # (when, the credits left as they stand there, the player's)
+        until, down = begun + 40, None
+        while time.monotonic() < until:
+            ui = s.ui()
+            now = time.monotonic() - begun
+            left, mine = (s.words("Prize", None, ui) or [""])[0], (s.words("label", "Money", ui) or [""])[0]
+            if not mine:
+                continue
+            if not rows or rows[-1][1:] != (left, mine):
+                rows.append((now, left, mine))
+            if s.focus(ui) == "OK" and len(rows) > 5:  # (it has it for a moment as the page opens too)
+                break
+            gone = self.number(mine) - self.number(rows[0][2])
+            if down is None and (not held and gone >= 60 or held and now > held[0][1] + 0.6):
+                c.set_input(buttons=["square" if held else "circle"], replace=True)  # (any button)
+                down = now
+            elif down is not None and not held and now > down + 0.25:
+                c.clear_inputs()
+                held.append((down, now))
+                down = None
+            time.sleep(0.004)
+        else:
+            self.fail(f"no OK: {rows[-3:]}")
+        c.clear_inputs()
+        s.look(0.3)
+        c.screenshot(str(ROOT / f"build/rygar/{type(self).__name__}.png"))
+        said = " ".join(f"{t:.2f}:{left}" for t, left, _ in rows)
+
+        # the letters one by one, a while after each of them; two seconds and a half before the count
+        letters = [r for r in rows if r[2] == rows[0][2] and r[1]]
+        whole = letters[-1][1]
+        amount = self.number(whole)
+        self.assertEqual(whole, f"C.{amount:,}")
+        self.assertGreater(len(letters), 2, said)  # (after a race the game may still be fast at the first ones)
+        self.assertEqual([r[1] for r in letters], [whole[:i + 1] for i in range(len(whole))][-len(letters):], said)
+        for (a, *_), (b, *_) in zip(letters, letters[1:]):
+            self.assertTrue(0.06 < b - a < 0.62, said)
+        count = [(t, self.number(left), self.number(mine)) for t, left, mine in rows[rows.index(letters[-1]):] if left]
+        self.assertTrue(2.3 < count[1][0] - count[0][0] < 2.8, said)
+        # each step takes from one what it gives to the other; tens, twenty a second
+        steps = [(b[0], a[1] - b[1]) for a, b in zip(count, count[1:]) if a[1] != b[1]]
+        for t, left, mine in count:
+            self.assertEqual(left + mine, count[0][1] + count[0][2], said)
+        slow = [(t, n) for t, n in steps if t < held[0][0]]
+        self.assertEqual({n for _, n in slow}, {10}, said)
+        self.assertTrue(0.04 < (slow[-1][0] - slow[0][0]) / (len(slow) - 1) < 0.062, said)
+        # the button down: the most there is room for of 10, 100, 1000; up again: tens
+        fast = max(n for t, n in steps if held[0][0] < t < held[0][1] + 0.1)
+        self.assertEqual(fast, 10 ** (len(str(amount - 100)) - 1), said)
+        self.assertEqual({n for t, n in steps if held[0][1] + 0.15 < t < held[0][1] + 0.5}, {10}, said)
+        # OK a second after the last of them
+        self.assertTrue(0.9 < now - count[-1][0] < 1.4, said)
+        self.assertLess(now, 11, said)
+        ui = s.ui()
+        self.assertEqual({w["text"]: tuple(round(w[k]) for k in "xywh") for w in ui["widgets"] if w.get("text") in PLACES and w["visible"]}, PLACES)
+        return amount
+
+    @staticmethod
+    def number(words):
+        return int(re.sub(r"\D", "", words) or 0)
+
+
+class TestRacePays(PrizePage, Game):
+    """GT4's own page, after a race that was won."""
+    variant, ini = "original", ()
+
+    def test_the_prize(self):
+        s = self.s
+        self.sunday_cup()
+        s.run_race(win=True, timeout=90)
+        s.c.set_speed(1.0)
+        self.assertGreater(self.pays(), 500)
+
+
+class TestTrialPays(PrizePage, Pages):
+    """The page after a trial pays the same way, and the player keeps the credits."""
+    base = staticmethod(saved)
+    records = "401=3,F991, 402=3,F991,"
+
+    def test_the_cup(self):
+        s, lap = self.s, NAMED["20r60r"].trials[2]
+        self.hall()
+        self.circuit("20r60r")
+        self.trial(lap.n)
+        had = self.credits()
+        self.menu()
+        s.wait_for(lambda ui: s.page(ui) == "LicenseRoot" and s.focus(ui), "the trial's menu")
+        s.look(1.5)
+        self.drive(lap, sum(lap.times[:2]) // 2 - 270)
+        s.look(3.0)
+        s.press("down", settle=0.5)
+        s.press("cross", settle=0)
+        s.c.set_speed(1.0)
+        s.wait_for(lambda ui: s.page(ui) == "RygarPrizeRoot", "the page of the credits")
+        self.assertEqual(self.pays(), 3500)
+        self.assertIn("Beginner Course\nFull lap: gold cup", s.words("label", "Info"))
+        s.c.set_speed(s.speed)
+        s.press("cross", settle=2.0)
+        s.wait_for(lambda ui: s.page(ui) == "LicenseRoot" and s.focus(ui), "the trial's menu again")
+        self.back()
+        s.look(0.5)
+        self.assertEqual(self.credits(), had + 3500)
+        s.back_to_map()
+        s.look(3.0)  # GT4 saves by itself
+        kept = ROOT / "build" / f"rygar_card_paid_{type(self).__name__}"
+        s.save_card(kept)
+        s.close(False)
+        # without the mod: no Circuit Experience, and the career goes on with those credits
+        self.s = s = Career.start(type(self).__name__ + "_gone", "original", ini=("rygar = false",), card=kept)
+        s.boot_to_map()
+        self.assertFalse([w for w in s.ui()["widgets"] if w.get("text") == "RygarCircuit"])
+        self.assertEqual(s.credits(), had + 3500)
+
+
+class TestTrialPaysMods(TestTrialPays):
+    """The same with Spec II's content and an installed mod."""
+    variant = "ztune_specii"
+
+    def setUp(self):
+        import os
+        if not os.environ.get("GT4_SPECII_IMAGE"):
+            self.skipTest("GT4_SPECII_IMAGE is not set")
+        type(self).env = {"GT4_SPECII_IMAGE": os.environ["GT4_SPECII_IMAGE"], "GT4_MODS_DIR": gt4_auto.to_wine_path(ROOT / "docs/sample-mod")}
+        super().setUp()
+        self.assertTrue(self.s.logged("mods: Longer Sundays: on: laps"))
 
 
 class TestTrialMenu(Pages):
