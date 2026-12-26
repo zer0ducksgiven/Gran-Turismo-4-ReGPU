@@ -166,6 +166,6 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
     out[4 * 4 + 0] = s.k[4][3], out[4 * 4 + 1] = s.k[5][3], out[4 * 4 + 2] = native::SanitizeVuLimit(s.k[6][3]), out[4 * 4 + 3] = s.mix;
     out[5 * 4 + 0] = r.fbW > 0 ? tw / r.fbW : 1.0f, out[5 * 4 + 1] = r.fbW > 0 ? th / r.fbH : 1.0f;
     memcpy(out + 5 * 4 + 2, &s.mesh, 4);
-    const uint32_t flags = s.pre | uint32_t(s.light) << 8 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25;
+    const uint32_t flags = s.pre | uint32_t(s.light) << 8 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25 | uint32_t(s.inset) << 26;
     memcpy(out + 5 * 4 + 3, &flags, 4);
 }

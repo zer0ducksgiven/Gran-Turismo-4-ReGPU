@@ -172,5 +172,25 @@ int main()
     assert(std::isfinite(negLim) && negLim < -3.0e38f);
     assert(native::SanitizeVuLimit(60.0f) == 60.0f);
     assert(native::SanitizeVuLimit(-12.5f) == -12.5f);
+
+    // Motegi East's asphalt stops short of the painted edge across the strip and tiles along it.
+    // A single vertex on or beyond a tile boundary must keep that axis repeating.
+    const auto inset = [&](float u0, float u1, float v0, float v1) {
+        SetupStrip(mem, inFront, 0x07Cu);
+        for (unsigned i = 0; i < 4; i++)
+        {
+            const float uv[] = { i == 3 ? u1 : u0, i == 3 ? v1 : v0 };
+            memcpy(mem + (0x40 + i) * 16, uv, sizeof uv);
+        }
+        assert(native::TryShape(mem, vu, kClipStateLoadEntry));
+        return hal::g_lastShape.inset;
+    };
+    assert(inset(.001f, .999f, 0, 1) == 1);
+    assert(inset(0, 1, .001f, .999f) == 2);
+    assert(inset(-.01f, 1.01f, 0, 1) == 0);
+    assert(inset(.001f, .999f, .001f, .999f) == 0);
+    assert(inset(0, .999f, 0, 1) == 0);
+    assert(inset(.001f, 1, 0, 1) == 0);
+    assert(inset(.001f, .999f, 0, 1) == 1); // cache hit
     return 0;
 }

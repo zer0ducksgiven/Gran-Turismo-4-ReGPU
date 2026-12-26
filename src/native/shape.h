@@ -39,7 +39,8 @@ struct alignas(16) ShapeDraw
     uint32_t prim = 0;   // PRIM, from its GIF tag
     float mix = 0; // blend factor for the paired sets of vertices
     uint16_t verts = 0;
-    uint8_t alphaMin = 0, pad = 0; // no vertex's alpha is under this (0x80 = 1.0)
+    uint8_t alphaMin = 0; // no vertex's alpha is under this (0x80 = 1.0)
+    uint8_t inset = 0; // U (1), V (2) strictly inside one tile for sharp textures
 };
 static_assert(sizeof(ShapeDraw) == 432);
 
