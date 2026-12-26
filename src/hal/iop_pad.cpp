@@ -278,6 +278,7 @@ std::atomic<double> g_listAt{ -1.0 };
 std::atomic<int> g_listWheel{ 0 };
 std::atomic<uint16_t> g_lastPressed{ 0 };
 std::atomic<uint8_t> g_lastRightY{ 0x80 }; // the right stick's vertical (0 up, 0xFF down)
+std::atomic<bool> g_listOwnsShoulders{ false };
 std::atomic<double> g_resultsAt{ -1.0 };
 bool ListShown() { const double at = g_listAt; return at >= 0 && ScriptNow() < at + 0.25; }
 
@@ -321,8 +322,9 @@ uint16_t WheelButtons()
 
 // The entry list's step this frame: -1 up, +1 down, 0 none. L1 / R1 and the right stick up / down
 // (each press or push, then every 0.1 s after 0.4 s held) and the wheel's notches.
-extern "C" int GT4_GAME_ABI gt4_pad_list_scroll(void)
+extern "C" int GT4_GAME_ABI gt4_pad_list_scroll(int keepFocus)
 {
+    g_listOwnsShoulders = keepFocus != 0;
     const double now = ScriptNow();
     g_listAt = now;
     static uint16_t prev = 0;
@@ -357,7 +359,7 @@ extern "C" int GT4_GAME_ABI gt4_pad_list_scroll(void)
 extern "C" int GT4_GAME_ABI gt4_pad_results_scroll(void)
 {
     g_resultsAt = ScriptNow();
-    return gt4_pad_list_scroll();
+    return gt4_pad_list_scroll(0);
 }
 
 // A Cross tap from the menu pointer's click (src/game/runtime/input_natives.c), held 3 frames.
@@ -1198,6 +1200,10 @@ void WriteReport(uint32_t socket)
     if (socket == 0)
     {
         g_lastPressed = pressed, g_lastRightY = sticks[1];
+        // GT4 also cycles menu icons on L1/R1. Scrolling the qualifying grid must
+        // leave the chosen action alone, regardless of how many buttons are shown.
+        if (g_listOwnsShoulders && ListShown())
+            pressed &= uint16_t(~((1u << 10) | (1u << 11)));
         // the results table scrolls by these: not GT4's look back nor the look camera as well
         if (g_resultsAt >= 0 && ScriptNow() < g_resultsAt + 0.25)
             pressed &= uint16_t(~((1u << 10) | (1u << 11))), sticks[0] = sticks[1] = 0x80;

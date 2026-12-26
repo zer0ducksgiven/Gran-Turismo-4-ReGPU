@@ -153,6 +153,7 @@ class TestBigGrid(Game):
                 if end in seen:
                     break
                 s.press(button, settle=0.3)
+                self.assertEqual(s.focus(s.ui()), "Start")
         return [seen[k] for k in sorted(seen)]
 
     def test_all_of_them(self):

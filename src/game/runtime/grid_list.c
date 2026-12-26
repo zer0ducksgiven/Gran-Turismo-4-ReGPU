@@ -343,7 +343,7 @@ void gt4_page_init(char *root)
     gt4_dbg("grid list: %s, %d cars, player %d, rows %d-%d", page, g_list.n, g_list.player + 1, g_list.top + 1, g_list.top + ROWS);
 }
 
-extern int gt4_pad_list_scroll(void);
+extern int gt4_pad_list_scroll(int keep_focus);
 
 /* Each frame of a pointer page (input_natives.c), with the widget it has focused (or under the
    pointer): while that is in the list's page, L1 / R1 and the mouse wheel scroll the list */
@@ -354,7 +354,7 @@ void gt4_page_poll(char *focused)
     if (!g_list.root || !w) return;
     for (d = 0; d < 16 && w && w != g_list.root; d++) w = *(char **)(w + 0x54);
     if (w != g_list.root) return;
-    step = gt4_pad_list_scroll();
+    step = gt4_pad_list_scroll(gt4_rygar_qualify_asked());
     if (!step) return;
     if (child(w, "Grid1") != g_list.grid[0]) { /* (another page made where a freed one was) */
         g_list.root = 0;
