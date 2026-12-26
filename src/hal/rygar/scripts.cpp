@@ -113,7 +113,8 @@ bool StartPage(std::string& d, const char* page, const char* known)
 }
 bool EventTimes(std::string& t) { return TimeColumn(t, "RaceEventRoot", "450 0 110 32"); }
 bool EventStart(std::string& d) { return StartPage(d, "RaceEventRoot", "BestScore"); }
-bool ChampTimes(std::string& t) { return TimeColumn(t, "ChampionshipRoot", "360 0 110 32"); }
+// (just before the points, which begin at 468, and as wide as a lap of ten minutes: the names have the rest, grid_list.c)
+bool ChampTimes(std::string& t) { return TimeColumn(t, "ChampionshipRoot", "396 0 72 32"); }
 // (GT4's own Free Qualify is what Start does first here)
 bool ChampStart(std::string& d)
 {
