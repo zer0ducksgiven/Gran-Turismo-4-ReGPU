@@ -109,8 +109,10 @@ class Pages(Game):
         return int(re.sub(r"\D", "", self.s.words("label", "Money")[0]))
 
     def menu(self, settle=1.5):
-        """Into the menu before the trial."""
-        self.s.press("cross", settle=settle)
+        """Into the menu before the trial, once it takes keys."""
+        self.s.press("cross", settle=0.3)
+        self.s.wait_page("LicenseRoot", focus="Start")
+        self.s.look(settle)
 
     def drive(self, t, over=None, ready=False):
         """From the menu before the trial: the run, over its goal after about `over` ms (None: as soon as it may be), and the
@@ -162,7 +164,7 @@ class Pages(Game):
         for _ in range(150):
             ui = s.ui()
             page, focus = s.page(ui), s.focus(ui)
-            if page == "LicenseRoot" and focus:
+            if page == "LicenseRoot" and focus and focus != "OK":  # (OK: the page of the credits, which is only just opening)
                 break
             if counting != (page == "RygarPrizeRoot" and focus != "OK"):  # a button held while the credits go over: some are many
                 counting = not counting
@@ -428,8 +430,6 @@ class TestTrialPays(PrizePage, Pages):
         self.trial(lap.n)
         had = self.credits()
         self.menu()
-        s.wait_for(lambda ui: s.page(ui) == "LicenseRoot" and s.focus(ui), "the trial's menu")
-        s.look(1.5)
         self.drive(lap, sum(lap.times[:2]) // 2 - 270)
         s.look(3.0)
         s.press("down", settle=0.5)
