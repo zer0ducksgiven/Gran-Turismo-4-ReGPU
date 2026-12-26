@@ -411,7 +411,7 @@ static class SpecIISaveTests
 
         Same("part-needs-disc wheel-needs-disc events-needs-disc rivals-needs-disc championship-laps car-restocked part-removed events-lost "
                 + "course-dropped favourite-course-dropped options-dropped aspec completion wheel-removed lap-record-moved favourite-course diary "
-                + "used-cars arcade-tuner game-zone language no-icon",
+                + "prizes used-cars arcade-tuner game-zone language no-icon",
             string.Join(' ', result.Report.Select(n => n.Code)), "the report's lines, in order");
         SpecIISave.Note Line(string code) => result.Report.Single(n => n.Code == code);
         foreach (var n in result.Report)

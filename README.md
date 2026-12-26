@@ -466,10 +466,10 @@ new card, and the Spec II one is left as it was.
 - **What comes along:** money, days, every car with its tuning, paint, wheels and mileage, race results and A-spec points,
   a championship in progress, licenses, missions, lap records, prize cars, the diary, garage photos and most options.
 - **What can't:** replays and ghosts, the online account, and results of the few races Z-tune doesn't have.
-- **What looks different:** Z-tune has some other races than Spec II, so the completion percentage and A-spec total can
-  be a little lower. The launcher says what changed, and keeps the whole list in `converted.txt` on the new card.
-- **Your Spec II 1.10 disc image** isn't needed to convert, but a save with one of Spec II's own cars, paints or wheels
-  needs it to show them. [Choose it](#spec-ii-content-from-your-own-copy) before you convert.
+- **What looks different:** Z-tune has some other races than Spec II, so the completion percentage and A-spec total
+  can be different. The launcher says what changed, and keeps the whole list in `converted.txt` on the new card.
+- **Your Spec II 1.10 disc image** isn't needed to convert, but a save with Spec II's own cars, paints or wheels, or a
+  championship in progress from its own events, needs it. [Choose it](#spec-ii-content-from-your-own-copy) before you convert.
 - Only saves from **Spec II 1.10** have been tried. If something looks wrong, please send a report from the launcher's
   **Report a bug** page or open an [issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues).
 
@@ -492,8 +492,8 @@ new card, and the Spec II one is left as it was.
 - **Triple screens and VR** haven't been tried on real triple-screen or headset hardware yet.
 - **Linux** has only run under Wine in WSL2 on a software Vulkan driver, not yet on a real Linux graphics driver.
 - **Spec II's cars:** a save that owns one needs its data, which the game keeps in `specii_cars.bin` beside itself and in `memcard`.
-  Take the whole `memcard` folder when you move a save. Without the data that car is a blank line in the garage; leave it alone,
-  as opening it closes the game. Choosing your Spec II disc image once brings it back.
+  Take the whole `memcard` folder when you move a save. Without the data the car has no name in the garage, and drives as a
+  stock Honda CR-X. Choosing your Spec II disc image once brings it back.
 - **GT Mode:** long championships and endurance races haven't been played through yet.
 - **Wheels:** not every brand has been tried. If yours pulls the wrong way, turn on **Invert force feedback** in the
   launcher (Options, Controls, Steering wheel); if a pedal, button or shifter is wrong, please send a report and say which devices you have.
