@@ -25,6 +25,8 @@
 #include <thread>
 #include <vector>
 
+#include "hal/debug_panel.h"
+#include "hal/garage_snap.h"
 #include "hal/iop.h"
 #include "hal/gs.h"
 #include "hal/kernel.h"
@@ -886,6 +888,29 @@ Value HandleCommand(const Value& req)
         for (unsigned char c : text)
             g_pad.chars.push_back(c);
         return Ok();
+    }
+
+    if (cmd == "debug_panel")
+    {
+        if (req.GetBool("toggle", false))
+            hal::DebugPanelToggle();
+        if (req.Has("button"))
+        {
+            if (!hal::DebugPanelPress(int(req.GetInt("button", -1))))
+                return Error("debug panel disabled or invalid button");
+        }
+        hal::DebugPanelView v{};
+        hal::DebugPanelGet(v);
+        Value o = Ok();
+        o.Set("enabled", Value::Bool(hal::DebugPanelEnabled()));
+        o.Set("open", Value::Bool(hal::DebugPanelOpen()));
+        o.Set("status", Value::Str(v.status));
+        o.Set("note", Value::Str(v.note));
+        Value labels = Value::Array();
+        for (int i = 0; i < hal::kDebugButtons; i++)
+            labels.Push(Value::Str(v.labels[i]));
+        o.Set("labels", std::move(labels));
+        return o;
     }
 
     if (cmd == "set_wheel")
@@ -2274,6 +2299,27 @@ void AutomationNoteMode(const char* mode)
     g_ui.projectName = mode;
 }
 
+void AutomationGetGarageUi(std::string& page, std::vector<AutoUiWord>& words, bool& hasChip, float& chipX)
+{
+    std::lock_guard lk(g_ui.m);
+    page = g_ui.lastPage;
+    words.clear();
+    words.reserve(g_ui.words.size());
+    for (const auto& w : g_ui.words)
+        words.push_back({ w.addr, w.parent, w.name, w.words });
+    hasChip = false;
+    chipX = 0.0f;
+    for (const auto& w : g_ui.widgets)
+    {
+        if (w.text == "chip")
+        {
+            hasChip = true;
+            chipX = w.x;
+            break;
+        }
+    }
+}
+
 void AutomationNoteRenderFrame(uint32_t prims, uint32_t merged)
 {
     g_renderPerf.lastPrims.store(prims, std::memory_order_relaxed);
@@ -2342,7 +2388,7 @@ bool AutomationHasQueuedDirectRace()
 
 extern "C" int GT4_GAME_ABI gt4_auto_active(void)
 {
-    return host::AutomationActive() ? 1 : 0;
+    return (host::AutomationActive() || hal::GarageSnapActive()) ? 1 : 0;
 }
 
 // the race is paused, or stepped from there: the loop has no time to make up for (func_001016E8's catch_up)
@@ -2666,7 +2712,7 @@ extern "C" int GT4_GAME_ABI gt4_auto_car_control(int car_index, float x, float y
 extern "C" void GT4_GAME_ABI gt4_auto_ui_begin_frame(uint32_t root_win, uint32_t focus_widget, uint32_t hover_widget,
                                                      float cursor_x, float cursor_y, int pointer_shown)
 {
-    if (!host::AutomationActive()) return;
+    if (!host::AutomationActive() && !hal::GarageSnapActive()) return;
     std::lock_guard lk(g_ui.m);
     g_ui.widgets.swap(g_ui.building);
     g_ui.building.clear();
@@ -2685,7 +2731,7 @@ extern "C" void GT4_GAME_ABI gt4_auto_ui_widget(uint32_t widget, uint32_t parent
                                                 float x, float y, float w, float h,
                                                 int visible, int enabled, int focused, const char* text)
 {
-    if (!host::AutomationActive()) return;
+    if (!host::AutomationActive() && !hal::GarageSnapActive()) return;
     std::lock_guard lk(g_ui.m);
     if (g_ui.building.size() >= 512) return;
     g_ui.building.push_back({ widget, parent, vtable, x, y, w, h, visible != 0, enabled != 0, focused != 0, text ? text : "" });

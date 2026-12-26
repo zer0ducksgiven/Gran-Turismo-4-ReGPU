@@ -126,6 +126,7 @@ static class Tests
         FromPage(file, web);
         DiscPath();
         StartTests.Run(web, Same);
+        SaveInfoTests.Run((w, g, what) => Same(w, g, what));
         File.Delete(file);
         Console.WriteLine(_bad == 0 ? "settings: all right" : $"settings: {_bad} wrong");
         return _bad == 0 ? 0 : 1;

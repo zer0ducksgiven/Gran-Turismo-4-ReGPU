@@ -12,6 +12,7 @@
 #include "platform/macos/d3d12_sdl.h"
 #endif
 #include "hal/debug_panel.h"
+#include "hal/garage_snap.h"
 #include "hal/game_abi.h"
 #include <set>
 #include <string>
@@ -1062,7 +1063,7 @@ void LoadShaderCache()
 // written on a thread of its own (the library's Serialize under the lock, the file after)
 void SaveShaderCache()
 {
-    if (g_sc.off || g_sc.saving.exchange(true))
+    if (g_sc.off || hal::GarageMode() || g_sc.saving.exchange(true))
         return;
     g_sc.dirty = false;
     // (all of it on a thread of its own, and never long under the lock every new pipeline of a picture takes)
@@ -2561,7 +2562,7 @@ std::set<uint32_t> PsoKeysWanted()
 
 void PrecompilePsos()
 {
-    if (getenv("GT4_PSO_PRECOMPILE") && atoi(getenv("GT4_PSO_PRECOMPILE")) == 0)
+    if (hal::GarageMode() || (getenv("GT4_PSO_PRECOMPILE") && atoi(getenv("GT4_PSO_PRECOMPILE")) == 0))
         return;
     {
         ComPtr<ID3D12Device1> d1;
@@ -2888,7 +2889,9 @@ void DrawDebugPanel(ID3D12GraphicsCommandList* list)
         return;
     ID3D12Resource* bb = PresenterBackBuffer();
     const D3D12_RESOURCE_DESC bd = bb->GetDesc();
-    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
+    const float scale = std::clamp(std::min(float(bd.Height) / 1080.0f, float(ph) / 760.0f), 0.5f, 2.0f);
     hal::DebugPanelView v{};
     hal::DebugPanelGet(v);
     OverlayPicture& o = g_debugPanel;
@@ -2900,12 +2903,10 @@ void DrawDebugPanel(ID3D12GraphicsCommandList* list)
             return;
         o.scale = scale, o.have = true, g_debugPanelVersion = v.version;
     }
-    uint32_t px, py, pw, ph;
-    GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
     const UINT margin = UINT(24 * scale);
     if (o.w + margin > pw || o.h + margin > ph)
         return;
-    const UINT x = UINT(px + pw - o.w - margin), y = UINT(py + std::min<uint32_t>(ph - o.h, uint32_t(ph * 0.12f)));
+    const UINT x = UINT(px + pw - o.w - margin), y = UINT(py + std::min<uint32_t>(ph - o.h, uint32_t(ph * 0.08f)));
     hal::DebugPanelPlaced(int(x), int(y), int(o.w), int(o.h), scale, int(bd.Width), int(bd.Height));
     if (!o.told)
         o.told = true, Log("gs renderer: debug panel shown at %u,%u (%ux%u, scale %.2f) of %llux%u", x, y, o.w, o.h, scale, (unsigned long long)bd.Width, bd.Height);
@@ -3089,6 +3090,8 @@ bool SamePanel(const ShaderPanelInfo& a, const ShaderPanelInfo& b)
 
 void DrawShaderPanel(ID3D12GraphicsCommandList* list)
 {
+    if (hal::GarageMode())
+        return;
     static const int mode = getenv("GT4_SHADER_PANEL") ? atoi(getenv("GT4_SHADER_PANEL")) : 1;
     if (mode == 0)
         return;
@@ -3127,7 +3130,7 @@ void DrawShaderPanel(ID3D12GraphicsCommandList* list)
 // a cache with new pipelines goes to disk once none have come for 3 s
 void MaybeSaveShaderCache()
 {
-    if (g_sc.off || !g_sc.dirty || g_precompileLeft || g_sc.saving)
+    if (g_sc.off || hal::GarageMode() || !g_sc.dirty || g_precompileLeft || g_sc.saving)
         return;
     {
         std::lock_guard lock(g_sc.m);
@@ -8195,11 +8198,14 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             g_replay.meta[slot] = { hal::GameSeconds(), unsigned(g_r.number), shadow, unsigned((dispfb & 0x1FF) | ((dispfb >> 43) & 0x7FF) << 16), unsigned(f.why), unsigned(f.merged) };
             g_replay.count++;
         }
-        // Live on-demand screenshot RPC (host/automation.h): captures target or window backbuffer
-        // immediately on this presented frame and returns RGBA8 to AutomationFinishShot.
-        if (host::AutoShotReq aReq; !shadow && !triHold && host::AutomationTakeShotReq(aReq, f.vblankAt))
+        // Live on-demand screenshot RPC (host/automation.h) or launcher garage snap (hal/garage_snap.h):
+        // captures target or window backbuffer immediately on this presented frame.
+        host::AutoShotReq aReq;
+        const bool wantAuto = !shadow && !triHold && host::AutomationTakeShotReq(aReq, f.vblankAt);
+        const bool wantGarage = !wantAuto && !shadow && !triHold && hal::GarageWantSnap();
+        if (wantAuto || wantGarage)
         {
-            const bool win = aReq.window;
+            const bool win = wantAuto && aReq.window;
             const float sc = shown->sx;
             const UINT w = win ? ow : UINT(std::lround(UINT(srcW) * sc));
             const UINT h = win ? oh : UINT(std::lround(UINT(srcH) * shown->sy));
@@ -8261,16 +8267,22 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     rb->Unmap(0, nullptr);
                     for (size_t i = 3; i < rgba.size(); i += 4)
                     {
-                        if (aReq.alpha)
+                        if (wantAuto && aReq.alpha)
                             rgba[i - 3] = rgba[i - 2] = rgba[i - 1] = rgba[i];
                         rgba[i] = 255;
                     }
                     ok = true;
                 }
-                host::AutomationFinishShot(aReq.id, ok, w, h, rgba, aReq.path);
+                if (wantGarage)
+                {
+                    if (ok) hal::GarageOnFrame(w, h, rgba);
+                }
+                else
+                    host::AutomationFinishShot(aReq.id, ok, w, h, rgba, aReq.path);
                 return;
             }
-            host::AutomationFinishShot(aReq.id, false, 0, 0, rgba, aReq.path);
+            if (!wantGarage)
+                host::AutomationFinishShot(aReq.id, false, 0, 0, rgba, aReq.path);
         }
         // GT4_SHOT=t1,t2,...: at those seconds after the first frame, copy the shown picture to a
         // readback buffer and write it to frame_<t>.png in the working directory (a test aid that

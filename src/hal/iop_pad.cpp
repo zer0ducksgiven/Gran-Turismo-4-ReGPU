@@ -20,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "hal/debug_panel.h"
 #include "hal/iop.h"
 #include "hal/gs.h"
 #include "hal/kernel.h"
@@ -232,6 +233,8 @@ void ScriptedMouse()
 // key events with the character as the key id (as a USB keyboard's would be)
 extern "C" int GT4_GAME_ABI gt4_scripted_char()
 {
+    if (const int debugKey = hal::DebugPanelTakeKey())
+        return debugKey;
     if (const int autoCh = host::AutomationTakeChar())
         return autoCh;
     struct Typed { double at; int ch; };

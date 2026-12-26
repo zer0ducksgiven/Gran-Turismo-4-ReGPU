@@ -40,10 +40,12 @@ public static class SpecIISave
     const string MapResource = "specii_save_map.tsv";
     const string ModEventsName = "modevents.ini";
     const ulong None = ulong.MaxValue;
-    const uint Magic = 0xFF60BAD3, NoTime = 0x157529FF, NoResult = 0x0000FFF0;
+    internal const uint Magic = 0xFF60BAD3, NoTime = 0x157529FF, NoResult = 0x0000FFF0;
     const uint NoRace = 0xFFFFFFF0; // a RACE key neither disc has (the map's racekey rows)
     const uint ValenciaCourse = 177; // Spec II's time trial course that Z-tune has, with the disc
-    const int DayZero = 2453462; // the diary's first day, 2005-04-02 (func_0042F4F0)
+    internal const int DayZero = 2453462; // the diary's first day, 2005-04-02 (func_0042F4F0)
+    static readonly Lazy<IdMap> CachedMap = new(IdMap.Load);
+    internal static IdMap SharedMap => CachedMap.Value;
 
     // table numbers of the 64-bit ids, table << 32 | row key (retail D_006234B0, the same list in the beta)
     const uint CarTable = 0, WheelTable = 29, CourseTable = 34, RaceTable = 35, EnemyTable = 38, VariationTable = 42, TableCount = 43;
