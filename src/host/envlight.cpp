@@ -78,6 +78,7 @@ struct Picture
     Vec axes[3]{ { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }; // the view's in the game's own: a side screen's looks another way (hal/triple.h)
     Vec Turned(const Vec& v) const { return { v.Dot(axes[0]), v.Dot(axes[1]), v.Dot(axes[2]) }; }
     Vec eye;          // the camera in the world
+    Vec forward{ 0, 0, 1 }; // center-screen look direction in the world (same across triple screens)
     hal::rygar::WeatherShown shown;
     std::shared_ptr<const hal::rygar::CourseGround> ground;
     std::vector<Car> cars;
@@ -236,6 +237,7 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
     const Vec shift{ p->to[0][3], p->to[1][3], p->to[2][3] };
     p->eye = { -(p->to[0][0] * shift.x + p->to[1][0] * shift.y + p->to[2][0] * shift.z), -(p->to[0][1] * shift.x + p->to[1][1] * shift.y + p->to[2][1] * shift.z),
         -(p->to[0][2] * shift.x + p->to[1][2] * shift.y + p->to[2][2] * shift.z) };
+    p->forward = Vec{ -m[2], -m[6], -m[10] }.Unit();
     const RygarWeatherRow& now = p->shown.plan.now;
     Eye& e = g_eyes[p->mirror ? 4 : screen >= 0 && screen < 3 ? screen : 3];
     const double t = Seconds(), dt = std::clamp(t - e.when, 0.0, 0.1);
@@ -414,6 +416,7 @@ struct Constants // the shader's C
     Vec onward; float cloudSun;
     castshadow::Map cast[castshadow::kMaps];
     float castTexel[4];
+    float castTexelV[4];
     Vec sun; float sunOn;
     Vec sunOwn; float castOn;
     Vec roadShine; float shineCell;
@@ -422,7 +425,7 @@ struct Constants // the shader's C
     float wetOut, wetIn, coverOut, coverIn;
     float way4, snowMost, pad0, pad1;
 };
-static_assert(sizeof(Constants) == 47 * 16);
+static_assert(sizeof(Constants) == 48 * 16);
 
 struct Pass
 {
@@ -1242,7 +1245,8 @@ void Shadows(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Pictur
     if (!p.ground)
         return;
     Vec centre = p.eye;
-    if (std::fabs(p.camera[0]) > kPlainLens * 1.6f)
+    const bool longLens = std::fabs(p.camera[0]) > kPlainLens * 1.6f;
+    if (longLens)
     {
         const Car* nearest = nullptr;
         for (const Car& k : p.cars)
@@ -1255,9 +1259,9 @@ void Shadows(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Pictur
         }
     }
     castshadow::Maps maps;
-    if (!castshadow::Draw(device, list, *p.ground, centre.Data(), p.sun.to, p.sun.strength > 0, int(c.quality), maps))
+    if (!castshadow::Draw(device, list, *p.ground, centre.Data(), (!p.mirror && !longLens) ? p.forward.Data() : nullptr, p.mirror, p.sun.to, p.sun.strength > 0, int(c.quality), maps))
         return;
-    memcpy(c.cast, maps.map, sizeof c.cast), memcpy(c.castTexel, maps.texel, sizeof c.castTexel);
+    memcpy(c.cast, maps.map, sizeof c.cast), memcpy(c.castTexel, maps.texel, sizeof c.castTexel), memcpy(c.castTexelV, maps.texelV, sizeof c.castTexelV);
     const float* own = p.ground->casters.sun;
     c.sun = { p.sun.to[0], p.sun.to[1], p.sun.to[2] }, c.sunOn = p.sun.strength * (1 - p.cloudy), c.cloudSun = p.sun.strength, c.sunOwn = { own[0], own[1], own[2] }, c.castOn = 1;
     c.shadeAt = centre;
