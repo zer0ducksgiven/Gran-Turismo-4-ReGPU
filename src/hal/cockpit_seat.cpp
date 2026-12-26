@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "chase_camera.h"
+#include "cockpit_head.h"
 #include "host/cockpit_dash.h"
 #include "host/cockpit_fit.h"
 #include "host/cockpit_wheel.h"
@@ -528,6 +529,7 @@ extern "C" void GT4_GAME_ABI gt4_seat_car(const float* seat, const float* wheel,
 {
     std::lock_guard lock(g_lock);
     g_car = { seat[0], seat[1], seat[2], wheel[0], wheel[1], wheel[2] };
+    HeadReset();
     const float d = eye[2] - wheel[2];
     Car& c = g_known[g_car];
     c.wheel = d > 0.2f && d < 1.0f ? d : 0.0f;
@@ -557,14 +559,19 @@ extern "C" void GT4_GAME_ABI gt4_seat_move(float* m, int mount, const float* ang
     const double forward = std::sin(double(ang[2])) * m[2] + std::cos(double(ang[2])) * m[10];
     g_back = forward < 0;
     SeatSettings s = Now();
+    HeadPose head = HeadNow();
     {
         std::lock_guard lock(g_lock);
+        if ((g_measure || (g_screens.load() == kAtWindscreen && RealScreens())) && !g_known[g_car].measured)
+            head = HeadPose{}; // (its windscreen is being measured from here)
         s.ahead += ForScreens();
         if (dash::OwnFigure()) // (an open car's driver is all there but the head: further back is inside them)
             s.ahead = std::max(s.ahead, -0.08f);
         if (g_drawn[0] != s.right || g_drawn[1] != s.up || g_drawn[2] != s.ahead)
             g_drawn[0] = s.right, g_drawn[1] = s.up, g_drawn[2] = s.ahead, g_drawnAt = GetTickCount64();
     }
+    // the head about there (what is told of the eye, g_drawn, is without it)
+    s.right += head.right, s.up += head.up, s.ahead += head.ahead;
     if (s.up == 0 && s.ahead == 0 && s.right == 0)
         return;
     const float f = forward < 0 ? -1.0f : 1.0f;
@@ -573,20 +580,22 @@ extern "C" void GT4_GAME_ABI gt4_seat_move(float* m, int mount, const float* ang
     m[12] -= f * s.right, m[13] -= s.up, m[14] += f * s.ahead;
 }
 
-// after the look: the view turned up by the tilt about its own across axis
+// after the look: the view turned as the head is, and up by the tilt about its own across axis
 extern "C" void GT4_GAME_ABI gt4_seat_tilt(float* m, int mount)
 {
     if (mount != kMount || MultiviewVr())
         return;
-    const double a = double(Now().tilt) * kPi / 180;
-    if (a == 0)
+    const HeadPose head = g_back.load() ? HeadPose{} : HeadNow();
+    const double a = double(Now().tilt + head.pitch) * kPi / 180, turn = double(head.yaw) * kPi / 180, lean = double(head.roll) * kPi / 180;
+    if (a == 0 && turn == 0 && lean == 0)
         return;
-    const double c = std::cos(a), s = std::sin(a);
+    const double c = std::cos(a), s = std::sin(a), ct = std::cos(turn), st = std::sin(turn), cl = std::cos(lean), sl = std::sin(lean);
     for (int r = 0; r < 4; r++)
     {
-        // (camera space: y up, forward -z)
-        const double y = m[r * 4 + 1], z = m[r * 4 + 2];
-        m[r * 4 + 1] = float(y * c + z * s), m[r * 4 + 2] = float(z * c - y * s);
+        // (camera space: x right, y up, forward -z)
+        const double x = m[r * 4] * ct + m[r * 4 + 2] * st, z = m[r * 4 + 2] * ct - m[r * 4] * st, y = m[r * 4 + 1];
+        const double up = y * c + z * s;
+        m[r * 4] = float(x * cl - up * sl), m[r * 4 + 1] = float(up * cl + x * sl), m[r * 4 + 2] = float(z * c - y * s);
     }
 }
 

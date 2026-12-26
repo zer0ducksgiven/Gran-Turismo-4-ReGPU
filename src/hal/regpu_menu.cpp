@@ -213,6 +213,8 @@ const std::vector<Page>& Pages()
                 { { "Off", 0, "false" }, { "On", 1, "true" } } },
               { "Cockpit mirrors", "The cockpit's mirrors show the road behind; this lowers the frame rate. Follow: they turn with your head (VR).", "cockpit_mirrors", [] { return double(S().cockpitMirrors); }, [](double v) { S().cockpitMirrors = uint32_t(v); },
                 { { "Off", 0, "off" }, { "On", 1, "on" }, { "Follow", 2, "follow" } } },
+              { "Head movement", "The cockpit view moves with the driver's head: in corners, under braking, over bumps. Not in VR.", "cockpit_head", [] { return double(S().cockpitHead); }, [](double v) { S().cockpitHead = float(v); },
+                { { "Off", 0, "0" }, { "Slight", 50, "50" }, { "Normal", 100, "100" }, { "Strong", 150, "150" } } },
               { "Cockpit sunlight", "In 3D cabins: sun through the windows, and the shadows of pillars and roof.", "cockpit_sun", [] { return double(S().cockpitSun); }, [](double v) { S().cockpitSun = v != 0; },
                 { { "Off", 0, "false" }, { "On", 1, "true" } } },
               { "Cockpit surfaces", "In 3D cabins: leather's grain, cloth's weave, the light in metal and gloss.", "cockpit_detail", [] { return double(S().cockpitDetail); }, [](double v) { S().cockpitDetail = v != 0; },

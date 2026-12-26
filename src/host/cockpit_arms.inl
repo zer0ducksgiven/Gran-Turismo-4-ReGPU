@@ -174,7 +174,7 @@ static void StepHands(float turn, float dt)
             const float target = std::clamp(h.home - way * 15.0f, h.lo + 8, h.hi - 8);
             if (o.holding && std::fabs(target - limit) > 30)
             {
-                h.holding = false, h.from = at, h.to = target - turn, h.t = 0, h.take = 0.15f + std::fabs(target - at) / 1100.0f;
+                h.holding = false, h.from = at, h.to = target - turn, h.t = 0, h.take = 0.24f + std::fabs(target - at) / 700.0f;
                 continue;
             }
             h.on = limit - turn; // (no room yet: it slides on the rim)
@@ -183,7 +183,7 @@ static void StepHands(float turn, float dt)
         // near the middle and still, the hands go back to where they rest, one at a time
         if (std::fabs(turn) < 25 && std::fabs(moved) < 0.6f && o.holding && now - A.still > 350 && std::fabs(at - h.home) > 30 && (k == 0 || std::fabs(o.on + turn - o.home) <= 30))
         {
-            h.holding = false, h.from = at, h.to = h.home - turn, h.t = 0, h.take = 0.18f + std::fabs(h.home - at) / 1100.0f;
+            h.holding = false, h.from = at, h.to = h.home - turn, h.t = 0, h.take = 0.30f + std::fabs(h.home - at) / 600.0f;
             continue;
         }
     }
@@ -194,8 +194,8 @@ static float HandAt(const Hand& h, float turn, float& lift)
 {
     if (h.holding)
         return lift = 0, h.on + turn;
-    const float s = std::clamp(h.t / std::max(h.take, 0.01f), 0.0f, 1.0f), e = s * s * (3 - 2 * s);
-    lift = std::sin(kPi * s);
+    const float s = std::clamp(h.t / std::max(h.take, 0.01f), 0.0f, 1.0f), e = s * s * s * (10 + s * (6 * s - 15)); // (at rest at both ends, and no jolt there)
+    lift = std::sin(kPi * e);
     return h.from + (h.to + turn - h.from) * e;
 }
 

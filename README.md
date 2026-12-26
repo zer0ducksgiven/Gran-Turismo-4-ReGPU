@@ -644,6 +644,7 @@ The main game settings (the launcher's Options write them):
 | `vspec` | `true`, `false` (default) | [Z-tune](#z-tune), the GT Mode overhaul |
 | `evo_off` | feature keys, separated by commas (default none) | the Z-tune features to turn off, such as `car_damage,random_lots`; the launcher's Z-tune page writes it |
 | `damage_driving` | `true`, `false` (default) | with Z-tune's car damage: it also acts on how cars drive |
+| `cockpit_head` | `100` (default), 0 to 200 | with Z-tune's cockpit view: how much the driver's head moves with the car, in percent; `0` or `off` keeps it still. Not in VR |
 | `cockpit_mirrors` | `off` (default), `on`, `follow` | with Z-tune's cockpit view: its mirrors show the road behind, at the cost of some frame rate; `follow` turns them with your head (VR) |
 | `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: the events' prize cars and tracks dealt out again, by the seed |
 | `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |

@@ -269,6 +269,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "cockpit_sun") s.cockpitSun = ParseBool(value);
         else if (key == "cockpit_detail") s.cockpitDetail = ParseBool(value);
         else if (key == "cockpit_mirrors") s.cockpitMirrors = value == "follow" ? 2 : ParseBool(value) ? 1 : 0;
+        else if (key == "cockpit_head") s.cockpitHead = value == "off" ? 0.0f : std::clamp(float(std::atof(value.c_str())), 0.0f, 200.0f);
         else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "ui_font") s.uiFont = value;
         else if (key == "disc")

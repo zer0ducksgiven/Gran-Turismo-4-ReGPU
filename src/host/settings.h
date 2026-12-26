@@ -226,6 +226,7 @@ struct Settings
     // the road behind; off: plain glass, and GT4's mirror on the screen where its view has it. Off unless asked for: the world
     // behind is drawn a second time each race step
     uint32_t cockpitMirrors = 0; // 0 off, 1 on, 2 follow
+    float cockpitHead = 100;     // the cockpit view's head movement, percent; 0: none (hal/cockpit_head.h)
     bool cockpitDetail = true;   // the 3D cabins' surfaces up close: leather's grain, cloth's weave, what shines in metal and gloss
     bool cockpitSun = true;      // the sun through the windows of the 3D cabins, and its shadows in them
     // The older upscaler, in no menu (ui_upscale = off | 1080p | 1440p): the menus', fonts' and HUD's 2D art

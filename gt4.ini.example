@@ -148,6 +148,9 @@ cockpit_dash = full
 cockpit_cabins = true
 # the cockpit view's mirrors show the road behind: off (plain glass, the fastest), on, or follow (they turn with your head: VR)
 cockpit_mirrors = off
+# How much the driver's head moves with the car in the cockpit view, in percent (0 to 200): 100 as it comes, 0 or off
+# to sit still. Not in VR, where the head is your own.
+cockpit_head = 100
 # your own steering wheel in the cockpit: a .png, .jpg, .glb or .obj in the folder steering_wheels, or built-in (its page has
 # the rest: pause in the cockpit view, Tab / View, Steering wheel; docs/COCKPIT.md)
 cockpit_wheel = built-in

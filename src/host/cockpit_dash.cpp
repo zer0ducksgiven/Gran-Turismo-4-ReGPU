@@ -15,6 +15,7 @@
 
 #include "cockpit_cabin.h"
 #include "cockpit_wheel.h"
+#include "hal/cockpit_head.h"
 #include "hal/cockpit_seat.h"
 #include "hal/kernel.h"
 #include "hal/mirrors.h"
@@ -557,7 +558,22 @@ static float WheelTurn(const ownwheel::Settings& set)
     }
     if (WheelInput in; !set.withCar && WheelRead(in))
         return -float(in.steer) / 32767.0f * 450.0f * kPi / 180; // (900 degrees from end to end: wheel.h)
-    return -g_steer * 2.1f;
+    // (the steering is told once a race step, and jumps: led there by the clock, once a picture)
+    static WheelEase ease;
+    static ULONGLONG of = 0;
+    static LARGE_INTEGER last{};
+    static float at = 0;
+    LARGE_INTEGER now, f;
+    QueryPerformanceCounter(&now), QueryPerformanceFrequency(&f);
+    const float dt = float(double(now.QuadPart - last.QuadPart) / double(f.QuadPart));
+    if (const ULONGLONG car = g_carAt.load(); of != car)
+        of = car, ease.Reset();
+    else if (dt < 0.0005f) // (the same picture's: the wheel, then the hands on it)
+        return at;
+    last = now;
+    static const bool raw = std::getenv("GT4_WHEEL_RAW") != nullptr; // (tests: as it was)
+    // (a corner taken with a tenth of the lock is a quarter of a turn or so for the hands, as in a real car)
+    return at = raw ? -g_steer * 2.1f : ease.To(-2.6f * g_steer * (1.7f - 0.7f * std::fabs(g_steer)), dt);
 }
 static void Rows(float (&at)[3][4], V3 x, V3 y, V3 z, const float* place)
 {
@@ -926,7 +942,7 @@ void Parts(std::vector<Part>& out, const float eyeNow[3], float light, bool& tur
     const V3 rimTop = wheel + up * (r * 1.08f);
     if (!whole)
         wheel.y -= std::max(0.0f, rimTop.y - (own.y - 0.14f * (own.z - rimTop.z)));
-    const bool past = eye.z - rimTop.z < 0.20f; // (a seat moved up to the windscreen)
+    const bool past = (MultiviewVr() ? eye.z : own.z - moved[2]) - rimTop.z < 0.20f; // (a seat moved up to the windscreen; the head's sway is left out)
     if (past && !set.fixed)
         return;
 

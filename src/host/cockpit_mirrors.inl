@@ -24,6 +24,14 @@ static V3 MirrorEye(V3 eye, const void* car, bool follow)
 {
     static V3 before = eye; // (VR's eyes take turns: between them)
     eye = (eye + std::exchange(before, eye)) * 0.5f;
+    if (!follow && !MultiviewVr()) // (set for where he sits: not for each sway of his head)
+    {
+        float moved[3];
+        SeatMoved(moved);
+        const V3 sits = g_car.eye + V3{ moved[0], moved[1], -moved[2] }, sway = eye - sits;
+        if (Dot(sway, sway) < 0.12f * 0.12f)
+            eye = sits;
+    }
     static V3 set;
     static const void* of = nullptr;
     static ULONGLONG last = 0, nearAt = 0;

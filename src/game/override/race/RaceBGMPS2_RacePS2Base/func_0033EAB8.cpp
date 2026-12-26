@@ -302,6 +302,7 @@ extern "C" void gt4_fov_distance(f32 *m, s32 kind, const f32 *pivot);
 extern "C" void gt4_seat_move(f32 *m, s32 mount, const f32 *ang);
 extern "C" void gt4_seat_tilt(f32 *m, s32 mount);
 extern "C" void gt4_seat_projection(f32 *p, s32 mount);
+extern "C" void gt4_head_picture(unsigned serial, f32 back); /* (its head: src/hal/cockpit_head.cpp) */
 extern "C" f32 func_00344858(char *, f32);
 extern "C" f32 func_00344888(char *, f32);
 extern "C" f32 func_003448B8(char *, f32);
@@ -358,6 +359,7 @@ static void look_view(char *cam, f32 t) {
         unlean(m, a, t);
     gt4_chase_view(m, kind, kind ? pivot0 : 0, kind ? pivot : 0, ang0, ang, gt4port_hfr_serial, gt4port_hfr_t);
     const s32 mount = a ? I(hfr_peer(cam), 0x180) : -1;
+    gt4_head_picture(gt4port_hfr_serial, gt4port_hfr_t);
     gt4_seat_move(m, mount, ang);
     gt4_look_view(m, kind, kind ? pivot : 0, gt4port_hfr_serial, gt4port_hfr_t);
     gt4_seat_tilt(m, mount);

@@ -41,6 +41,8 @@ void gt4_livery_step(char *conductor)
    marked, as the race's own panel has it (func_0039D218 asks func_0036CDF8) */
 extern int gt4_cockpit_up(void);
 extern void gt4_dash_values(const float *v);
+extern void gt4_head_step(const float *v, unsigned serial); /* (src/hal/cockpit_head.cpp) */
+extern unsigned gt4port_hfr_serial;
 extern void func_0036CDF8(void *data, int *miles, int *speedTop, int *redFrom, int *revsTop);
 /* Which kits the player's car has that it did not leave the factory with: 1 a turbo's, 2 a supercharger's. An entry's parts
    (+0x20: SPEC_DATABASE::CarEquipments) are 64-bit ids, their table in the top half, in the order func_00440B50 puts them:
@@ -105,6 +107,10 @@ void gt4_dash_step(char *conductor, char *race)
         last_pressure = v[10], gt4_dbg("boost: %d/100 kgf/cm2, turbo %d", (int)(v[10] * 100), F(*(const u8 *const *)(c + 0x10), 0x230) != 0.0f);
     v[11] = (float)kit;
     gt4_dash_values(v);
+    {
+        const float head[6] = { F(c, 0x654), F(c, 0x658), F(c, 0xA28 + 4), -F(c, 0x680), F(c, 0x640), v[3] };
+        gt4_head_step(head, gt4port_hfr_serial);
+    }
 }
 
 /* runMode: the race's (RaceBase +0xCC8): 0 and 1 driven, 2 and up replays */

@@ -52,7 +52,21 @@ seat's page (`cockpit_screens`) picks where in the car that puts them, the seat 
 
 The page's own forward / back comes on top.
 
+## Head movement
+
+The driver's head moves a little with the car (`src/hal/cockpit_head.cpp`): forward under the brakes and back under power,
+out of a corner while the eyes turn into it, down and up over bumps, and it is never quite still. It is made for the look of
+it, not worked out from the forces: each way is a damped spring, stepped with the race and drawn in between at any frame rate.
+
+`cockpit_head` in gt4.ini is how much, in percent: 100 as it comes, 0 or `off` for none, 200 at most ("Head movement" in the
+menu: Off, Slight, Normal, Strong). There is none in VR, where the head is your own, none when looking back, and the mirrors
+stay set for where the driver sits. `GT4_HEADLOG=1` writes every step to the log.
+
 ## The wheel and the dials
+
+The wheel turns further than the car's own steering for small corners, as a road car's does, and is led there smoothly in
+place of jumping once a race step; the hands follow it and change their hold one at a time. A steering wheel of your own on
+the desk is shown exactly as you hold it (unless its page has "Turns with" on "The car"). `GT4_WHEEL_RAW=1` shows GT4's steering as it is.
 
 GT4's closed cars are a blank shell inside. `src/host/cockpit_dash.cpp` gives them a steering wheel and, behind it, a rev
 counter, a speedometer and the gear, all live. The wheel's place, size and tilt are GT4's own data for the car
