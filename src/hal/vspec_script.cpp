@@ -3638,6 +3638,9 @@ bool Champ(std::string& d)
                 }
             }
         )") ||
+        // Spec II's course at the end of World Circuits, with what the other courses there offer: Practice, Family Cup, Track Meet
+        // and Photo Drive, at their fees. The page takes its buttons from CourseEvents: a course without a row there has none, and the
+        // game crashed on the next press, with nothing to press on
         !InsertText(now, "onInitialize", "image/gtmode/course/bg_", 0, { { "context", 0 } }, R"(
             if (main::menu::MUtility::GetFormatString("@synth", "specii") == "1") {
                 have = 0;
@@ -3646,7 +3649,10 @@ bool Champ(std::string& d)
                     if (EventData::RealCircuitList[i][0] == "tt_valencia") { have = 1; }
                     i = i + 1;
                 }
-                if (have == 0) { EventData::RealCircuitList.push(["tt_valencia", nil]); }
+                if (have == 0) {
+                    EventData::RealCircuitList.push(["tt_valencia", nil]);
+                    EventData::CourseEvents.push(["tt_valencia", EventInfo("freerun", 5), EventInfo("family", 0), EventInfo("practice", 5), EventInfo("photo_drive", 3)]);
+                }
             }
         )") ||
         !InsertText(now, "onKeyPress", "keysym|CourseEntryRoot", 0, { { "context", 0 }, { "event", 1 } }, R"(
@@ -5482,7 +5488,10 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
     // Spec II's course, from the user's own image (docs/SPECII-ASSETS.md): its name, and its pictures for World Circuits
     if (SpecIIOn())
     {
-        for (const char* path : { "projects/gtmode/US/rtext.rt2", "projects/arcade/US/rtext.rt2" })
+        // (each project has its own: also those of the races the course is driven in, whose pages showed its code)
+        for (const char* path : { "projects/gtmode/US/rtext.rt2", "projects/arcade/US/rtext.rt2", "projects/quick-freerun/US/rtext.rt2",
+                 "projects/quick-practice/US/rtext.rt2", "projects/quick-event/US/rtext.rt2", "projects/quick-championship/US/rtext.rt2",
+                 "projects/quick-arcade/US/rtext.rt2", "projects/logger/US/rtext.rt2" })
         {
             std::vector<uint8_t> t = read(path);
             const std::vector<uint8_t> theirs = SpecIIFile(path);
