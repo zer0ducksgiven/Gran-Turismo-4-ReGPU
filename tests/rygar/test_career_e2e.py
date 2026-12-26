@@ -54,6 +54,26 @@ class Game(unittest.TestCase):
         self.assertIn(PLAYER, cars)
         return cars.index(PLAYER) + 1
 
+    def start_last(self):
+        s = self.s
+        self.assertIn("Qualifying", s.tip())
+        s.screenshot("qualifying")
+        s.press("right", settle=0.6)
+        self.assertEqual(s.focus(s.ui()), "RaceNow")
+        self.assertEqual(s.tip(), "Race (start last)")
+        s.screenshot("wheel")
+        s.press("cross", settle=1.0)
+        st = s.c.wait_for_race(timeout=60, min_cars=6)
+        self.assertGreater(st["total_laps"], 0)
+        self.assertEqual(st["cars"][0]["rank"], len(st["cars"]))
+        self.assertFalse(s.logged("qualifying: "))
+
+
+class TestRaceNow(Game):
+    def test_from_last(self):
+        self.sunday_cup()
+        self.start_last()
+
 
 class TestSingleEvent(Game):
     """Sunday Cup: the session, the grid by its times, the race, the prize, Retry, B-Spec."""
@@ -77,6 +97,10 @@ class TestSingleEvent(Game):
         place = self.places()
         self.assertIn(grid[place - 1][1], s.tip())
         self.assertRegex(s.tip(), r"^Race: you start \d\w\w\. ")
+        s.press("right", settle=0.5)
+        self.assertEqual(s.focus(s.ui()), "Spectator")
+        s.press("left", settle=0.5)
+        self.assertEqual(s.focus(s.ui()), "Start")
         s.screenshot("qualified")
 
         # the race: the cars stand as the session put them
@@ -175,6 +199,7 @@ class TestQualifyingOff(Game):
         s = self.s
         self.sunday_cup()
         self.assertNotIn("Qualifying", s.tip())
+        self.assertIsNone(s.widget(s.ui(), "RaceNow"))
         self.assertEqual({t for _, t in s.grid()}, {""})
         s.press("cross", settle=1.0)
         s.c.wait_for_race(timeout=60, min_cars=6)
@@ -344,7 +369,10 @@ class Compact(Game):
         s = self.s
         s.press("cross", settle=1.5)
         s.wait_page("EventCourseRoot", focus="CourseItem")
-        s.press("cross", settle=1.0)
+        # The course can have focus before the opening transition accepts a press.
+        s.press("cross", settle=1.5)
+        if s.focus(s.ui()) == "CourseItem":
+            s.press("cross", settle=1.0)
         s.wait_page("EventCourseRoot", focus="ModeItem")
         s.press("cross", settle=1.0)
         s.wait_page("ChampionshipRoot", focus="Start", timeout=60)
@@ -371,6 +399,13 @@ class Compact(Game):
         return st
 
 
+class TestChampionshipRaceNow(Compact):
+    def test_from_last(self):
+        self.info()
+        self.enter()
+        self.start_last()
+
+
 class TestChampionship(Compact):
     """World Compact Car Race, by a player with every licence: what it pays, and a session before every round."""
     def test_rounds(self):
@@ -385,7 +420,7 @@ class TestChampionship(Compact):
             self.assertIn("Qualifying", s.tip())
             if round_ == 2:
                 break
-            icons = {n: s.widget(s.ui(), n)["x"] for n in ("Start", "Spectator", "Setting", "Abandon", "Option", "Exit")}
+            icons = {n: s.widget(s.ui(), n)["x"] for n in ("Start", "RaceNow", "Spectator", "Setting", "Abandon", "Option", "Exit")}
             self.assertEqual({b - a for a, b in zip(sorted(icons.values()), sorted(icons.values())[1:])}, {76.0}, icons)  # (GT4's Free Qualify isn't among them)
             self.session()
             s.wait_page("ChampionshipRoot", focus="Start", timeout=40)

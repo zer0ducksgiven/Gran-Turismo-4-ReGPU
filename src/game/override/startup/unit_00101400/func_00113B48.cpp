@@ -180,6 +180,10 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     do {
         func_001141C8(run);
         switch (mode->f0) {
+        case 20: /* GT4 port: Free Qualify */
+            if (gt4_rygar_qualify_due())
+                qualifying(hud, run, course, guard);
+            break;
         case 1:
             if (hud->f480 == 1) {
                 func_00114250(hud, run);
@@ -187,10 +191,8 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
                 gt4_rygar_qualify_reset(course); /* GT4 port: Retry is a new attempt */
                 break;
             }
-            if (gt4_rygar_qualify_due()) { /* GT4 port */
-                qualifying(hud, run, course, guard);
-                break;
-            }
+            if (gt4_rygar_qualify_due())
+                gt4_rygar_qualify_last(course); /* GT4 port: Race without a session */
             func_0010F948(course);
             func_0010F770(course);
             func_0010F848(course);
@@ -211,7 +213,7 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
             hud->f480 = 1;
             break;
         case 14:
-            gt4_rygar_qualify_bspec(course); /* GT4 port */
+            gt4_rygar_qualify_last(course); /* GT4 port */
             func_0010F948(course);
             func_0010F770(course);
             func_0010F848(course);

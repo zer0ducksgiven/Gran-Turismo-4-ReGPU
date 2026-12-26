@@ -151,8 +151,9 @@ extern "C" void func_00118EF0() {
  int flag=0;
  do {
  func_00119890(run);
- switch(mode->f0==1&&gt4_rygar_qualify_due()?20:mode->f0) { /* GT4 port: Start runs Free Qualify first where Rygar Edition asks for it */
+ switch(mode->f0) {
  case 1: {
+ if(gt4_rygar_qualify_due()) gt4_rygar_qualify_last(course); /* GT4 port: Race without a session */
  func_0010F948(course);func_0010F770(course);func_0010F848(course);
  func_0011A4C0(run,func_003EF330(info));
  float dt=func_00110A80(D_00622F4C->f13938);
@@ -168,7 +169,7 @@ extern "C" void func_00118EF0() {
  hud->f46C=1;hud->f480=1;break;
  }
  case 14: {
- gt4_rygar_qualify_bspec(course); /* GT4 port */
+ gt4_rygar_qualify_last(course); /* GT4 port */
  func_0010F948(course);func_0010F770(course);func_0010F848(course);
  func_0011A4C0(run,func_003EF330(info));
  float dt=func_00110A80(D_00622F4C->f13938);

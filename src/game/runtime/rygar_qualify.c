@@ -108,8 +108,8 @@ void gt4_rygar_qualify_grid(void *race)
         I(entry((char *)race, i), SLOT) = place[i];
 }
 
-/* B-Spec: last, also after a session */
-void gt4_rygar_qualify_bspec(void *race)
+/* Skipping qualifying or driving in B-Spec, even after a session */
+void gt4_rygar_qualify_last(void *race)
 {
     if (g.asked)
         RaceOrganization__movePosition(race, I(entry((char *)race, 0), SLOT), entries((char *)race) - 1);

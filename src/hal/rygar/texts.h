@@ -15,10 +15,11 @@ inline constexpr Said kTexts[] = {
     // the menu before a race
     { "start.qualify", { "Qualifying: your best lap sets your place. No lap: you start last." } },
     { "start.race", { "Race: you start %s. Your lap: %s" } },
+    { "start.skip", { "Race (start last)" } },
     { "start.last", { "Race: you start last, without a qualifying lap." } },
     { "bspec.last", { "B-Spec = Director's mode. No qualifying: your car starts last." } },
     // tips, each once (tips.cpp); %s: the button and the key that start a trial again
-    { "tip.qualifying", { "Qualifying comes first here.\nYour best lap sets your place on the grid.\nWithout a time you start last." } },
+    { "tip.qualifying", { "Qualify or start the race from last.\nYour best lap sets your place on the grid.\nWithout a time you start last." } },
     { "tip.penalty", { "You had a time penalty.\nContact, walls, cones and leaving the track\nwith all four wheels all cost you time." } },
     { "tip.night", { "That was a race with the lights on.\nIf the night is too dark, raise its brightness\nin Options: ReGPU, Rygar options." } },
     { "tip.dealer", { "All used cars are on this one page now.\nThe filters at the top show only the cars\nyou are looking for." } },
