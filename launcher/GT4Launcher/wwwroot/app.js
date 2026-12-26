@@ -534,6 +534,7 @@ function renderWheel() {
     $(k + "-v").textContent = fmt(set[k])
   }
   if (typeof wmRender === "function") wmRender()
+  if (typeof wheelSync === "function") wheelSync()
 }
 $("wheel").onchange = (e) => change({ wheel: e.target.value })
 for (const k of ["wheelRotation", "wheelDeadzone", "ffbGain", "ffbConstant", "ffbDamper", "ffbSpring"]) $(k).oninput = (e) => change({ [k]: +e.target.value })

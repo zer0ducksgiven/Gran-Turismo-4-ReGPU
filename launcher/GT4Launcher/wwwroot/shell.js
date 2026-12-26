@@ -406,7 +406,7 @@ function lookAbout(v, now) {
   look.rest -= by
   if (by) p.scrollTop += by
 }
-function padTick() {
+function padTick(wheelMuted) {
   const trying = layer() === $("stick-box") // (the sticks are being tried there: only the D-pad moves)
   const now = performance.now(), front = document.hasFocus()
   const down = new Set()
@@ -418,10 +418,17 @@ function padTick() {
     if (!trying && Math.abs(p.axes[3]) > Math.max(.2, Math.abs(view))) { view = p.axes[3]; if (front) use("pad", p.kind) }
     if (front && down.size && !held.any) use("pad", p.kind)
   }
-  held.any = down.size > 0
+  const wDown = typeof wheelNavButtons === "function" ? wheelNavButtons() : new Set()
+  const wMuted = !!wheelMuted || !!wmListen || (at("drive/wheel/1") && !wz.said)
+  if (!wMuted && wDown.size) {
+    for (const i of wDown) down.add(i)
+    if (front && !held.any) use("pad", "ps")
+  }
+  held.any = down.size > 0 || (wMuted && wDown.size > 0)
   if (front) { drivePad(padsNow); lookAbout(view, now) }
   for (const k of Object.keys(PAD)) {
     const i = +k
+    if (wMuted && wDown.has(i) && !down.has(i)) { held[i] = held[i] || Infinity; continue }
     if (!down.has(i)) { delete held[i]; continue }
     if (!front || (held[i] && (i < 12 || now < held[i]))) { held[i] = held[i] || Infinity; continue }
     held[i] = now + (held[i] ? 100 : 333) // (as GT4: after 20 of its pictures, then every 6)
@@ -711,6 +718,7 @@ async function begin() {
   if (!state) return
   const wanted = location.hash.slice(1)
   if (state.platform === "linux") call("pads.watch").catch(() => { })
+  if (state.platform !== "mac") wheelInit()
   await garageLook()
   if (wanted) go(wanted, true); else if (needsStart()) { discOnly = known(); discGiven = state.checks.disc; go(state.checks.disc ? "start/prep" : "start/disc", true) } else go("home", true)
   if (known() && !state.settings.launcherSetup) change({ launcherSetup: true }) // (a save is there: not a new player, whichever card is played next)
