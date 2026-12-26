@@ -27,7 +27,7 @@ in the game's Options):
 
 | | Field of view, top to bottom | Eye to steering wheel | Looks |
 |---|---|---|---|
-| `standard` | 55 degrees | 50 cm | 3 degrees down |
+| `standard` | 60 degrees | 50 cm | 3 degrees down |
 | `close` | 46 degrees | 48 cm | 3 degrees down |
 | `wide` | GT4's own lens (77) | as the car's seat has it | level |
 
@@ -40,10 +40,23 @@ the same through each. Triple screens with their own field of view and VR have n
 
 ## Moving the seat
 
-In the cockpit view, pause the race and press Tab / View (Select), as the hint under the pause menu says: the page "Cockpit
-camera" opens (in the other views that opens the chase camera's). Framing, height, forward / back, left / right, tilt, field of
-view and turn, seen at once; kept in `gt4.ini` when the page shuts. All count from the framing, so one setting fits every car;
-"This car" adds to it for the car being driven.
+Pause the race: **Camera**, then **Cockpit Cam**. The page is the pause menu's own (`src/hal/pause_menu.cpp`), with the cockpit as
+the view behind it whichever view the race is driven in, so every change is seen at once; the view goes back as the page closes.
+**Ultracam**, beside it, is the chase camera's page and works the same way. The seat's settings count from the framing, so one
+setting fits every car; "Adjust for: This car" adds to them for the car being driven. **Reset** puts everything on the page back
+as it comes, or with "This car" only that car's own numbers. Kept in `gt4.ini` at each change.
+
+Besides the seat the page has:
+
+- **Speed FOV** (`cockpit_speed_fov`, 0 to 20): so many degrees wider at 250 km/h, growing with speed. Off as it comes.
+- **Head movement** (`cockpit_head`): off, slight, normal, strong.
+- **Look into turns** (`cockpit_look`, 0 to 100): the view turns the way the car does, 18 degrees at the most. Off as it comes.
+- **Level horizon** (`cockpit_level`, 0 to 100): how much of the car's lean is taken out of the view, so the cabin tips and the
+  world stays level. Off as it comes.
+- **Mirrors** (`cockpit_mirrors`) and **Wheel and dials** (`cockpit_dash`).
+
+In the cockpit view Tab / View (Select) on the pause menu opens another page, with the same seat settings and those of the
+interior and the steering wheel, as the hint under the menu says.
 
 | `gt4.ini` | Range | |
 |---|---|---|

@@ -362,7 +362,7 @@ their order. Use the launcher to replace the preset's values together in a fully
   with analogue triggers; keyboard driving, and the mouse in the menus and the pause menu. The sticks' deadzones can
   be set in the launcher under Options, **Controls**.
 - **Ultracam:** an extra chase view in the style of Forza Motorsport's, after GT4's own in the change-view cycle.
-  Its settings page opens from the race pause menu and changes the view live.
+  Its settings are on the race pause menu under **Camera**, and change the view live.
 - **GT3 style camera:** GT4's own chase view follows the car as loosely as Gran Turismo 3's did, so the car turns in front of
   the camera in corners. Off by default; switch it on in the launcher
   (Options, Graphics, Advanced, **Cameras**) or on the game's own Options screen (ReGPU, Cameras).
@@ -763,7 +763,7 @@ lights, windows, trim and wheels stay as they are. The computer's cars and the u
 | Driving | W / Up accelerate, S / Down brake, A / D or Left / Right steer, Space handbrake, E or Shift shift up, Q or Ctrl shift down, R reverse, C look back, V or Tab change view | Left stick; with Z-tune RT accelerates, LT brakes (analogue), A shifts up, X shifts down. GT4's own layout has A and X for the pedals and the triggers for the gears |
 | Look around; turn a showroom car (click to zoom) | | Right stick |
 | Pause | Esc, P or Pause; then the mouse picks an option | Start |
-| Ultracam page | In the pause menu: Tab opens it; Up/Down choose, Left/Right change, F resets a row, Esc or X goes back | View opens it; d-pad or left stick, X (Square) resets a row, B or Y goes back |
+| Camera settings | In the pause menu: Camera, then Ultracam or Cockpit Cam; Up/Down choose, Left/Right change, OK goes back | The same, with the d-pad or left stick |
 
 Any XInput controller, a DualShock 4 or a DualSense works as a DualShock 2. The PlayStation ones need no other
 program, by USB or Bluetooth; with Steam or DS4Windows running they work through it as before, without the trigger

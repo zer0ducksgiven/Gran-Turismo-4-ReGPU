@@ -20,20 +20,30 @@ static inline bool eq(void *s,const char *t) { return func_005FBDD0(s,t,0,func_0
    CAMSTEP(dir, name) moves it a step, 1 if it moved. The sliders are named CAM0.. after the Ultracam's settings. */
 extern "C" const char *gt4_cam_text(const char *name);
 extern "C" int gt4_cam_step(const char *name, int dir);
+/* and the cockpit view's page (hal/cockpit_seat.cpp): CKPTEXT and CKPSTEP likewise, CKPRESET() all as it comes; CAMVIEW(name)
+   as a page opens: the view to have behind it (hal/chase_camera.cpp) */
+extern "C" const char *gt4_seat_text(const char *name);
+extern "C" int gt4_seat_step(const char *name, int dir);
+extern "C" void gt4_seat_reset(void);
+extern "C" void gt4_camera_page(const char *name);
 extern "C" int gt4_envint(const char *name);
 extern "C" Result RacePause__callFunction(Pause *p, void *name, int n, Stack *stack, int gt4_p4 = 0) {
- if(eq(name,"CAMTEXT")) {
-  const char *t=gt4_cam_text(strobe__Any__toString(stack->end-8));
+ int cockpit=eq(name,"CKPTEXT") || eq(name,"CKPSTEP");
+ if(cockpit ? eq(name,"CKPTEXT") : eq(name,"CAMTEXT")) {
+  const char *s=strobe__Any__toString(stack->end-8);
+  const char *t=cockpit ? gt4_seat_text(s) : gt4_cam_text(s);
   func_00480FA0(stack,n);
   Result r; r.type=4; *(const char **)&r.value=t; /* a string the engine does not own */
   return r;
- } else if(eq(name,"CAMSTEP")) {
+ } else if(cockpit || eq(name,"CAMSTEP")) {
   --n;
   const char *s=strobe__Any__toString(stack->end-8);
   func_00480F78(stack);
   int dir=(int)func_00477460(stack->end-8);
   func_00480FA0(stack,n);
-  return Result(gt4_cam_step(s,dir) ? 1.0f : 0.0f);
+  return Result((cockpit ? gt4_seat_step(s,dir) : gt4_cam_step(s,dir)) ? 1.0f : 0.0f);
+ } else if(eq(name,"CKPRESET")) { gt4_seat_reset();
+ } else if(eq(name,"CAMVIEW")) { gt4_camera_page(strobe__Any__toString(stack->end-8));
  } else if(eq(name,"PLAY_SOUND")) { func_004857C8(strobe__Any__toString(stack->end-8)); }
  else if(eq(name,"SETVAL")) {
   --n;

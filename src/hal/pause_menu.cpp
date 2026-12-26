@@ -1,7 +1,9 @@
-// The race pause menu's Camera Settings: menu/common/pause.strb, the game's own pause movie, made over at start-up
-// from the disc's (or a mod's): a fourth button under Screen Setting, and a page of the Ultracam's settings drawn with
-// the movie's own slider. The sliders call CAMTEXT and CAMSTEP, which RacePause__callFunction hands to
-// gt4_cam_text / gt4_cam_step (chase_camera.cpp).
+// The race pause menu's Camera: menu/common/pause.strb, the game's own pause movie, made over at start-up from the disc's
+// (or a mod's): a fourth button under Screen Setting, a menu of the cameras that can be set (Ultracam, Cockpit Cam), and
+// a page of settings for each, drawn with the movie's own slider. The sliders call CAMTEXT and CAMSTEP, or CKPTEXT and
+// CKPSTEP, which RacePause__callFunction hands to gt4_cam_text / gt4_cam_step (chase_camera.cpp) and gt4_seat_text /
+// gt4_seat_step (cockpit_seat.cpp); a page as it opens calls CAMVIEW, to have its camera as the view behind it
+// (gt4_camera_page, chase_camera.cpp). Without the cockpit view (Z-tune's feature) the button opens the Ultracam's page.
 //
 // The movie is a memory image: every pointer in it is a file offset, made absolute once loaded by a walk over its
 // records (func_00473CC0). So records may sit anywhere, and a table may move to the end of the file, but no record
@@ -19,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "cockpit_seat.h"
 #include "host/log.h"
 
 namespace
@@ -26,6 +29,10 @@ namespace
 const char* const kRows[] = { "In view cycle", "Orbit point", "Field of view", "Keep car size", "Distance", "Height", "Tilt",
                               "Orbit swing", "Orbit lag", "Look ahead", "Speed FOV", "Speed pull-back", "Camera shake" };
 constexpr int kRowCount = int(sizeof kRows / sizeof kRows[0]);
+// (their names CKP0..: cockpit_seat.cpp's kPauseRows, in the same order)
+const char* const kSeatRows[] = { "Adjust for", "Framing", "Field of view", "Height", "Forward / back", "Left / right", "Tilt",
+                                  "Turn", "Speed FOV", "Head movement", "Look into turns", "Level horizon", "Mirrors", "Wheel and dials" };
+constexpr int kSeatRowCount = int(sizeof kSeatRows / sizeof kSeatRows[0]);
 
 using Bytes = std::vector<uint8_t>;
 using Track = std::array<uint8_t, 40>;
@@ -113,8 +120,32 @@ Bytes Function(const std::string& name, const Bytes& body)
 }
 Bytes Branch(uint8_t op, int16_t off) { return { op, 2, 0, uint8_t(off), uint8_t(uint16_t(off) >> 8) }; }
 
-// the slider's frame-0 script: settext() shows CAMTEXT(name); inc() and dec() step with CAMSTEP(dir, name)
-Bytes SliderScript()
+// call: name(argument), nothing done with what it gives back
+Bytes Call(const std::string& name, const std::string& argument)
+{
+    return Code().Raw(Push({ { 's', argument }, { 'i', "", 1 }, { 's', name } })).Op(kCallFunction).Op(kPop).b;
+}
+// call: clip.name()
+Bytes Method(const std::string& clip, const std::string& name)
+{
+    return Code().Raw(Push({ { 'd', "", 0 }, { 's', clip } })).Op(kGetVariable).Raw(Push({ { 's', name } })).Op(kCallMethod).Op(kPop).b;
+}
+Bytes GoTo(const std::string& label)
+{
+    return Code()
+        .Raw(Push({ { 's', label }, { 'i', "", 1 }, { 's', "_root" } }))
+        .Op(kGetVariable)
+        .Raw(Push({ { 's', "gotoAndPlay" } }))
+        .Op(kCallMethod)
+        .Op(kPop)
+        .Op(kStop)
+        .Op(kEnd)
+        .b;
+}
+
+// the slider's frame-0 script: settext() shows CAMTEXT(name); inc() and dec() step with CAMSTEP(dir, name). refresh: a step
+// may change what the page's other sliders show (_root.refresh(), the page's)
+Bytes SliderScript(const char* textCall, const char* stepCall, bool refresh)
 {
     enum { cText, cCamText, cCamStep, cRa, cLa, cPlay, cSetText, cCursor, cDisable, cPlaySound, cEmpty };
     const Bytes name = Code().Raw(Push({ { 'c', "", cEmpty }, { 'i', "", 13 } })).Op(kGetProperty).b; // this._name
@@ -137,6 +168,7 @@ Bytes SliderScript()
                              .Raw(Push({ { 'd', "", 0 }, { 'c', "", cSetText } }))
                              .Op(kCallFunction)
                              .Op(kPop)
+                             .Raw(refresh ? Method("_root", "refresh") : Bytes{})
                              .Raw(Push({ { 'c', "", cCursor }, { 'i', "", 1 }, { 'c', "", cPlaySound } }))
                              .Op(kCallFunction)
                              .Op(kPop)
@@ -155,7 +187,7 @@ Bytes SliderScript()
             .b;
     };
     return Code()
-        .Raw(Pool({ "text", "CAMTEXT", "CAMSTEP", "ra", "la", "play", "settext", "cursor", "disable", "play_sound", "" }))
+        .Raw(Pool({ "text", textCall, stepCall, "ra", "la", "play", "settext", "cursor", "disable", "play_sound", "" }))
         .Raw(Function("settext", settext))
         .Raw(Function("inc", step(1, cRa)))
         .Raw(Function("dec", step(-1, cLa)))
@@ -198,12 +230,12 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
     Movie m{ std::move(disc) };
     if (!Expected(m))
     {
-        Log("pause menu: menu/common/pause.strb is not the one expected: no Camera Settings page");
+        Log("pause menu: menu/common/pause.strb is not the one expected: no Camera button");
         return {};
     }
     // room for the new records: each grown table moves to the end of the file
     const int kSize[16] = { 36, 24, 0, 0, 0, 0, 52, 0, 0, 0, 0, 0, 0, 0, 20, 8 };
-    const std::pair<int, int> grow[] = { { 0, 8 }, { 1, 2 }, { 6, 2 + kRowCount }, { 14, 1 }, { 15, 2 } };
+    const std::pair<int, int> grow[] = { { 0, 40 }, { 1, 8 }, { 6, 10 + kRowCount + kSeatRowCount }, { 14, 5 }, { 15, 16 } }; // (at least; spare ones are never reached)
     int orig[16] = {}, used[16] = {};
     for (const auto& [i, n] : grow)
     {
@@ -216,7 +248,8 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
     const auto record = [&](int i, int k) { return &m.d[m.Base(i) + size_t(kSize[i]) * k]; };
     const auto add = [&](int i, const uint8_t* r) {
         const int k = orig[i] + used[i]++;
-        memcpy(record(i, k), r, kSize[i]);
+        if (k < int(m.Count(i))) // (more than there is room for: told below)
+            memcpy(record(i, k), r, kSize[i]);
         return k;
     };
     const auto script = [&](const Bytes& code) {
@@ -224,17 +257,12 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
         Set<uint32_t>(r, m.Append(code)), Set<uint32_t>(r + 4, uint32_t(code.size()));
         return add(15, r);
     };
-    const int aSlider = script(SliderScript());
-    const int aGoto = script(Code()
-                                 .Raw(Push({ { 's', "camera_setting" }, { 'i', "", 1 }, { 's', "_root" } }))
-                                 .Op(kGetVariable)
-                                 .Raw(Push({ { 's', "gotoAndPlay" } }))
-                                 .Op(kCallMethod)
-                                 .Op(kPop)
-                                 .Op(kStop)
-                                 .Op(kEnd)
-                                 .b);
-    constexpr int aPage = 12; // Screen Setting's first frame: getsel, NavigateVertical, sel = 0, stop
+    const auto scriptBytes = [&](int k) { // the disc's script k
+        const uint8_t* r = record(15, k);
+        const uint32_t at = Get<uint32_t>(r), n = Get<uint32_t>(r + 4);
+        return Bytes(m.d.begin() + at, m.d.begin() + at + n);
+    };
+    const bool cockpit = Cockpits();
     // texts: the button's, the page's title, a label a row
     const auto text = [&](int from, const std::string& s, const float* rect) {
         uint8_t r[52];
@@ -245,11 +273,7 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
             memcpy(r, rect, 16);
         return add(6, r);
     };
-    const int tButton = text(1, "Ultracam", nullptr), tTitle = text(7, "Ultracam", nullptr);
-    int tRows[kRowCount];
     const float labelRect[4] = { 0, -2, 150, 18.25f };
-    for (int i = 0; i < kRowCount; i++)
-        tRows[i] = text(10, kRows[i], labelRect);
 
     // sprites: the button's, cloned from Screen Setting's with the new text, and the slider with its own script
     const auto tracksOf = [&](int sprite) {
@@ -259,12 +283,7 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
             memcpy(t[k].data(), &m.d[Get<uint32_t>(s) + 40 * k], 40);
         return t;
     };
-    const int from[8] = { 2, 5, 6, 7, 28, 29, 30, 25 };
-    int id[64] = {};
-    for (int k = 0; k < 8; k++)
-        id[from[k]] = orig[0] + k;
-    const int bNew = orig[14];
-    const auto clone = [&](int sprite, std::initializer_list<std::array<int, 3>> swaps, std::vector<uint32_t> actions, bool keepActions) {
+    const auto clone = [&](int sprite, std::initializer_list<std::array<int, 3>> swaps, std::vector<uint32_t> actions = {}) {
         uint8_t r[36];
         memcpy(r, record(0, sprite), 36);
         std::vector<Track> t = tracksOf(sprite);
@@ -276,28 +295,32 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
         for (size_t k = 0; k < t.size(); k++)
             memcpy(&all[40 * k], t[k].data(), 40);
         Set<uint32_t>(r, m.Append(all)); // (its own tracks array: a shared one would be moved twice)
-        if (!keepActions)
+        if (!actions.empty())
         {
             Bytes fa(actions.size() * 4);
             memcpy(fa.data(), actions.data(), fa.size());
             Set<uint32_t>(r + 8, m.Append(fa)), Set<uint32_t>(r + 12, uint32_t(actions.size()));
         }
-        add(0, r);
+        return add(0, r);
     };
-    clone(2, { { 5, 1, tButton } }, {}, true);
-    clone(5, { { 5, 1, tButton } }, {}, true);
-    clone(6, { { 2, 5, id[5] } }, {}, true);
-    clone(7, { { 6, 0, bNew }, { 2, 6, id[6] } }, { (22u << 16) | 0, (uint32_t(aGoto) << 16) | 14 }, false);
-    clone(28, { { 5, 1, tButton } }, {}, true);
-    clone(29, { { 2, 2, id[2] } }, {}, true);
-    clone(30, { { 5, 1, tButton } }, {}, true);
-    clone(25, {}, { (uint32_t(aSlider) << 16) | 0 }, false);
-    {
+    // a button of the menu's kind: `press` runs once it has been pressed and its animation is over; atOnce: as it is
+    // pressed, and it stays a button (it opens nothing)
+    const auto button = [&](const std::string& label, int press, bool atOnce = false) {
+        const int t = text(1, label, nullptr);
+        const int up = clone(28, { { 5, 1, t } }), overIn = clone(2, { { 5, 1, t } }), over = clone(29, { { 2, 2, overIn } }), down = clone(30, { { 5, 1, t } });
         uint8_t b[20];
         memcpy(b, record(14, 0), 20);
-        Set<int16_t>(b, int16_t(id[28])), Set<int16_t>(b + 2, int16_t(id[29])), Set<int16_t>(b + 4, int16_t(id[30])), Set<int16_t>(b + 6, 31);
-        add(14, b);
-    }
+        Set<int16_t>(b, int16_t(up)), Set<int16_t>(b + 2, int16_t(over)), Set<int16_t>(b + 4, int16_t(down)), Set<int16_t>(b + 6, 31);
+        if (atOnce)
+        {
+            const uint16_t h[4] = { 4, uint16_t(press), 1, 51 }; // (51: the cursor's sound, and no slider chosen)
+            Set<uint32_t>(b + 12, m.Append(h, sizeof h)), Set<uint32_t>(b + 16, 2);
+            return clone(7, { { 6, 0, add(14, b) } }, { (22u << 16) | 0 });
+        }
+        const int fade = clone(5, { { 5, 1, t } }), pressed = clone(6, { { 2, 5, fade } });
+        return clone(7, { { 6, 0, add(14, b) }, { 2, 6, pressed } }, { (22u << 16) | 0, (uint32_t(press) << 16) | 14 });
+    };
+    const int cameraButton = button("Camera", script(GoTo(cockpit ? "camera_menu" : "camera_setting")));
 
     // the root timeline
     uint8_t root[36];
@@ -344,10 +367,10 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
     };
     std::vector<Track> added;
     // MENU_NORMAL (frames 3..19): the button under Screen Setting, the body 30 taller (shape 14)
-    added.push_back(make(2, 4, 19, id[7], 16, atY(keys(tr[7]), 288.2f)));
+    added.push_back(make(2, 4, 19, cameraButton, 16, atY(keys(tr[7]), 288.2f)));
     Set<int16_t>(tr[3].data() + 6, 14);
     // MENU_RETRY (19..35): under Screen Setting, the body stretched from 134 to 164
-    added.push_back(make(2, 20, 35, id[7], 16, atY(keys(tr[12]), 318.2f)));
+    added.push_back(make(2, 20, 35, cameraButton, 16, atY(keys(tr[12]), 318.2f)));
     {
         std::vector<Key> k = keys(tr[10]);
         for (Key& e : k)
@@ -361,10 +384,19 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
             Set<float>(k[f - 3].data() + 0x14, f < 19 ? 308.0f : 338.0f);
         setKeys(tr[c], k);
     }
-    // CAMERA_SETTING (99..116): the panel, the title, a label and a slider a row, OK
-    constexpr int p0 = 99, p1 = 116;
-    constexpr float x0 = 140, w = 360, top = 40, step = 26;
-    const float okY = top + 48 + step * (kRowCount - 1) + 34, bottom = okY + 22;
+    // The camera pages, 17 frames each after the movie's own: CAMERA_MENU (with the cockpit view), CAMERA_SETTING, COCKPIT_SETTING
+    constexpr int kPageFrames = 17;
+    int frames = 99;
+    std::vector<uint32_t> pageActions;
+    std::vector<std::pair<std::string, int>> pageLabels;
+    // its first frames: Screen Setting's own script (getsel, NavigateVertical, sel = 0) and what the page has to do, then stops
+    const auto opens = [&](const char* label, const Bytes& more) {
+        Bytes code = scriptBytes(12);
+        code.resize(code.size() - 2); // (stop, end)
+        const int a = script(Code().Raw(code).Raw(more).Op(kStop).Op(kEnd).b);
+        pageLabels.emplace_back(label, frames + 1);
+        pageActions.insert(pageActions.end(), { (uint32_t(a) << 16) | uint32_t(frames + 1), (13u << 16) | uint32_t(frames + 4), (14u << 16) | uint32_t(frames + kPageFrames - 1) });
+    };
     std::vector<Track> page;
     // A panel shape made over to another size: its outline's far points moved out, not stretched, so its cut corners
     // stay 4 wide for the corner pieces (1, 2, 4, 5: 4 by 4 shaded quarters). Shape: bounds, groups (8: items' array, n)
@@ -402,35 +434,82 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
         Set<uint32_t>(sh + 0x10, m.Append(groups));
         return add(1, sh);
     };
-    const int bar = resized(0, 192, 20, w, 20), body = resized(14, 192, 134, w, bottom - top - 20);
     const auto like = [&](int track, Key k) { // with the colour the menu's own piece ends on (the corners: a dark shade)
         memcpy(&k[0x18], &keys(tr[track]).back()[0x18], 4);
         return std::vector<Key>{ k };
     };
-    page.push_back(make(0, p0, p1, bar, 41, like(0, key(x0, top)))); // the title bar and its corners
-    page.push_back(make(0, p0, p1, 1, 42, like(1, key(x0 + w - 4, top))));
-    page.push_back(make(0, p0, p1, 2, 43, like(2, key(x0, top))));
-    page.push_back(make(0, p0, p1, body, 44, like(25, key(x0, top + 20)))); // the body
-    page.push_back(make(0, p0, p1, 4, 45, like(4, key(x0, bottom))));
-    page.push_back(make(0, p0, p1, 5, 46, like(5, key(x0 + w - 4, bottom))));
-    page.push_back(make(5, p0, p1, tTitle, 47, atY({ keys(tr[26])[0] }, top + 5)));
-    { // OK under the sliders (the cursor goes down a column)
-        Key ok = keys(tr[27])[0];
-        Set<float>(ok.data() + 0x10, x0 + w - 100), Set<float>(ok.data() + 0x14, okY);
-        page.push_back(make(2, p0 + 1, p1, 23, 48, { ok }));
-    }
+    const Key titleKey = keys(tr[26])[0], okKey = keys(tr[27])[0];
     const uint8_t* keyEvents = tr[30].data() + 0x0C; // BRIGHTNESS's keyDown handler: the page's left and right
     const Key slider = keys(tr[28])[0], label = keys(tr[29])[0];
-    for (int i = 0; i < kRowCount; i++)
+    const auto panel = [&](float x0, float w, float top, float bottom, const char* title, int depth) {
+        const int p0 = frames, p1 = frames + kPageFrames;
+        page.push_back(make(0, p0, p1, resized(0, 192, 20, w, 20), depth, like(0, key(x0, top)))); // the title bar and its corners
+        page.push_back(make(0, p0, p1, 1, depth + 1, like(1, key(x0 + w - 4, top))));
+        page.push_back(make(0, p0, p1, 2, depth + 2, like(2, key(x0, top))));
+        page.push_back(make(0, p0, p1, resized(14, 192, 134, w, bottom - top - 20), depth + 3, like(25, key(x0, top + 20)))); // the body
+        page.push_back(make(0, p0, p1, 4, depth + 4, like(4, key(x0, bottom))));
+        page.push_back(make(0, p0, p1, 5, depth + 5, like(5, key(x0 + w - 4, bottom))));
+        Key t = titleKey;
+        Set<float>(t.data() + 0x10, Get<float>(t.data() + 0x10) + x0 + w / 2 - 320), Set<float>(t.data() + 0x14, top + 5);
+        page.push_back(make(5, p0, p1, text(7, title, nullptr), depth + 6, { t }));
+    };
+    const auto place = [&](int sprite, float x, float y, int depth, const char* name = nullptr) {
+        Key k = okKey;
+        Set<float>(k.data() + 0x10, x), Set<float>(k.data() + 0x14, y);
+        page.push_back(make(2, frames + 1, frames + kPageFrames, sprite, depth, { k }, name));
+    };
+    // a label and a slider a row, the first at y. (DEFAULT: where the cursor starts, as CONTINUE's)
+    const auto rows = [&](const char* const* labels, int n, int sprite, const std::string& names, float x0, float right, float y, float step, int depth) {
+        const int p0 = frames, p1 = frames + kPageFrames;
+        for (int i = 0; i < n; i++)
+        {
+            Key l = label, s = slider;
+            Set<float>(l.data() + 0x10, x0 + 10), Set<float>(l.data() + 0x14, y + step * i - 9);
+            Set<float>(s.data() + 0x10, right), Set<float>(s.data() + 0x14, y + step * i);
+            const int d = depth + 2 * (n - 1 - i); // (the first row on top: the cursor starts there)
+            page.push_back(make(5, p0 + 1, p1, text(10, labels[i], labelRect), d, { l }));
+            const std::string name = i == 0 ? "DEFAULT" : names + std::to_string(i);
+            page.push_back(make(2, p0 + 1, p1, sprite, d + 1, { s }, name.c_str(), i == 0 ? keyEvents : nullptr));
+        }
+    };
+    const auto sliderOf = [&](const Bytes& code) { return clone(25, {}, { uint32_t(script(code)) << 16 }); };
+    // OK: from a camera's page back to the menu of them
+    const int back = clone(23, {}, { (34u << 16) | 0, (uint32_t(script(cockpit ? GoTo("camera_menu") : Code().Raw(Call("CAMVIEW", "none")).Raw(scriptBytes(35)).b)) << 16) | 14 });
+    if (cockpit)
     {
-        const float y = top + 48 + step * i;
-        Key l = label, s = slider;
-        Set<float>(l.data() + 0x10, x0 + 10), Set<float>(l.data() + 0x14, y - 9);
-        Set<float>(s.data() + 0x10, x0 + w - 100), Set<float>(s.data() + 0x14, y);
-        const int depth = 50 + 2 * (kRowCount - 1 - i); // (the first row on top: the cursor starts there)
-        page.push_back(make(5, p0 + 1, p1, tRows[i], depth, { l }));
-        const std::string name = i == 0 ? "DEFAULT" : "CAM" + std::to_string(i); // (DEFAULT: where the cursor starts, as CONTINUE's)
-        page.push_back(make(2, p0 + 1, p1, id[25], depth + 1, { s }, name.c_str(), i == 0 ? keyEvents : nullptr));
+        panel(224, 192, 158, 308, "Camera", 80);
+        opens("CAMERA_MENU", Call("CAMVIEW", "none"));
+        place(23, 319.2f, 292, 90); // (the disc's own OK: to the pause menu)
+        place(button("Cockpit Cam", script(GoTo("cockpit_setting"))), 319.2f, 228.2f, 91);
+        place(button("Ultracam", script(GoTo("camera_setting"))), 319.2f, 198.2f, 92, "DEFAULT");
+        frames += kPageFrames;
+    }
+    {
+        constexpr float x0 = 14, w = 320, top = 40, step = 26; // (to the left: the car and the road stay in sight)
+        const float okY = top + 48 + step * (kRowCount - 1) + 34;
+        panel(x0, w, top, okY + 22, "Ultracam", 41);
+        opens("CAMERA_SETTING", Call("CAMVIEW", "ultracam"));
+        place(back, x0 + w - 92, okY, 48);
+        rows(kRows, kRowCount, sliderOf(SliderScript("CAMTEXT", "CAMSTEP", false)), "CAM", x0, x0 + w - 92, top + 48, step, 50);
+        frames += kPageFrames;
+    }
+    if (cockpit)
+    {
+        constexpr float x0 = 14, w = 320, top = 28, step = 24;
+        const float last = top + 42 + step * (kSeatRowCount - 1);
+        panel(x0, w, top, last + 82, "Cockpit Cam", 100);
+        Bytes all; // refresh(): every slider's text again
+        for (int i = 0; i < kSeatRowCount; i++)
+        {
+            const Bytes one = Method(i == 0 ? "DEFAULT" : "CKP" + std::to_string(i), "settext");
+            all.insert(all.end(), one.begin(), one.end());
+        }
+        opens("COCKPIT_SETTING", Code().Raw(Function("refresh", all)).Raw(Call("CAMVIEW", "cockpit")).b);
+        place(back, x0 + w - 92, last + 60, 108);
+        const int reset = script(Code().Raw(Call("PLAY_SOUND", "ok")).Raw(Call("CKPRESET", "")).Raw(Method("_root", "refresh")).Op(kEnd).b);
+        place(button("Reset", reset, true), x0 + w - 92, last + 31, 109);
+        rows(kSeatRows, kSeatRowCount, sliderOf(SliderScript("CKPTEXT", "CKPSTEP", true)), "CKP", x0, x0 + w - 92, top + 42, step, 110);
+        frames += kPageFrames;
     }
     tr.insert(tr.end(), added.begin(), added.end());
     tr.insert(tr.end(), page.begin(), page.end());
@@ -441,10 +520,10 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
             memcpy(&all[40 * k], tr[k].data(), 40);
         Set<uint32_t>(root, m.Append(all)), Set<uint32_t>(root + 4, uint32_t(tr.size()));
     }
-    { // frame actions: the page's first frame as Screen Setting's, then stops
+    { // frame actions
         std::vector<uint32_t> fa(Get<uint32_t>(root + 12));
         memcpy(fa.data(), &m.d[Get<uint32_t>(root + 8)], fa.size() * 4);
-        fa.push_back((uint32_t(aPage) << 16) | (p0 + 1)), fa.push_back((13u << 16) | (p0 + 4)), fa.push_back((14u << 16) | (p1 - 1));
+        fa.insert(fa.end(), pageActions.begin(), pageActions.end());
         Bytes all(fa.size() * 4);
         memcpy(all.data(), fa.data(), all.size());
         Set<uint32_t>(root + 8, m.Append(all)), Set<uint32_t>(root + 12, uint32_t(fa.size()));
@@ -453,10 +532,13 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
         std::vector<std::array<uint8_t, 12>> labels(Get<uint32_t>(root + 0x14));
         for (size_t k = 0; k < labels.size(); k++)
             memcpy(labels[k].data(), &m.d[Get<uint32_t>(root + 0x10) + 12 * k], 12);
-        const auto [at, n] = m.String("CAMERA_SETTING");
-        std::array<uint8_t, 12> l;
-        Set<uint32_t>(&l[0], p0 + 1), Set<uint32_t>(&l[4], at), Set<uint32_t>(&l[8], n);
-        labels.push_back(l);
+        for (const auto& [name, frame] : pageLabels)
+        {
+            const auto [at, n] = m.String(name);
+            std::array<uint8_t, 12> l;
+            Set<uint32_t>(&l[0], uint32_t(frame)), Set<uint32_t>(&l[4], at), Set<uint32_t>(&l[8], n);
+            labels.push_back(l);
+        }
         const auto nameOf = [&](const std::array<uint8_t, 12>& r) {
             std::string s(reinterpret_cast<const char*>(&m.d[Get<uint32_t>(&r[4])]), Get<uint32_t>(&r[8]) - 1);
             for (char& c : s)
@@ -469,14 +551,20 @@ std::vector<uint8_t> hal::PauseCameraMenu(std::vector<uint8_t> disc)
             memcpy(&all[12 * k], labels[k].data(), 12);
         Set<uint32_t>(root + 0x10, m.Append(all)), Set<uint32_t>(root + 0x14, uint32_t(labels.size()));
     }
-    Set<uint32_t>(root + 0x20, p1);
+    Set<uint32_t>(root + 0x20, uint32_t(frames));
     memcpy(record(0, 0), root, 36);
-    Set<uint16_t>(&m.d[0x20], p1); // the movie's frames
+    Set<uint16_t>(&m.d[0x20], uint16_t(frames)); // the movie's frames
+    for (const auto& [i, n] : grow)
+        if (used[i] > n)
+        {
+            Log("pause menu: table %d has %d records too many: no camera pages", i, used[i] - n);
+            return {};
+        }
     while (m.d.size() % 4)
         m.d.push_back(0);
     m.Put32(8, uint32_t(m.d.size()));
     m.Put32(0x30 + 8 * 17, uint32_t(m.d.size()));
     g_pauseCameraMenu = true;
-    Log("pause menu: Camera Settings added (%zu bytes)", m.d.size());
+    Log("pause menu: Camera added%s (%zu bytes)", cockpit ? ", with the Ultracam's page and the cockpit's" : ": the Ultracam's page", m.d.size());
     return std::move(m.d);
 }

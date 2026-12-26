@@ -39,3 +39,4 @@ struct ChasePageRow
 int ChasePageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version);
 // The chip beside the race pause menu (the page's entry): shown while the menu is up and the page shut.
 bool ChaseChipShown();
+bool CameraPageOpen(); // the pause menu's page of a camera is up, with that camera as the view

@@ -134,7 +134,7 @@ chase_speed_distance = 0.9
 chase_shake = 65
 # the camera moved as chase_fov is changed, so the car keeps its size (%; 0: off)
 chase_fov_distance = 100
-# the cockpit view's seat, from each car's own (its page: the race pause menu in that view, Tab / View): metres and degrees
+# the cockpit view's seat, from each car's own (its page: the race pause menu, Camera, Cockpit Cam): metres and degrees
 # where that starts from: standard, close, or wide (one screen only; the numbers below are on top of it)
 cockpit_framing = standard
 cockpit_height = 0
@@ -154,6 +154,11 @@ cockpit_mirrors = off
 # How much the driver's head moves with the car in the cockpit view, in percent (0 to 200): 100 as it comes, 0 or off
 # to sit still. Not in VR, where the head is your own.
 cockpit_head = 100
+# the cockpit view turned into corners, and its horizon kept level as the car leans: percent, 0 off
+cockpit_look = 0
+cockpit_level = 0
+# its field of view this many degrees wider at 250 km/h (0 to 20)
+cockpit_speed_fov = 0
 # your own steering wheel in the cockpit: a .png, .jpg, .glb or .obj in the folder steering_wheels, or built-in (its page has
 # the rest: pause in the cockpit view, Tab / View, Steering wheel; docs/COCKPIT.md)
 cockpit_wheel = built-in

@@ -406,6 +406,43 @@ static void chase_projection(char *cam) {
     func_004A74B4(p);
 }
 
+/* port: the pause menu's camera pages (src/hal/pause_menu.cpp) each have their own camera behind them: while one is open the
+   player's car's camera is moved to it (the chase view, or the cockpit), and back to where it was after. The race stands still,
+   so what the camera's own step (func_0037A458) makes of the car's place is made here, without what it moves by time */
+extern "C" int gt4_camera_want(unsigned serial); /* 0 the player's own, 1 the chase view, 2 the cockpit (hal/chase_camera.cpp) */
+extern "C" void gt4_cockpit_car(void *entry, int mount); /* runtime/cockpit.c */
+extern "C" void func_0037BC20(char *cam, s32 mount);
+extern "C" void func_0037B020(char *cam);
+extern "C" void func_0037B580(char *cam);
+extern "C" void func_004A0690(void);
+extern "C" void func_004A06F0(void);
+static void camera_to(char *peer, s32 mount) {
+    gt4_cockpit_car(P(peer, 0x18C), mount);
+    func_0037BC20(peer, mount);
+    func_004A0690();
+    func_004A53F8();
+    func_004A7454(peer, 0, 0, 0);
+    if (mount == 1 || mount == 0) func_0037B020(peer);
+    else func_0037B580(peer);
+    func_004A7550((f32 *)(peer + 0x100));
+    func_004A5400();
+    func_004A06F0();
+    for (int i = 4; i < 0x6C; i += 4) I(peer, 0x6C + i) = I(peer, i); /* (the step before's: none, it stands there) */
+}
+static void camera_page(char *cam) {
+    static char *held;
+    static s32 was, on;
+    const s32 want = gt4_camera_want(gt4port_hfr_serial);
+    if (!want && !on) return;
+    char *peer = look_car(cam) ? hfr_peer(cam) : 0;
+    if (!peer || (on && peer != held) || !*(unsigned char *)(peer + 0x26A)) { on = 0; return; }
+    const s32 mount = I(peer, 0x180);
+    if (want && !on) on = 1, held = peer, was = mount;
+    const s32 to = want == 2 ? 21 : want == 1 ? 1 : was;
+    if (!want) on = 0;
+    if (to != mount) camera_to(peer, to);
+}
+
 /* port: the cockpit view's mirrors (src/hal/mirrors.h) */
 extern "C" int gt4_cabin_mirror(int view, unsigned step);
 extern "C" void gt4_cabin_mirror_rect(f32 *r);
@@ -424,6 +461,7 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
     char *scene = P(course, 0x80);
     V *v = method(self, 0xD0);
     char *cam = ((Get)v->fn)(self + v->d, 0);
+    camera_page(cam);
     func_001056A0(buf);
     func_00105708(cur);
     func_004A3078(I(self, 0xCF64));

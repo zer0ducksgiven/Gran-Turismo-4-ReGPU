@@ -811,7 +811,7 @@ static void ChipCompose(const char* title, float scale, uint32_t& w, uint32_t& h
 }
 
 void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { ChipCompose("CHASE CAMERA", scale, w, h, rgba); }
-void SeatChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { ChipCompose("COCKPIT CAMERA", scale, w, h, rgba); }
+void SeatChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { ChipCompose("INTERIOR AND WHEEL", scale, w, h, rgba); }
 void DebugPanelCompose(float scale, const char* status, const char* note, const char (*labels)[32], int n, int flash, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
 {
     const float s = scale;

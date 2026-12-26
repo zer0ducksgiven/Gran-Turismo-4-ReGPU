@@ -8,6 +8,8 @@ struct HeadPose
 {
     float right = 0, up = 0, ahead = 0;  // metres, from where the seat has it
     float yaw = 0, pitch = 0, roll = 0;  // degrees: to the right, up, the right ear down
+    float look = 0; // degrees to the right: into the corner (cockpit_look), with the rest off too
+    float fast = 0; // 0 standing to 1 at 250 km/h, eased (cockpit_speed_fov)
 };
 HeadPose HeadNow(); // the picture's being drawn (the game's thread); all 0 in VR, or with cockpit_head = 0
 void HeadReset();   // another car, or a race begun again

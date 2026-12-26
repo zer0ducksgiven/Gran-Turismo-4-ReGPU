@@ -227,6 +227,9 @@ struct Settings
     // behind is drawn a second time each race step
     uint32_t cockpitMirrors = 0; // 0 off, 1 on, 2 follow
     float cockpitHead = 100;     // the cockpit view's head movement, percent; 0: none (hal/cockpit_head.h)
+    float cockpitLook = 0;       // the cockpit view turned into corners, percent (18 degrees at the most)
+    float cockpitLevel = 0;      // its horizon kept level as the car leans, percent
+    float cockpitSpeedFov = 0;   // its field of view wider with speed: degrees at 250 km/h
     bool cockpitDetail = true;   // the 3D cabins' surfaces up close: leather's grain, cloth's weave, what shines in metal and gloss
     bool cockpitSun = true;      // the sun through the windows of the 3D cabins, and its shadows in them
     // The older upscaler, in no menu (ui_upscale = off | 1080p | 1440p): the menus', fonts' and HUD's 2D art

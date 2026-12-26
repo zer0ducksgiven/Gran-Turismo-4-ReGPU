@@ -33,7 +33,8 @@ struct Spring
 
 struct Head
 {
-    Spring right, up, ahead, yaw, pitch, roll;
+    Spring right, up, ahead, yaw, pitch, roll, look;
+    float fast = 0;
     float along = 0, aside = 0, heave = 0, climb = 0, turning = 0; // what pushes it, smoothed; climb: the car's speed upward, the last step's
     bool climbed = false;
     float clock = 0;     // for the small movements a head never stops making
@@ -77,6 +78,9 @@ extern "C" void GT4_GAME_ABI gt4_head_step(const float* v, unsigned serial)
     h.pitch.Go(1.35f * h.along - 2.6f * h.heave, 1.25f, 0.55f, 2.6f);
     h.roll.Go(0.9f * h.aside, 0.9f, 0.85f, 1.6f);
 
+    h.look.Go(18.0f * std::tanh(h.turning / 0.55f), 0.50f, 1.0f, 18.0f);
+    h.fast += (std::min(speed / 69.4f, 1.0f) - h.fast) * 0.05f;
+
     h.was = h.is;
     HeadPose& p = h.is;
     p.right = h.right.at + 0.0012f * going * Wander(t, 3.1f, 5.3f, 8.9f);
@@ -85,6 +89,7 @@ extern "C" void GT4_GAME_ABI gt4_head_step(const float* v, unsigned serial)
     p.yaw = h.yaw.at + 0.16f * (0.4f + 0.6f * going) * Wander(t, 0.9f, 2.3f, 3.7f);
     p.pitch = h.pitch.at + (0.05f + 0.10f * going) * Wander(t, 1.3f, 3.4f, 7.3f);
     p.roll = h.roll.at + 0.07f * going * Wander(t, 1.1f, 2.9f, 5.1f);
+    p.look = h.look.at, p.fast = h.fast;
     static const bool trace = std::getenv("GT4_HEADLOG") != nullptr;
     if (trace)
         Log("head: %u in %.3f %.3f %.3f %.3f %.1f steer %.4f out %.4f %.4f %.4f %.3f %.3f %.3f", serial, along, aside, heave, turning, speed, v[5], p.right, p.up, p.ahead, p.yaw, p.pitch, p.roll);
@@ -94,13 +99,14 @@ extern "C" void GT4_GAME_ABI gt4_head_step(const float* v, unsigned serial)
 extern "C" void GT4_GAME_ABI gt4_head_picture(unsigned serial, float back)
 {
     const Head& h = g_head;
-    const float much = MultiviewVr() ? 0.0f : GetSettings().cockpitHead / 100.0f;
-    if (!h.any || much <= 0 || serial - h.serial > 8u)
-    {
-        g_now = HeadPose{};
+    const float much = GetSettings().cockpitHead / 100.0f;
+    g_now = HeadPose{};
+    if (!h.any || MultiviewVr() || serial - h.serial > 8u)
         return;
-    }
     const float b = std::clamp(back, 0.0f, 1.0f);
+    g_now.look = Mix(h.is.look, h.was.look, b) * GetSettings().cockpitLook / 100.0f, g_now.fast = Mix(h.is.fast, h.was.fast, b);
+    if (much <= 0)
+        return;
     g_now.right = Mix(h.is.right, h.was.right, b) * much, g_now.up = Mix(h.is.up, h.was.up, b) * much, g_now.ahead = Mix(h.is.ahead, h.was.ahead, b) * much;
     // GT4_HEAD_JUMP=<metres> (tests): this far aside every other picture (two pictures may come as one frame of the GS)
     if (static const char* const jump = std::getenv("GT4_HEAD_JUMP"); jump)
