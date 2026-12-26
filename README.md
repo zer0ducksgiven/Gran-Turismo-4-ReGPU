@@ -6,8 +6,8 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.10.8 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.8-beta)**
-(25 December 2026), with new computer drivers, a big update to Rygar Edition and seven player reports fixed.
+**Latest release: [0.10.10 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.10-beta)**
+(26 December 2026), with a converter for Spec II saves and a crash fixed.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -402,6 +402,7 @@ update keeps your settings and saves, and asks none of it again.
   trouble on your PC.
 - **Memory cards** (Saves): any number of cards, with backups, export, and copying a save from card to card.
   It imports PCSX2 memory cards and `.psu` saves, so a save from PCSX2 or a real PS2 carries on here.
+  A Spec II save can be [converted for Z-tune](#bring-your-spec-ii-career-to-z-tune).
 - **Cheats** (Saves): infinite money, all licenses complete and everything unlocked in Arcade, switched on for
   each card. Turn one off and the card's own money, licenses and unlocks come back.
 - **Gran Turismo 2 music** (Options, Sound): an optional pack that adds GT2's nine menu songs to GT4's menus,
@@ -456,9 +457,23 @@ for you, it stays on your PC, and the launcher's Options still have it.
 If you have your own Spec II 1.10 disc image, Z-tune can still
 [add its cars, events and engine sounds](#spec-ii-content-from-your-own-copy).
 
-**Coming from Spec II?** Your saves should work with Z-tune. If one doesn't, or something in it looks
-wrong, please send a report from the launcher's **Report a bug** page or open an
-[issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues), and keep a backup of the card (Saves).
+### Bring your Spec II career to Z-tune
+
+GT4 can't load a Spec II save, so the launcher converts it. In **Saves**, choose **Import a file** and pick your PCSX2
+memory card or `.psu` save (a Spec II card already in the list works too), then choose **Convert for Z-tune**. You get a
+new card, and the Spec II one is left as it was.
+
+- **What comes along:** money, days, every car with its tuning, paint, wheels and mileage, race results and A-spec points,
+  a championship in progress, licenses, missions, lap records, prize cars, the diary and most options. Photos and films
+  come too when you import the whole memory card (a `.psu` holds only the game's save).
+- **What can't:** replays and ghosts, race numbers, the online account, a few of Spec II's own options, and results of the few races Z-tune doesn't have. A championship
+  in progress starts over if it has a different number of races in Z-tune, as nine of them do.
+- **What looks different:** Z-tune has some other races than Spec II, so the completion percentage and A-spec total
+  can be different. The launcher says what changed, and keeps the whole list in `converted.txt` on the new card.
+- **Your Spec II 1.10 disc image** isn't needed to convert, but a save with Spec II's own cars, paints or wheels, or a
+  championship in progress from its own events, needs it. [Choose it](#spec-ii-content-from-your-own-copy) before you convert.
+- Only saves from **Spec II 1.10** have been tried. If something looks wrong, please send a report from the launcher's
+  **Report a bug** page or open an [issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues).
 
 ## Known issues
 
@@ -479,8 +494,8 @@ wrong, please send a report from the launcher's **Report a bug** page or open an
 - **Triple screens and VR** haven't been tried on real triple-screen or headset hardware yet.
 - **Linux** has only run under Wine in WSL2 on a software Vulkan driver, not yet on a real Linux graphics driver.
 - **Spec II's cars:** a save that owns one needs its data, which the game keeps in `specii_cars.bin` beside itself and in `memcard`.
-  Take the whole `memcard` folder when you move a save. Without the data that car is a blank line in the garage; leave it alone,
-  as opening it closes the game. Choosing your Spec II disc image once brings it back.
+  Take the whole `memcard` folder when you move a save. Without the data the car has no name in the garage, and drives as a
+  stock Honda CR-X. Choosing your Spec II disc image once brings it back.
 - **GT Mode:** long championships and endurance races haven't been played through yet.
 - **Wheels:** not every brand has been tried. If yours pulls the wrong way, turn on **Invert force feedback** in the
   launcher (Options, Controls, Steering wheel); if a pedal, button or shifter is wrong, please send a report and say which devices you have.
@@ -774,7 +789,7 @@ before starting the game, and set it up in the launcher under Options, Controls.
 later), new and still a beta: it has only been run on one MacBook Air M1. It isn't signed by Apple, so macOS needs one
 Terminal command before it opens; `README-MAC.md` in the folder has the steps and what isn't there yet (wheels, the mouse
 in menus, texture packs, mp3 songs, tone mapping, VR, triple screens).
-The launcher's Updates tab updates it. `tools/macos` builds it: see [docs/MACOS-PLAN.md](docs/MACOS-PLAN.md).
+The launcher's **Update** page updates it. `tools/macos` builds it: see [docs/MACOS-PLAN.md](docs/MACOS-PLAN.md).
 
 ### Linux
 

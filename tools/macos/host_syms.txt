@@ -158,12 +158,15 @@ gt4_music_stale
 gt4_on_thread_stack
 gt4_pad_feel
 gt4_pad_list_scroll
+gt4_pad_log_on
 gt4_pad_pressure_linear
 gt4_pad_race_step
+gt4_pad_report_read
 gt4_pad_results_scroll
 gt4_pad_rumble
 gt4_pad_tap_cross
 gt4_pad_trigger_use
+gt4_pad_used
 gt4_paint_count
 gt4_paint_find
 gt4_paint_finish

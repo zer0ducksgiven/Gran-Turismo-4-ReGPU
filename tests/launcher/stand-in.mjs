@@ -46,7 +46,15 @@ export const fake = (platform, { first = false } = {}) => `(() => {
     if (cmd === "music.list") return []
     if (cmd === "update.check") return test.update
     if (cmd === "update.apply") { test.update = { ...test.update, installed: test.update.latest, available: false }; return { files: 3, launcherChanged: false, update: test.update, state: told() } }
-    if (cmd === "saves.list") return { cards: ${JSON.stringify(cards)}, backups: [], running: test.running, folder: "/games/gt4/app/memcard", speciiInstalled: false }
+    const saves = () => ({ cards: copy([...${JSON.stringify(cards)}, ...(test.cards || [])]), backups: [], running: test.running, folder: "/games/gt4/app/memcard", speciiInstalled: false })
+    if (cmd === "saves.list" || cmd === "saves.use" || cmd === "saves.useSpecII") return saves()
+    if (cmd === "saves.import") { test.cards = [test.specCard]; return { name: test.specCard.name, state: saves() } }
+    if (cmd === "saves.convertSpecII") {
+      test.cards.push({ ...test.specCard, name: a.name + " Z-tune", gt4: true, specii: false })
+      return { name: a.name + " Z-tune", state: saves(), needsDisc: true, needsZtune: false, summary: { carKey: 859, car: "Nissan SKYLINE GT-R V-spec II Nur (R34) '02", credits: 8874400, cars: 76, days: 161, licencesPassed: 85, racesWon: 212, lapRecords: 581, aSpecPoints: 71902, aSpecPointsZTune: 67388, usesZtune: true },
+        notes: test.notes || [{ code: "colour", kind: "changed", text: "Paint numbers changed, so that cars keep their colour.", count: 0, items: [] }, { code: "stays-behind", kind: "lost", text: "Replays and ghosts stay on the Spec II card: Z-tune can't play them.", count: 1, items: [] },
+          { code: "part-replaced", kind: "lost", text: "Parts Z-tune doesn't have: the stock ones are fitted instead.", count: 6, items: ["Mini Cooper 1.3i '98: turbo kit", "Mercedes-Benz SL 600 '04: gearbox", "Audi TT Coupe 3.2 quattro '03: tyres", "Ford Mustang GT '05: engine", "Toyota VSC: tyres", "Mazda RX-7: brakes"] }] }
+    }
     if (cmd === "wheel.bindings") return { bindings: {}, names: {}, running: false }
     if (cmd === "wheel.saveBindings") { test.bindings = copy(a.bindings); return { running: false } }
     if (cmd === "report.preview") return { log: "gt4pc 1.3.2", system: { os: "Linux", gpu: "A graphics card", driver: "1.0" } }

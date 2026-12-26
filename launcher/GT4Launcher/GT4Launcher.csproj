@@ -31,4 +31,9 @@
     <Content Include="..\..\assets\gt4.ico" Link="gt4.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- the ids of a Spec II save in Z-tune (SpecIISave.cs), made by tools/specii_save_map.py -->
+  <ItemGroup>
+    <EmbeddedResource Include="Data\specii_save_map.tsv" LogicalName="specii_save_map.tsv" />
+  </ItemGroup>
+
 </Project>

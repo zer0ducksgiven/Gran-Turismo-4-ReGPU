@@ -4987,6 +4987,38 @@ bool EventLists(std::string& d)
     return true;
 }
 
+// Spec II's own events (vspec.cpp's SpecIIEvents) and its missions 35 to 40 count in GT Mode's A-spec total, as they did in
+// Spec II. The game's total goes over AllEvents and missions 1 to 34, so that completion and wins stay GT4's; in
+// getRaceEventRecordStatistics, before the total is put together, for each of their races:
+//   s2unit = main::game.race_record.getUnit(code);  if (s2unit != nil) { race_score = race_score + s2unit.best_score; }
+bool SpecIIPoints(std::string& d)
+{
+    Function f;
+    if (!Find(d, "getRaceEventRecordStatistics", "family", f))
+        return false;
+    // (a name of the project's is its path and then the whole; the function's own, one name)
+    const std::string total = Word(2) + Text("cached_aspec_score") + Text("cached_aspec_score"), score = Word(1) + Text("race_score");
+    const auto pushes = [&](size_t i, const std::string& name) { return f.list[i].op == kVariablePush && !d.compare(f.list[i].operands, name.size(), name); };
+    size_t at = 0; // cached_aspec_score = race_score + mission_score + family_score;
+    for (size_t i = 0; i + 1 < f.list.size() && !at; i++)
+        if (pushes(i, total) && pushes(i + 1, score))
+            at = i;
+    if (!at)
+        return false;
+    uint32_t slot;
+    memcpy(&slot, &d[f.list[at + 1].operands + score.size()], 4);
+    std::vector<std::string> codes;
+    for (const hal::SpecIIEvent& e : hal::SpecIIEvents())
+        for (const auto& pool : e.pools)
+            codes.push_back(pool.first);
+    for (int m = 35; m <= 40; m++)
+        codes.push_back("usl0m00" + std::to_string(m));
+    std::string text;
+    for (const std::string& code : codes)
+        text += "s2unit = main::game.race_record.getUnit(\"" + code + "\"); if (s2unit != nil) { race_score = race_score + s2unit.best_score; }\n";
+    return InsertText(d, "getRaceEventRecordStatistics", "family", at, { { "race_score", slot } }, text.c_str());
+}
+
 // Trade-in: a third button in the dealers' purchase window, by Cancel and Purchase. The car you are in goes in part
 // exchange: what the garage would pay for it, up to the next 100, comes off the price (and is paid out where it is more).
 // Its layout: a copy of Cancel, out of sight until the window has a use for it. What it brings up is the same window's other
@@ -5621,6 +5653,12 @@ bool hal::VspecFile(const char* path, std::string& text)
         if (done)
             text.swap(with), changed = true;
         Log("events: the halls' lists: %s", done ? "in" : "the script is not as expected, no mod events");
+        if (VspecOn() && !SpecIIEvents().empty())
+        {
+            const bool in = !text.empty() && SpecIIPoints(text);
+            changed |= in;
+            Log("events: Spec II's events in the A-spec total: %s", in ? "in" : "the script is not as expected");
+        }
     }
     return changed;
 }

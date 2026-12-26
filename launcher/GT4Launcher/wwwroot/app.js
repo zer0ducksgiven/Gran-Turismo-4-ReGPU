@@ -776,13 +776,13 @@ function renderSaves() {
     if (x.active || x.speciiActive) tags.append(el("i", "", x.active && x.speciiActive ? "Playing in both" : x.active ? "Playing" : "In Spec II"))
     if (cheatsOn(x)) tags.append(el("i", "dim", "Cheats"))
     it.append(pic, tags, el("b", "", x.name), el("small", "", x.lastSaved ? savedOn(new Date(x.lastSaved)) : "Empty"))
-    it.dataset.help = `${x.name}: ${x.active || specCard(x) && x.speciiActive ? "The card being played" : specCard(x) ? "Play this card in Spec II" : "Play this card"}`
+    it.dataset.help = `${x.name}: ${x.active || specCard(x) && x.speciiActive ? "The card being played" : specCard(x) ? saves.speciiInstalled ? "Play this card in Spec II" : "A Spec II save: it can be converted for Z-tune" : "Play this card"}`
     it.onclick = () => {
       cardSel = x.name
       renderSaves()
       const later = running ? " the next time the game starts" : ""
       // a Spec II card (a Spec II save and no GT4 one) is picked for Spec II, any other for GT4
-      if (specCard(x)) { if (!x.speciiActive) savesCall("saves.useSpecII", { name: x.name }, `Spec II plays the ${x.name} card${later}.`) }
+      if (specCard(x)) { if (saves.speciiInstalled && !x.speciiActive) savesCall("saves.useSpecII", { name: x.name }, `Spec II plays the ${x.name} card${later}.`) }
       else if (!x.active) savesCall("saves.use", { name: x.name }, `Playing the ${x.name} card${later}.`)
     }
     list.append(it)
@@ -802,6 +802,8 @@ function renderSaves() {
     if (x.bytes) rows.push(["Size", size(x.bytes)])
     for (const [k, v] of rows) info.append(el("div", "k", k), el("div", "v", v))
   }
+  $("card-convert-box").hidden = !(x && x.specii)
+  block($("card-convert"), running && CLOSE_GAME)
   const none = !x && "There is no memory card yet. Make one with New card, or start the game: it makes its own.", shut = running && CLOSE_GAME
   for (const id of ["card-manage", "card-open"]) block($(id), none)
   block($("card-delete"), none || shut)
@@ -894,8 +896,67 @@ $("card-copy").onclick = async () => {
   if (into) await savesCall("saves.copy", { from: cardSel, into }, `GT4 save copied to ${into}.`)
 }
 const imported = (r) => `Imported as ${r.name}. Pick it in the list to play it.`
-$("card-import").onclick = () => savesCall("saves.import", {}, (r) => r ? imported(r) : null)
-$("card-import-folder").onclick = () => savesCall("saves.importFolder", {}, (r) => r ? imported(r) : null)
+async function importCard(cmd) {
+  let made = null
+  const specii = () => { const x = made && saves.cards.find((c) => c.name === made.name); return !!x && x.specii && !x.gt4 }
+  await savesCall(cmd, {}, (r) => { made = r; return r && !specii() ? imported(r) : null })
+  if (specii() && await confirmBox("This is a Spec II save", "Convert it for Z-tune now? That makes a new GT4 card with your career in it. The imported card stays as it is.", "Convert")) convertCard()
+}
+$("card-import").onclick = () => importCard("saves.import")
+$("card-import-folder").onclick = () => importCard("saves.importFolder")
+
+// A Spec II save made into a GT4 one for Z-tune, on a new card (Saves.ConvertSpecII), and what came of it
+let converted = null
+async function convertCard() {
+  const b = $("card-convert"), from = cardSel
+  if (b.disabled) return
+  b.disabled = true
+  b.textContent = "Converting…"
+  try {
+    const r = await call("saves.convertSpecII", { name: from })
+    saves = r.state; cardSel = r.name; converted = r
+    renderSaves()
+    showConverted(r)
+  } catch (e) {
+    toast(e.message)
+  } finally {
+    b.disabled = false
+    b.textContent = "Convert for Z-tune"
+  }
+}
+function showConverted(r) {
+  const s = r.summary, n = (v) => Number(v).toLocaleString("en-US")
+  $("convert-title").textContent = `Converted: ${r.name}`
+  const info = $("convert-info")
+  info.replaceChildren()
+  for (const [k, v] of [["Driving", s.car || (s.carKey == null ? "No car" : "")], ["Credits", n(s.credits)], ["Cars in the garage", n(s.cars)], ["Days", n(s.days)], ["Licence tests passed", n(s.licencesPassed)], ["Races won", n(s.racesWon)], ["A-spec points", n(s.aSpecPointsZTune)], ["Lap records", n(s.lapRecords)]])
+    if (v) info.append(el("div", "k", k), el("div", "v", v))
+  const needs = [r.needsZtune && "Turn Z-tune on to play this card: some of its cars, parts and events are Z-tune's.",
+    r.needsDisc && "Some of its cars, parts or wheels are read from your own Spec II 1.10 disc image. Choose it, then convert the Spec II card again, so nothing is swapped for Z-tune's nearest."].filter(Boolean)
+  $("convert-needs").hidden = !needs.length
+  $("convert-needs-text").textContent = needs.join(" ")
+  $("convert-disc").hidden = !r.needsDisc
+  const list = $("convert-notes")
+  list.replaceChildren()
+  $("convert-notes-head").hidden = !r.notes.length
+  // what the player can do about something first, then what is gone, then what is only different
+  for (const kind of ["do", "lost", "changed"])
+    for (const x of r.notes.filter((v) => v.kind === kind)) {
+      const main = el("div", "main"), it = el("div", "item"), more = x.items.length - 3
+      main.append(el("div", "meta", x.count > 1 ? `${x.text} (${n(x.count)})` : x.text))
+      if (x.items.length) main.append(el("div", "names", x.items.slice(0, more > 1 ? 3 : 4).join(", ") + (more > 1 ? `, and ${n(more)} more` : "")))
+      it.append(main)
+      list.append(it)
+    }
+  openLayer($("convert-box"), $(r.needsDisc ? "convert-disc" : "convert-play"))
+}
+$("card-convert").onclick = () => convertCard()
+$("convert-close").onclick = () => closeLayer()
+$("convert-play").onclick = async () => {
+  closeLayer($("convert-box"))
+  await savesCall("saves.use", { name: converted.name }, `Playing the ${converted.name} card${saves.running ? " the next time the game starts" : ""}.`)
+}
+$("convert-disc").onclick = () => { closeLayer($("convert-box")); go("ztune/specii") }
 $("card-open").onclick = () => guarded(() => call("saves.open", { name: cardSel }))
 $("card-backups-open").onclick = () => guarded(() => call("saves.open", {}))
 $("card-delete").onclick = async () => {
