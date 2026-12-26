@@ -6,7 +6,7 @@ python3 tools/evo_features.py --check
 python3 tools/module_features.py --check
 OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
 RUN="dotnet run --project tests/launcher/settings.csproj --artifacts-path"
-# the Spec II save converter (SpecIISaveTests.cs has its own entry point; "convert" and "read" work on a folder). A build
+# the Spec II save converter (SpecIISaveTests.cs has its own entry point; "convert" works on a folder). A build
 # folder of its own: another StartupObject alone doesn't rebuild.
 SPECII="--property:StartupObject=SpecIISaveTests"
 if command -v dotnet >/dev/null; then $RUN "$OUT" -- "$PWD/docs/sample-mod/Longer Sundays"; $RUN "$OUT/specii" $SPECII -- test; else
