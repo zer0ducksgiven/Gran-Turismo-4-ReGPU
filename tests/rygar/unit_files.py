@@ -27,6 +27,7 @@ def main():
     for name in ("highspeedring", "tsukuba", "seattle", "r_autumn", "newyork", "yosemite", "kashiwa", "fisco", "grandvalley"):  # (a tunnel, and none; shadows of bridges painted on the road, and in its own colours; black pictures with bright corners; lamps)
         (to / ("whole_" + name)).write_bytes(get("crs/" + name))
     (to / "trophy.mdl").write_bytes(get("race/trophy.mdl"))
+    (to / "silver.mdl").write_bytes(get("piece/prize/2nd.mdl"))
 
 
 main()

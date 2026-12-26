@@ -13,6 +13,7 @@
 #include "hal/rygar/forecast.h"
 #include "hal/rygar/icons.h"
 #include "hal/rygar/storm_sound.h"
+#include "hal/rygar/circuit_prize.h"
 #include "hal/rygar/circuit_data.h"
 #include "hal/rygar/circuit_gates.h"
 #include "hal/rygar/circuit_hall.h"
@@ -747,6 +748,43 @@ static void Dealer()
 }
 
 // ---- the Circuit Experience
+static void Prizes() // the credits of a trial's cups go over as a race's do: tens, and ten times as many or more with a button held
+{
+    using hal::rygar::PrizeCount;
+    PrizeCount c{ 900 };
+    int steps = 0;
+    while (c.left)
+        c.Step(), steps++;
+    SAME(steps, 90);
+    c = { 3500 };
+    SAME(c.Step(), 3490);
+    c.Fast();
+    SAME(c.Step(), 2490);
+    SAME(c.Step(), 1490);
+    SAME(c.Step(), 490);
+    SAME(c.Step(), 390); // hundreds when there is no thousand left
+    c.Slow();
+    SAME(c.Step(), 380);
+    c.Fast();
+    for (steps = 0; c.left; steps++)
+        c.Step();
+    SAME(steps, 3 + 8);
+    for (int credits : { 0, 5, 125, 875, 99999 }) // to nothing and no further, whatever is pressed on the way
+        for (int press = 0; press < 3; press++)
+        {
+            c = { credits };
+            for (steps = 0; c.left && steps < 100000; steps++)
+            {
+                if (press && steps % 3 == press)
+                    c.Fast();
+                else if (press)
+                    c.Slow();
+                const int was = c.left;
+                CHECK(c.Step() < was && c.left >= 0);
+            }
+            SAME(c.left, 0);
+        }
+}
 static void Circuits() // the table made from the author's data and the disc
 {
     using namespace hal::rygar;
@@ -938,6 +976,20 @@ static void Models(const std::string& folder)
     CHECK(!*four.AddAzure() && four.f().size() > cup.size() && four.f()[0x2C] == 4);
     CHECK(*four.AddAzure()); // only once
     CHECK(*CupModel({}).AddAzure() && *CupModel({ cup.begin(), cup.begin() + 0x9100 }).AddAzure());
+    // the silver one of the prize page: another colour in the same file, but for its wooden foot
+    const std::vector<uint8_t> silver = File(folder + "/silver.mdl");
+    PrizeCupModel azure(silver);
+    CHECK(!*azure.MakeAzure() && azure.f().size() == silver.size());
+    const size_t colours = 0x2B100 + 0x180 + 64 * 64 * 4; // rows of 64: the rims' sixteen at 0, 0, the wood's at 0, 2, the bowl's from 8, 0
+    int blue = 0, wood = 0;
+    for (size_t i = 0; i < 16; i++)
+    {
+        const size_t metal = colours + (i / 8 * 64 + i % 8) * 4, foot = metal + 2 * 64 * 4;
+        blue += azure.f()[metal + 2] > azure.f()[metal] + 20;
+        wood += !memcmp(&azure.f()[foot], &silver[foot], 4);
+    }
+    CHECK(blue == 16 && wood == 16);
+    CHECK(*PrizeCupModel({}).MakeAzure() && *PrizeCupModel({ silver.begin(), silver.begin() + 0x2B200 }).MakeAzure() && *PrizeCupModel(cup).MakeAzure());
 }
 
 // A mod's mod.ini with switches and options, and what the player chose of them
@@ -1227,7 +1279,7 @@ static void CloudsBeforeTheSun()
 
 int main(int argc, char** argv)
 {
-    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
+    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)

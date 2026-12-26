@@ -17,7 +17,7 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `test_texture_names_e2e.py` | The names a texture pack goes by, when the look through it is done early and late | the same |
 | `test_mirror_e2e.py` | The mirror shows the whole course, or what GT4 has for it | the same |
 | `test_auction_e2e.py` | Z-tune's Auction in the dealer's cards, and as Z-tune draws it with the dealer or the edition off | the same |
-| `test_circuit_e2e.py` | Every open trial of the Circuit Experience driven, cups, prizes, restarting, records | the same |
+| `test_circuit_e2e.py` | Every open trial of the Circuit Experience driven, cups, prizes (paid as a race pays its own), restarting, records | the same |
 | `test_settings_e2e.py` | The pages on the game's Options screen, everything switched off, tips | the same |
 | `test_mods_e2e.py` | Installed mods with switches of their own | the same |
 | `test_newsave_e2e.py` | A new career's first hour: no car, no licence, the first cup, the first car bought | the same |

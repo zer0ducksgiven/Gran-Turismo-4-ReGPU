@@ -806,6 +806,9 @@ Gold in                         -0.166
 - Exit, from the result or the pause, leads past what was won: the page with the new cup and its credits counted into the player's
   money (`RygarPrizeRoot`; a first platinum lap has it too, "Full lap: platinum cup", though it pays nothing), then the car of a
   first platinum lap, then the trial's menu (Start, Next, Exit). Without a new cup it is that menu at once.
+- That page looks and counts as the one GT4 pays a race's prize on: the same places and letters, the turning cup of 1st, 2nd or
+  3rd place for gold, silver or bronze (azure for platinum, made from the silver one), tens of credits twenty times a second, and
+  a button held for hundreds, thousands and more.
 - Next appears only if there is a next trial that is open.
 - The gap line names the next medal, up to gold. Platinum is never announced: it is hidden, as in 1.3.3.
 - Instant restart: hold the button for about half a second (proposed), with a ring filling up. It must not clash with any
