@@ -211,7 +211,7 @@ const std::vector<Page>& Pages()
                 { { "Original", 0, "false" }, { "Smooth", 1, "true" } } },
               { "Driver's arms", "In closed cars' cockpit view: arms holding the wheel, hand over hand when it turns far.", "driver_arms", [] { return double(S().driverArms); }, [](double v) { S().driverArms = v != 0; },
                 { { "Off", 0, "false" }, { "On", 1, "true" } } },
-              { "Cockpit mirrors", "The mirrors in the cockpit view show the road behind. Follow: they turn with your head (VR).", "cockpit_mirrors", [] { return double(S().cockpitMirrors); }, [](double v) { S().cockpitMirrors = uint32_t(v); },
+              { "Cockpit mirrors", "The cockpit's mirrors show the road behind; this lowers the frame rate. Follow: they turn with your head (VR).", "cockpit_mirrors", [] { return double(S().cockpitMirrors); }, [](double v) { S().cockpitMirrors = uint32_t(v); },
                 { { "Off", 0, "off" }, { "On", 1, "on" }, { "Follow", 2, "follow" } } },
               { "Cockpit sunlight", "In 3D cabins: sun through the windows, and the shadows of pillars and roof.", "cockpit_sun", [] { return double(S().cockpitSun); }, [](double v) { S().cockpitSun = v != 0; },
                 { { "Off", 0, "false" }, { "On", 1, "true" } } },

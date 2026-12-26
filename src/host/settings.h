@@ -223,8 +223,9 @@ struct Settings
     bool driverArms = true;
     // cockpit_mirrors: the cockpit view's mirrors show what is behind (hal/mirrors.h). on: set once for the driver as he sits,
     // so that moving the head changes what they show, as real ones do; follow: they turn with the head (VR), always showing
-    // the road behind; off: plain glass, and GT4's mirror on the screen where its view has it
-    uint32_t cockpitMirrors = 1; // 0 off, 1 on, 2 follow
+    // the road behind; off: plain glass, and GT4's mirror on the screen where its view has it. Off unless asked for: the world
+    // behind is drawn a second time each race step
+    uint32_t cockpitMirrors = 0; // 0 off, 1 on, 2 follow
     bool cockpitDetail = true;   // the 3D cabins' surfaces up close: leather's grain, cloth's weave, what shines in metal and gloss
     bool cockpitSun = true;      // the sun through the windows of the 3D cabins, and its shadows in them
     // The older upscaler, in no menu (ui_upscale = off | 1080p | 1440p): the menus', fonts' and HUD's 2D art

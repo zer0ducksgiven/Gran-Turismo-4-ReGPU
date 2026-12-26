@@ -69,7 +69,8 @@ int MirrorPaint(uint32_t& triangles, uint32_t& points, float at[3], float uv[7][
 // The car's own body and wheels, as GT4 drew them last for its mirror (once a race step; metres, in the car), each point with its
 // light on it (GS colours) and its place on its texture: the door mirrors show its side
 struct CarPoint { float p[3], n[3], s, t; int32_t c[4]; };
-struct CarPiece { std::vector<CarPoint> points; std::vector<uint16_t> order; bool oneSided = false, over = false; }; // (over: a see-through layer on others)
+struct CarPiece { std::vector<CarPoint> points; std::vector<uint16_t> order; bool oneSided = false, over = false; uint32_t shape = 0; }; // (over: a see-through layer on others;
+// shape: OwnCar's own number, the same as long as its points are where they were)
 void OwnCar(std::vector<CarPiece>&& pieces);
 uint64_t Lever(); // the texture of its gear lever, when the 3D dashboard has one of its own; 0: none
 uint64_t Wheel(); // the same of its steering wheel; 0 as well while one of ours is drawn in its stead

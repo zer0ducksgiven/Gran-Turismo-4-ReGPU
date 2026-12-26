@@ -394,21 +394,27 @@ function evoRow(f, full) {
   row.append(text, sw)
   return row
 }
-// Car damage's own option, below it: off unless it is turned on here (All on leaves it alone)
-function damageDrivingRow(full) {
+// A feature's own option, below it: off unless it is turned on here (All on leaves it alone)
+function subRow(full, title, about, data, press) {
   const row = el("div", "toggle-row evo-row")
-  const about = "A damaged car is slower and harder to steer, and cars bounce less when they hit. Never in licences, time trials and LAN races."
   row.dataset.tip = about
   const text = el("div")
-  text.append(el("div", "toggle-title", "Damage affects driving"))
+  text.append(el("div", "toggle-title", title))
   if (full) text.append(el("div", "toggle-sub", about))
   const sw = el("button", "switch")
   sw.setAttribute("role", "switch")
-  sw.dataset.damageDriving = ""
-  sw.onclick = () => change({ damageDriving: !state.settings.damageDriving })
+  sw.dataset[data] = ""
+  sw.onclick = press
   row.append(text, sw)
   return row
 }
+const damageDrivingRow = (full) => subRow(full, "Damage affects driving",
+  "A damaged car is slower and harder to steer, and cars bounce less when they hit. Never in licences, time trials and LAN races.",
+  "damageDriving", () => change({ damageDriving: !state.settings.damageDriving }))
+const mirrorsOn = (set) => ["on", "follow"].includes(set.cockpitMirrors)
+const cockpitMirrorsRow = (full) => subRow(full, "Working mirrors",
+  "The mirrors in the cockpit view show the road behind you. This lowers the frame rate, so leave it off on a slower PC.",
+  "cockpitMirrors", () => change({ cockpitMirrors: mirrorsOn(state.settings) ? "off" : "on" }))
 // the groups, each saying how many of its features are on, with one button for all of them
 function evoRows() {
   if ($("evo-cards").childElementCount) return
@@ -437,6 +443,7 @@ function evoRows() {
       for (const f of keys) {
         rows.append(evoRow(f, page.full))
         if (f.key === "car_damage") rows.append(damageDrivingRow(page.full))
+        if (f.key === "cockpits") rows.append(cockpitMirrorsRow(page.full))
       }
       while (rows.childElementCount % page.cols) rows.append(el("div", "evo-row evo-none"))
       sec.append(head, rows)
@@ -465,6 +472,11 @@ function renderEvo(set) {
     const damage = set.vspec && !off.has("car_damage")
     sw.classList.toggle("on", damage && set.damageDriving)
     block(sw, !set.vspec ? NEED_ZTUNE : !damage && "This is part of Car damage. Turn Car damage on first.")
+  }
+  for (const sw of document.querySelectorAll("[data-cockpit-mirrors]")) {
+    const cockpit = set.vspec && !off.has("cockpits")
+    sw.classList.toggle("on", cockpit && mirrorsOn(set))
+    block(sw, !set.vspec ? NEED_ZTUNE : !cockpit && "This is part of Cockpit view. Turn Cockpit view on first.")
   }
   for (const e of document.querySelectorAll(".evo-on")) e.hidden = !set.vspec // (its features are there while it is on)
   const say = (count, b, features, all) => {

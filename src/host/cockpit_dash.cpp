@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
 #include <utility>
 
 #include "cockpit_cabin.h"
@@ -59,6 +60,7 @@ std::atomic<ULONGLONG> g_ownAt{ 0 }, g_valuesAt{ 0 }, g_carAt{ 0 };
 std::atomic<int> g_mode{ dash::kFull };
 std::atomic<bool> g_shown{ false };
 std::vector<dash::CarPiece> g_ownCar;
+uint32_t g_ownTold = 0, g_ownShape = 0; // how often OwnCar has told it, and the last time its shape was another
 std::vector<uint8_t> g_figure; // the driver's arms this picture (cockpit_arms.inl), for the last 4 MB of the meshes
 std::atomic<ULONGLONG> g_armsAt{ 0 }; // the driver's arms of ours drawn in the cockpit view
 std::atomic<ULONGLONG> g_insteadAt{ 0 }; // a wheel of ours drawn in an open car, in place of its own and its driver
@@ -482,6 +484,38 @@ int MirrorPaint(uint32_t& triangles, uint32_t& points, float at[3], float uv[7][
 void OwnCar(std::vector<CarPiece>&& pieces)
 {
     std::lock_guard lock(g_lock);
+    // The body stands still in the car and only its light changes: a piece where it was (within a millimetre: its place is worked
+    // out from what GT4 draws with) keeps its points and its number, and what is made of its shape is kept too (FlankParts)
+    static uint32_t shapes = 0;
+    const auto same = [](const CarPiece& a, const CarPiece& b) {
+        if (a.points.size() != b.points.size() || a.order != b.order || a.oneSided != b.oneSided || a.over != b.over)
+            return false;
+        for (size_t i = 0; i < a.points.size(); i++)
+            for (int c = 0; c < 3; c++)
+                if (!(std::fabs(a.points[i].p[c] - b.points[i].p[c]) < 0.001f))
+                    return false;
+        return true;
+    };
+    bool other = pieces.size() != g_ownCar.size();
+    for (size_t k = 0; k < pieces.size(); k++)
+    {
+        CarPiece& now = pieces[k];
+        const CarPiece* was = k < g_ownCar.size() && same(now, g_ownCar[k]) ? &g_ownCar[k] : nullptr;
+        if (!was)
+        {
+            other = true;
+            for (const CarPiece& q : g_ownCar)
+                if (same(now, q))
+                {
+                    was = &q;
+                    break;
+                }
+        }
+        now.shape = was ? was->shape : ++shapes;
+        for (size_t i = 0; was && i < now.points.size(); i++)
+            std::copy_n(was->points[i].p, 3, now.points[i].p), std::copy_n(was->points[i].n, 3, now.points[i].n);
+    }
+    g_ownTold++, g_ownShape += other;
     g_ownCar = std::move(pieces);
 }
 uint64_t Lever()
@@ -730,6 +764,10 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
             }
             for (int c = 0; c < 3; c++)
                 p.dark[c] = 30 * most * live.tone * from.color[c], p.key[c] = 150 * most * live.tone * from.color[c], p.fill[c] = 62 * most * live.tone * from.color[c], p.shine[c] = 9 * most * live.shine;
+            // (a mirror that shows nothing: pale silver, whichever way it faces; lit as the cabin is, it was a black hole)
+            if (!mirrorsOn && live.head && from.material.rfind("mirror", 0) == 0)
+                for (int c = 0; c < 3; c++)
+                    p.dark[c] = (live.door ? 0.45f : 1.0f) * (84.0f + 7.0f * float(c)) * b, p.key[c] = p.fill[c] = (live.door ? 6.0f : 14.0f) * b, p.shine[c] = 0; // (a door's glass has brighter points)
         }
         out.push_back(p);
     }

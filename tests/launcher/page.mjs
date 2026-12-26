@@ -393,6 +393,18 @@ try {
   await js(`$("evo-all").click()`); await wait(400)
   same(await js(`return [test.settings.evoOff, $("evo-count").textContent]`), ["", `All ${all} on`], "and everything on")
   // from a switch on the right, left goes to the groups; from what stands beside another button, to that first
+  // the cockpit's mirrors: off until asked for, on their own switch, and only with the cockpit view on
+  const mirrors = `document.querySelector("[data-cockpit-mirrors]")`, glass = `[${mirrors}.classList.contains("on"), state.settings.cockpitMirrors]`
+  await js(`change({ vspec: true, evoOff: "" })`); await wait(50)
+  same(await js(`return ${glass}`), [false, "off"], "the cockpit's mirrors: off by default")
+  await js(`${mirrors}.click()`); await wait(50)
+  same(await js(`return ${glass}`), [true, "on"], "turned on")
+  await js(`change({ evoOff: "cockpits" })`); await wait(50)
+  same(await js(`return ${glass}`), [false, "on"], "without the cockpit view: shown off, and left as it was")
+  await js(`change({ evoOff: "", cockpitMirrors: "follow" })`); await wait(50)
+  same(await js(`return ${glass}`), [true, "follow"], "the game's Follow is on too")
+  await js(`${mirrors}.click()`); await wait(50)
+  same(await js(`return ${glass}`), [false, "off"], "and turned off")
   await js(`go("ztune/rules"); document.querySelectorAll("[data-evo]")[1].focus()`); await key("ArrowLeft")
   same(await js(`return document.activeElement === document.querySelectorAll("[data-evo]")[0]`), true, "left: the other column"); await key("ArrowLeft")
   same(await js(`return ${focus}`), "ztune/rules", "then the groups"); await js(`go("ztune")`); await wait(60)

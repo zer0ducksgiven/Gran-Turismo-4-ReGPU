@@ -873,8 +873,69 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
     }
 }
 
+// The world behind (MirrorPrims) is a thousand primitives and more, among which nothing of the cockpit's, nor a car near enough
+// to see into, need be looked for: out of the picture's list while that is done, and back where it was. Each run of it leaves
+// its first one, the picture's clearing, to mark the place
+struct WorldBehindAside
+{
+    hal::GsFrame& f;
+    static std::vector<hal::GsPrim>& Kept() { static std::vector<hal::GsPrim> kept; return kept; }
+    static std::vector<size_t>& Many() { static std::vector<size_t> many; return many; } // how many each run has
+    static bool Behind(const hal::GsPrim& p) { return !p.IsLocalCopy() && (p.frame & 0x1FF) == mirrors::kFramePage; }
+    static bool Mark(const hal::GsPrim& p) { return Behind(p) && p.type == 6; }
+    explicit WorldBehindAside(hal::GsFrame& f) : f(f)
+    {
+        Kept().clear(), Many().clear();
+        size_t to = 0, n = f.prims.size();
+        for (size_t k = 0; k < n;)
+        {
+            const bool mark = Mark(f.prims[k]);
+            if (to != k)
+                f.prims[to] = std::move(f.prims[k]);
+            to++, k++;
+            if (!mark)
+                continue;
+            const size_t before = Kept().size();
+            for (; k < n && Behind(f.prims[k]) && !Mark(f.prims[k]); k++)
+                Kept().push_back(std::move(f.prims[k]));
+            Many().push_back(Kept().size() - before);
+        }
+        f.prims.erase(f.prims.begin() + ptrdiff_t(to), f.prims.end());
+    }
+    ~WorldBehindAside()
+    {
+        if (Kept().empty())
+            return;
+        size_t run = Many().size(), from = Kept().size(), k = f.prims.size(), to = k + from;
+        std::vector<std::pair<size_t, size_t>> moved; // (after the primitive at .first: .second more)
+        f.prims.resize(to);
+        while (k-- > 0) // (from the back: each goes to its new place once)
+        {
+            const bool mark = run > 0 && Mark(f.prims[k]);
+            if (mark)
+            {
+                run--, moved.push_back({ k, Many()[run] });
+                for (size_t n = Many()[run]; n-- > 0;)
+                    f.prims[--to] = std::move(Kept()[--from]);
+            }
+            if (--to != k)
+                f.prims[to] = std::move(f.prims[k]);
+        }
+        const auto now = [&](size_t& at) {
+            size_t more = 0;
+            for (const auto& [k, n] : moved)
+                more += at > k ? n : 0;
+            at += more;
+        };
+        for (size_t& at : g_insideRun)
+            now(at);
+        if (g_insideCabin != SIZE_MAX)
+            now(g_insideCabin);
+    }
+};
 void CockpitDash(hal::GsFrame& f)
 {
+    const WorldBehindAside aside(f);
     OutsideCabins(f);
     g_sunOf.clear(), g_sunLit.clear(), g_sunDraws.clear();
     g_insideFor = nullptr;

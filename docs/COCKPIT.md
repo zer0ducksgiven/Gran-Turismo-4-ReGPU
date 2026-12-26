@@ -180,13 +180,14 @@ For tests: `GT4_BOOST_KIT=1` (as if a turbo kit were on; 2: a supercharger), `GT
 
 ## Mirrors
 
-`cockpit_mirrors` (gt4.ini; "Cockpit mirrors" in the menu):
+`cockpit_mirrors` (gt4.ini; "Cockpit mirrors" in the menu; "Working mirrors" under Cockpit view on the launcher's Z-tune page),
+off unless it is turned on, since the world behind is drawn a second time each race step:
 
 - `on`: the inner mirror and both door mirrors show what is behind. Each pane is turned once so that the usual driver sees
   the right thing in it: straight back in the middle one; in the door mirrors the road beside the car, with a little of its flank.
 - `follow`: the same panes turn with your head, as if you set them anew all the time (for VR). Only the pane turns; the
   door mirrors' housings stand still, the inner one's turns with it a little.
-- `off`: as before.
+- `off` (default): plain glass, and nothing is drawn for it.
 
 What a pane shows is worked out from where the eye is and how the pane lies, so leaning towards it shows more of the side it
 faces away from. The housings are models in `cabins/mirrors`, one file to a body, in the colour GT4 has the car's mirrors in;

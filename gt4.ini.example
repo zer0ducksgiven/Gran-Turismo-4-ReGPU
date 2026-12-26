@@ -146,6 +146,8 @@ cockpit_screens = seat
 cockpit_dash = full
 # a 3D dashboard with live instruments, for the cars that have one in the folder cabins beside the game (docs/COCKPIT.md)
 cockpit_cabins = true
+# the cockpit view's mirrors show the road behind: off (plain glass, the fastest), on, or follow (they turn with your head: VR)
+cockpit_mirrors = off
 # your own steering wheel in the cockpit: a .png, .jpg, .glb or .obj in the folder steering_wheels, or built-in (its page has
 # the rest: pause in the cockpit view, Tab / View, Steering wheel; docs/COCKPIT.md)
 cockpit_wheel = built-in

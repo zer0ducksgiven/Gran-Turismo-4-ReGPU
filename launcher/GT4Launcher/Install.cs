@@ -164,6 +164,8 @@ public sealed class GameSettings
     public string DrivingAids { get; set; } = "original";
     /// <summary>Z-tune's car damage also acts on driving (damage_driving); damage itself is the feature car_damage.</summary>
     public bool DamageDriving { get; set; }
+    /// <summary>Z-tune's cockpit view: its mirrors show the road behind, off, on or follow (cockpit_mirrors).</summary>
+    public string CockpitMirrors { get; set; } = "off";
     /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or another (race_gauge).</summary>
     public string RaceGauge { get; set; } = "original";
     /// <summary>Wheel page: the steering wheel (wheel = auto | off | part of its name) and its set-up, wheel_* and ffb_*
@@ -393,6 +395,7 @@ public sealed class GameSettings
                 case "ai_strength": s.AiStrength = (int)Num(v, 80, 110, 100); break;
                 case "skip_mission_wait": s.SkipMissionWait = Bool(v); break;
                 case "damage_driving": s.DamageDriving = Bool(v); break;
+                case "cockpit_mirrors": s.CockpitMirrors = v == "follow" ? v : Bool(v) ? "on" : "off"; break;
                 case "pad_layout": s.PadLayout = Options.LayoutOf(v); break;
                 case "pad_buttons": s.PadButtons = Options.ButtonsOf(v); break;
                 case "wheel_buttons": s.WheelButtons = Options.ButtonsOf(v); break;
@@ -521,6 +524,7 @@ public sealed class GameSettings
             ("ai_strength", N(Math.Clamp(AiStrength, 80, 110))),
             ("skip_mission_wait", B(SkipMissionWait)),
             ("damage_driving", B(DamageDriving)),
+            ("cockpit_mirrors", CockpitMirrors is "on" or "follow" ? CockpitMirrors : "off"),
             ("driving_aids", Options.OneOf(Options.DrivingAids, DrivingAids)),
             ("wheel", string.IsNullOrWhiteSpace(Wheel) || Wheel.Contains('#') || Wheel.Any(char.IsControl) ? "auto" : Wheel.Trim()),
             ("wheel_rotation", N(Math.Clamp(WheelRotation, 90, 2520))),

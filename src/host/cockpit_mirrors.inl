@@ -11,6 +11,8 @@ struct MirrorTurn
     float bend = 0;            // 1 / its radius
     V3 across, up;             // its own ways, and its edge by them (a door's: the car's side is drawn on it, within that)
     std::vector<std::array<float, 2>> edge;
+    uint32_t serial = 0;       // another number when it has turned
+    const void* of = nullptr;  // the cabin it is in
     float told[4] = {}; // (tests)
 };
 static MirrorTurn g_mirrorTurn[3]; // left, right, inner
@@ -82,11 +84,17 @@ static void TurnMirrors(const float eyeNow[3], bool turned, bool on)
         constexpr float kOwn = 0.20f, kBend = 1 / 1.3f;
         const V3 way = mid - seat;
         const float half = (hi.x - lo.x) * 0.5f * (0.9f / std::sqrt(Dot(way, way)) + 2 * kBend);
-        float side_ = -10; // (how far out of straight back the car's side comes, from the glass' inner edge)
-        for (size_t q = 0; q < g_ownCar.size() && door != 0; q++)
+        struct Side { uint32_t shape = ~0u; const void* of = nullptr; float at = -10; };
+        static Side sides[2];
+        Side& known = sides[door > 0];
+        const bool look = door != 0 && (known.shape != g_ownShape || known.of != g_cabin.get());
+        float side_ = door != 0 && !look ? known.at : -10; // (how far out of straight back the car's side comes, from the glass' inner edge)
+        for (size_t q = 0; q < g_ownCar.size() && look; q++)
             for (const dash::CarPoint& v : g_ownCar[q].points)
                 if (const float back = v.p[2] - mid.z; back > 0.5f && v.p[1] > mid.y - 0.12f * back - 0.10f && v.p[1] < mid.y + 0.05f)
                     side_ = std::max(side_, (door * (v.p[0] - mid.x) + (hi.x - lo.x) * 0.5f) / back);
+        if (look)
+            known = { g_ownShape, g_cabin.get(), side_ };
         const float edge = side_ > -9 ? std::atan(std::clamp(side_, -0.35f, 0.25f)) : -0.05f;
         // (and as measured, while the eye is where it is set for: how much of the glass the car took the last time)
         static float mend[2] = {};
@@ -114,8 +122,18 @@ static void TurnMirrors(const float eyeNow[3], bool turned, bool on)
         const V3 x = turn({ 1, 0, 0 }), y = turn({ 0, 1, 0 }), z = turn({ 0, 0, 1 });
         const V3 at = pivot - (x * pivot.x + y * pivot.y + z * pivot.z);
         const float place[3] = { at.x, at.y, at.z };
-        Rows(t.at, x, y, z, place);
-        t.set = true, t.eye = eye, t.normal = turn(n), t.middle = pivot + turn(mid - pivot), t.bend = door != 0 ? kBend : 0.0f;
+        float rows[3][4], most_ = 0;
+        Rows(rows, x, y, z, place);
+        for (int i = 0; i < 12; i++)
+            most_ = std::max(most_, std::fabs(rows[i / 4][i % 4] - t.at[i / 4][i % 4]));
+        t.set = true, t.eye = eye;
+        if (t.of == g_cabin.get() && most_ < 0.0004f) // (as good as it stands: what was worked out for it holds)
+        {
+            mirrors::Wanted();
+            continue;
+        }
+        std::memcpy(t.at, rows, sizeof t.at), t.of = g_cabin.get(), t.serial++;
+        t.normal = turn(n), t.middle = pivot + turn(mid - pivot), t.bend = door != 0 ? kBend : 0.0f;
         t.across = turn({ 1, 0, 0 }), t.across = Unit(t.across - t.normal * Dot(t.across, t.normal)), t.up = Unit(Cross(t.normal, t.across));
         t.told[0] = a * 180 / kPi, t.told[1] = std::atan2(s, Dot(n, want)) * 180 / kPi, t.told[2] = out * 180 / kPi, t.told[3] = edge * 180 / kPi;
         t.edge.clear();
@@ -168,7 +186,7 @@ static bool GlassPart(std::vector<dash::Part>& out, const ownwheel::Piece& from,
 
 // The car's own side as a door mirror shows it: GT4's pieces of the body (OwnCar), each point where on the glass it is seen, cut
 // off at the glass' edge, a hair before it (the farther the car's point, the nearer the glass)
-struct Seen { V3 at; float x, y, close; float s, t, c[4]; }; // at: in the car; x, y: on the glass; close: 1 at the glass .. 0 far away
+struct Seen { V3 at; float x, y, close; float w[3]; }; // at: in the car; x, y: on the glass; close: 1 at the glass .. 0 far away; w: how much of each of its triangle's points
 static void SeenAt(Seen& s, const MirrorTurn& t, float eyeOut)
 {
     // (a flat glass would show it behind the glass; its bend moves that place: a few steps, each half way)
@@ -188,9 +206,8 @@ static Seen Between(const Seen& a, const Seen& b, float f)
 {
     Seen o;
     o.at = a.at + (b.at - a.at) * f, o.x = a.x + (b.x - a.x) * f, o.y = a.y + (b.y - a.y) * f, o.close = a.close + (b.close - a.close) * f;
-    o.s = a.s + (b.s - a.s) * f, o.t = a.t + (b.t - a.t) * f;
-    for (int k = 0; k < 4; k++)
-        o.c[k] = a.c[k] + (b.c[k] - a.c[k]) * f;
+    for (int k = 0; k < 3; k++)
+        o.w[k] = a.w[k] + (b.w[k] - a.w[k]) * f;
     return o;
 }
 // What of a polygon has a value of 0 or more
@@ -210,13 +227,114 @@ static void Cut(std::vector<Seen>& poly, const F& value)
     }
     poly.swap(next);
 }
+// What of a piece is seen in a door mirror, from one place: worked out once, and kept while neither the piece's shape, the mirror
+// nor the eye moves. Its points are each a mix of three of the piece's, whose light and shine change with the race
+struct FlankPoint { uint16_t of[3]; float w[3], at[3]; };
+struct FlankPiece
+{
+    std::vector<FlankPoint> points;
+    std::vector<uint16_t> order;
+    std::vector<uint8_t> bytes; // the points as they are drawn, as OwnCar told their light the told-th time
+    uint32_t told = 0;
+    float reach = -1;           // how far out on the glass it is seen
+    bool used = false;
+};
+struct Flank { V3 eye; uint32_t turn = 0; const void* of = nullptr; uint64_t last = 0; std::unordered_map<uint32_t, FlankPiece> pieces; }; // (by CarPiece::shape)
+static void FlankOf(FlankPiece& made, const dash::CarPiece& from, const MirrorTurn& t, V3 eye, float eyeOut, float round, const float lo[2], const float hi[2])
+{
+    MirrorTurn here;
+    here.eye = eye, here.normal = t.normal, here.middle = t.middle, here.bend = t.bend, here.across = t.across, here.up = t.up;
+    static std::vector<Seen> poly, first;
+    struct Todo { Seen v[3]; int deep; };
+    static std::vector<Todo> todo;
+    const uint16_t* corner = nullptr;
+    const auto put = [&](const Seen* v) {
+        poly.assign(v, v + 3);
+        for (size_t e = 0; e < t.edge.size() && poly.size() >= 3; e++)
+        {
+            const auto &g = t.edge[e], &h = t.edge[(e + 1) % t.edge.size()];
+            const auto inside = [&](const Seen& s) { return round * ((h[0] - g[0]) * (s.y - g[1]) - (h[1] - g[1]) * (s.x - g[0])); };
+            if (!std::all_of(poly.begin(), poly.end(), [&](const Seen& s) { return inside(s) >= 0; }))
+                Cut(poly, inside);
+        }
+        if (poly.size() < 3 || made.points.size() + poly.size() > 65000)
+            return;
+        const uint16_t start = uint16_t(made.points.size());
+        for (const Seen& s : poly)
+        {
+            made.reach = std::max(made.reach, t.middle.x > 0 ? s.x : -s.x);
+            const V3 at = t.middle + t.across * s.x + t.up * s.y + t.normal * (0.0005f + 0.0018f * s.close + (from.over ? 0.00003f : 0.0f));
+            made.points.push_back({ { corner[0], corner[1], corner[2] }, { s.w[0], s.w[1], s.w[2] }, { at.x, at.y, at.z } });
+        }
+        for (size_t i = 1; i + 1 < poly.size(); i++)
+            made.order.push_back(start), made.order.push_back(uint16_t(start + i)), made.order.push_back(uint16_t(start + i + 1));
+    };
+    for (size_t i = 0; i + 2 < from.order.size(); i += 3)
+    {
+        first.clear(), corner = &from.order[i];
+        bool any = false, all = true, away = from.oneSided;
+        for (int c = 0; c < 3; c++)
+        {
+            const dash::CarPoint& v = from.points[corner[c]];
+            const Seen s{ { v.p[0], v.p[1], v.p[2] }, 0, 0, 0, { c == 0 ? 1.0f : 0.0f, c == 1 ? 1.0f : 0.0f, c == 2 ? 1.0f : 0.0f } };
+            const bool before = Dot(s.at - t.middle, t.normal) > 0.10f;
+            any = any || before, all = all && before;
+            away = away && Dot(t.middle - s.at, V3{ v.n[0], v.n[1], v.n[2] }) < 0;
+            first.push_back(s);
+        }
+        if (!any || away)
+            continue;
+        if (!all)
+            Cut(first, [&](const Seen& s) { return Dot(s.at - t.middle, t.normal) - 0.10f; });
+        for (Seen& s : first)
+            SeenAt(s, here, eyeOut);
+        todo.clear();
+        for (size_t n = 1; n + 1 < first.size(); n++)
+            todo.push_back({ { first[0], first[n], first[n + 1] }, 0 });
+        while (!todo.empty())
+        {
+            const Todo q = todo.back();
+            todo.pop_back();
+            const auto every = [&](auto f) { return f(q.v[0]) && f(q.v[1]) && f(q.v[2]); };
+            if (every([&](const Seen& s) { return s.x < lo[0]; }) || every([&](const Seen& s) { return s.x > hi[0]; }) || every([&](const Seen& s) { return s.y < lo[1]; }) || every([&](const Seen& s) { return s.y > hi[1]; }))
+                continue;
+            // (its longest side on the glass halved, until its bend and the distance within a triangle no longer tell)
+            int longest = 0;
+            float most = 0;
+            for (int e = 0; e < 3; e++)
+            {
+                const Seen &a = q.v[e], &b = q.v[(e + 1) % 3];
+                if (const float l = std::hypot(a.x - b.x, a.y - b.y); l > most)
+                    most = l, longest = e;
+            }
+            if (most < 0.02f || q.deep >= 12)
+            {
+                put(q.v);
+                continue;
+            }
+            const Seen &a = q.v[longest], &b = q.v[(longest + 1) % 3], &c = q.v[(longest + 2) % 3];
+            Seen m = Between(a, b, 0.5f);
+            SeenAt(m, here, eyeOut);
+            todo.push_back({ { a, m, c }, q.deep + 1 }), todo.push_back({ { m, b, c }, q.deep + 1 });
+        }
+    }
+}
 static void FlankParts(std::vector<dash::Part>& out, const MirrorTurn& t)
 {
-    if (!t.set || t.edge.size() < 3)
+    if (!t.set || t.edge.size() < 3 || g_ownCar.empty())
         return;
-    const float eyeOut = Dot(t.eye - t.middle, t.normal);
-    if (eyeOut < 0.05f)
+    if (Dot(t.eye - t.middle, t.normal) < 0.05f)
         return;
+    // the one kept for this eye (two: a headset's eyes take turns), or the older of them made anew
+    static Flank kept[2][2];
+    static uint64_t clock = 0;
+    Flank(&mine)[2] = kept[t.middle.x > 0];
+    const auto apart = [&](const Flank& f) { const V3 off = f.eye - t.eye; return f.of != t.of || f.turn != t.serial ? 1e9f : Dot(off, off); };
+    Flank& f = apart(mine[0]) < 0.0015f * 0.0015f ? mine[0] : apart(mine[1]) < 0.0015f * 0.0015f ? mine[1] : mine[0].last < mine[1].last ? mine[0] : mine[1];
+    if (apart(f) >= 0.0015f * 0.0015f)
+        f.pieces.clear(), f.eye = t.eye, f.turn = t.serial, f.of = t.of;
+    f.last = ++clock;
+    const float eyeOut = Dot(f.eye - t.middle, t.normal);
     float area = 0, lo[2] = { 1, 1 }, hi[2] = { -1, -1 };
     for (size_t i = 0; i < t.edge.size(); i++)
     {
@@ -225,109 +343,69 @@ static void FlankParts(std::vector<dash::Part>& out, const MirrorTurn& t)
         for (int c = 0; c < 2; c++)
             lo[c] = std::min(lo[c], a[size_t(c)] - 0.02f), hi[c] = std::max(hi[c], a[size_t(c)] + 0.02f);
     }
-    const float round = area < 0 ? -1.0f : 1.0f;
-    static std::vector<uint8_t> points;
-    static std::vector<uint16_t> order;
-    static std::vector<Seen> poly, first;
-    struct Todo { Seen v[3]; int deep; };
+    for (auto& [shape, p] : f.pieces)
+        p.used = false;
     float reach = -1; // how far out on the glass it is seen
-    static std::vector<Todo> todo;
+    size_t made = 0;
     for (size_t k = 0; k < g_ownCar.size(); k++)
     {
         static const char* one = std::getenv("GT4_MIRROR_ONE"); // (tests: this piece alone)
         if (one && size_t(std::atoi(one)) != k)
             continue;
         const dash::CarPiece& from = g_ownCar[k];
-        points.clear(), order.clear();
-        const auto put = [&](const Seen* v) {
-            poly.assign(v, v + 3);
-            for (size_t e = 0; e < t.edge.size() && poly.size() >= 3; e++)
-            {
-                const auto &g = t.edge[e], &h = t.edge[(e + 1) % t.edge.size()];
-                Cut(poly, [&](const Seen& s) { return round * ((h[0] - g[0]) * (s.y - g[1]) - (h[1] - g[1]) * (s.x - g[0])); });
-            }
-            if (poly.size() < 3 || points.size() / 40 + poly.size() > 65000)
-                return;
-            for (const Seen& v : poly)
-                reach = std::max(reach, t.middle.x > 0 ? v.x : -v.x);
-            const uint16_t start = uint16_t(points.size() / 40);
-            for (const Seen& s : poly)
-            {
-                const V3 at = t.middle + t.across * s.x + t.up * s.y + t.normal * (0.0005f + 0.0018f * s.close + (from.over ? 0.00003f : 0.0f));
-                const float w[6] = { at.x, at.y, at.z, s.s, s.t, 1 };
-                const int32_t c[4] = { int32_t(s.c[0]), int32_t(s.c[1]), int32_t(s.c[2]), int32_t(s.c[3]) };
-                points.insert(points.end(), reinterpret_cast<const uint8_t*>(w), reinterpret_cast<const uint8_t*>(w) + 24);
-                points.insert(points.end(), reinterpret_cast<const uint8_t*>(c), reinterpret_cast<const uint8_t*>(c) + 16);
-            }
-            for (size_t i = 1; i + 1 < poly.size(); i++)
-                order.push_back(start), order.push_back(uint16_t(start + i)), order.push_back(uint16_t(start + i + 1));
-        };
-        for (size_t i = 0; i + 2 < from.order.size(); i += 3)
+        const auto [at, fresh] = f.pieces.try_emplace(from.shape);
+        FlankPiece& p = at->second;
+        if (fresh)
+            FlankOf(p, from, t, f.eye, eyeOut, area < 0 ? -1.0f : 1.0f, lo, hi), made++;
+        p.used = true, reach = std::max(reach, p.reach);
+        if (p.order.empty())
+            continue;
+        if (fresh || p.told != g_ownTold)
         {
-            first.clear();
-            bool any = false, away = from.oneSided;
-            for (int c = 0; c < 3; c++)
+            p.told = g_ownTold, p.bytes.resize(p.points.size() * 40);
+            uint8_t* to = p.bytes.data();
+            for (const FlankPoint& q : p.points)
             {
-                const dash::CarPoint& v = from.points[from.order[i + size_t(c)]];
-                Seen s{ { v.p[0], v.p[1], v.p[2] }, 0, 0, 0, v.s, v.t, { float(v.c[0]), float(v.c[1]), float(v.c[2]), float(v.c[3]) } };
-                any = any || Dot(s.at - t.middle, t.normal) > 0.10f;
-                away = away && Dot(t.middle - s.at, V3{ v.n[0], v.n[1], v.n[2] }) < 0;
-                first.push_back(s);
-            }
-            if (!any || away)
-                continue;
-            Cut(first, [&](const Seen& s) { return Dot(s.at - t.middle, t.normal) - 0.10f; });
-            for (Seen& s : first)
-                SeenAt(s, t, eyeOut);
-            todo.clear();
-            for (size_t n = 1; n + 1 < first.size(); n++)
-                todo.push_back({ { first[0], first[n], first[n + 1] }, 0 });
-            while (!todo.empty())
-            {
-                const Todo q = todo.back();
-                todo.pop_back();
-                const auto all = [&](auto f) { return f(q.v[0]) && f(q.v[1]) && f(q.v[2]); };
-                if (all([&](const Seen& s) { return s.x < lo[0]; }) || all([&](const Seen& s) { return s.x > hi[0]; }) || all([&](const Seen& s) { return s.y < lo[1]; }) || all([&](const Seen& s) { return s.y > hi[1]; }))
-                    continue;
-                // (its longest side on the glass halved, until its bend and the distance within a triangle no longer tell)
-                int longest = 0;
-                float most = 0;
-                for (int e = 0; e < 3; e++)
-                {
-                    const Seen &a = q.v[e], &b = q.v[(e + 1) % 3];
-                    if (const float l = std::hypot(a.x - b.x, a.y - b.y); l > most)
-                        most = l, longest = e;
-                }
-                if (most < 0.02f || q.deep >= 12)
-                {
-                    put(q.v);
-                    continue;
-                }
-                const Seen &a = q.v[longest], &b = q.v[(longest + 1) % 3], &c = q.v[(longest + 2) % 3];
-                Seen m = Between(a, b, 0.5f);
-                SeenAt(m, t, eyeOut);
-                todo.push_back({ { a, m, c }, q.deep + 1 }), todo.push_back({ { m, b, c }, q.deep + 1 });
+                const dash::CarPoint &a = from.points[q.of[0]], &b = from.points[q.of[1]], &c = from.points[q.of[2]];
+                const auto mix = [&](float x, float y, float z) { return x * q.w[0] + y * q.w[1] + z * q.w[2]; };
+                const float w[6] = { q.at[0], q.at[1], q.at[2], mix(a.s, b.s, c.s), mix(a.t, b.t, c.t), 1 };
+                int32_t colour[4];
+                for (int i = 0; i < 4; i++)
+                    colour[i] = int32_t(mix(float(a.c[i]), float(b.c[i]), float(c.c[i])) + 0.001f);
+                std::memcpy(to, w, 24), std::memcpy(to + 24, colour, 16), to += 40;
             }
         }
-        if (order.empty() || g_figure.size() + points.size() + order.size() * 2 + 32 > (3u << 20))
+        if (g_figure.size() + p.bytes.size() + p.order.size() * 2 + 32 > (3u << 20))
             continue;
-        dash::Part p;
-        p.mesh = dash::kFigureAt + uint32_t(g_figure.size()), p.verts = uint32_t(points.size() / 40), p.indices = uint32_t(order.size());
-        g_figure.insert(g_figure.end(), points.begin(), points.end());
-        p.index = dash::kFigureAt + uint32_t(g_figure.size());
-        g_figure.insert(g_figure.end(), reinterpret_cast<const uint8_t*>(order.data()), reinterpret_cast<const uint8_t*>(order.data()) + order.size() * 2);
+        dash::Part d;
+        d.mesh = dash::kFigureAt + uint32_t(g_figure.size()), d.verts = uint32_t(p.points.size()), d.indices = uint32_t(p.order.size());
+        g_figure.insert(g_figure.end(), p.bytes.begin(), p.bytes.end());
+        d.index = dash::kFigureAt + uint32_t(g_figure.size());
+        g_figure.insert(g_figure.end(), reinterpret_cast<const uint8_t*>(p.order.data()), reinterpret_cast<const uint8_t*>(p.order.data()) + p.order.size() * 2);
         g_figure.resize((g_figure.size() + 15) & ~size_t(15));
-        p.at[0][0] = p.at[1][1] = p.at[2][2] = 1;
-        p.cabin = p.door = true, p.own = 0.92f, p.car = int(k);
-        out.push_back(p);
+        d.at[0][0] = d.at[1][1] = d.at[2][2] = 1;
+        d.cabin = d.door = true, d.own = 0.92f, d.car = int(k);
+        out.push_back(d);
     }
-    if (!g_ownCar.empty())
+    std::erase_if(f.pieces, [](const auto& p) { return !p.second.used; });
     {
         // (of what of the glass is seen: it lies in its housing, whose lip hides its inner edge from the seat)
         const float wide = hi[0] - lo[0] - 0.04f, hid = std::clamp(0.018f * std::fabs(Dot(t.eye - t.middle, t.across)) / eyeOut, 0.0f, wide * 0.4f);
         g_ownSeen[t.middle.x > 0] = std::clamp((reach + wide / 2 - hid) / (wide - hid), 0.0f, 1.0f);
     }
     if (static const bool trace = std::getenv("GT4_MIRROR_CAR") != nullptr; trace)
-        if (static int told[2] = {}; told[t.middle.x > 0]++ % 300 == 200)
-            Log("mirror car: door %c own %.2f of the glass, %.3f wide, turned %.1f of %.1f degrees, out %.1f, side %.1f", t.middle.x > 0 ? 'r' : 'l', (reach + (hi[0] - lo[0] - 0.04f) / 2) / (hi[0] - lo[0] - 0.04f), hi[0] - lo[0] - 0.04f, t.told[0], t.told[1], t.told[2], t.told[3]);
+    {
+        static size_t fresh[2] = {}, calls[2] = {};
+        const int door = t.middle.x > 0;
+        fresh[door] += made;
+        if (++calls[door] % 300 == 200)
+        {
+            size_t points = 0, drawn = 0;
+            for (const auto& [shape, p] : f.pieces)
+                points += p.points.size(), drawn += !p.order.empty();
+            Log("mirror car: door %c own %.2f of the glass, %.3f wide, turned %.1f of %.1f degrees, out %.1f, side %.1f; %zu of %zu pieces seen, %zu points, %.2f made anew a picture", door ? 'r' : 'l',
+                (reach + (hi[0] - lo[0] - 0.04f) / 2) / (hi[0] - lo[0] - 0.04f), hi[0] - lo[0] - 0.04f, t.told[0], t.told[1], t.told[2], t.told[3], drawn, g_ownCar.size(), points, double(fresh[door]) / 300);
+            fresh[door] = 0;
+        }
+    }
 }
