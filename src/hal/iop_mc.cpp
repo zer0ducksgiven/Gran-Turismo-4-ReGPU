@@ -50,12 +50,20 @@ fs::path Root()
     static fs::path root = [] {
         wchar_t buf[MAX_PATH] = {};
         if (GetEnvironmentVariableW(L"GT4_MEMCARD", buf, MAX_PATH))
+        {
+            Log("diagnostics: card_source=override");
             return fs::path(buf);
+        }
         GetModuleFileNameW(nullptr, buf, MAX_PATH);
         // the card picked on the launcher's Saves page: a plain folder name in memcard
         std::string name = GetSettings().memoryCard;
         if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\:*?\"<>|") != std::string::npos)
+        {
+            Log("diagnostics: card_source=%s", name.empty() ? "default" : "fallback");
             name = "port0";
+        }
+        else
+            Log("diagnostics: card_source=selected");
         const int n = MultiByteToWideChar(CP_UTF8, 0, name.c_str(), int(name.size()), nullptr, 0);
         std::wstring wide(size_t(n), L'\0');
         MultiByteToWideChar(CP_UTF8, 0, name.c_str(), int(name.size()), wide.data(), n);
@@ -64,6 +72,24 @@ fs::path Root()
     }();
     std::error_code ec;
     fs::create_directories(root, ec);
+    static const bool noted = [&] {
+        const auto has = [&](const char* id, const char* file) {
+            std::error_code error;
+            return int(fs::is_regular_file(root / id / file, error));
+        };
+        const char* retail = "BASCUS-97328GAMEDATA";
+        const char* spec = "BASCUS-97436GAMEDATA";
+        Log("diagnostics: card_error=%d retail_data=%d retail_garage=%d specii_data=%d specii_garage=%d",
+            ec.value(), has(retail, retail), has(retail, "garage"), has(spec, spec), has(spec, "garage"));
+        std::error_code error;
+        const auto dataBytes = fs::file_size(root / retail / retail, error);
+        const int dataSize = error ? -1 : int(dataBytes == 237760);
+        const auto garageBytes = fs::file_size(root / retail / "garage", error);
+        const int garageSize = error ? -1 : int(garageBytes == 1280064);
+        Log("diagnostics: retail_data_size_ok=%d retail_garage_size_ok=%d", dataSize, garageSize);
+        return true;
+    }();
+    (void)noted;
     return root;
 }
 
@@ -249,6 +275,13 @@ int32_t Read(const uint8_t* s)
     if (it == g_files.end())
         return kBadFd;
     const uint32_t got = FileIo(it->second.path, false, it->second.pos, hal::Ptr(buffer), size);
+    if (!it->second.pos || got != size)
+    {
+        const auto file = it->second.path.filename();
+        const int kind = file == "garage" ? 1 : file == "BASCUS-97328GAMEDATA" ? 2 : file == "BASCUS-97436GAMEDATA" ? 3 : 0;
+        if (kind)
+            Log("diagnostics: read_kind=%d requested_bytes=%u received_bytes=%u", kind, size, got);
+    }
     it->second.pos += got;
     return int32_t(got);
 }
@@ -276,6 +309,8 @@ int32_t Write(const uint8_t* s)
         Log("mc: write: %u of %u bytes (error %lu)", done, head + rest, GetLastError());
         return kNoSpace;
     }
+    if (!it->second.pos && it->second.path.filename() == "BASCUS-97328GAMEDATA")
+        Log("diagnostics: retail_write_bytes=%u", done);
     it->second.pos += head + rest;
     return int32_t(head + rest);
 }
@@ -389,6 +424,8 @@ int32_t PathOp(uint32_t fno, const void* send, uint32_t ssize)
     case 15: r = Delete(c); break;
     default: Log("mc: path function %u '%s' not handled", fno, c.text); break;
     }
+    if (r < 0)
+        Log("diagnostics: card_operation=%u result=%d", fno, r);
     Log("mc: %u '%s' (%d, %d) -> %d", fno, c.text, c.a2, c.a3, r);
     return r;
 }

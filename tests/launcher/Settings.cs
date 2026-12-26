@@ -88,8 +88,78 @@ static class Tests
         Directory.Delete(top, true);
     }
 
+    static void CheckDiagnostics()
+    {
+        var lines = new List<string> {
+            @"[ 0.001] launch: --boot D:\Private\secret.iso",
+            "[ 0.002] diagnostics: requested msaa=4 ss_lighting=1",
+            "[ 0.003] diagnostics: resolved msaa=0 ss_lighting=0 width=1920 height=1080 vspec=1 disc=secret unknown=77 max_fps=NaN",
+            "[ 0.004] diagnostics: updated width=1280",
+            "[ 0.005] diagnostics: rygar_option payout=2",
+            "[ 0.006] Z-tune: auction is off",
+            "[ 0.007] rygar: Rygar Edition is on, without dealer, secret",
+            "[ 0.008] diagnostics: card_error=0 retail_data=1 retail_garage=0 specii_data=0 specii_garage=0",
+            "[ 0.009] event: race: loading: course tsukuba, event sample_entry_6, 6 cars",
+            "[ 0.010] event: race: starts: 6 cars: ka_01 secret",
+            "[ 0.011] crash: frame  1 gt4pc.exe+ABC",
+            "[ 0.012] crash: frame  2 secret.dll+ABC",
+            "[ 0.013] crash: code 0xC0000005 at eip 0xDEADBEEF",
+            "[ 0.014] diagnostics: import_kind=1 secret=4",
+        };
+        for (int i = 0; i < 200; ++i)
+        {
+            lines.Add("[ 5.000] event: mode: menu");
+            lines.Add("[ 5.001] diagnostics: frames=123 fps=60.00 p99_ms=17 over_33ms=1 vsync=1");
+        }
+        var text = Diagnostics.Build(lines, false, "1.0");
+        var d = JsonDocument.Parse(text).RootElement;
+        Same(false, text.Contains("secret") || text.Contains("DEADBEEF") || text.Contains("unknown\":") || text.Contains("max_fps"), "unknown fields and private strings excluded");
+        Same(4, d.GetProperty("requestedOverrides").GetProperty("msaa").GetInt32(), "requested MSAA");
+        Same(0, d.GetProperty("settings").GetProperty("msaa").GetInt32(), "resolved MSAA");
+        Same(1280, d.GetProperty("settings").GetProperty("width").GetInt32(), "in-game changes");
+        Same(2, d.GetProperty("rygarOptions").GetProperty("payout").GetInt32(), "module option");
+        Same("auction", d.GetProperty("evoOff")[0].GetString(), "Z-tune feature");
+        Same("dealer", d.GetProperty("rygarOff")[0].GetString(), "Rygar feature");
+        Same("0", d.GetProperty("runtime").GetProperty("retail_garage").GetString(), "missing garage");
+        Same("ka_01", d.GetProperty("race").GetProperty("firstCar").GetString(), "race retained separately");
+        Same(128, d.GetProperty("events").GetArrayLength(), "bounded events");
+        Same(12, d.GetProperty("performance").GetArrayLength(), "bounded samples");
+        Same(1, d.GetProperty("stack").GetArrayLength(), "game offsets only");
+        Same("0xC0000005", d.GetProperty("exit").GetString(), "exception code");
+    }
+
     static int Main(string[] args)
     {
+        if (args is ["--diagnostics", var path])
+        {
+            Console.WriteLine(Diagnostics.Build(File.ReadLines(path), false, Updater.LauncherVersion));
+            return 0;
+        }
+        if (args is ["--local-report", var log])
+        {
+            if (Environment.GetEnvironmentVariable("GT4_REPORTS_URL") != "http://127.0.0.1:8787/v2/report")
+                throw new InvalidOperationException("Use only with the local reports receiver.");
+            var temp = Directory.CreateTempSubdirectory();
+            try
+            {
+                Environment.SetEnvironmentVariable("GT4_LAUNCHER_EXE", Path.Combine(temp.FullName, "gt4pc.exe"));
+                File.Copy(log, Paths.Log);
+                File.SetLastWriteTimeUtc(Paths.Log, DateTime.UtcNow.AddMinutes(-1));
+                Reports.Latest = new Reports.Attempt(DateTime.UtcNow, false, "failed");
+                var failed = JsonDocument.Parse(Reports.LogPreview()!).RootElement;
+                if (failed.GetProperty("settings").EnumerateObject().Any() || failed.GetProperty("runtime").GetProperty("launch").GetString() != "failed")
+                    throw new Exception("old session attached to failed launch");
+                Reports.Latest = null;
+                var preview = Reports.LogPreview() ?? throw new Exception("missing preview");
+                File.WriteAllText(Paths.Log, "[1.000] diagnostics: resolved width=9999");
+                var id = Reports.SendBugAsync("Local test", "Check the game session", "sample@example.test", true).GetAwaiter().GetResult();
+                Console.WriteLine(id);
+                Console.WriteLine(preview);
+                return 0;
+            }
+            finally { temp.Delete(true); }
+        }
+        CheckDiagnostics();
         if (OperatingSystem.IsLinux()) PageVariables(); // (first of all: before .NET has its copy of the variables)
         ModTests.Run(args[0], Same); // (first: it says where the game's folder is)
         var file = Path.GetTempFileName();

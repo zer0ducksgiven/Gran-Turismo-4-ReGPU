@@ -1238,17 +1238,27 @@ public static class Game
         }
         var runnerLog = Path.Combine(Path.GetDirectoryName(exe)!, "proton.log");
         var psi = Command(exe, ["--boot", Platform.WinePath(disc)], env, runnerLog);
+        psi.Environment["GT4_REPORT_DISC"] = DiscSound.Identify(disc) switch
+        {
+            (Discs.Wanted, "1.01") => "1", (Discs.Wanted, "1.00") => "2",
+            (Discs.Wanted, _) => "3", ("SCUS_974.36", _) => "4", _ => "0"
+        };
+        psi.Environment["GT4_REPORT_CARD"] = Saves.ImportKind(log == SpecII.Log ? SpecII.CardName : Saves.ActiveName).ToString(CultureInfo.InvariantCulture);
         LauncherLog.Note($"launch: {exe} --boot \"{disc}\" (game {Updater.InstalledVersion()}, launcher {Updater.LauncherVersion} in {AppContext.BaseDirectory}{(Platform.Linux ? ", through " + (Proton() ?? Wine()) : "")})");
         var started = DateTime.Now;
+        var attempt = new Reports.Attempt(started.ToUniversalTime(), log == SpecII.Log, "starting");
+        Reports.Latest = attempt;
         Process? p;
         try { p = Process.Start(psi); }
         catch (Exception ex) when (Platform.Linux && ex is not InvalidOperationException)
         {
+            Reports.Latest = attempt with { Result = "failed" };
             LauncherLog.Note($"launch: failed to start: {ex.GetType().Name}: {ex.Message}");
             throw new InvalidOperationException($"{name} didn't start: {ex.Message}");
         }
         catch (Exception ex) when (!Platform.Linux)
         {
+            Reports.Latest = attempt with { Result = "failed" };
             LauncherLog.Note($"launch: failed to start: {ex.GetType().Name}: {ex.Message}");
             if (ex is System.ComponentModel.Win32Exception { NativeErrorCode: 623 }) // ERROR_ILLEGAL_DLL_RELOCATION
                 throw new InvalidOperationException($"Windows wouldn't start {name}: Mandatory ASLR is set to block programs that can't be moved in memory, and the game is one. Windows Security > App & browser control > Exploit protection > Program settings can make an exception for {name}.");
@@ -1256,6 +1266,7 @@ public static class Game
                 throw new InvalidOperationException($"macOS wouldn't start {name}: {ex.Message} If it was downloaded, clear its quarantine: xattr -dr com.apple.quarantine on the GT4-ReGPU-Mac folder (README-MAC.md).");
             throw new InvalidOperationException($"Windows wouldn't start {name}: {ex.Message} An antivirus that blocks the game can cause this.");
         }
+        Reports.Latest = attempt with { Result = p is null ? "failed" : "started" };
         if (p is null) { LauncherLog.Note("launch: no process"); throw new InvalidOperationException($"{(Platform.Mac ? "macOS" : "Windows")} didn't start {name}."); }
         using (p)
         {
@@ -1263,6 +1274,7 @@ public static class Game
             var exited = await Task.Run(() => p.WaitForExit(5000));
             if (!exited) return;
             var code = unchecked((uint)p.ExitCode);
+            Reports.Latest = attempt with { Result = $"exit_{code:X8}" };
             var fatal = LastFatal(log, started);
             LauncherLog.Note($"launch: the game closed after {(DateTime.Now - started).TotalSeconds:0.0} s, exit code 0x{code:X8}{(fatal is null ? "" : ", " + fatal)}");
             // Linux: the exit code is Proton's or Wine's, and what went wrong is in their output

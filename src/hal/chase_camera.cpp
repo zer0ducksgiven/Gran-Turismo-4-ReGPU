@@ -482,6 +482,9 @@ bool ChaseSelectPressed()
 // serial: the step; hfrT: the picture's time before it (0..1).
 extern "C" void GT4_GAME_ABI gt4_chase_view(float* m, int kind, const float* pivot0, const float* pivotT, const float* ang0, const float* angT, unsigned serial, float hfrT)
 {
+    static int lastKind = -1;
+    if (kind != lastKind)
+        Log("diagnostics: camera_kind=%d", kind), lastKind = kind;
     State& s = g_s;
     if (!kind || !pivot0 || !pivotT)
     {

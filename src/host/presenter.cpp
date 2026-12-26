@@ -356,7 +356,10 @@ static void LogAdapter()
     ComPtr<IDXGIAdapter1> a;
     DXGI_ADAPTER_DESC1 d{};
     if (SUCCEEDED(g_p.factory->EnumAdapterByLuid(g_p.device->GetAdapterLuid(), IID_PPV_ARGS(&a))) && SUCCEEDED(a->GetDesc1(&d)))
+    {
         Log("presenter: drawing on %ls", d.Description);
+        Log("diagnostics: vendor=%u model=%u vram_mb=%llu", d.VendorId, d.DeviceId, (unsigned long long)(d.DedicatedVideoMemory >> 20));
+    }
 }
 
 // The video memory the system gives the game and what it uses (the local segment: the card's own)
@@ -392,6 +395,7 @@ unsigned long long PresenterVideoMemoryBudget()
 // told to lower the scale when the driver had been reset under the game.
 void PresenterGpuFailure(const char* what, long hr)
 {
+    Log("diagnostics: gpu_failure=%08lX", (unsigned long)hr);
     const HRESULT reason = g_p.device ? g_p.device->GetDeviceRemovedReason() : S_OK;
     PresenterLogVideoMemory();
     if (reason != S_OK || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_HUNG)
@@ -1250,11 +1254,37 @@ static void PresentLog(std::chrono::steady_clock::time_point t)
 static void NotePresentGap(std::chrono::steady_clock::time_point t)
 {
     PresentLog(t);
+    // Present intervals, including stalls. Use the timestamps already taken here.
+    // No GPU queries, allocations or sorting in the per-picture path.
+    static auto start = t;
+    static unsigned frames = 0, slow = 0, bins[501] = {};
+    static uint64_t total = 0;
     static std::chrono::steady_clock::time_point last{};
     if (last.time_since_epoch().count())
     {
         const double ms = std::chrono::duration<double, std::milli>(t - last).count();
         g_gapBins[std::min(250, int(ms * 10.0))]++;
+        bins[int(std::clamp(ms + 0.5, 0.0, 500.0))]++;
+        slow += ms > 33.333;
+        ++frames;
+        ++total;
+        const double seconds = std::chrono::duration<double>(t - start).count();
+        if (seconds >= 5.0)
+        {
+            unsigned p99 = 0, count = 0;
+            while (p99 < 500 && (count += bins[p99]) * 100 < frames * 99)
+                ++p99;
+            static uint64_t previousUs = 0, previousCount = 0;
+            const auto us = g_gpuBusyUs.load(std::memory_order_relaxed), countGpu = g_gpuShown.load(std::memory_order_relaxed);
+            const double gpuMs = countGpu > previousCount ? double(us - previousUs) / (countGpu - previousCount) / 1000 : 0;
+            previousUs = us;
+            previousCount = countGpu;
+            Log("diagnostics: frames=%llu fps=%.2f p99_ms=%u over_33ms=%u vsync=%d gpu_ms=%.2f",
+                (unsigned long long)total, frames / seconds, p99, slow, int(GetSettings().vsync && IsWindowVisible(g_p.window) && !IsIconic(g_p.window)), gpuMs);
+            start = t;
+            frames = slow = 0;
+            std::fill_n(bins, 501, 0u);
+        }
     }
     last = t;
 }
@@ -1772,7 +1802,12 @@ unsigned PresenterPicturesPerFrame()
             dm.dmSize = sizeof dm;
             if (GetMonitorInfoW(MonitorFromWindow(g_p.window, MONITOR_DEFAULTTONEAREST), &mi) &&
                 EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
-                cached = dm.dmDisplayFrequency;
+            {
+                static unsigned noted = 0;
+                if (noted != dm.dmDisplayFrequency)
+                    Log("diagnostics: refresh_hz=%u", unsigned(dm.dmDisplayFrequency));
+                noted = cached = dm.dmDisplayFrequency;
+            }
         }
         hz = cached;
     }

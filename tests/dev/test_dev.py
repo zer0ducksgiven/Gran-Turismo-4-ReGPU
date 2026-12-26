@@ -6,6 +6,7 @@ game. The games here are Python processes that sleep, called gt4pc.exe on their 
 """
 import contextlib
 import io
+import hashlib
 import json
 import os
 import shutil
@@ -21,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import dev  # noqa: E402
 import dev_test  # noqa: E402
+import report_files  # noqa: E402
+import reproduce  # noqa: E402
 import gt4_auto  # noqa: E402
 import gt4_env as env  # noqa: E402
 import gt4_games as games  # noqa: E402
@@ -352,6 +355,55 @@ class Tests(unittest.TestCase):
         log = "\n".join(["noise"] * 50 + ["=" * 70, "FAIL: test_a (x)", "-" * 70, "Traceback (most recent call last):"] + ["  frame"] * 40 + ["AssertionError: 3 != 4", "", "-" * 70, "Ran 1 test in 2s"])
         shown = dev_test.shown(log)
         self.assertEqual((shown[0], shown[-1]), ("FAIL: test_a (x)", "AssertionError: 3 != 4"))
+
+
+class ReportFiles(unittest.TestCase):
+    def test_split_and_corrupt(self):
+        def entry(name, data):
+            return dict(name=name, size=len(data), sha256=hashlib.sha256(data).hexdigest())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = []
+            for name in ("diagnostics.json", "events.json"):
+                parts = []
+                for i, data in enumerate((b"{", b"}"), 1):
+                    path = root / f"{name}.part{i:04d}"
+                    path.write_bytes(data)
+                    parts.append(entry(path.name, data))
+                files.append(dict(entry(name, b"{}"), parts=parts))
+            (root / "manifest.json").write_text(json.dumps(dict(schema=1, files=files)))
+            self.assertEqual(report_files.read_files(root)["events.json"], b"{}")
+            (root / "events.json.part0002").write_bytes(b"!")
+            with self.assertRaises(ValueError):
+                report_files.read_files(root)
+
+
+class Reproduce(unittest.TestCase):
+    def setUp(self):
+        self.doc = {"schema": 2, "edition": "retail", "runtime": {"ztune_active": "1"},
+                    "settings": {"aspect": 2, "msaa": 4, "vspec": 0, "fullscreen": 1, "stick_deadzone_left": -1},
+                    "race": {"course": "tsukuba", "firstCar": "ka_01", "cars": 6},
+                    "rygarOptions": {"payout": 1.5}, "evoOff": ["auction"]}
+
+    def test_preset(self):
+        lines, race, size = reproduce.preset(self.doc)
+        for expected in ["vspec = 1", "aspect = 4:3", "fullscreen = 0", "msaa = 4", "evo_off = auction",
+                         "rygar_payout = 1.5", "stick_deadzone_left = auto"]:
+            self.assertIn(expected, lines)
+        self.assertEqual((640, 480), size)
+        self.assertEqual("ka_01", race["car"])
+
+    def test_reject_untrusted_settings(self):
+        for field, value in [("disc", 1), ("width", 999999), ("aspect", 1.5), ("msaa", float("nan")),
+                             ("msaa", "4\ndisc = bad"), ("msaa", True), ("vspec", 0.5), ("vr", 2), ("telemetry_target", 1)]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                reproduce.preset(dict(self.doc, settings={field: value}))
+        for changes in ({"race": dict(self.doc["race"], course="../x")}, {"race": dict(self.doc["race"], cars=65)},
+                        {"race": dict(self.doc["race"], weatherSeed="1\nBAD")},
+                        {"rygarOptions": {"payout": 45}}, {"evoOff": ["auction\nrygar = 1"]}, {"edition": "specii"}):
+            with self.assertRaises(ValueError):
+                reproduce.preset(dict(self.doc, **changes))
 
 
 class Command(unittest.TestCase):

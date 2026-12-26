@@ -1,28 +1,44 @@
-# GT4 reports server
+# Report receiver
 
-A Cloudflare Worker that receives the launcher's bug reports (Report tab) and files each as an issue in a
-private GitHub repo. The attached gt4.log is stored as a file in the same repo and linked from the issue.
+Run `npm run dev` with Node 24 here. Set `GT4_REPORTS_URL=http://127.0.0.1:8787/v2/report`
+for the launcher. The loopback server saves a simulated issue and its files under
+`~/.gt4-diagnostics-local/90/<uuid>/`. It has no read endpoint and needs no credentials.
+It removes expired local copies at startup and hourly while running. The 90-day limit
+applies only to this test harness. Run `npm test` to exercise the receiver offline.
 
-    POST /v1/report  { kind: "bug", title, description, contact?, version, installId, system, mods?, log? }
+## Submission
 
-`log` is gzip, base64. Only requests with a `GT4Launcher/` user agent are accepted, 10 per minute per address.
+The existing Report tab previews a bounded document built from recognized game records.
+The launcher checks for the `GT4-Private-Files: 2` header on `GET /v2/report` before sending
+contact details or the gzip/base64 preview. The server independently selects known fields,
+settings and event formats. Regenerate the setting and feature lists with `node schema.mjs`
+after changing their native definitions. Older logs on `/v1/report` are used for mod detection
+and discarded. The server ignores install IDs.
 
-Reports from a game with Rygar Edition on get the `rygar` label and a `-rygar.log` name, so its author can find them
-(`is:issue label:rygar`) and the others can be read without them (`-label:rygar`). The launcher says so in `mods`; for
-older launchers the Worker looks for the game's own `rygar:` lines in the log. `node test.mjs` checks this.
+The version and system summary accompany reports even when attachments are off. Contact
+details appear only in the issue body. Treat the title, description and technical summary
+as potentially identifying. Restrict access to all reports. Issue edits can leave history.
+Review retention and privacy notices before enabling uploads. Deleting a link or pointer
+does not purge Git history, downloaded copies or stored Git LFS objects.
 
-## Deploy
+## Worker setup
 
-1. Create the private repo `zer0ducksgiven/gt4-reports` (with a commit on `main`, e.g. a README: the Contents API needs a branch).
-2. Create a fine-grained personal access token limited to that repo only, with Contents and Issues read/write.
-3. From this folder:
+Configure `REPORTS_REPO` as owner/name, `LFS_USER` as the GitHub account and `GITHUB_TOKEN`
+as a Worker secret with Issues and Contents read/write limited to the destination.
+The receiver checks repository visibility before creating each issue. Use an initialized
+private destination with Git LFS enabled, a writable default branch and sufficient storage
+and bandwidth. Keep credentials off clients. Test the account's LFS access before rollout.
 
-       npm install
-       npx wrangler secret put GITHUB_TOKEN     # paste the token
-       npx wrangler deploy
+The Worker creates the issue first, uploads objects through the LFS batch API and commits
+the pointers together under `reports/<number>/`. It then adds links pinned to that commit.
+If publication fails, check the existing issue and folder before retrying. Unlinked objects
+can remain after a failed transfer. No scheduled deletion is performed on GitHub.
 
-4. The launcher posts to `https://gt4-reports.fm2-reports.workers.dev/v1/report` by default; set the
-   `GT4_REPORTS_URL` environment variable to point it at `wrangler dev` (http://localhost:8787/v1/report) instead.
-   If the Worker deploys to a different workers.dev address, update the default in launcher/GT4Launcher/Reports.cs.
+Each diagnostic file over 1 MiB is split on UTF-8 boundaries. The manifest lists the ordered
+parts, byte lengths and SHA-256 digests. The launcher preview remains limited to 60,000
+characters. For a checkout with Git LFS installed, update the checkout, then run
 
-For local testing, `.dev.vars` can set `GITHUB_TOKEN` and `GITHUB_API` (a stand-in for api.github.com).
+    git -C "$CHECKOUT" lfs pull --include="reports/$NUMBER/**"
+    python3 tools/report_files.py "$NUMBER" --checkout "$CHECKOUT" --out build/report-example
+
+See [session reproduction](../../docs/REPORT-DIAGNOSTICS.md) for using the verified files.

@@ -9,6 +9,7 @@
   tools/dev ps                    the test games open on this computer
   tools/dev stop [id...]          end this checkout's test games (--all: every checkout's)
   tools/dev game                  open a hidden game and keep it, to look into with the three below
+  tools/dev reproduce FILE        reproduce a sanitized report in an isolated game
   tools/dev py "g.status()"       Python on the open game, g being its tools/gt4_auto.py client
   tools/dev shot out.png          its picture
   tools/dev sheet out.png a.png b.png ...   several pictures in one
@@ -534,11 +535,45 @@ def one_game():
     return gt4_auto.GT4Client("127.0.0.1", kept[0]["port"])
 
 
+def cmd_reproduce(a):
+    import reproduce
+    import gt4_auto
+    try:
+        doc, (ini, race, size) = reproduce.read(a.file)
+    except (OSError, ValueError, RecursionError) as e:
+        die(f"cannot reproduce: {e}")
+    runtime = doc["runtime"]
+    if runtime.get("mods", "0") != "0":
+        say("External mod files are not included. Supply the matching local GT4_MODS_DIR.")
+    if not a.export and runtime.get("specii_files"):
+        image, _ = env.specii()
+        if not image:
+            die("this session needs a local Spec II image (tools/dev setup --specii)")
+        ini.append("specii_image = " + gt4_auto.to_wine_path(image))
+    say("Direct race with the first listed car, without save progress or replay inputs." if race else "Starting at the menus.")
+    profile = runtime.get("profile", "enhanced")
+    if profile not in ("original", "original_hd", "enhanced"):
+        die("unrecognized game profile")
+    if a.export:
+        out = Path(a.export)
+        out.mkdir(parents=True, exist_ok=True)
+        with (out / "repro.ini").open("x", encoding="utf-8") as f:
+            f.write(f"settings_version = 4\nprofile = {profile}\n" + "\n".join(ini) + "\n")
+        with (out / "race.json").open("x", encoding="utf-8") as f:
+            json.dump({"direct_race": race, "weather": reproduce.weather(doc["race"])}, f, indent=2)
+        return 0
+    return cmd_game(argparse.Namespace(show=False, speed=6, ini=ini, size=size, menus=not race,
+                                       race=json.dumps(race), minutes=10, profile=profile, weather=reproduce.weather(doc["race"])))
+
+
 def cmd_game(a):
     """The game stays with a process of its own (_keep), which ends with it or when its time is up."""
     if any(r["label"] == "tools/dev game" and r["root"] == str(ROOT) for r in games.games()):
         die("one is open already (tools/dev ps, tools/dev stop)")
     how = {"hidden": not a.show, "speed": a.speed, "ini_extra": a.ini, "width": a.size[0], "height": a.size[1], "startup_timeout": 120.0}
+    if getattr(a, "profile", None):
+        how["profile"] = a.profile
+        how["extra_env"] = a.weather
     if not a.menus:
         how["direct_race"] = json.loads(a.race) if a.race else {"course": a.course, "car": a.car, "grid_cars": a.cars, "skip_countdown": True}
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -546,7 +581,7 @@ def cmd_game(a):
     with open(said, "wb") as f:
         proc = subprocess.Popen([sys.executable, "-B", __file__, "_keep", str(a.minutes), json.dumps(how)], stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, **games.DETACHED)
     while proc.poll() is None:
-        if "ready" in said.read_text(errors="replace"):
+        if "ready" in said.read_text(errors="replace").splitlines():
             say(f"open for {a.minutes} minutes: tools/dev py \"g.status()\", tools/dev shot out.png, tools/dev stop")
             return 0
         time.sleep(0.2)
@@ -697,6 +732,9 @@ def main(argv=None):
     p.add_argument("id", nargs="*", help="as tools/dev ps shows (default: all of this checkout's)")
     p.add_argument("--all", action="store_true", help="every checkout's")
     p.add_argument("--gpu-ok", action="store_true", help="after a fault of the graphics driver: let test games start again")
+    p = command("reproduce", cmd_reproduce, "Open an isolated hidden game from diagnostics.json, or export the preset only.")
+    p.add_argument("file")
+    p.add_argument("--export", metavar="FOLDER", help="write repro.ini and race.json without starting a game")
     p = command("game", cmd_game, "Opens a hidden game and leaves it open: one race looked into with many commands, without a start for each.")
     p.add_argument("--course", default="tsukuba")
     p.add_argument("--car", default="ka_01")
