@@ -676,8 +676,13 @@ extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
     gt4port_damage_full = same;
 }
 
-/* a race (mode 0 or 1) or a replay (2 and up) starts: whose numbers its cars are made with */
+/* a race (mode 0 or 1) or a replay (2 and up) starts: whose numbers its cars are made with.
+   A live race clears replay_has_disc_cars so its immediate in-memory post-race replay (which does
+   not call gt4port_replay_rate_load) uses the same car tables rather than inheriting an earlier
+   demo or pre-Vspec replay's flag. */
 extern "C" void gt4port_cars_begin(unsigned mode) throw() {
+    if (mode < 2)
+        replay_has_disc_cars = 0;
     race_has_disc_cars = mode >= 2 && replay_has_disc_cars;
     gt4port_disc_cars = race_has_disc_cars && gt4_vspec_cars();
     if (gt4port_disc_cars)

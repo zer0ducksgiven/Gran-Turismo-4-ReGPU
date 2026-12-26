@@ -25,10 +25,10 @@ def ms(lap):
 
 
 class Game(unittest.TestCase):
-    variant, ini, card, env, autodrive = "ztune", ("rygar = true",), staticmethod(lambda: True), {}, True
+    variant, ini, card, env, autodrive, hz = "ztune", ("rygar = true",), staticmethod(lambda: True), {}, True, 60
 
     def setUp(self):
-        self.s = Career.start(type(self).__name__, self.variant, ini=self.ini, card=self.card(), env=self.env, autodrive=self.autodrive)
+        self.s = Career.start(type(self).__name__, self.variant, ini=self.ini, card=self.card(), env=self.env, autodrive=self.autodrive, hz=self.hz)
         self.addCleanup(lambda: self.s.close(gone_wrong(self)))
         self.s.boot_to_map()
 
@@ -291,7 +291,7 @@ class TestReplay(Game):
         s.press("cross", settle=0.2)
         shown = self.watch(2, max(driven) - 1000)
         self.assertGreater(len(s.logged("two files")), starts)
-        both = sorted(k for k in set(driven) & set(shown) if k < max(driven) - 1000)
+        both = sorted(k for k in set(driven) & set(shown) if 0 < k < max(driven) - 1000)
         self.assertGreater(len(both), 30)
         away = [(k, i, a, b) for k in both for i, (a, b) in enumerate(zip(driven[k][0], shown[k][0])) if a[0] != b[0] or abs(a[1] - b[1]) > 0.05 or abs(a[2] - b[2]) > 0.05]
         self.assertFalse(away[:3])
@@ -333,6 +333,155 @@ class TestReplayOfABigGrid(TestReplay):
         self.assertEqual({len(shown[k][0]) for k in both}, {12})
         away = [(k, i, a, b) for k in both for i, (a, b) in enumerate(zip(driven[k][0], shown[k][0])) if abs(a[1] - b[1]) > 0.05 or abs(a[2] - b[2]) > 0.05]
         self.assertFalse(away[:3])
+
+
+class TestReplayAfterDemoAndSave(Game):
+    """After a licence demo (untagged pre-Vspec replay), a 360 Hz race with Z-tune, Rygar Edition, driving aids off,
+    wet weather, rolling start and full damage must replay identically both immediately from memory and after saving
+    to the memory card (including when loaded again with mods switched off)."""
+    ini = ("rygar = true", "rygar_off = qualifying", "driving_aids = off", "damage_driving = true")
+    env = {"GT4_RYGAR_START": "1", "GT4_RYGAR_SEED": "7", "GT4_RYGAR_TIME": "3", "GT4_RYGAR_SKY": "3"}
+    hz, autodrive = 360, False
+
+    def watch(self, mode, until=10 ** 9):
+        return TestReplay.watch(self, mode, until)
+
+    def assert_matches(self, driven, shown):
+        both = sorted(k for k in set(driven) & set(shown) if 0 < k < max(driven) - 1000)
+        self.assertGreater(len(both), 30, (len(driven), len(shown)))
+        away = [(k, i, a, b) for k in both for i, (a, b) in enumerate(zip(driven[k][0], shown[k][0]))
+                if a[0] != b[0] or abs(a[1] - b[1]) > 0.05 or abs(a[2] - b[2]) > 0.05]
+        self.assertFalse(away[:3], away[:3])
+        self.assertEqual([driven[k][1] for k in both], [shown[k][1] for k in both])
+
+    def test_after_demo_and_saved_replay(self):
+        import shutil
+        from common import ROOT
+        s = self.s
+        # 1. Load a licence test demo so gt4port_replay_rate_load sets replay_has_disc_cars = 1.
+        s.open_map_icon("License", "LicenseRoot")
+        s.press("cross", settle=1.5)
+        s.press("cross", settle=2.0)
+        s.wait_for(lambda _ui: s.logged("from before Vspec"), "licence demo replay", 40)
+        before_disc = len(s.logged("from before Vspec"))
+        self.assertGreater(before_disc, 0)
+        s.back_to_map(max_presses=10)
+
+        # 2. Drive a 360 Hz race with Z-tune, Rygar rolling start, wet weather, driving aids off and full damage.
+        self.sunday_cup()
+        s.press("cross", settle=0.5)
+        s.c.wait_for_race(timeout=60, min_cars=6)
+        self.assertTrue(s.logged("two files"))
+        self.assertTrue(s.logged("damage: acts on driving"))
+        s.c.set_speed(4)
+        s.c.set_input(buttons=["cross"])
+        while not s.c.get_race_state()["cars"][0]["lap"]:
+            time.sleep(0.05)
+        s.c.set_input(buttons=["left", "cross"], replace=True)
+        driven = self.watch(0, 25000)
+        s.c.clear_inputs()
+        self.assertGreater(len(driven), 40)
+        if s.c.get_race_state().get("in_race") and not s.c.get_race_state()["rygar"]["out"]:
+            s.c.pause()
+            Track(s.c).put(300, 0, 55, turn=1.5)
+            run(s.c, 240, lambda q: q["rygar"]["out"], step=1)
+            s.c.resume()
+        s.wait_page("AfterRoot", timeout=30, focus="Start")
+        s.look(1.0)
+
+        # 3. Immediate post-race replay from memory: must NOT revert to disc car numbers and must match every car.
+        s.move_focus_to("Replay")
+        s.press("cross", settle=0.2)
+        shown = self.watch(2, max(driven) - 1000)
+        self.assertEqual(len(s.logged("from before Vspec")), before_disc, "post-race replay reverted to disc car numbers")
+        self.assert_matches(driven, shown)
+
+        # 4. Return to AfterRoot and save the replay to the memory card (writes both GT4PCDM and GT4PCRY).
+        s.press("start", settle=0.6)
+        s.wait_page("AfterRoot", timeout=30)
+        s.look(1.0)
+        ui = s.ui()
+        save_btn = next((w["text"] for w in ui["widgets"] if w.get("visible") and "Save" in w.get("text", "")), None)
+        self.assertIsNotNone(save_btn, [w.get("text") for w in ui["widgets"] if w.get("visible")])
+        s.move_focus_to(save_btn)
+        s.press("cross", settle=1.5)
+        s.wait_page("SaveReplayRoot", timeout=30)
+        for _ in range(4):  # new file, confirm name, yes, save complete
+            s.press("cross", settle=1.5)
+        s.press("triangle", settle=1.5)
+        s.wait_page("AfterRoot", timeout=30)
+        kept = ROOT / "build" / "rygar_card_replay_accuracy"
+        shutil.rmtree(kept, ignore_errors=True)
+        s.save_card(kept)
+        self.addCleanup(lambda: shutil.rmtree(kept, ignore_errors=True))
+        s.close(False)
+
+        # 5. Reload the saved replay in Replay Theater: first with mods on, then with mods gone.
+        for label, variant, ini in (
+            ("mods", "ztune", ("rygar = true", "damage_driving = true")),
+            ("mods_gone", "original", ("rygar = false", "vspec = false", "damage_driving = false")),
+        ):
+            self.s = s = Career.start(f"TestReplayAfterDemoAndSave_{label}", variant, ini=ini, card=kept, autodrive=False)
+            s.boot_to_map()
+            s.press("triangle", settle=0.6)
+            s.press("cross", settle=0.5)
+            s.wait_for(lambda ui: s.focus(ui) == "GTmode", "the title", 30)
+            for _ in range(5):
+                if s.focus(s.ui()) == "ReplayTheater":
+                    break
+                s.press("down", settle=0.35)
+            s.press("cross", settle=2.0)
+            s.wait_page("ReplayTheaterRoot", timeout=30)
+            s.press("right", settle=1.0)
+            s.press("cross", settle=1.0)
+            s.press("right", settle=0.5)
+            s.press("cross", settle=0.3)
+            reloaded = self.watch(2, max(driven) - 1000)
+            self.assertTrue(s.logged("damage: acts on driving (a replay, as its race)"), (label, s.logged("damage:")))
+            self.assertTrue(s.logged("two files"), (label, s.logged("rygar")))
+            self.assertTrue(s.logged("physics: replay at 360 Hz"), (label, s.logged("physics:")))
+            if label == "mods":
+                self.assertFalse(s.logged("from before Vspec"), "saved replay missing GT4PCVC tag")
+                self.assert_matches(driven, reloaded)
+            else:
+                self.assertFalse(s.logged("rygar_active=1"), "mods_gone must have Rygar Edition off")
+                self.assertGreater(len(reloaded), 30)
+            s.close(False)
+
+
+class TestReplayNoMods(Game):
+    """GT4 as it was (no mods): live B-Spec race and its replay match every car."""
+    variant, ini, env, autodrive = "original", ("rygar = false", "vspec = false"), patches("[event:am_sunday]\nlaps = 1\n"), False
+
+    def watch(self, mode, until=10 ** 9):
+        return TestReplay.watch(self, mode, until)
+
+    def test_no_mods_replay(self):
+        s = self.s
+        self.sunday_cup()
+        s.move_focus_to("Spectator")
+        s.press("cross", settle=0.5)
+        s.c.wait_for_race(timeout=60, min_cars=6)
+        self.assertFalse(s.logged("two files"))
+        s.c.set_speed(8)
+        driven = self.watch(1, 25000)
+        s.c.set_speed(16)
+        s.wait_for(lambda ui: s.page(ui) in ("PrizeRoot", "AfterRoot"), "race finish", 120)
+        for _ in range(5):
+            if s.page(s.ui()) == "AfterRoot":
+                break
+            s.press("cross", settle=1.5)
+        s.wait_page("AfterRoot", timeout=30)
+        s.look(1.0)
+        s.move_focus_to("Replay")
+        s.press("cross", settle=0.2)
+        s.c.set_speed(8)
+        shown = self.watch(3, max(driven) - 1000)
+        both = sorted(k for k in set(driven) & set(shown) if 0 < k < max(driven) - 1000)
+        self.assertGreater(len(both), 30)
+        away = [(k, i, a, b) for k in both for i, (a, b) in enumerate(zip(driven[k][0], shown[k][0]))
+                if a[0] != b[0] or abs(a[1] - b[1]) > 0.05 or abs(a[2] - b[2]) > 0.05]
+        self.assertFalse(away[:3], away[:3])
 
 
 class TestDisqualified(Game):
