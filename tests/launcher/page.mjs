@@ -340,6 +340,16 @@ try {
   same(await js(`return [$("wz-ask").textContent, [...$("wz-rows").querySelectorAll(".ok")].length]`), ["Your wheel turns the right way", 3], "left, right and back")
   await wheel({ a: { 0: -16384 } })
   same(await js(`return Math.round(parseFloat($("wz-rim").style.transform.slice(7)))`), -225, "the wheel in the picture turns as the real one does")
+  // a wheel that steers on another axis, its X resting at an end; nothing is reported (all 0) until it is first moved (report 134, a MOZA R9)
+  for (const end of [-32768, 32767]) {
+    const r9 = (a, r) => js(`tell("wheel", ${JSON.stringify({ state: { [G29.id]: { a, r, b: "0".repeat(25), h: [-1] } } })})`).then(() => wait(40))
+    const off = Array(8).fill(0), rest = [end, 0, 0, 0, 0, 0, 0, 0], turned = (v) => [end, 0, v, 0, 0, 0, 0, 0]
+    await js(`test.bindings.steer = []; go("drive/wheel/1")`); await js(`go("drive/wheel/2")`); await r9(off, off); await r9(turned(-300), rest)
+    same(await js(`return $("wz-ask").textContent`), "Turn the wheel to the left", "the first report is no turn, X at " + end)
+    await r9(turned(-12000), rest); await r9(turned(12000), rest); await r9(turned(100), rest); await wait(60)
+    same(await js(`return [$("wz-ask").textContent, test.bindings.steer]`), ["Your wheel turns the right way", ["046d_c24f/a2"]], "steering on another axis, X at " + end)
+  }
+  await js(`wmBindings.steer = []; await wmSave(); go("drive/wheel/1")`); await js(`go("drive/wheel/2")`)
   await js(`wz.id = null`); await wheel({ a: { 0: 16384 } })
   same(await js(`return [wz.id, Math.round(parseFloat($("wz-rim").style.transform.slice(7)))]`), [G29.id, 225], "a wheel found after the page was opened")
   await js(`go("drive/wheel/3")`); await wheel(); await wheel(); await wheel({ a: { 1: -30000 } }); await wait(900); await wheel(); await wheel({ a: { 5: -30000 } }); await wait(300)

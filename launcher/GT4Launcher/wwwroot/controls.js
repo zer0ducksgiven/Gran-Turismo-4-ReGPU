@@ -314,11 +314,15 @@ function wheelLive() {
   } else if (n === 2 && wz.phase < 3) {
     const s = live()
     if (s) {
-      if (!wz.base) wz.base = [...s.a]
+      const rest = s.r || []
+      if (!wz.base) { wz.base = [...s.a]; wz.rest = [...rest] }
+      // a wheel not touched yet reads 0 everywhere, then jumps to its real positions: not a turn (as in wmCheckListen)
+      rest.forEach((r, i) => { if (Math.abs(r - wz.rest[i]) > 1000) { wz.rest[i] = r; wz.base[i] = s.a[i] } })
       const moves = s.a.map((v, i) => v - wz.base[i])
       if (wz.phase === 0) {
-        const i = moves.reduce((m, v, k) => Math.abs(v) > Math.abs(moves[m]) && Math.abs((s.r || [])[k] || 0) < 28000 ? k : m, 0)
-        if (Math.abs(moves[i]) > 5000) { wz.axis = i; wz.sign = moves[i] < 0 ? 1 : -1; wmBindings.steer = [`${wz.id}/a${i}${wz.sign < 0 ? "-" : ""}`]; if (i === 0 && wz.sign > 0) wmBindings.steer = []; wmSave(); wz.phase = 1; blip("ok") }
+        // (an axis resting at an end is a pedal, or unused: X too, on a wheel that steers on another)
+        const i = moves.reduce((m, v, k) => Math.abs(rest[k] || 0) < 28000 && (m < 0 || Math.abs(v) > Math.abs(moves[m])) ? k : m, -1)
+        if (i >= 0 && Math.abs(moves[i]) > 5000) { wz.axis = i; wz.sign = moves[i] < 0 ? 1 : -1; wmBindings.steer = [`${wz.id}/a${i}${wz.sign < 0 ? "-" : ""}`]; if (i === 0 && wz.sign > 0) wmBindings.steer = []; wmSave(); wz.phase = 1; blip("ok") }
       } else if (wz.phase === 1) { if (s.a[wz.axis] * wz.sign > 5000) { wz.phase = 2; blip("ok") } } else if (Math.abs(s.a[wz.axis]) < 1500) { wz.phase = 3; blip("ok") }
     }
   } else if ((n === 3 && wz.phase < 2 || n === 4 && wz.phase < 2) && !wmListen && wmLoaded && !wz.asked) { wz.asked = true; listen() }
