@@ -488,7 +488,7 @@ LINES = (
     ('lap-record-moved', 'changed', True, "Your times on Spec II's time trial courses are now on the normal course."),
     ('favourite-course', 'changed', True, 'Favourite time trial courses are now the normal course.'),
     ('diary', 'changed', True, 'Some days in your diary are shown a little differently from Spec II.'),
-    ('prizes', 'changed', True, "Spec II's prize cars for some of what you've won aren't GT4's. Those prizes count as collected."),
+    ('prizes', 'changed', True, "For some of what you've won, GT4 gives a different prize car. You keep Spec II's, and GT4's isn't added."),
     ('used-cars', 'changed', False, 'Used cars you bought this week may be for sale again.'),
     ('arcade-tuner', 'changed', False, 'The arcade tuner was switched off, because GT4 hides Gran Turismo Mode while one is on.'),
     ('game-zone', 'changed', False, 'The game zone setting was put back to the US one.'),
