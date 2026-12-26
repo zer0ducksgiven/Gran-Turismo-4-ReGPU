@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from career import Career, gone_wrong, licensed, patches, rich  # noqa: E402
 from common import Track, run  # noqa: E402
 from test_start_e2e import off_the_boxes  # noqa: E402
+import gt4_auto  # noqa: E402
 
 PLAYER = "Honda CIVIC 1500 3door 25i `83"  # the car on the test's card
 NO_LAP = "--'--.---"
@@ -360,8 +361,11 @@ class TestReplayAfterDemoAndSave(Game):
         s = self.s
         # 1. Load a licence test demo so gt4port_replay_rate_load sets replay_has_disc_cars = 1.
         s.open_map_icon("License", "LicenseRoot")
-        s.press("cross", settle=1.5)
-        s.press("cross", settle=2.0)
+        # (a press while a page still comes in is lost: again until it has done something)
+        for _ in range(8):
+            if s.logged("from before Vspec"):
+                break
+            s.press("cross", settle=3.0)
         s.wait_for(lambda _ui: s.logged("from before Vspec"), "licence demo replay", 40)
         before_disc = len(s.logged("from before Vspec"))
         self.assertGreater(before_disc, 0)
@@ -369,8 +373,14 @@ class TestReplayAfterDemoAndSave(Game):
 
         # 2. Drive a 360 Hz race with Z-tune, Rygar rolling start, wet weather, driving aids off and full damage.
         self.sunday_cup()
-        s.press("cross", settle=0.5)
-        s.c.wait_for_race(timeout=60, min_cars=6)
+        for _ in range(6):
+            s.press("cross", settle=0.5)
+            try:
+                s.c.wait_for_race(timeout=10, min_cars=6)
+                break
+            except gt4_auto.GT4AutoError:
+                print("no race yet:", s.page(s.ui()), s.focus(s.ui()), flush=True)
+        s.c.wait_for_race(timeout=10, min_cars=6)
         self.assertTrue(s.logged("two files"))
         self.assertTrue(s.logged("damage: acts on driving"))
         s.c.set_speed(4)
@@ -423,18 +433,22 @@ class TestReplayAfterDemoAndSave(Game):
         ):
             self.s = s = Career.start(f"TestReplayAfterDemoAndSave_{label}", variant, ini=ini, card=kept, autodrive=False)
             s.boot_to_map()
-            s.press("triangle", settle=0.6)
+            s.press("triangle", settle=1.5)
+            s.wait_page("ConfirmDialog", focus="Yes")
+            s.look(1.0)
             s.press("cross", settle=0.5)
             s.wait_for(lambda ui: s.focus(ui) == "GTmode", "the title", 30)
+            s.look(1.0)
             for _ in range(5):
                 if s.focus(s.ui()) == "ReplayTheater":
                     break
                 s.press("down", settle=0.35)
             s.press("cross", settle=2.0)
             s.wait_page("ReplayTheaterRoot", timeout=30)
-            s.press("right", settle=1.0)
-            s.press("cross", settle=1.0)
-            s.press("right", settle=0.5)
+            s.look(2.0)
+            s.press("right", settle=2.0)
+            s.press("cross", settle=2.0)
+            s.press("right", settle=1.5)
             s.press("cross", settle=0.3)
             reloaded = self.watch(2, max(driven) - 1000)
             self.assertTrue(s.logged("damage: acts on driving (a replay, as its race)"), (label, s.logged("damage:")))
