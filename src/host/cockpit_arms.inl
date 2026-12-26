@@ -7,58 +7,7 @@
 // The motion is ours, made from first principles and from watching drivers; the arms are GT4's own driver's (the folder driver:
 // taken from the player's disc), or plain ones of ours where that is missing.
 
-// --- the meshes
-struct Ring { V3 p, side; float w, h; }; // a section: its middle, which way it is wide, half its width and half its height
-// a skin over sections, closed and rounded at both ends; its normals from its own triangles. inner: the triangles on the inside of
-// a hand (the way Cross(along, side) goes) are put there, to have a colour of their own
-static void Skin(Mesh& m, const std::vector<Ring>& line, int around = 16, bool rounded = true, std::vector<uint16_t>* inner = nullptr, float from2 = 0.35f)
-{
-    std::vector<Ring> r;
-    const int n = int(line.size());
-    const auto way = [&](int k) { return Unit(line[size_t(std::min(k + 1, n - 1))].p - line[size_t(std::max(k - 1, 0))].p); };
-    const auto cap = [&](int k, float sign) {
-        constexpr int kCap = 4;
-        for (int c = 0; c < kCap; c++)
-        {
-            const float t = float(sign < 0 ? kCap - c : c + 1) / kCap * kPi / 2, big = std::max(std::cos(t), 0.02f);
-            Ring q = line[size_t(k)];
-            q.p = q.p + way(k) * (sign * std::sin(t) * std::min(q.w, q.h)), q.w *= big, q.h *= big;
-            r.push_back(q);
-        }
-    };
-    if (rounded)
-        cap(0, -1);
-    r.insert(r.end(), line.begin(), line.end());
-    if (rounded)
-        cap(n - 1, 1);
-    const int from = int(m.v.size()), rings = int(r.size());
-    for (int k = 0; k < rings; k++)
-    {
-        const V3 along = Unit(r[size_t(std::min(k + 1, rings - 1))].p - r[size_t(std::max(k - 1, 0))].p);
-        const V3 side = Unit(r[size_t(k)].side - along * Dot(r[size_t(k)].side, along)), up = Cross(along, side);
-        for (int c = 0; c < around; c++)
-        {
-            const float a = 2 * kPi * float(c) / float(around);
-            m.v.push_back({ r[size_t(k)].p + side * (std::cos(a) * r[size_t(k)].w) + up * (std::sin(a) * r[size_t(k)].h), 0, 0, {} });
-        }
-    }
-    const auto face = [&](int i, int j, int k, bool in) {
-        Vertex &a = m.v[size_t(i)], &b = m.v[size_t(j)], &c = m.v[size_t(k)];
-        const V3 f = Cross(b.p - a.p, c.p - a.p);
-        a.n = a.n + f, b.n = b.n + f, c.n = c.n + f;
-        for (const int q : { i, j, k })
-            (in ? *inner : m.i).push_back(uint16_t(q));
-    };
-    for (int k = 0; k + 1 < rings; k++)
-        for (int c = 0; c < around; c++)
-        {
-            const int q0 = from + k * around + c, q1 = from + k * around + (c + 1) % around, q2 = q0 + around, q3 = q1 + around;
-            const bool in = inner && std::sin(2 * kPi * (float(c) + 0.5f) / float(around)) > from2;
-            face(q0, q1, q2, in), face(q1, q3, q2, in);
-        }
-    for (size_t k = size_t(from); k < m.v.size(); k++)
-        m.v[k].n = Unit(m.v[k].n);
-}
+// --- the meshes (the hands': cockpit_grip.inl)
 // A sleeve or a trouser leg along y, 0 to `length` (metres; stretched a little to the bone's), with a few folds of its cloth;
 // calf: how much thicker it is a third of the way along
 static Mesh Sleeve(float length, float r0, float r1, float folds, float calf = 0)
@@ -74,120 +23,6 @@ static Mesh Sleeve(float length, float r0, float r1, float folds, float calf = 0
     }
     Skin(m, line, 20, false);
     return m;
-}
-// A left hand about something round and long (the wheel's rim, a gear knob) whose middle is at 0 and which lies along x: the thumb's end
-// is +x, z goes to the wrist, y out of the back of the hand. As a racing driver holds a wheel at a quarter to three: the palm's
-// edge and the roots of the fingers on the rim's outside, the fingers round behind it, each bone laid against it, their tips
-// just showing on its inside, and the thumb hooked over its near face, where the spoke is. closed 0: about to take hold.
-constexpr float kPalm = 0.094f, kRimHalf = 0.0155f; // from the rim's middle to the wrist; half the rim's thickness
-struct HandShape { Mesh m; std::vector<uint16_t> inner; }; // inner: the palm's and the fingers' insides (m's points)
-static HandShape MakeHand(float round, float closed)
-{
-    HandShape h;
-    const V3 X{ 1, 0, 0 };
-    struct Ball { V3 p; float r; int of; };
-    std::vector<Ball> balls; // (what shades what: Shade below)
-    std::vector<int> part;   // whose each point is
-    const auto skin = [&](const std::vector<Ring>& line, int around, float from2 = 0.35f, bool rounded = true) {
-        const int me = balls.empty() ? 0 : balls.back().of + 1;
-        Skin(h.m, line, around, rounded, &h.inner, from2);
-        for (size_t k = 0; k < line.size(); k += line.size() > 10 ? 2 : 1)
-            if (line[k].w > line[k].h * 1.6f) // (a flat one: two beside each other)
-                for (const float e : { -0.55f, 0.55f })
-                    balls.push_back({ line[k].p + line[k].side * (e * line[k].w), line[k].h, me });
-            else
-                balls.push_back({ line[k].p, line[k].h, me });
-        part.resize(h.m.v.size(), me);
-    };
-    const float in = round - kRimHalf; // (a thicker thing: everything further from its middle)
-    const bool knob = in > 0;
-    // the hand, from inside its cuff to its knuckles
-    skin({ { { 0.000f, 0.012f + in, 0.098f }, X, 0.0255f, 0.0185f }, { { 0.000f, 0.014f + in, 0.080f }, X, 0.0320f, 0.0190f },
-           { { 0.000f, 0.0185f + in, 0.056f }, X, 0.0385f, 0.0175f }, { { 0.000f, 0.0235f + in, 0.032f }, X, 0.0410f, 0.0155f }, { { 0.000f, 0.0270f + in, 0.013f }, X, 0.0405f, 0.0135f },
-           { { 0.000f, 0.0275f + in, 0.002f }, X, 0.0385f, 0.0120f } }, 24, 0.55f);
-    // the edge of the palm, below the little finger, and the ball of the thumb
-    skin({ { { -0.024f, 0.008f + in, 0.078f }, X, 0.0120f, 0.0130f }, { { -0.029f, 0.011f + in, 0.055f }, X, 0.0125f, 0.0140f }, { { -0.030f, 0.017f + in, 0.034f }, X, 0.0110f, 0.0120f } }, 14, -0.2f);
-    skin({ { { 0.012f, 0.008f + in, 0.086f }, X, 0.0130f, 0.0125f }, { { 0.025f, 0.003f + in, 0.066f }, X, 0.0160f, 0.0155f }, { { 0.036f, -0.001f + in, 0.046f }, X, 0.0145f, 0.0140f },
-           { { 0.042f, -0.004f + in, 0.034f }, X, 0.0120f, 0.0120f } }, 16, 2.0f); // (light all round: it is what the driver sees)
-    // the web between the thumb and the first finger
-    skin({ { { 0.036f, 0.000f + in, 0.040f }, X, 0.0110f, 0.0110f }, { { 0.036f, 0.010f + in, 0.026f }, X, 0.0095f, 0.0095f }, { { 0.031f, 0.021f + in, 0.012f }, X, 0.0095f, 0.0095f } }, 12, 2.0f);
-    // the fingers, the little one first: from the knuckle, each bone turned until it lies on what is held
-    static const float at[4][3] = { { -0.0305f, 0.0235f, 0.0060f }, { -0.0105f, 0.0270f, -0.0010f }, { 0.0105f, 0.0285f, -0.0030f }, { 0.0310f, 0.0270f, 0.0000f } };
-    static const float bone[4][3] = { { 0.034f, 0.021f, 0.018f }, { 0.043f, 0.027f, 0.021f }, { 0.046f, 0.030f, 0.021f }, { 0.043f, 0.026f, 0.020f } };
-    static const float thick[4] = { 0.0088f, 0.0099f, 0.0104f, 0.0102f }, loose[3] = { 14, 24, 14 }, most[3] = { 88, 105, 70 };
-    for (int f = 0; f < 4; f++)
-    {
-        V3 joint[4] = { { at[f][0], at[f][1] + in, at[f][2] } };
-        float turned = 0;
-        for (int b = 0; b < 3; b++)
-        {
-            const float y = joint[b].y, z = joint[b].z, d = std::sqrt(y * y + z * z), r = round + thick[f] * (0.93f - 0.07f * float(b));
-            float on = std::atan2(y, z) * 180 / kPi; // the way to the middle, and from it the way that only just touches
-            while (on < turned - 90)
-                on += 360;
-            on -= std::asin(std::min(r / std::max(d, 1e-4f), 1.0f)) * 180 / kPi;
-            const float bend = loose[b] + (std::clamp(on - turned, 0.0f, most[b]) - loose[b]) * closed;
-            turned += bend;
-            const float a = turned * kPi / 180, l = bone[f][b];
-            joint[b + 1] = joint[b] + V3{ -at[f][0] * (knob ? 0.24f : 0.10f) * l / 0.043f, -std::sin(a) * l, -std::cos(a) * l };
-        }
-        // its middle line, the joints rounded, a little thicker at each
-        std::vector<Ring> line{ { joint[0] + V3{ 0, -0.002f, 0.016f }, X, thick[f] * 0.95f, thick[f] * 0.95f } };
-        const float wide[4] = { 1.05f, 1.02f, 0.93f, 0.84f };
-        for (int b = 0; b < 4; b++)
-            line.push_back({ joint[b] + (b == 3 ? Unit(joint[2] - joint[3]) * (thick[f] * 0.8f) : V3{}), X, thick[f] * wide[b], thick[f] * wide[b] });
-        for (int cut = 0; cut < 2; cut++)
-        {
-            std::vector<Ring> next{ line.front() };
-            for (size_t k = 0; k + 1 < line.size(); k++)
-                for (const float t : { 0.25f, 0.75f })
-                    next.push_back({ line[k].p + (line[k + 1].p - line[k].p) * t, X, line[k].w + (line[k + 1].w - line[k].w) * t, line[k].h + (line[k + 1].h - line[k].h) * t });
-            next.push_back(line.back());
-            line = std::move(next);
-        }
-        skin(line, 14, -0.35f); // (their tips, which are all the driver sees of them, dark)
-    }
-    // the thumb: over the near face and hooked round the inside; open, along it
-    {
-        const V3 shut[4] = { { 0.040f, -0.003f + in, 0.038f }, { 0.050f, -0.0145f, 0.0330f + in }, { 0.0590f, -0.0245f - in, 0.0170f }, { 0.0640f, -0.0265f - in, -0.0030f } };
-        const V3 ball[4] = { { 0.039f, -0.003f + in, 0.040f }, { 0.041f, -0.0120f, 0.0260f }, { 0.0365f, -0.0190f, 0.0060f }, { 0.0300f, -0.0230f, -0.0130f } }; // (down a knob's side)
-        const V3 wide[4] = { { 0.040f, -0.002f + in, 0.038f }, { 0.056f, -0.0080f, 0.0360f + in }, { 0.0740f, -0.0130f - in, 0.0270f }, { 0.0880f, -0.0150f - in, 0.0130f } };
-        std::vector<Ring> line;
-        const float thickness[4] = { 0.0125f, 0.0122f, 0.0112f, 0.0092f };
-        for (int k = 0; k < 4; k++)
-            line.push_back({ wide[k] + ((knob ? ball : shut)[k] - wide[k]) * closed, X, thickness[k], thickness[k] * 0.94f });
-        for (int cut = 0; cut < 2; cut++)
-        {
-            std::vector<Ring> next{ line.front() };
-            for (size_t k = 0; k + 1 < line.size(); k++)
-                for (const float t : { 0.25f, 0.75f })
-                    next.push_back({ line[k].p + (line[k + 1].p - line[k].p) * t, X, line[k].w + (line[k + 1].w - line[k].w) * t, line[k].h + (line[k + 1].h - line[k].h) * t });
-            next.push_back(line.back());
-            line = std::move(next);
-        }
-        for (size_t k = 0; k < line.size(); k++) // (its pad towards what it holds)
-        {
-            const V3 along = Unit(line[std::min(k + 1, line.size() - 1)].p - line[k ? k - 1 : 0].p), pad = Unit(V3{ 0, -line[k].p.y, -line[k].p.z } - V3{ 0.01f, 0, 0 });
-            line[k].side = Unit(Cross(pad, along));
-        }
-        skin(line, 14, 0.30f);
-    }
-    // soft shadows, as a cabin's points have theirs (cockpit_shade.cpp): the normal shorter the more of the hand is before it
-    for (size_t k = 0; k < h.m.v.size(); k++)
-    {
-        Vertex& v = h.m.v[k];
-        float shut = 0;
-        for (const Ball& b : balls)
-        {
-            if (b.of == part[k])
-                continue;
-            const V3 d = b.p - v.p;
-            const float l2 = std::max(Dot(d, d), b.r * b.r * 0.8f), facing = Dot(d, v.n) / std::sqrt(l2);
-            shut += std::max(facing + 0.15f, 0.0f) * b.r * b.r / l2 * 0.42f;
-        }
-        v.n = v.n * std::clamp(1.0f - shut, 0.30f, 1.0f);
-    }
-    return h;
 }
 static HandShape Mirrored(HandShape h)
 {
@@ -255,6 +90,10 @@ struct Hand
     bool holding = true;
     float from = 0, to = 0, t = 0, take = 0; // moving: from this place (as it is round the car) to `to` on the wheel, t of take seconds
     float home = 0, lo = 0, hi = 0;          // where it rests, and how far round it reaches while holding
+    Curl held, now;                          // its fingers on the wheel where it holds it (or is about to), and as they are
+    Into laid;                               // where it was on the wheel when `held` was found (its ways all 0: not yet)
+    float since = 1, shaped = 0;             // seconds since then, and since its points were made: 60 times a second is enough, 120 as it lets go
+    float laidTo = 1e9f;                     // the same, about to take hold: where on the wheel
 };
 static float g_step = 0; // seconds since the last picture
 struct Arms
@@ -268,14 +107,62 @@ struct Arms
 
 constexpr float kHome = 90; // a quarter to three, as racing drivers are taught: each hand can turn the wheel half way round without letting go
 
+// A hand on the wheel `on` degrees from its top (the wheel's own angle), in the wheel's space; rim: its radius there
+static Into HoldAt(int k, float on, float& rim)
+{
+    const float a = on * kPi / 180, way = std::fmod(on + 3600.0f, 360.0f) / 5;
+    const int w = int(way) % 72;
+    rim = g_cabin->rimBy[w] + (g_cabin->rimBy[(w + 1) % 72] - g_cabin->rimBy[w]) * (way - std::floor(way));
+    const V3 o{ -std::sin(a), std::cos(a), 0 }, n{ 0, 0, 1 };
+    const float roll = 0.28f, yaw = k ? 0.42f : -0.42f; // (as the arm has it there, about: ArmParts)
+    Into q;
+    q.o = o * (rim + g_cabin->rimHalf - kRimHalf) + n * g_cabin->rimAt;
+    const V3 thumb{ std::cos(a), std::sin(a), 0 }, back = n * std::cos(roll) + o * std::sin(roll);
+    q.z = back * std::cos(yaw) + thumb * std::sin(yaw), q.x = thumb * std::cos(yaw) - back * std::sin(yaw), q.y = Cross(q.z, q.x);
+    return q;
+}
+static float HoldThere(int k, float on, Curl& curl)
+{
+    float rim;
+    const Into q = HoldAt(k, on, rim);
+    return Grasp(*g_cabin->wheelNear, q, k ? -1.0f : 1.0f, rim, curl);
+}
+// The best place for a hand near one: the spokes least in its fingers' way
+static float ClearOf(int k, float on)
+{
+    if (!g_cabin->wheelNear)
+        return on;
+    float best = 1e9f, there = on;
+    for (float by = -15; by <= 15; by += 5)
+    {
+        Curl c;
+        if (const float poor = HoldThere(k, on + by, c) + std::fabs(by) * 0.012f; poor < best)
+            best = poor, there = on + by;
+    }
+    return there;
+}
+// Where the hands rest on this wheel: a quarter to three, or a little off it for the spokes
+static float RestAt()
+{
+    float best = 1e9f, at = kHome;
+    for (float by = -6; g_cabin->wheelNear && by <= 18; by += 3)
+    {
+        Curl l, r;
+        if (const float poor = HoldThere(0, kHome + by, l) + HoldThere(1, -kHome - by, r) + std::fabs(by) * 0.012f; poor < best)
+            best = poor, at = kHome + by;
+    }
+    return at;
+}
+
 // Step the hands to the wheel's turn now (degrees), dt seconds on. away: the one at the gear lever (-1: neither); it comes back to where it rests
 static void StepHands(float turn, float dt, int away)
 {
     Arms& A = g_arms;
     if (!A.set)
     {
-        A.h[0] = { 90, true, 0, 0, 0, 0, kHome, -35, 142 };
-        A.h[1] = { -90, true, 0, 0, 0, 0, -kHome, -142, 35 };
+        const float rest = RestAt();
+        A.h[0] = { rest, true, 0, 0, 0, 0, rest, -35, 142 };
+        A.h[1] = { -rest, true, 0, 0, 0, 0, -rest, -142, 35 };
         for (Hand& h : A.h)
             h.on = h.home - turn;
         A.turn = turn, A.set = true;
@@ -308,7 +195,7 @@ static void StepHands(float turn, float dt, int away)
             const float target = std::clamp(h.home - way * 15.0f, h.lo + 8, h.hi - 8);
             if (o.holding && 1 - k != away && std::fabs(target - limit) > 30)
             {
-                h.holding = false, h.from = at, h.to = target - turn, h.t = 0, h.take = 0.24f + std::fabs(target - at) / 700.0f;
+                h.holding = false, h.from = at, h.to = std::clamp(ClearOf(k, target - turn) + turn, h.lo + 8, h.hi - 8) - turn, h.t = 0, h.take = 0.24f + std::fabs(target - at) / 700.0f;
                 continue;
             }
             h.on = limit - turn; // (no room yet: it slides on the rim)
@@ -317,7 +204,7 @@ static void StepHands(float turn, float dt, int away)
         // near the middle and still, the hands go back to where they rest, one at a time
         if (std::fabs(turn) < 25 && std::fabs(moved) < 0.6f && o.holding && 1 - k != away && now - A.still > 350 && std::fabs(at - h.home) > 28 && (k == 0 || std::fabs(o.on + turn - o.home) <= 28))
         {
-            h.holding = false, h.from = at, h.to = h.home - turn, h.t = 0, h.take = 0.30f + std::fabs(h.home - at) / 600.0f;
+            h.holding = false, h.from = at, h.to = ClearOf(k, h.home - turn), h.t = 0, h.take = 0.30f + std::fabs(h.home - at) / 600.0f;
             continue;
         }
     }
@@ -454,6 +341,41 @@ static Held Between(const Held& a, const Held& b, float t)
     h.y = Unit(y - h.z * Dot(y, h.z)), h.x = Cross(h.y, h.z);
     return h;
 }
+// A hand's fingers now: as they lie on the wheel, opened as it lets go, and led from one to the other without a jerk
+static const std::vector<uint8_t>& FingersNow(int k, Hand& h, float closed)
+{
+    static std::vector<uint8_t> shape[2]; // its points, as the meshes have them
+    static Curl made[2];
+    static const void* of[2] = {};
+    const bool fresh = of[k] != g_cabin.get();
+    const float part = fresh ? 1.0f : 1 - std::exp(-std::min(g_step, 0.1f) * 20);
+    float most = 0;
+    const auto to = [&](float& now, float want, float& was, float scale) { now += (want - now) * part, most = std::max(most, std::fabs(now - was) * scale); };
+    for (int f = 0; f < 4; f++)
+        for (int b = 0; b < 3; b++)
+        {
+            const float held = h.held.bend[f][b], open = std::min(held, kLoose[b]);
+            to(h.now.bend[f][b], open + (held - open) * closed, made[k].bend[f][b], 1);
+        }
+    to(h.now.thumb, h.held.thumb * closed, made[k].thumb, 60);
+    to(h.now.lift, h.held.lift, made[k].lift, 2000);
+    to(h.now.rim, h.held.rim, made[k].rim, 100);
+    h.shaped += g_step;
+    if (fresh || (most > 0.5f && h.shaped > (h.holding ? 0.016f : 0.008f)) || shape[k].empty())
+    {
+        const HandShape made2 = MakeHand(kRimHalf, 1, &h.now, &g_grips[0].back());
+        const float side = k ? -1.0f : 1.0f;
+        shape[k].resize(made2.m.v.size() * 40);
+        size_t at = 0;
+        for (const Vertex& v : made2.m.v)
+        {
+            const float w[10] = { v.p.x * side, v.p.y, v.p.z, 0, 0, 1, v.n.x * side, v.n.y, v.n.z, 0 };
+            std::memcpy(shape[k].data() + at, w, 40), at += 40;
+        }
+        h.shaped = 0, made[k] = h.now, of[k] = g_cabin.get();
+    }
+    return shape[k];
+}
 // A hand part of the way closed, into g_figure: between two of g_grips' steps
 static void HandNow(std::vector<dash::Part>& out, const dash::Part (&like)[2], const Held& h, bool right)
 {
@@ -557,7 +479,7 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
         const float way = std::fmod(at * 180 / kPi - turn + 3600.0f, 360.0f) / 5; // (the rim there: not round in every car)
         const int w0 = int(way) % 72;
         const float here = g_cabin->rimBy[w0] + (g_cabin->rimBy[(w0 + 1) % 72] - g_cabin->rimBy[w0]) * (way - std::floor(way));
-        const V3 grip = c + o * (here * (1 - 0.10f * lift)) + n * (0.055f * lift);
+        const V3 grip = c + o * ((here + (driver ? 0.0f : g_cabin->rimHalf - kRimHalf)) * (1 - 0.10f * lift)) + n * (0.055f * lift);
         // the shoulder: beside and under the eyes, a little behind them
         const V3 sits = seat(side) + V3{ side * set.shift[0], set.shift[1], back + set.shift[2] };
         V3 shoulder = sits, elbow, wrist;
@@ -625,6 +547,29 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
             reach(grip + hand.z * kPalm + hand.y * 0.012f, kLean);
             to = Unit(elbow - grip);
         }
+        // its fingers on the wheel as it is there; on its way to another place, as they will be
+        Hand& mine = g_arms.h[k];
+        if (g_cabin->wheelNear)
+        {
+            if (away > 0 ? away < 0.5f && g_shift.hand < 1 : !mine.holding)
+            {
+                if (const float to2 = away > 0 ? mine.home - turn : mine.to; (away > 0 || mine.t > mine.take * 0.4f) && std::fabs(to2 - mine.laidTo) > 0.5f)
+                    HoldThere(k, to2, mine.held), mine.laidTo = to2, mine.laid = {};
+            }
+            else if (away <= 0)
+            {
+                if (static ULONGLONG at2[2] = {}; std::getenv("GT4_HAND_LOG") && GetTickCount64() - at2[k] > 1000)
+                    at2[k] = GetTickCount64(), Log("hand %d: home %.0f on %.0f turn %.1f roll %.2f yaw %.2f bends %.0f %.0f %.0f %.0f thumb %.1f lift %.3f", k, mine.home, mine.on, turn, std::atan2(Dot(hand.z, o), Dot(hand.z, n)), std::asin(Dot(hand.z, thumb)),
+                        mine.now.bend[0][0] + mine.now.bend[0][1] + mine.now.bend[0][2], mine.now.bend[1][0] + mine.now.bend[1][1] + mine.now.bend[1][2], mine.now.bend[2][0] + mine.now.bend[2][1] + mine.now.bend[2][2], mine.now.bend[3][0] + mine.now.bend[3][1] + mine.now.bend[3][2], mine.now.thumb, mine.now.lift);
+                const V3 wx = x * std::cos(turnRad) + u * std::sin(turnRad), wy = u * std::cos(turnRad) - x * std::sin(turnRad), from = hand.at - (c - n * g_cabin->rimAt);
+                const auto in = [&](V3 v) { return V3{ Dot(v, wx), Dot(v, wy), Dot(v, n) }; };
+                const Into q{ in(from), in(hand.x), in(hand.y), in(hand.z) };
+                const auto moved = [](V3 a2, V3 b2) { return Dot(a2 - b2, a2 - b2); };
+                mine.since += g_step;
+                if (mine.since > 0.016f && (moved(q.o, mine.laid.o) > 0.0008f * 0.0008f || std::max({ moved(q.x, mine.laid.x), moved(q.y, mine.laid.y), moved(q.z, mine.laid.z) }) > 0.015f * 0.015f)) // (0.8 mm, 0.9 degrees)
+                    Grasp(*g_cabin->wheelNear, q, side < 0 ? 1.0f : -1.0f, here, mine.held), mine.laid = q, mine.laidTo = 1e9f, mine.since = 0;
+            }
+        }
         if (away > 0)
         {
             const Held on = onKnob(kPalm);
@@ -645,7 +590,19 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
         out.push_back(Worn(kStrap, cx, cy, cz, wrist, kTrim, Stuff::kCloth, 0.8f, b));
         const int mesh = k == 0 ? kGloveL : kGloveR;
         const dash::Part both[2] = { Worn(mesh, hand.x, hand.y, hand.z, hand.at, kGloveOut, Stuff::kSuede, 0.6f, b), Worn(mesh + 1, hand.x, hand.y, hand.z, hand.at, kGloveIn, Stuff::kLeather, 1.2f, b) };
-        if (hand.on == 0 && hand.closed > 0.999f)
+        if (hand.on == 0 && g_cabin->wheelNear)
+        {
+            const std::vector<uint8_t>& points = FingersNow(k, mine, hand.closed); // (in the order of the shut hand's: its triangles do)
+            if (g_figure.size() + points.size() + 64 <= (4u << 20) && points.size() == size_t(both[0].verts) * 40)
+            {
+                const uint32_t at2 = dash::kFigureAt + uint32_t(g_figure.size());
+                g_figure.insert(g_figure.end(), points.begin(), points.end());
+                g_figure.resize((g_figure.size() + 15) & ~size_t(15));
+                for (dash::Part q : both)
+                    q.mesh = at2, out.push_back(q);
+            }
+        }
+        else if (hand.on == 0 && hand.closed > 0.999f)
             out.push_back(both[0]), out.push_back(both[1]);
         else
             HandNow(out, both, hand, k == 1);

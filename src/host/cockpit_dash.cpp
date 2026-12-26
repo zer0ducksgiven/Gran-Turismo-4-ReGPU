@@ -163,6 +163,7 @@ void Keep(int n, const Mesh& m)
 
 constexpr int kOurPictures = 2, kCabinPictures = 32, kDriverPictures = 3072; // (from there on the 3D dashboard's)
 #include "cockpit_shift.inl"
+#include "cockpit_grip.inl"
 #include "cockpit_arms.inl"
 
 void MakeMeshes()
@@ -786,7 +787,19 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
         n = n.z > 0.2f ? Unit({ 0, n.y, n.z }) : Unit({ 0, 0.27f, 0.96f });
         const V3 x{ 1, 0, 0 }, up = Unit(Cross(n, x));
         const V3 c{ g_cabin->wheelAt.at[0], g_cabin->wheelAt.at[1], g_cabin->wheelAt.at[2] };
+        static const bool timed = std::getenv("GT4_HAND_LOG") != nullptr;
+        LARGE_INTEGER t0{}, t1{}, hz{};
+        if (timed)
+            QueryPerformanceCounter(&t0);
         ArmParts(out, c + n * g_cabin->rimAt, x, up, n, WheelTurn(set), g_cabin->rim, g_car.eye, g_cabin->arms, light);
+        if (static double sum = 0; timed)
+        {
+            static int pictures = 0;
+            QueryPerformanceCounter(&t1), QueryPerformanceFrequency(&hz);
+            sum += double(t1.QuadPart - t0.QuadPart) * 1e6 / double(hz.QuadPart);
+            if (++pictures == 500)
+                Log("hands: %.0f microseconds a picture", sum / pictures), sum = 0, pictures = 0;
+        }
     }
 }
 

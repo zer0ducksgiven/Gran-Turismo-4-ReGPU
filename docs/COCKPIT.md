@@ -101,7 +101,10 @@ In a closed car the driver is ours ("Driver's body" in the game's options, `driv
 
 - **The hands** rest at a quarter to three, as racing drivers are taught: the palm on the rim's outside, the fingers round
   behind it, the thumb over its near face, the elbows hanging. One takes hold again further round when the wheel turns past
-  its reach.
+  its reach. Every finger closes on the car's own wheel, joint after joint, until it lies on the rim or on the back of a spoke
+  in its way, so none goes through a spoke; the hands rest (and take hold again) up to 18 degrees off where the spokes would
+  hold the fingers open (`cockpit_grip.h`: how near the wheel's surfaces are; `cockpit_grip.inl`: `Grasp`). `GT4_HAND_LOG=1`
+  writes each hand's pose to the log.
 - **Changing gear.** With a gear lever in the cabin, the hand nearer to it goes over, takes it through the gate and comes
   back; the clutch goes down for it. GT4 names the next gear the moment a change begins and holds the drive off for up to
   0.7 s, which is the time this has. A sequential lever is pulled for the next gear up and pushed for the one down. Cars with an

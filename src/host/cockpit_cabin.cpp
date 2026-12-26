@@ -698,7 +698,7 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
                     if (std::fabs(v.p[2]) < 0.08f && std::sqrt(v.p[0] * v.p[0] + v.p[1] * v.p[1]) > most - 0.025f)
                         lo = std::min(lo, v.p[2]), hi = std::max(hi, v.p[2]);
         const float half = hi > lo ? std::clamp((hi - lo) / 2, 0.008f, 0.025f) : 0.015f;
-        c->rim = most > 0.08f ? most - half : 0, c->rimAt = hi > lo ? (hi + lo) / 2 : 0;
+        c->rim = most > 0.08f ? most - half : 0, c->rimAt = hi > lo ? (hi + lo) / 2 : 0, c->rimHalf = half;
         // round it: where each way's outermost triangle edge crosses it (a flat part has corners at its ends alone)
         for (size_t i = 0; i < c->model.pieces.size() && c->rim > 0; i++)
             if (const auto& p = c->model.pieces[i]; c->live[i].wheel)
@@ -720,6 +720,17 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
                 }
         for (float& r : c->rimBy) // (nothing there, or a spoke alone: as if it were round)
             r = r > c->rim * 0.6f ? r : c->rim;
+        if (c->rim > 0 && !c->driver)
+        {
+            const auto nearby = std::make_shared<grip::Field>();
+            nearby->Begin(c->rim, c->rimAt);
+            for (size_t i = 0; i < c->model.pieces.size(); i++)
+                if (const auto& p = c->model.pieces[i]; c->live[i].wheel)
+                    for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+                        nearby->Triangle(p.vertices[p.indices[t]].p, p.vertices[p.indices[t + 1]].p, p.vertices[p.indices[t + 2]].p);
+            nearby->End();
+            c->wheelNear = nearby;
+        }
         Log("cabin: %s: wheel rim %.3f m (outer %.3f)", n.name.c_str(), c->rim, most);
     }
     Log("cabin: %s: %zu pieces, %zu triangles, %zu pictures, read in %llu ms", n.name.c_str(), c->model.pieces.size(), triangles, c->model.pictures.size(), GetTickCount64() - t0);

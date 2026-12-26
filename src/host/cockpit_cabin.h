@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "cockpit_fit.h"
+#include "cockpit_grip.h"
 #include "cockpit_wheel.h"
 
 namespace cabin
@@ -94,6 +95,8 @@ struct Cabin
     float rim = 0; // its wheel's rim, its middle line's radius (metres; 0: none of its own)
     float rimBy[72] = {}; // the same every 5 degrees from its top, to the left (a flat bottom, a racing wheel's corners)
     float rimAt = 0; // and how far that is from the wheel's middle, towards the driver
+    float rimHalf = 0; // half its thickness
+    std::shared_ptr<const grip::Field> wheelNear; // how near its surfaces are, for the fingers to close on
 };
 void Shade(Cabin& c); // its soft shadows (cockpit_shade.cpp), in its points' normals; as it is read
 // The one for the player's car, once read (on a thread of its own); null: none
