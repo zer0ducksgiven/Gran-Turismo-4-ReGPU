@@ -519,9 +519,14 @@ on the road and the walls, and stay there at noon and at night.
   has something between itself and GT4's own sun. Some (New York's, El Capitan's) are black pictures drawn with bright corners: the picture
   itself is looked at, and how much of what it covers is in that shade. Those of some bridges (Autumn Ring's) are no shapes but the road's own colours: from
   their hard edge on, the dark part of the road gets the brightness of the road beside it.
-- Real ones are drawn from what stands on the course, leaves and fences with the holes of their pictures, into three maps round the
-  camera; a map is made anew only when the camera or the sun has moved far enough. A fourth map looks straight down: how much sky a
+- Real ones are drawn from what stands on the course, leaves and fences with the holes of their pictures (whose mipmaps keep their
+  alpha-test coverage across cascades so foliage and catch fences do not disappear from afar), into three maps shifted ahead of the
+  camera along its view direction; a map is made anew only when the camera or the sun has moved far enough, and at low sun its vertical
+  extent fits the course's height span rather than wasting resolution on empty sky. A fourth map looks straight down: how much sky a
   place sees (under a bridge it is darker) and whether a bridge is between a mast's lamp and the road.
+- Sampling uses a center-inclusive blocker search (so thin poles, gantry beams and branches cannot fall into a blind spot), a bounded
+  normal offset with analytical receiver-plane depth slope, and world-consistent penumbra scaling so shadows do not retract or appear
+  only when the car enters the near cascades (`TestSunriseShadowsKeepTheirShape`).
 - They get weaker from 0.7 of clouds (of 2) on and are gone from 1.1 (`rygar_weather_sun`): by how much of the sky is covered. A single
   cloud that goes before the sun takes them away as well, with the sun's light, disc, rays and the car's shadow, and gives them back when it
   has gone by ([clouds.h](../src/hal/rygar/clouds.h): the sky shader's own clouds, worked out where the sun is; `gt4_rygar_env_sunlight`,

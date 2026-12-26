@@ -659,6 +659,69 @@ class TestTheShadeAheadKeepsItsLight(TestTheRoadAheadKeepsItsLight):
     env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(WHEN))
 
 
+class TestSunriseShadowsKeepTheirShape(Race):
+    """At sunrise on Motorland, low-angle shadows from the wall, gantry and pine tree must already be there from afar — not appear
+    or complete only when the car enters the near cascades."""
+    settings, cars = {"course": "kashiwa"}, 1
+    WHEN = ROOT / "build" / "rygar" / "weather" / "sunrise_kashiwa.txt"
+    env = sky(MORNING, CLEAR, GT4_ENV_LIVE=to_wine_path(WHEN))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.WHEN.parent.mkdir(parents=True, exist_ok=True)
+        cls.WHEN.write_text("420 0 0 0 0")
+        super().setUpClass()
+
+    def test_wall_and_tree_shadows_stay_from_afar(self):
+        self.picture("sunrise_init", 1250)
+        def at(d, lat=0.0):
+            d = d % self.track.length
+            idx = int(d // 5)
+            a, b = self.track.points[idx % len(self.track.points)], self.track.points[(idx + 1) % len(self.track.points)]
+            f = (d % 5) / 5
+            x = a["x"] * (1 - f) + b["x"] * f
+            y = a["y"] * (1 - f) + b["y"] * f
+            z = a["z"] * (1 - f) + b["z"] * f
+            dx, dz = b["x"] - a["x"], b["z"] - a["z"]
+            l = math.hypot(dx, dz) or 1.0
+            return x + lat * (-dz / l), y, z + lat * (dx / l)
+
+        # (target d, back d along straight, lateral offset m; +lat is right on kashiwa)
+        # d=1285 lat=+6.7: right concrete wall shadow beside the main straight
+        # d=1312 lat=+2.6: right pine tree canopy shadow reaching across the right lane
+        spots = [
+            ("wall", 1285, 1185, 6.7),
+            ("tree", 1312, 1212, 2.6),
+        ]
+        for label, d_target, d_back, lat in spots:
+            self.track.put((d_target + 40) % self.track.length, 0, 0)
+            tx, ty, tz = at(d_target, lat)
+            bx, _, bz = at(d_back, lat)
+            vx, vz = bx - tx, bz - tz
+            L = math.hypot(vx, vz)
+            ux, uz = vx / L, vz / L
+            seen = {}
+            for way in (180, 90, 15):
+                eye = (tx + ux * way, ty + 0.5 + way * 0.25, tz + uz * way)
+                self.g.set_camera(eye, (tx, ty + 0.05, tz), fov=50)
+                self.g.step(3)
+                shot = SHOTS / f"sunrise_{label}_{way}.png"
+                self.g.screenshot(str(shot))
+                half = max(1, min(6, 90 // way))
+                seen[way] = mean(shot, (320 - half, 224 - max(half // 2, 1), 320 + half, 224 + max(half // 2, 1)))[0]
+            with self.subTest(spot=label, seen=seen):
+                self.assertLess(seen[15], 65, seen)  # actually in shadow close up
+                self.assertAlmostEqual(seen[90] / seen[15], 1.0, delta=0.14, msg=seen)
+                self.assertAlmostEqual(seen[180] / seen[15], 1.0, delta=0.15, msg=seen)
+
+
+class TestSunriseShadowsLowQuality(TestSunriseShadowsKeepTheirShape):
+    """The same at Low weather quality (1024 shadow maps) and with Z-tune on too."""
+    settings = {"course": "kashiwa", "ini": ("rygar = true", "vspec = true", "rygar_off = penalties,disqualification", "rygar_weather_quality = low")}
+    WHEN = ROOT / "build" / "rygar" / "weather" / "sunrise_kashiwa_low.txt"
+    env = sky(MORNING, CLEAR, GT4_ENV_LIVE=to_wine_path(WHEN))
+
+
 class TestACloudBeforeTheSun(Race):
     """As many clouds both times: the grandstand's shadow is there when the sun looks between them, and not when one is before it."""
     settings, cars = {"course": "seattle"}, 1
