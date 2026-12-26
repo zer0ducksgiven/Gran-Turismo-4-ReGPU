@@ -184,6 +184,9 @@ static inline VEntry *ventry(Conductor *self, int off) {
 #include "rygar.h"
 extern char DynamicsConductorSinglePlayer__vtable[];
 extern "C" { int gt4port_start_used = GT4_START_GAME; }
+/* 1: a standing grid's cars behind GT4's six stand in the course's own columns (func_00363B10.cpp), not on its lanes. Every
+   race of more than six; a replay as its race did: the replays from before that have no mark of it (func_0034DB30.cpp). */
+extern "C" { int gt4port_grid_boxes = 0; }
 extern "C" int gt4_course_cannot_roll(void);
 /* GT4 port: full car damage acts on driving only in races against other cars, missions and split screen. Licences, time trials
    and the other timed runs alone, and LAN and online races, have it visual only. (Co-op's shared races must be so too: when
@@ -206,8 +209,10 @@ static int gt4_choose_start(Conductor *self) { /* 1: the race rolls */
         want = gt4_rygar_start(self);
     const int rolls = self->code[0] != 0 && self->xF886 != 0;
     int i;
-    if (!replay)
+    if (!replay) {
         gt4port_start_used = GT4_START_GAME;
+        gt4port_grid_boxes = self->count > 6;
+    }
     gt4_dbg("race start: %s, wanted %d, the course %s, start type %d, %d cars, course kind %d, replay %d",
             self->vtbl == DynamicsConductorSinglePlayer__vtable ? "single player" : "other", want, rolls ? "rolls" : "stands",
             info[0x40], self->count, ((u8 *)self)[0xCBDE], replay);

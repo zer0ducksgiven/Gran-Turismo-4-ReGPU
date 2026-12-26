@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_career_e2e as career  # noqa: E402
+from test_start_e2e import off_the_boxes  # noqa: E402
 from career import Career, gone_wrong, gt4_auto, gtmode, patches, rich  # noqa: E402
 
 CARS = 12
@@ -195,6 +196,19 @@ class TestModsGone(TestMods):
         first, card = self.first_day()
         card2 = self.go_on(first, card)
         self.assertEqual(len(self.drivers(card2)[0]), CARS - 6)
+
+
+class TestPaintedGridModsGone(TestModsGone):
+    """The same at Fuji, which paints a box for all twelve: they stand in them with the mods, and without them the next day."""
+    env = patches("[event:ex_gtallstar]\nlaps = 1\ncourse = fisco\n")
+    ini, later_ini = (*TestMods.ini, "start_type = standing"), (*TestModsGone.later_ini, "start_type = standing")
+
+    def race(self):
+        st = super().race()
+        off = off_the_boxes(st["cars"])
+        print("  off the boxes:", off, flush=True)
+        self.assertLess(max(abs(side) for side, _ in off), 0.6, off)
+        return st
 
 
 class TestSixGone(TestModsGone):

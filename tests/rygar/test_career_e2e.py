@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from career import Career, gone_wrong, licensed, patches, rich  # noqa: E402
 from common import Track, run  # noqa: E402
+from test_start_e2e import off_the_boxes  # noqa: E402
 
 PLAYER = "Honda CIVIC 1500 3door 25i `83"  # the car on the test's card
 NO_LAP = "--'--.---"
@@ -296,6 +297,42 @@ class TestReplay(Game):
         self.assertFalse(away[:3])
         self.assertEqual([driven[k][1] for k in both], [shown[k][1] for k in both])
         self.assertEqual({v[2] for v in (*driven.values(), *shown.values())}, {0})  # (a Beginner race: no fuel, so none in the replay)
+
+
+class TestReplayOfABigGrid(TestReplay):
+    """Twelve cars standing on Fuji's painted grid: each is in its box, and there again in the replay."""
+    variant, ini = "original", ("rygar = false", "grid_cars = 12", "start_type = standing")
+    env, autodrive = patches("[event:am_sunday]\ncourse = fisco\nlaps = 1\n"), True
+
+    def test_the_same_race(self):
+        s = self.s
+        self.sunday_cup()
+        s.press("cross", settle=0.2)
+        cars = s.c.wait_for_race(timeout=60, min_cars=12)["cars"]
+        off = off_the_boxes(cars)
+        self.assertLess(max(abs(side) for side, _ in off), 0.6, off)
+        s.c.set_speed(4)
+        driven = {k: v for k, v in self.watch(0, 20000).items() if k <= 20000}
+        s.c.set_speed(16)
+        s.wait_for(lambda ui: s.page(ui) == "AfterRoot" or (s.page(ui), s.focus(ui)) == ("PrizeRoot", "OK"), "the race's end", 120)
+        s.c.set_speed(s.speed)
+        for _ in range(5):
+            if s.page(s.ui()) == "AfterRoot":
+                break
+            s.press("cross", settle=1.0)
+        s.wait_page("AfterRoot")
+        s.look(1.0)
+        s.move_focus_to("Replay")
+        s.press("cross", settle=0.1)
+        s.wait_for(lambda ui: (st := s.c.get_race_state()).get("in_race") and st["run_mode"] == 2 and st["race_clock_ms"] < 10000, "the replay's own clock")
+        s.c.set_speed(4)
+        shown = self.watch(2, 20000)
+        both = sorted(set(driven) & set(shown))
+        print(f"{len(driven)} moments driven, {len(shown)} shown, {len(both)} the same", flush=True)
+        self.assertGreater(len(both), 30)
+        self.assertEqual({len(shown[k][0]) for k in both}, {12})
+        away = [(k, i, a, b) for k in both for i, (a, b) in enumerate(zip(driven[k][0], shown[k][0])) if abs(a[1] - b[1]) > 0.05 or abs(a[2] - b[2]) > 0.05]
+        self.assertFalse(away[:3])
 
 
 class TestDisqualified(Game):
