@@ -38,6 +38,13 @@ const char kStartText[] = R"~(
     rygarTip = main::menu::MUtility::GetFormatString("@rygar", "start");
     if (rygarTip != "") {
         PAGE::Buttons::Start.tooltip_key = rygarTip;
+        if (PAGE::Buttons::RaceNow.visible) {
+            rygarFace = PAGE::Buttons::Start["Normal"];
+            rygarFace.from_disk = 1;
+            rygarFace.cache = 0;
+            rygarFace.image_path = "piece/rygar/qualify_button.img";
+            rygarFace.doInitialize(context);
+        }
         PAGE::Buttons::Spectator.tooltip_key = main::menu::MUtility::GetFormatString("@rygar", "bspec");
         rygarRow = 1;
         while (rygarRow <= 6) {
@@ -88,6 +95,10 @@ bool TimeColumn(std::string& t, const char* page, const char* rect)
     for (const char* row : { "Grid1", "Grid2", "Grid3", "Grid4", "Grid5", "Grid6" })
         if (!AddChild(now, { page, row }, Node("TextFace", Box("Time", rect, "visible_compare digit {8}\nfont string {\"hm_16\"}\nscale_x digit {0.875}\nscale_y digit {0.875}\n"))))
             return false;
+    const auto wheel = Node("ImageFace", "name string {\"Normal\"}\nimage_path string {\"image/quick/quick_start.png\"}");
+    if (!AddChild(now, { page, "Buttons" }, Node("Composite", Box("RaceNow", "0 0 72 68",
+            "visible digit {0}\ncan_focus digit {1}\ntooltip digit {1}\nhas_script digit {1}\n" + Children({ wheel })))))
+        return false;
     t.swap(now);
     return true;
 }
@@ -103,23 +114,67 @@ uint32_t SlotOf(const std::string& d, const Function& f, const char* name) // a 
         }
     return ~0u;
 }
-bool StartPage(std::string& d, const char* page, const char* known)
+// Insert the wheel into GT4's own list so setIconPosition centres the visible buttons and
+// getIconIndex still finds Settings and Options when returning from their pages.
+bool RaceButton(std::string& d, const char* project, const char* page)
 {
-    Function f;
-    if (!Find(d, "onInitialize", known, f))
+    Function root;
+    if (!Find(d, "", "icon_name_tbl", root))
         return false;
-    const uint32_t work = SlotOf(d, f, "quick_work");
-    return work != ~0u && InsertText(d, "onInitialize", known, f.list.size() - 1, { { "quick_work", work } }, For(kStartText, page).c_str());
+    const size_t at = After(d, root, kStringConst, Text("Start"), kStringConst);
+    if (at >= root.list.size() || d.compare(root.list[at].operands, Text("Spectator").size(), Text("Spectator")))
+        return false;
+    size_t end = at;
+    while (end < root.list.size() && root.list[end].op == kStringConst)
+        ++end;
+    if (end == root.list.size() || root.list[end].op != kArrayPush || d.compare(root.list[end].operands, 4, Word(end - at + 1)))
+        return false;
+    d.replace(root.list[end].operands, 4, Word(end - at + 2));
+    if (!Insert(d, root, at, [](uint32_t, uint32_t) { return Lines{ Line(kStringConst, Text("RaceNow")) }; }, 0))
+        return false;
+
+    // Both actions use Start's licence check and transition. Only the stopwatch requests Free Qualify.
+    Function start;
+    const char* known = "IsASpec|COMMAND_START";
+    if (!Find(d, "onActivate", known, start))
+        return false;
+    const size_t command = After(d, start, kStringConst, Text("COMMAND_START"), kPop);
+    const uint32_t work = SlotOf(d, start, "quick_work");
+    return command < start.list.size() && work != ~0u &&
+        InsertText(d, "onActivate", known, command, { { "quick_work", work } }, For(R"~(
+            if (PAGE::Buttons::RaceNow.visible) {
+                if (PAGE.getFocusedWidget() == PAGE::Buttons::Start) { quick_work.selectedCommand = "COMMAND_FREE_QUALIFY"; }
+            }
+        )~", page).c_str()) &&
+        AddFunctions(d, { project, page, "Buttons", "RaceNow" },
+            { FunctionText("onActivate", { "context" }, For("PAGE::Buttons::Start::onActivate(context);", page).c_str()) },
+            true, { project, page, "Buttons", "Spectator" });
+}
+bool StartPage(std::string& d, const char* project, const char* page, const char* known)
+{
+    std::string now = d;
+    Function f;
+    if (!RaceButton(now, project, page) || !InsertText(now, "onInitialize", known, 0, {}, For(R"~(
+        rygarRace = main::menu::MUtility::GetFormatString("@rygar", "skip");
+        PAGE::Buttons::RaceNow.visible = rygarRace != "";
+        PAGE::Buttons::RaceNow.tooltip_key = rygarRace;
+    )~", page).c_str()) || !Find(now, "onInitialize", known, f))
+        return false;
+    const uint32_t work = SlotOf(now, f, "quick_work");
+    if (work == ~0u || !InsertText(now, "onInitialize", known, f.list.size() - 1, { { "quick_work", work }, { "context", 0 } }, For(kStartText, page).c_str()))
+        return false;
+    d.swap(now);
+    return true;
 }
 bool EventTimes(std::string& t) { return TimeColumn(t, "RaceEventRoot", "450 0 110 32"); }
-bool EventStart(std::string& d) { return StartPage(d, "RaceEventRoot", "BestScore"); }
+bool EventStart(std::string& d) { return StartPage(d, "RaceEventProject", "RaceEventRoot", "BestScore"); }
 bool ChampTimes(std::string& t) { return TimeColumn(t, "ChampionshipRoot", "360 0 110 32"); }
-// (GT4's own Free Qualify is what Start does first here)
 bool ChampStart(std::string& d)
 {
-    return InsertText(d, "onInitialize", "startStreamEx|ColorChip|ChampionshipRoot", 0, {}, R"~(
-        if (main::menu::MUtility::GetFormatString("@rygar", "start") != "") { ChampionshipRoot::Buttons::FreeQualify.visible = 0; }
-    )~") && StartPage(d, "ChampionshipRoot", "startStreamEx|ColorChip|ChampionshipRoot");
+    return StartPage(d, "ChampionshipProject", "ChampionshipRoot", "startStreamEx|ColorChip|ChampionshipRoot") &&
+        InsertText(d, "onInitialize", "startStreamEx|ColorChip|ChampionshipRoot", 0, {}, R"~(
+            if (main::menu::MUtility::GetFormatString("@rygar", "start") != "") { ChampionshipRoot::Buttons::FreeQualify.visible = 0; }
+        )~");
 }
 
 bool ForecastIcons(std::string& t, const char* page)
@@ -222,6 +277,8 @@ extern "C" const char* GT4_GAME_ABI gt4_rygar_text(const char* what)
         const std::string of = what + 9;
         snprintf(b, sizeof b, "%s", of == "hour" ? f.hour.c_str() : of == "0" ? f.sky.c_str() : of == "1" ? f.road.c_str() : of == "3" ? f.later.c_str() : f.later.empty() ? "" : "later");
     }
+    else if (!strcmp(what, "skip") && due)
+        snprintf(b, sizeof b, "%s", Say("start.skip"));
     else if (!strcmp(what, "bspec") && asked)
         snprintf(b, sizeof b, "%s", Say("bspec.last"));
     else if (!strncmp(what, "time:", 5) && asked && !due)

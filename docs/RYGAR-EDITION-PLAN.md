@@ -71,7 +71,7 @@ All 53 were made by the mod's author on 2026-12-21.
 | # | Topic | Decision |
 |---|---|---|
 | 17 | Event page | A row of rule icons with tooltips |
-| 18 | Qualifying | The Start button reads Qualifying, then Race |
+| 18 | Qualifying | Qualifying or Race from last, then Race from the earned position |
 | 19 | Used car dealer | The three map icons stay, all open the unified dealer |
 | 20 | Circuit Experience | Its own World Map icon (a 3D model in the map's manner, as Z-tune's: `src/hal/map_icon.h`, `tools/map_models.py`) |
 | 21 | Penalties | GT4's message plus the reason |
@@ -355,11 +355,12 @@ Size is relative: S, M, L, XL. Sizes are proposed estimates, not measurements.
 ### 5.5 Qualifying (M)
 
 - **Retail has half of it.** The championship loop already runs a qualifying session (command 20: `RaceFreePractice`, then the
-  grid is reordered). The single event loop has no such command: it falls to `default` and leaves the event.
+  grid is reordered). Rygar Edition also handles command 20 in the single event loop.
 - The single event's controller is allocated with 0x24100 bytes, the championship's with 0x24140. The larger size is needed
   to build a qualifying session in the same block.
 - Best times are cleared before each session. Without a valid lap the player starts last. B-Spec skips it and starts last.
-- A new round, a new event and Retry each ask for qualifying again.
+- The stopwatch selects qualifying by default. The wheel beside it starts the race immediately from last place.
+  After a session only the race wheel remains. A new round, a new event and Retry offer both choices again.
 - Extended Grid: rivals' times and the grid order for up to 64 cars, through `gt4_grid_slot`.
 
 ### 5.6 Starts (S standing, L rolling)
@@ -739,6 +740,7 @@ Prizes   (after the multiplier)
 ```
 First visit              After qualifying
 > Qualifying             > Race   P2, 1:32.418
+  Race (start last)
   B-Spec                   B-Spec
   Settings                 Settings
   Exit                     Exit
