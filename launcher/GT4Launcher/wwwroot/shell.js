@@ -118,7 +118,7 @@ async function leave() {
 
 // ---- boxes over the page
 
-const LAYERS = ["picker", "confirm", "music-box", "stick-box", "module-modal", "card-modal", "evo-story"]
+const LAYERS = ["picker", "confirm", "music-box", "stick-box", "module-modal", "card-modal", "convert-box", "evo-story"]
 const layer = () => LAYERS.map($).find((e) => !e.hidden) || null
 const under = [] // the open boxes, each with what was pointed at when it opened
 function openLayer(box, on, sound) { under.push([box, document.activeElement]); box.hidden = false; blip(sound || "ok"); if (on) focusOn(on, true); else land(); keys() }

@@ -295,6 +295,11 @@ public sealed class Bridge
                     if (dirs is not { Length: > 0 }) return null;
                     return Named(await Task.Run(() => Saves.Import(dirs[0])));
                 }
+            case "saves.convertSpecII":
+                {
+                    var made = await Task.Run(() => Saves.ConvertSpecII(Str(a, "name")));
+                    return new { made.Name, state = SavesState(), made.NeedsDisc, made.NeedsZtune, made.Summary, made.Notes };
+                }
             case "saves.export":
                 {
                     var name = Str(a, "name");

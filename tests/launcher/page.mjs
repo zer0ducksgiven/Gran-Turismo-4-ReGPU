@@ -377,6 +377,21 @@ try {
   await js(`$("card-manage").click()`); await wait(60); await js(`$("card-delete").click()`); await wait(60)
   same(await js(`return [layer().id, $("card-modal").hidden]`), ["confirm", false], "Delete asks first")
   await js(`$("confirm-yes").click()`); await wait(150); same(await js(`return layer()`), null, "and closes the card's box: it doesn't go on with the next card")
+  // a Spec II save: imported, offered to be converted, and the new card shown with what came of it
+  await js(`test.specCard = { name: "Mcd001", bytes: 1540000, lastSaved: "2026-12-20T08:55:00", active: false, gt4: false, saves: ["Gran Turismo 4 (Spec II)"], specii: true, speciiActive: false, cheats: null }; test.calls = []; $("card-import").click()`); await wait(200)
+  same(await js(`return [layer().id, $("confirm-title").textContent, $("side-title").textContent, seen($("card-convert"))]`), ["confirm", "This is a Spec II save", "Mcd001", true], "a Spec II save imported: converting it is offered")
+  await shot("specii-card")
+  await js(`$("confirm-yes").click()`); await wait(250)
+  same(await js(`return [layer().id, $("convert-title").textContent, $("convert-info").children[3].textContent, $("convert-notes").children[1].textContent, seen($("convert-disc")), document.activeElement.id]`),
+    ["convert-box", "Converted: Mcd001 Z-tune", "8,874,400", "A part Z-tune doesn't have: the stock part is fitted instead. (3)", true, "convert-play"], "what came of it")
+  same(await js(`const d = document.querySelector(".convert-dialog").getBoundingClientRect(), b = $("convert-play").getBoundingClientRect(); return [d.bottom <= innerHeight, b.bottom <= d.bottom]`), [true, true], "its box fits, buttons and all")
+  await shot("specii-converted")
+  await js(`$("convert-play").click()`); await wait(200)
+  same(await js(`return [layer(), $("side-title").textContent, $("card-convert-box").hidden, test.calls.filter((c) => c.startsWith("saves.") && c !== "saves.list")]`), [null, "Mcd001 Z-tune", true, ["saves.import", "saves.convertSpecII", "saves.use"]], "and it is played")
+  await js(`[...document.querySelectorAll("#card-list .mc")].find((c) => c.textContent.includes("Mcd001") && !c.textContent.includes("Z-tune")).click()`); await wait(150)
+  same(await js(`return [$("side-title").textContent, seen($("card-convert")), test.calls.includes("saves.useSpecII")]`), ["Mcd001", true, false], "the Spec II card is still there, and picking it starts nothing in a Spec II that isn't installed")
+  await js(`$("card-convert").click()`); await wait(200); await js(`$("convert-disc").click()`); await wait(150)
+  same(await js(`return [layer(), place]`), [null, "ztune/specii"], "its disc is chosen on Z-tune's page")
   // nobody has to scroll
   await send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
   same(await js(`change({ rygar: true }); const long = []; for (const e of document.querySelectorAll("#panels > [data-at]")) { const p = e.dataset.at; if (p === "options/controls/bindings" || !groupsOf(p).includes(e)) continue; go(p, true); await new Promise((r) => setTimeout(r, 40)); for (const b of $("panels").querySelectorAll(".range-field > span b")) { const i = b.closest(".range-field").querySelector("input"); if (!seen(i)) continue; const x = b.getBoundingClientRect(), y = i.getBoundingClientRect(); if (x.left < y.left - 2 || x.right > y.right + 2 || Math.abs(x.top + x.height / 2 - y.top - y.height / 2) > 3) long.push([p, i.id || i.dataset.option, "its figure is elsewhere"]) }; if (canScroll($("panels"))) long.push([p, $("panels").scrollHeight, $("panels").clientHeight]) } change({ rygar: false }); go("ztune", true); return long`), [], "a page that has to be scrolled, or a slider's figure that isn't on it")

@@ -46,7 +46,14 @@ export const fake = (platform, { first = false } = {}) => `(() => {
     if (cmd === "music.list") return []
     if (cmd === "update.check") return test.update
     if (cmd === "update.apply") { test.update = { ...test.update, installed: test.update.latest, available: false }; return { files: 3, launcherChanged: false, update: test.update, state: told() } }
-    if (cmd === "saves.list") return { cards: ${JSON.stringify(cards)}, backups: [], running: test.running, folder: "/games/gt4/app/memcard", speciiInstalled: false }
+    const saves = () => ({ cards: copy([...${JSON.stringify(cards)}, ...(test.cards || [])]), backups: [], running: test.running, folder: "/games/gt4/app/memcard", speciiInstalled: false })
+    if (cmd === "saves.list" || cmd === "saves.use" || cmd === "saves.useSpecII") return saves()
+    if (cmd === "saves.import") { test.cards = [test.specCard]; return { name: test.specCard.name, state: saves() } }
+    if (cmd === "saves.convertSpecII") {
+      test.cards.push({ ...test.specCard, name: a.name + " Z-tune", gt4: true, specii: false })
+      return { name: a.name + " Z-tune", state: saves(), needsDisc: true, needsZtune: false, summary: { car: "Nissan SKYLINE GT-R V-spec II Nur (R34) '02", credits: 8874400, cars: 76, days: 161, licencesPassed: 85, racesWon: 212, lapRecords: 581 },
+        notes: [{ code: "stays-behind", text: "Replays and ghosts stay on the Spec II card: Z-tune can't play them.", count: 1 }, { code: "part-replaced", text: "A part Z-tune doesn't have: the stock part is fitted instead.", count: 3 }] }
+    }
     if (cmd === "wheel.bindings") return { bindings: {}, names: {}, running: false }
     if (cmd === "wheel.saveBindings") { test.bindings = copy(a.bindings); return { running: false } }
     if (cmd === "report.preview") return { log: "gt4pc 1.3.2", system: { os: "Linux", gpu: "A graphics card", driver: "1.0" } }

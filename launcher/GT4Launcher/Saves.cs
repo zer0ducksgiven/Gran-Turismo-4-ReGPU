@@ -63,7 +63,8 @@ public static class Saves
             if (last is null || f.LastWriteTime > last) last = f.LastWriteTime;
         }
         // a Spec II save's title is the beta's ("Gran Turismo 4" too): tagged so the two aren't confused
-        var saves = d.EnumerateDirectories().Select(s => (Title(s.FullName) ?? s.Name)
+        // (a folder starting with a dot is a conversion that was cut off: SpecIISave.Commit)
+        var saves = d.EnumerateDirectories().Where(s => !s.Name.StartsWith('.')).Select(s => (Title(s.FullName) ?? s.Name)
             + (string.Equals(s.Name, SpecIISave, StringComparison.OrdinalIgnoreCase) ? " (Spec II)" : "")).ToArray();
         var gt4 = File.Exists(Path.Combine(d.FullName, Gt4Save, Gt4Save));
         var specii = Directory.Exists(Path.Combine(d.FullName, SpecIISave));
@@ -334,6 +335,38 @@ public static class Saves
             Directory.Delete(dst, true);
         }
         CopyDir(src, dst);
+    }
+
+    /// <summary>What ConvertSpecII made. NeedsDisc: something in it shows only with the player's Spec II image, which isn't
+    /// set up. NeedsZtune: Z-tune is off.</summary>
+    public sealed record Converted(string Name, bool NeedsDisc, bool NeedsZtune, GT4Launcher.SpecIISave.Summary Summary, IReadOnlyList<GT4Launcher.SpecIISave.Note> Notes);
+
+    /// <summary>A card's Spec II save made into a GT4 one for Z-tune, on a new card. The Spec II card is only read.</summary>
+    public static Converted ConvertSpecII(string name)
+    {
+        NotRunning();
+        var from = Dir(name);
+        if (!Directory.Exists(Path.Combine(from, SpecIISave))) throw new InvalidOperationException($"{name} has no Spec II save.");
+        const string mark = " Z-tune"; // (kept whole: FreeName cuts at 28 letters)
+        var stem = Path.GetFileName(from);
+        var made = FreeName(stem[..Math.Min(stem.Length, 28 - mark.Length)].TrimEnd() + mark);
+        var card = Path.Combine(Root, made);
+        var r = GT4Launcher.SpecIISave.Convert(from, card);
+        try
+        {
+            var cheats = Path.Combine(from, Cheats.FileName); // Spec II's three are Z-tune's too
+            if (File.Exists(cheats)) File.Copy(cheats, Path.Combine(card, Cheats.FileName));
+            File.WriteAllLines(Path.Combine(card, "converted.txt"),
+                [$"Made from the Spec II card \"{stem}\" on {DateTime.Now:yyyy-MM-dd HH:mm}.", "", .. r.Report.Select(n => "- " + n.Text + (n.Count > 1 ? $" ({n.Count})" : ""))]);
+        }
+        catch
+        {
+            Directory.Delete(card, true);
+            throw;
+        }
+        var s = GameSettings.Load();
+        var image = s.UseSpecIIImage && GT4Launcher.SpecII.Disc is not null;
+        return new Converted(made, !image && r.Report.Any(n => n.Code.Contains("need") && n.Code.Contains("disc")), !s.Vspec, r.Summary, r.Report);
     }
 
     static void WriteSaves(string card, List<Ps2Save.Save> saves)

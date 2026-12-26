@@ -493,7 +493,7 @@ time the game starts.</p>
 <section class="panel " data-at="saves" data-title="Memory cards" hidden>
 <p class="hint">Pick a card to play it. Each has its own career, garage and settings.</p>
 <div class="mcs" id="card-list"><button class="mc" id="card-new" data-help="New card: An empty one. Play it, and GT4 asks to make a save on it"><span class="p plus">+</span><b>New card</b><small>Start afresh</small></button></div>
-<div class="buttons-row"><button class="ghost small" id="card-import" data-tip="Adds a card from a PCSX2 memory card (.ps2), a PS2 save (.psu), or a zip made with Export or Back up.">Import a file…</button>
+<div class="buttons-row"><button class="ghost small" id="card-import" data-tip="Adds a card from a PCSX2 memory card (.ps2), a PS2 save (.psu), or a zip made with Export or Back up. A Spec II save can be converted for Z-tune afterwards.">Import a file…</button>
 <button class="ghost small" id="card-import-folder" data-tip="Adds a card from a PCSX2 folder memory card, or from one save's folder (BASCUS-97328GAMEDATA).">Import a PCSX2 folder…</button></div>
 <div class="status" id="card-status"></div>
 </section>
@@ -502,6 +502,8 @@ time the game starts.</p>
 </section>
 <section class="panel side" data-side="saves saves/backups" id="card-side" data-title="Card" hidden>
 <div class="kv" id="card-info"></div>
+<div id="card-convert-box" hidden><p class="hint">This is a Spec II save. Converting it makes a new GT4 card for Z-tune with everything in it, and leaves this one as it is.</p>
+<div class="bt"><button class="pill" id="card-convert" data-help="Convert for Z-tune: Your money, cars, licences, results and lap times, on a new card">Convert for Z-tune</button></div></div>
 <div class="bt"><button class="pill" id="card-manage" data-tip="Back up, duplicate, rename, export or delete this card, or copy its save to another.">Manage…</button></div>
 <div class="sub-head">Cheats</div>
 <p class="hint">For this card only, from the next start. Turn one off and your own progress is back.</p>
@@ -701,6 +703,19 @@ time the game starts.</p>
 <button class="ghost danger" id="card-delete" data-tip="Deletes this card. It's backed up first, so you can restore it from the Backups list.">Delete…</button>
 </div>
 <div class="status" id="card-modal-status"></div>
+</div>
+</div><div class="modal" id="convert-box" hidden>
+<div class="dialog convert-dialog">
+<h2 id="convert-title">Save converted</h2>
+<div class="convert-body"><div class="kv" id="convert-info"></div>
+<div id="convert-needs" hidden><p class="hint" id="convert-needs-text"></p></div>
+<div class="sub-head" id="convert-notes-head">What changed on the way</div>
+<div class="list" id="convert-notes"></div></div>
+<div class="buttons">
+<button class="ghost" id="convert-close" data-help="Close: The new card stays in the list">Close</button>
+<button class="ghost" id="convert-disc" data-help="Spec II disc: Choose your own Spec II 1.10 disc image" hidden>Choose Spec II disc</button>
+<button class="primary" id="convert-play" data-help="Play this card: GT4 plays it from its next start">Play this card</button>
+</div>
 </div>
 </div><div class="modal" id="confirm" hidden>
 <div class="dialog">
