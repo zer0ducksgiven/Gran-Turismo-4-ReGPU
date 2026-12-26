@@ -976,11 +976,19 @@ public static class Game
             if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) return false;
             if (p.Id == WheelWatch.Pid) return false; // the wheel's live inputs, not a game
             var dir = Path.GetDirectoryName(p.MainModule?.FileName);
-            return dirs.Any(d => string.Equals(dir, d, StringComparison.OrdinalIgnoreCase)) && !IsHelper(CommandLine(p));
+            if (!dirs.Any(d => string.Equals(dir, d, StringComparison.OrdinalIgnoreCase))) return false;
+            var line = CommandLine(p);
+            return line.Length == 0 ? !Ending(p) : !IsHelper(line);
         }
-        catch { return true; } // can't look inside: assume it is ours
+        catch { return !Ending(p); } // can't look inside: assume it is ours
         finally { p.Dispose(); }
     });
+
+    // A process can't be looked into while it ends either: the garage's own run closing was taken for the player's game.
+    static bool Ending(Process p)
+    {
+        try { return p.WaitForExit(1000); } catch { return false; }
+    }
 
     static bool SameDir(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);

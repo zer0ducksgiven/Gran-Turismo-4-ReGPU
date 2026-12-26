@@ -464,8 +464,10 @@ memory card or `.psu` save (a Spec II card already in the list works too), then 
 new card, and the Spec II one is left as it was.
 
 - **What comes along:** money, days, every car with its tuning, paint, wheels and mileage, race results and A-spec points,
-  a championship in progress, licenses, missions, lap records, prize cars, the diary, garage photos and most options.
-- **What can't:** replays and ghosts, the online account, and results of the few races Z-tune doesn't have.
+  a championship in progress, licenses, missions, lap records, prize cars, the diary and most options. Photos and films
+  come too when you import the whole memory card (a `.psu` holds only the game's save).
+- **What can't:** replays and ghosts, race numbers, the online account, a few of Spec II's own options, and results of the few races Z-tune doesn't have. A championship
+  in progress starts over if it has a different number of races in Z-tune, as nine of them do.
 - **What looks different:** Z-tune has some other races than Spec II, so the completion percentage and A-spec total
   can be different. The launcher says what changed, and keeps the whole list in `converted.txt` on the new card.
 - **Your Spec II 1.10 disc image** isn't needed to convert, but a save with Spec II's own cars, paints or wheels, or a
@@ -787,7 +789,7 @@ before starting the game, and set it up in the launcher under Options, Controls.
 later), new and still a beta: it has only been run on one MacBook Air M1. It isn't signed by Apple, so macOS needs one
 Terminal command before it opens; `README-MAC.md` in the folder has the steps and what isn't there yet (wheels, the mouse
 in menus, texture packs, mp3 songs, tone mapping, VR, triple screens).
-The launcher's Updates tab updates it. `tools/macos` builds it: see [docs/MACOS-PLAN.md](docs/MACOS-PLAN.md).
+The launcher's **Update** page updates it. `tools/macos` builds it: see [docs/MACOS-PLAN.md](docs/MACOS-PLAN.md).
 
 ### Linux
 
