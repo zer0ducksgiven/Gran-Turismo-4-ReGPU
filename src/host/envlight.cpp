@@ -365,7 +365,6 @@ extern "C" float GT4_GAME_ABI gt4_rygar_env_day()
     return std::pow(day + (.075f - day) * n, 1 - g_now->own * n); // (.075: the root of Fill's dark)
 }
 
-// How much of the sun's light the clouds that pass before it let through (the weather's own amount of them: rygar_weather_sun)
 // How much of its light a lamp that is lit has lost to it so many metres away: 0 to 255, 128 all
 extern "C" int GT4_GAME_ABI gt4_rygar_env_lit(float metres)
 {
@@ -374,6 +373,7 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_lit(float metres)
     const float gone = 1 - gt4_rygar_env_day();
     return gone > .03f ? int(std::clamp(gone * 128 * std::exp(-HazeOf(*g_now) * metres), 0.0f, 255.0f)) : 0;
 }
+// How much of the sun's light the clouds that pass before it let through (the weather's own amount of them: rygar_weather_sun)
 extern "C" float GT4_GAME_ABI gt4_rygar_env_sunlight() { return g_now ? 1 - g_now->cloudy : 1; }
 
 // Where its sun stands: x, y, z towards it, and in GT4's degrees (func_00398438). 0: no picture of ours
