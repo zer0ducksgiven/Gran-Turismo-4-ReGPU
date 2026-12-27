@@ -510,6 +510,11 @@ std::shared_ptr<const hal::GsTexture> Picture(int n)
         return g_cabin && size_t(n - kCabinPictures) < g_cabin->model.pictures.size() ? g_cabin->model.pictures[size_t(n - kCabinPictures)] : nullptr;
     return g_own && size_t(n - kOurPictures) < g_own->pictures.size() ? g_own->pictures[size_t(n - kOurPictures)] : nullptr;
 }
+bool CabinThere()
+{
+    std::lock_guard lock(g_lock);
+    return SeatViewShown() && g_cabin && cabin::On() && !g_cabinRange.empty();
+}
 bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* first, std::vector<std::pair<uint32_t, uint32_t>>* only)
 {
     std::lock_guard lock(g_lock);

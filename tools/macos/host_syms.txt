@@ -179,6 +179,7 @@ gt4_paint_model_variation
 gt4_paint_name
 gt4_paint_put
 gt4_paint_rgb
+gt4_paint_test
 gt4_paint_variation
 gt4_phys_car_div_env
 gt4_phys_div_env

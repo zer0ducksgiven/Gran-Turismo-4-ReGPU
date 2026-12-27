@@ -21,7 +21,13 @@ static size_t PaintOf(const hal::GsFrame& f, const std::vector<size_t>& of)
 {
     size_t best = SIZE_MAX;
     uint32_t most = 0;
-    const auto lit = [&](const hal::GsPrim& p) { return Gt4Shape(f, p) && !((p.prim >> 6) & 1) && f.shapes[p.shapeIndex].light >= 1 && f.shapes[p.shapeIndex].light <= 4; };
+    const auto lit = [&](const hal::GsPrim& p) {
+        if (!Gt4Shape(f, p) || ((p.prim >> 6) & 1) || f.shapes[p.shapeIndex].light < 1 || f.shapes[p.shapeIndex].light > 4)
+            return false;
+        // (a lamp that is on glows by itself, 137 where the paint has 8 .. 20: a white car's door mirrors shone at night)
+        const auto& k = f.shapes[p.shapeIndex].k;
+        return !(k[10][0] + k[10][1] + k[10][2] > 135.0f);
+    };
     const auto bright = [&](const hal::GsPrim& p) { // (a black shell's light is black: not the paint's)
         float sum = 0;
         for (int i = 10; i < 14; i++)
@@ -770,27 +776,40 @@ void MirrorPrims(hal::GsFrame& f)
 {
     using namespace mirrors;
     constexpr uint64_t mark = uint64_t(kLeft) | uint64_t(kLeft + kWide - 1) << 16 | uint64_t(kTop) << 32 | uint64_t(kTop + kHigh - 1) << 48;
-    size_t first = SIZE_MAX, n = 0;
+    // A frame can close amid the picture (its rest is then the first thing in the next) and can hold the start of another after
+    // that: each is wiped where it begins and nowhere else, or the sky and the road, which come first, were gone for a picture.
+    // Another has begun when the view ahead was drawn since, a thousand of the game's shapes; at night it draws some hundred
+    // others amid one, none of them shapes
+    static size_t since = SIZE_MAX / 2; // (the game's shapes since the last of the world behind, of the frames before too)
+    static std::vector<size_t> begins;
+    begins.clear();
+    size_t n = 0;
     for (size_t k = 0; k < f.prims.size(); k++)
     {
         hal::GsPrim& p = f.prims[k];
         if (p.IsLocalCopy() || (p.scissor & 0x07FF07FF07FF07FFull) != mark)
+        {
+            since += Gt4Shape(f, p);
             continue;
-        first = std::min(first, k), n++;
+        }
+        if (since > 200)
+            begins.push_back(k);
+        since = 0, n++;
         p.frame = (p.frame & ~0x1FFull) | kFramePage, p.zbuf = (p.zbuf & ~0x1FFull) | kDepthPage;
     }
     if (static const bool trace = getenv("GT4_MIRROR_LOG") != nullptr; trace && n)
-        if (static int told = 0; told++ % 120 == 0)
-            Log("cockpit mirrors: %zu of %zu primitives are the world behind, from %zu, view %d", n, f.prims.size(), first, int(f.view));
-    if (first == SIZE_MAX)
-        return;
+        if (static int told = 0; told++ % 120 == 0 || begins.size() != 1)
+            Log("cockpit mirrors: %zu of %zu primitives are the world behind, %zu pictures begin, the first at %zd, view %d", n, f.prims.size(), begins.size(), begins.empty() ? ptrdiff_t(-1) : ptrdiff_t(begins[0]), int(f.view));
     // (nothing nearer or brighter left of the last one)
-    hal::GsPrim c = f.prims[first];
-    c.type = 6, c.count = 2, c.prim = 6, c.tex = c.fbTex = c.memIdx = c.memPal = c.memIdxFbp = c.memClutFbp = c.pack = -1;
-    c.frame &= 0xFFFFFFFFull, c.zbuf &= 0xFFFFFFFFull, c.test = 1ull << 16 | 1ull << 17, c.batch = 0;
-    for (int k = 0; k < 2; k++)
-        c.v[k] = {}, c.v[k].x = float(k ? kLeft + kWide : kLeft), c.v[k].y = float(k ? kTop + kHigh : kTop), c.v[k].z = 0, c.v[k].rgba = 0x80000000u, c.v[k].q = 1;
-    f.prims.insert(f.prims.begin() + ptrdiff_t(first), c);
+    for (size_t b = begins.size(); b-- > 0;)
+    {
+        hal::GsPrim c = f.prims[begins[b]];
+        c.type = 6, c.count = 2, c.prim = 6, c.tex = c.fbTex = c.memIdx = c.memPal = c.memIdxFbp = c.memClutFbp = c.pack = -1;
+        c.frame &= 0xFFFFFFFFull, c.zbuf &= 0xFFFFFFFFull, c.test = 1ull << 16 | 1ull << 17, c.batch = 0;
+        for (int k = 0; k < 2; k++)
+            c.v[k] = {}, c.v[k].x = float(k ? kLeft + kWide : kLeft), c.v[k].y = float(k ? kTop + kHigh : kTop), c.v[k].z = 0, c.v[k].rgba = 0x80000000u, c.v[k].q = 1;
+        f.prims.insert(f.prims.begin() + ptrdiff_t(begins[b]), c);
+    }
 }
 // (apart from it: MirrorPrims may run ahead on a thread of its own, GsPrepareWith, and this uses what the renderer draws with)
 void MirrorOwnCar(hal::GsFrame& f)

@@ -239,6 +239,13 @@ brakes). `hide_tri` and `outside_tri` name the hidden triangles by a number made
 units (4295, 4539, 5461 or 5705 to the metre, by the car), so they go from those too. `interiors/tools/units.py` finds each
 car's units, `hidetri.py` writes the two lines after the cabins are made.
 
+A car's textures are others in some of its paint colours, so `hide` alone can miss there: the white and silver Mira's cabin was
+black, GT4's shell standing in it. The triangles are the same in every colour, so what `hide_tri` names is taken away even when
+no texture of `hide` is known (`GT4_INSIDE_BYSHAPE=0` leaves it, to compare). Some cars' numbers were made with another car's
+units: they are looked up in all four (`GT4_INSIDE_RESCALE=0`: only in the car's own). A cabin with no `hide_tri` has its unknown
+textures matched to those in `hide` by how many triangles and points each has. `GT4_PAINT=2` puts every car in its third colour,
+to look for such faults.
+
 A closed car has no inside in GT4: a black shell (a slab at the windows' height, the roof, the windows' frames, the seats as flat
 shapes, the mirror), in textures of their own, so `hide` takes it away. The model is then the whole cabin, with its roof, pillars and
 seats, and openings where the windows are. There is no lever or steering wheel of GT4's either whose movement it could

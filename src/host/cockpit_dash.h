@@ -72,6 +72,8 @@ bool OtherParts(const cabin::Cabin* c, std::vector<Part>& out, float light);
 constexpr uint32_t kFigureAt = kBytes - (4u << 20);
 void TakeFigure(std::vector<uint8_t>& into); // (into: the last picture's, whose room is used again)
 bool OwnFigure(); // the car the cockpit view is in is open, its driver modelled
+// Whether this car's 3D cabin is what the view from the seat has
+bool CabinThere();
 // Whether the car's own pieces with this texture are gone, its 3D dashboard being drawn in their place
 bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* first, std::vector<std::pair<uint32_t, uint32_t>>* only = nullptr); // (only these of its triangles, from and to; none: all)
 // Which of GT4's pieces the player's car's door mirrors' colour is read from, at which points of its texture (their number; 0: none)
