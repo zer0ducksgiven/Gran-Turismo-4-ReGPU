@@ -7,7 +7,7 @@ renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes 
 overhaul of GT Mode.
 
 **Latest release: [0.10.12 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.12-beta)**
-(26 December 2026), with the prize car randomizer dealing out every reward car.
+(27 December 2026), which fixes broken textures, a crash at Valencia, and wheel setup.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
