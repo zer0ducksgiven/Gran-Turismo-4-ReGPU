@@ -2,6 +2,10 @@
  * From the imported source (overrides do not go through tools/port_import.py's rewrites: MIPS idioms, 64-bit
  * long, float order). */
 #include "hud_show.h"
+extern "C" float gt4_gearbox_pedal(void) throw(); /* runtime/gearbox.c: the clutch, below 0 without a real gearbox */
+extern "C" unsigned gt4_gearbox_colour(void) throw();
+extern "C" void gt4_gearbox_marks(int x,int y,float alpha) throw(); /* the ends and the middle of the brake's new frame */
+extern "C" const int gt4_gearbox_arc; /* how far in it is */
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 typedef unsigned int u32; typedef unsigned long long u64;
 struct Reg { char pad[0x20]; u64 value; };
@@ -23,6 +27,7 @@ static inline float ratio(u32 n) { float f=(float)n;return f/(float)pow2(n); }
 static inline float clamp(float f) { float z=0.0f,o=1.0f; (f) = ((f) > (z) ? (f) : (z)); (f) = ((f) < (o) ? (f) : (o)); return f; }
 extern "C" void func_003A8968(Self *s) {
  if(s->tex) {
+ if(gt4_hud_show(HUD_PEDALS)) gt4_gearbox_marks(s->r1.x,s->r1.y,s->alpha);
  func_00499728(s->tex); func_0049CC48(s->tex->reg);
  func_004A2808(0x44,0.0f);func_004A4550(2,1);func_004A4550(3,1);
  func_004AA168(func_003AFEC8(0x800000f0,s->alpha));
@@ -33,7 +38,21 @@ extern "C" void func_003A8968(Self *s) {
  float f=clamp(s->left);
  float left=x+121.0f;
  u32 color=0x80e3b896;
+ /* port: a frame of its own for the clutch. It has the panel's, by the dial, and the brake one like it further in: left to
+    right as the pedals are. (The gear and the speed make room: RaceOnboardPanel__render_main) */
+ const float clutch=gt4_hud_show(HUD_PEDALS) ? gt4_gearbox_pedal() : -1.0f;
+ if(clutch>=0.0f) {
+ left+=(float)gt4_gearbox_arc;
+ func_004AA168(func_003AFEC8(0x40000000,s->alpha));
+ func_003AF6E0(left,y-58.0f,left+20.0f,y,0.0f,0.0f,u,v);
+ func_004AA168(func_003AFEC8(0x800000f0,s->alpha));
+ }
  if(gt4_hud_show(HUD_PEDALS)) func_003AF6E0(left,y-f*58.0f,left+20.0f,y,0.0f,v*(1.0f-f),u,v);
+ if(clutch>=0.0f) {
+ f=clamp(clutch); left-=(float)gt4_gearbox_arc;
+ func_004AA168(func_003AFEC8(gt4_gearbox_colour(),s->alpha));
+ func_003AF6E0(left,y-f*58.0f,left+20.0f,y,0.0f,v*(1.0f-f),u,v);
+ }
  func_004AA168(func_003AFEC8(color,s->alpha));
  x+=195.0f; f=clamp(s->right);
  if(gt4_hud_show(HUD_PEDALS)) func_003AF6E0(x,y-f*58.0f,x+20.0f,y,u,v*(1.0f-f),0.0f,v);

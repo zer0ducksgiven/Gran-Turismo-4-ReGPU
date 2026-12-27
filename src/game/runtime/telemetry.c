@@ -80,10 +80,10 @@ static int boost_kit(char *race, int player)
     return kit;
 }
 
-int gt4_gearbox_state(int car, float out[12]); /* gearbox.c */
+int gt4_gearbox_state(int car, float out[16]); /* gearbox.c */
 void gt4_dash_step(char *conductor, char *race)
 {
-    float v[16], real[12];
+    float v[16], real[16];
     int kit;
     const u8 *c;
     int i, count, miles = 0, speedTop = 0, redFrom = 0, revsTop = 0;
@@ -151,7 +151,7 @@ void gt4_telemetry_step(char *conductor, unsigned step, int runMode)
         t.engine = (t.engine ^ data[i]) * 16777619u;
     t.gear = car[0x624], t.clutch = 0;
     {
-        float real[12];
+        float real[16];
         if (gt4_gearbox_state(car[0x544], real))
             t.gear = real[0] < 0 ? 11 : t.gear, t.clutch = real[11];
     }

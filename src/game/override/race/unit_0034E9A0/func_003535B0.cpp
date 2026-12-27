@@ -37,6 +37,7 @@ enum { FX_ENG, FX_DRAG, FX_DFF, FX_DFR, FX_RR, FX_GRIP0, FX_BRK0 = FX_GRIP0 + 4,
 
 extern "C" int gt4_gearbox_begin_tick(void *car) throw(); /* runtime/gearbox.c: Rygar Edition's real gearboxes */
 extern "C" void gt4_gearbox_end_tick(void *car) throw();
+extern "C" void gt4_gearbox_tyres(void *car) throw();
 
 extern "C" void func_003535B0(Car *c) {
     func_003511A0(c);
@@ -73,6 +74,7 @@ extern "C" void func_003535B0(Car *c) {
     }
     func_003518E8(c);
     func_00352408(c);
+    gt4_gearbox_tyres(c); /* port */
     func_00351FA8(c);
     func_0036D230(c);
     func_0036D2F8(c);

@@ -280,7 +280,7 @@ Per-car fields (`cars[i]`):
 - Kinematics: `pos: [x, y, z]`, `vel: [vx, vy, vz]`, `speed`, `v_long`, `v_lat`, `a_long`, `a_lat`, `pitch`, `roll`, `yaw`, `yaw_rate`, `pitch_rate`, `roll_rate`
 - Powertrain & controls: `gear`, `rpm`, `rpm_max`, `rpm_idle`, `throttle`, `throttle_effective`, `brake`, `handbrake`, `steer`, `abs_level`, `tcs_level`, `fuel`, `fuel_max`, `boost`
 - Wheels (`wheels[0..3]`): `ground`, `surface`, `press`, `slip_along`, `grip`, `spin_speed`, `steer_angle`, `load`, `fx`, `fy`
-- `gearbox` (only while Rygar Edition's real gearbox has the car): `kind` (`1` H-pattern, `2` sequential, `3` paddles), `gear` (`-1` N, `0` R), `rpm`, `shaft`, `bite`, `torque`, `heat`, `stalled`, `grind`, `clutch_wear`, `engine_wear`, `locked`; beside the cars, `rygar.gearbox_says` (the message shown) and `rygar.gear_shown`
+- `gearbox` (only while Rygar Edition's real gearbox has the car): `kind` (`1` H-pattern, `2` sequential, `3` paddles), `gear` (`-1` N, `0` R), `rpm`, `shaft`, `bite`, `torque`, `heat`, `stalled`, `grind`, `clutch_wear`, `engine_wear`, `locked`, `pedal`, `parts` (the clutch: `1` the car's own to `4` triple-plate), `bites_to`, `bites_from`, `side` (what the dragged tyres keep of their side force); beside the cars, `rygar.gearbox_says` (the message shown) and `rygar.gear_shown`
 - Active spline telemetry (present when `set_spline` is attached): `spline: {active, cte, heading_err, target_speed, closest_index, finished, steer, throttle, brake}`
 
 ---

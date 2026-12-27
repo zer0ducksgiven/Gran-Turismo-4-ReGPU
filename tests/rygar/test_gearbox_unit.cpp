@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <string>
@@ -16,6 +17,7 @@ static const char* g_what = "";
 #define NEAR(a, b, by) (g_done++, std::fabs(double(a) - double(b)) <= double(by) ? void() : (void)(g_bad++, printf("%s:%d: %s: %s is %g, not %g +- %g\n", __FILE__, __LINE__, g_what, #a, double(a), double(b), double(by))))
 #define RANGE(a, lo, hi) (g_done++, double(a) >= double(lo) && double(a) <= double(hi) ? void() : (void)(g_bad++, printf("%s:%d: %s: %s is %g, not %g..%g\n", __FILE__, __LINE__, g_what, #a, double(a), double(lo), double(hi))))
 
+static int g_parts = 1; // the clutch the cars below have: gearbox.h's parts
 constexpr float kRpm = 0.10471976f; // rad/s
 
 // GT4's own numbers of the S2000 '99, read in a running race
@@ -34,13 +36,13 @@ struct Car
     unsigned events = 0;
     double clutchWork = 0, engineWork = 0;
 
-    explicit Car(int type = GBX_H)
+    explicit Car(int type = GBX_H, int parts = g_parts)
     {
-        s.type = type, s.gears = 6, s.wear = 1;
+        s.type = type, s.gears = 6, s.wear = 1, s.parts = parts;
         const float r[] = {-13.3f, 14.90f, 9.73f, 7.04f, 5.52f, 4.61f, 3.85f};
         std::copy(std::begin(r), std::end(r), s.ratio);
         s.je = 0.195f, s.idle = 600 * kRpm, s.redline = 9500 * kRpm;
-        s.lock = gt4_gbx_lock(210, s.je, s.redline);
+        s.box = gt4_gbx_lock(210, s.je, s.redline), s.lock = s.box * gt4_gbx_strength(parts);
         in.pedal = 1;
         gt4_gbx_begin(&g, &s, GBX_N, s.idle, 0, 0);
     }
@@ -129,9 +131,11 @@ struct Car
 static void Clutch()
 {
     g_what = "clutch";
-    CHECK(gt4_gbx_bite(0) == 1 && gt4_gbx_bite(0.2f) == 1 && gt4_gbx_bite(0.75f) == 0 && gt4_gbx_bite(1) == 0);
+    const gt4_gbx_spec own = Car().s;
+    const auto bite = [&](float pedal) { return gt4_gbx_bite(&own, 0, pedal); };
+    CHECK(bite(0) == 1 && bite(0.2f) == 1 && bite(0.75f) == 0 && bite(1) == 0);
     float last = 2;
-    for (float p = 0; p <= 1; p += 0.01f) CHECK(gt4_gbx_bite(p) <= last), last = gt4_gbx_bite(p);
+    for (float p = 0; p <= 1; p += 0.01f) CHECK(bite(p) <= last), last = bite(p);
     Car c;
     NEAR(c.s.lock, 404, 1); // enough to stop the S2000's engine from its red line within a second against its full pull
     NEAR(gt4_gbx_capacity(&c.g, &c.s), c.s.lock, 0.01);
@@ -428,7 +432,9 @@ static void Heat()
     c.in.clutch = 0.55f, c.in.throttle = 1, c.brake = 60000;
     double warn = 0, fade = 0, burn = 0;
     c.Run(25, [&](double x) {
-        if (x > 5) c.in.clutch = 0.48f; // (it carries less as it gets hot)
+        float closed, open;
+        gt4_gbx_zone(&c.s, c.g.clutchWear, &closed, &open); // (the foot follows where it bites, and lets it up as it fades)
+        c.in.clutch = open - (open - closed) * (x > 5 ? 0.6f : 0.364f);
         if (!warn && c.g.face > GBX_WARN) warn = x;
         if (!fade && c.g.face > GBX_FADE) fade = x;
         if (!burn && c.g.face > GBX_BURN) burn = x;
@@ -463,8 +469,153 @@ static void Heat()
         }
     }
     RANGE(d.g.face, 60, 200);
-    CHECK(d.g.clutchWear == 0);
+    RANGE(d.g.clutchWear, 0.001, 0.03); // (used, not worn)
     for (float w : d.g.wear) CHECK(w == 0);
+}
+
+// the clutch of a tuning shop, and one that has seen a lot
+static void Upgraded()
+{
+    g_what = "upgraded clutch";
+    float room = 1, holds = 0, first = 0;
+    for (int parts = 1; parts <= 4; parts++)
+    {
+        const Car c(GBX_H, parts);
+        float closed, open;
+        gt4_gbx_zone(&c.s, 0, &closed, &open);
+        CHECK(open - closed < room && c.s.lock > holds && closed > first); // each bites shorter, holds more, and comes earlier on the way down
+        room = open - closed, holds = c.s.lock, first = closed;
+        CHECK(gt4_gbx_bite(&c.s, 0, closed) == 1 && gt4_gbx_bite(&c.s, 0, open) == 0);
+        // it still pulls away, takes every gear, and the gearbox doesn't know the difference
+        Car d(GBX_H, parts);
+        d.in.lever = 1, d.in.clutch = 1;
+        d.Run(0.6, [&](double) { d.in.throttle = d.rpm() < 4500 ? 0.6f : 0.05f; });
+        d.Run(0.9, [&](double x) { d.in.clutch = float(open - (open - closed) * x / 0.9), d.in.throttle = 0.9f; });
+        d.in.clutch = 0;
+        CHECK(!d.g.stalled && d.To(12));
+        for (int gear = 2; gear <= 6; gear++) d.Shift(gear), CHECK(d.g.gear == gear);
+        CHECK(!(d.events & GBX_EV_GRIND));
+    }
+    // dropped on a change down without a blip, the racing clutch throws more at the wheels than the car's own
+    float most[5]{};
+    for (int parts = 1; parts <= 4; parts++)
+    {
+        Car c(GBX_H, parts);
+        c.Rolling(5, 40, 0);
+        c.in.throttle = 0;
+        c.Shift(3);
+        c.Rolling(3, 40, 0);
+        c.g.omega = 0.5f * c.g.shaft, c.g.locked = 0, c.g.passed = 0;
+        c.Run(0.1, [&](double) { most[parts] = std::max(most[parts], -c.g.passed); });
+        NEAR(most[parts], c.s.lock, 0.02 * c.s.lock);
+    }
+    CHECK(most[4] > 1.8f * most[1]);
+}
+
+static void Held()
+{
+    g_what = "held on the grid";
+    for (const int kind : { GBX_H, GBX_SEQ })
+        for (int parts = 0; parts <= 4; parts++)
+        {
+            Car c(kind, parts);
+            c.in.lever = 1, c.in.clutch = 1;
+            c.Run(0.5f);
+            if (kind == GBX_SEQ) c.in.shift = 1, c.Tick(), c.in.shift = 0, c.Run(0.5f);
+            c.held = true, c.in.held = 1, c.in.throttle = 0.7f, c.in.clutch = 0;
+            float passed = 0;
+            for (int i = 0; i < 720; i++) c.Tick(), passed = std::max(passed, std::fabs(c.g.passed));
+            if (!parts) { CHECK(passed > 0); continue; } // (a replay of the first build: as it was driven)
+            CHECK(passed == 0 && c.g.gear == 1 && !c.g.stalled && c.g.omega > c.s.idle * 2);
+            c.held = false, c.in.held = 0;
+            c.Tick();
+            CHECK(c.g.bite == 1); // the foot is off it: closed in the same tick
+            c.Tick();
+            CHECK(c.g.passed > 50);
+        }
+}
+
+static void Worn()
+{
+    g_what = "worn clutch";
+    for (int parts = 1; parts <= 4; parts++)
+    {
+        Car c(GBX_H, parts);
+        float closed0, open0, closed1, open1, carries = 1e9f;
+        gt4_gbx_zone(&c.s, 0, &closed0, &open0), gt4_gbx_zone(&c.s, 1, &closed1, &open1);
+        NEAR(open0 - open1, 0.45, 0.001); // it bites higher up: the pedal comes nearly all the way before it takes
+        for (float w = 0; w <= 1; w += 0.05f)
+        {
+            c.g.clutchWear = w;
+            const float now = gt4_gbx_bite(&c.s, w, 0) * gt4_gbx_capacity(&c.g, &c.s);
+            CHECK(now < carries), carries = now;
+        }
+    }
+    const auto slips = [](int parts, float worn) { // full throttle in fourth, the foot off the clutch: how far the engine runs away
+        Car c(GBX_H, parts);
+        c.Rolling(4, 30, 1);
+        c.g.clutchWear = worn;
+        c.Run(3);
+        return c.g.slip / kRpm;
+    };
+    NEAR(slips(1, 0.3f), 0, 1);
+    NEAR(slips(1, 0.5f), 0, 1);
+    CHECK(slips(1, 0.9f) > 200);
+    CHECK(slips(1, 1) > slips(1, 0.9f));
+    NEAR(slips(4, 0.9f), 0, 1); // (it has more to lose)
+    // its life: some thousands of changes, some hundreds of launches; mistreated, a fraction of that
+    const auto launch = [](float revs, double release) {
+        Car c;
+        c.Launch(revs, release);
+        c.Run(1);
+        return c.g.clutchWear;
+    };
+    const float calm = launch(3000, 0.7), hard = launch(7000, 1.5);
+    RANGE(calm, 0.001, 0.01);
+    CHECK(hard > 2 * calm && hard < 0.03f);
+    Car s;
+    s.Rolling(3, 25, 0.8f);
+    const float before = s.g.clutchWear;
+    s.Shift(4);
+    s.Run(0.5);
+    RANGE(s.g.clutchWear - before, 0.00003, 0.0005);
+    // a foot that rests on the pedal
+    Car r;
+    r.Rolling(4, 30, 1);
+    r.in.clutch = 0.5f;
+    r.Run(5);
+    CHECK(r.g.clutchWear > 5 * calm);
+    // with wear off, and in the first build's, nothing of this
+    Car n;
+    n.s.wear = 0;
+    n.Launch(7000, 1.5);
+    CHECK(n.g.clutchWear == 0);
+    Car o(GBX_H, 0);
+    o.Launch(7000, 1.5);
+    CHECK(o.g.clutchWear == 0);
+    for (float p = 0; p <= 1; p += 0.05f) CHECK(gt4_gbx_bite(&o.s, 1, p) == gt4_gbx_bite(&o.s, 0, p));
+}
+
+static void Side()
+{
+    g_what = "side grip";
+    const auto side = [](float past, float drag) { float much = 0; return gt4_gbx_side(past, drag, &much); };
+    for (float drag = 0; drag <= 2; drag += 0.1f) CHECK(side(0.5f, drag) == 1); // the tyre still has some to give
+    for (float past = 0; past <= 4; past += 0.1f) CHECK(side(past, 0.2f) == 1); // the engine braking of every bend
+    float last = 1;
+    for (float past = 0.6f; past < 4; past += 0.1f)
+    {
+        const float keeps = side(past, 1);
+        CHECK(keeps < last && keeps > 0), last = keeps;
+        CHECK(side(past, 0.35f) > keeps);
+    }
+    NEAR(side(1, 1), 0.78, 0.01);
+    NEAR(side(2, 1), 0.39, 0.01);
+    // the clutch has gripped and the engine lets go of the wheel: it slides until its slip is back, then holds again
+    float much = 0;
+    const float slides = gt4_gbx_side(1.8f, 1, &much);
+    CHECK(gt4_gbx_side(1.8f, 0, &much) == slides && gt4_gbx_side(1, 0, &much) < 0.8f);
+    CHECK(gt4_gbx_side(0.4f, 0, &much) == 1 && gt4_gbx_side(1, 0, &much) == 1);
 }
 
 static void MoneyShift()
@@ -890,8 +1041,9 @@ static void Sound()
 
 int main(int argc, char** argv)
 {
-    Clutch(), Idle(), Launches(), Stall(), LockedIsGt4(), Shifts(), NoClutch(), Broken(), Reverse(), Heat(), MoneyShift(), Kick();
+    Clutch(), Idle(), Launches(), Stall(), LockedIsGt4(), Shifts(), NoClutch(), Broken(), Reverse(), Heat(), Upgraded(), Held(), Worn(), Side(), MoneyShift(), Kick();
     Sequential(), Paddles(), Handover(), Grid(), Rates(), Wild(), Sound();
+    if (argc > 2) g_parts = atoi(argv[2]); // (0: the first build's clutch)
     if (argc > 1) Drives(argv[1]);
     printf("gearbox: %d checks, %d failed\n", g_done, g_bad);
     return g_bad != 0;

@@ -7,6 +7,7 @@ Test Course's straight, one frame at a time.
 import array
 import math
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -18,7 +19,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from career import Career, gone_wrong  # noqa: E402
+from career import Career, gone_wrong, rich, saved  # noqa: E402
 from common import FAST, Track, race, ready, run, still  # noqa: E402
 import test_circuit_e2e as circuit  # noqa: E402
 import gt4_auto  # noqa: E402  (tools/)
@@ -172,7 +173,8 @@ class TestHPattern(Live):
         speeds = [s["cars"][0]["speed"] * 3.6 for s in d.seen]
         to100 = next(i for i, v in enumerate(speeds) if v > 100) - next(i for i, v in enumerate(speeds) if v > 0.5)
         self.assertTrue(5.0 < to100 / 60 < 8.0, to100 / 60)
-        self.assertEqual((d.most("grind"), d.most("stalled"), d.most("clutch_wear"), d.most("engine_wear")), (0, 0, 0, 0))
+        self.assertEqual((d.most("grind"), d.most("stalled"), d.most("engine_wear")), (0, 0, 0))
+        self.assertTrue(0 < d.most("clutch_wear") < 0.02, d.most("clutch_wear"))  # (the launch's)
         self.assertLess(d.most("heat"), 180)
         self.assertGreater(d.most("heat"), 95)  # (the launch)
         self.assertFalse(d.said())
@@ -264,16 +266,6 @@ class TestHPattern(Live):
         self.assertGreater(d.most("rpm"), d.car["rpm_max"] * 1.1)
         self.assertGreater(d.box["engine_wear"], 0)
 
-    def test_riding_the_clutch(self):
-        """Held at the bite under full throttle it heats up, says so, burns and slips for good."""
-        d = self.d
-        d.run(20, lever=1)
-        d.run(60, throttle=1)
-        self.assertTrue(d.run(1500, lambda: "gearbox.hot" in d.said(), clutch=0.52, brake=1))
-        self.assertTrue(200 <= d.box["heat"] < 500)
-        self.assertTrue(d.run(3000, lambda: d.box["clutch_wear"] > 0.02))
-        self.assertIn("gearbox.burnt", d.said())
-
     def test_reverse(self):
         d = self.d
         d.launch(revs=2500, lever=-1, throttle=0.4)
@@ -307,6 +299,26 @@ class TestHPattern(Live):
         self.assertLess(d.box["rpm"], 1200)
         self.assertGreater(d.kmh, 40)
         self.assertGreater(d.box["shaft"], 5000)
+
+
+class TestRiding(Live):
+    kind = H
+
+    def test_riding_the_clutch(self):
+        """Held at the bite under full throttle it heats up, says so, burns and slips for good."""
+        d = self.d
+        d.run(20, lever=1)
+        d.run(60, throttle=1)
+        self.assertTrue(d.run(1500, lambda: "gearbox.hot" in d.said(), clutch=0.5, brake=1))
+        self.assertTrue(200 <= d.box["heat"] < 430)
+        new = d.box["bites_from"]
+        for _ in range(900):  # the foot comes up with the bite, which rises as the lining goes
+            d.frame(clutch=d.box["bites_from"] - 0.5 * (d.box["bites_from"] - d.box["bites_to"]))
+            if "gearbox.burnt" in d.said():
+                break
+        self.assertIn("gearbox.burnt", d.said())
+        self.assertGreater(d.box["clutch_wear"], 0.1)
+        self.assertLess(d.box["bites_from"], new - 0.03)
 
 
 class TestSequential(Live):
@@ -441,6 +453,135 @@ class TestCars(unittest.TestCase):
                             self.assertEqual(d.says, "gearbox.auto")
 
 
+class TestStandingStart(unittest.TestCase):
+    """On the grid the car is held, so its clutch is too: the engine revs and no wheel turns, wherever the pedal is. When the
+    car is let go the clutch is where the foot is, in the same moment."""
+
+    def test_start(self):
+        with ThreadPoolExecutor(2) as two:
+            list(two.map(lambda way: self.start(*way), [("nsx_99", 0, 60), ("nsx_99", 0.45, 360), (CSL, 0, 360), (MCLAREN, 0, 360)]))
+
+    def start(self, car, pedal, hz):
+        with alone(car, (*ON, "driving_aids = off"), hz, skip_countdown=False) as g:
+            still(g, 1)
+            d = Driver(g)
+            d.run(3, clutch=1, lever=0)
+            kind = d.box["kind"]
+            d.run(30, lever=1 if kind == H else 0)
+            for _ in range(4):
+                if kind != H and d.box["gear"] < 1:
+                    d.pull(UP)
+            self.assertEqual(d.box["gear"], 1, car)
+            d.run(60, throttle=0.7)
+            d.run(30, clutch=pedal)
+            d.seen = []
+            self.assertTrue(d.run(900, lambda: not d.car["active_hold"]), car)
+            *held, go = d.seen
+            self.assertGreater(len(held), 60, car)
+            self.assertLess(max(abs(w["spin_speed"]) for s in held for w in s["cars"][0]["wheels"]), 0.001, (car, "its wheels turn on the grid"))
+            self.assertEqual(max(s["cars"][0]["gearbox"]["torque"] for s in held), 0, car)
+            self.assertGreater(min(s["cars"][0]["gearbox"]["rpm"] for s in held), 2500 if kind != PADDLES else 700, car)
+            self.assertEqual({s["cars"][0]["gearbox"]["stalled"] for s in held}, {0}, car)
+            d.run(2)
+            if kind != PADDLES:  # (that one's computer lets its clutch in by itself)
+                self.assertGreater(go["cars"][0]["gearbox"]["bite"], 0.4 if pedal else 0.95, (car, "at once"))
+                self.assertGreater(d.box["torque"], 100, car)
+            d.run(120)
+            self.assertGreater(d.kmh, 15, car)
+
+
+class TestDownshift(unittest.TestCase):
+    """A change down without a blip: the engine drags the driven wheels, and a tyre that is dragged past its grip has less of it
+    left for the side. The back of a rear-driven car comes round, the front of a front-driven one goes wide."""
+    CARS = {"nsx_99": 115, "acura_integra_typer_01": 100, "impreza_wrx_sti_00": 100}
+
+    def test_down(self):
+        with ThreadPoolExecutor(2) as two:
+            seen = dict(zip(self.CARS, two.map(self.car, self.CARS)))
+        for car, ways in seen.items():
+            self.assertGreater(min(ways["stay"]["side"], ways["blip"]["side"]), 0.95, (car, seen))
+            self.assertLess(ways["dump"]["side"], 0.85, (car, seen))
+        rear, front, four = seen.values()
+        self.assertLess(rear["dump"]["side"], 0.6, seen)
+        self.assertGreater(rear["dump"]["slide"], max(rear["stay"]["slide"], rear["blip"]["slide"]) + 3, seen)
+        self.assertLess(front["dump"]["slide"], front["stay"]["slide"] + 1.5, seen)
+        self.assertLess(front["dump"]["yaw"], front["stay"]["yaw"] + 0.03, seen)
+        self.assertLess(four["dump"]["slide"], rear["dump"]["slide"], seen)
+
+    def car(self, car):
+        with alone(car, (*ON, "driving_aids = off")) as g:
+            still(g, 1)
+            d, track = Driver(g), Track(g, 20)
+            return {how: self.way(d, track, self.CARS[car] / 3.6, how) for how in ("stay", "blip", "dump")}
+
+    @staticmethod
+    def way(d, track, speed, how):
+        """Third to second into a bend, on the brake."""
+        d.hold = {}
+        track.put(300, 8, speed)
+        d.run(2, clutch=1, lever=3, throttle=0, brake=0, steer=0)
+        d.run(12, throttle=0.6)
+        d.run(14, clutch=0, throttle=0.5)
+        d.run(12, throttle=0)
+        if how == "stay":
+            d.run(16, brake=0.3)
+            d.run(13, steer=0.2)
+        else:
+            d.run(6, clutch=1, brake=0.3)
+            d.run(6, lever=0, throttle=1 if how == "blip" else 0)
+            d.run(4, lever=2)
+            d.run(6, steer=0.2)
+            d.run(6, throttle=0.6 if how == "blip" else 0)
+            d.run(1, throttle=0)
+        d.seen = []
+        for i in range(36):
+            d.frame(clutch=0 if how == "stay" or i >= 4 else 0.75 * (1 - (i + 1) / 4))
+        cars = [s["cars"][0] for s in d.seen]
+        return {"side": round(min(c["gearbox"]["side"] for c in cars), 2), "yaw": round(max(abs(c["yaw_rate"]) for c in cars), 2),
+                "slide": round(max(abs(math.degrees(math.atan2(c["v_lat"], max(1, c["v_long"])))) for c in cars), 1)}
+
+
+class TestDisplay(unittest.TestCase):
+    """The clutch pedal beside the brake and the throttle: a third bar outside the car, an arc by the speedometer in it."""
+    BAR, ARC = (13, 374, 21, 432), (268, 340, 300, 406)
+
+    def amber(self, g, where):
+        with tempfile.TemporaryDirectory() as at:
+            g.screenshot(str(Path(at) / "x.png"))
+            im = Image.open(Path(at) / "x.png").convert("RGB")
+        im = im.resize((640, 448)).crop(where)
+        return sum(r > 200 and 160 < b2 < 235 and b < 130 for r, b2, b in zip(*[iter(im.tobytes())] * 3))
+
+    def test_shown(self):
+        with ThreadPoolExecutor(2) as two:
+            mine, paddles = two.map(self.views, ("nsx_99", CSL))
+        for name, counts in mine.items():
+            none, half, full = counts
+            self.assertLess(none, 8, mine)
+            self.assertGreater(half, 40, (name, mine))
+            self.assertAlmostEqual(full / half, 2, delta=0.45, msg=(name, mine))
+        self.assertLess(max(n for counts in paddles.values() for n in counts), 8, "no clutch pedal in that car")
+
+    def views(self, car):
+        with alone(car, hz=60) as g:
+            still(g, 1)
+            d, seen = Driver(g), {}
+            d.run(240, clutch=1, lever=0)
+            for name, where in (("bar", self.BAR), ("arc", self.ARC)):
+                g.set_speed(1)
+                g.resume()
+                g.tap("select", duration=0.12, wait=True)
+                time.sleep(0.6)
+                g.pause()
+                g.step(6)
+                seen[name] = []
+                d.run(90, clutch=0)  # (the display comes up)
+                for pedal in (0, 0.5, 1):
+                    d.run(12, clutch=pedal, throttle=0.7, brake=0.4)
+                    seen[name].append(self.amber(g, where))
+            return seen
+
+
 def traced(folder, name, ini, car=S2000, hz=360, **hands):
     """Twelve seconds of a race flat out with GT4's own automatic: every car's memory after each step. (The hands don't move:
     a change comes a step sooner in one run than in the other.)"""
@@ -556,9 +697,180 @@ class Kept(unittest.TestCase):
     def same(self, driven, shown, what):
         both = sorted(k for k in set(driven) & set(shown) if k > 0)
         self.assertGreater(len(both), 30, what)
-        self.assertGreater(max(both) - min(both), 8000, what)
+        self.assertGreater(max(both) - min(both), 7000, what)
+        self.assertGreater(max(both), max(driven) - 500, what)
         away = [(k, driven[k], shown[k]) for k in both if driven[k] != shown[k]]
         self.assertFalse(away[:3], (what, len(away), len(both)))
+
+
+CIVIC = "civic_1500_25i_3d_83"  # the car on that card
+
+
+def worn(test, *clutches):
+    """That card with the player's clutches this worn (rygar.ini: the car's own, single-, twin-, triple-plate)."""
+    card = Path(tempfile.mkdtemp(prefix="gt4-gear-")) / "card"
+    test.addCleanup(shutil.rmtree, card.parent, True)
+    shutil.copytree(rich() if len(clutches) > 4 else saved(), card)
+    (card / "rygar.ini").write_text("[clutch]\n%s@0=%s\n" % (CIVIC, ",".join(map(str, clutches[:4]))))
+    return card
+
+
+class TestClutch(Kept):
+    """The clutch of a car you own wears for good, is renewed at GT Auto, and an upgraded one is another clutch."""
+
+    def grid(self, s):
+        """The Sunday Cup's first race, stepped, the clutch down in first."""
+        s.enter_sunday_cup()
+        s.press("cross", settle=0.5)
+        s.c.wait_for_race(timeout=60, min_cars=6)
+        s.c.set_wheel(rig=True, clutch=1, lever=1)
+        s.c.pause()
+        d = Driver(s.c)
+        self.assertTrue(d.run(900, lambda: not d.car["active_hold"] and d.st["race_clock_ms"] > 0, clutch=1, lever=1))
+        return d
+
+    def leave(self, s):
+        s.c.clear_inputs()
+        s.c.resume()
+        s.c.set_speed(s.speed)
+        s.look(1.0)
+        for _ in range(5):  # (a press right after the wheel has gone can be lost)
+            s.press("start", settle=0.6)
+            clock = s.c.get_race_state()["race_clock_ms"]
+            s.look(0.5)
+            if clock > 0 and s.c.get_race_state()["race_clock_ms"] == clock:
+                break
+        for _ in range(2):  # Exit, and sure of it
+            s.press("down", settle=0.4)
+            s.press("cross", settle=1.0)
+        s.wait_page("AfterRoot", timeout=40)
+        s.look(1.0)
+        s.move_focus_to("Exit")
+        s.press("cross", settle=2.0)
+        s.wait_page("EventCourseRoot", timeout=60)
+        s.look(1.0)
+        s.back_to_map()
+        s.look(2.0)
+
+    def asks(self, s):
+        """GT Auto's New Clutch: what it says."""
+        if s.on_map(s.ui()):
+            s.open_map_icon("GTAuto", "GTAutoRoot")
+        s.move_focus_to("Clutch")
+        s.press("cross", settle=1.0)
+        s.wait_page("ConfirmDialog")
+        return " ".join(t["words"] for t in s.ui()["words"] if "lutch" in t["words"] and "\n" in t["words"] or "as good as" in t["words"] or "has a new" in t["words"])
+
+    @staticmethod
+    def kept(card):
+        file = card / "rygar.ini"
+        line = next((q for q in file.read_text().splitlines() if q.startswith(CIVIC)), "=0,0,0,0") if file.is_file() else "=0,0,0,0"
+        return [int(v) for v in line.split("=")[1].split(",")]
+
+    def test_wears(self):
+        """Ridden for eight seconds, left, saved: it is as worn on the card, in the next game's race, and at GT Auto, where a new
+        one is paid for. Without the feature nothing is asked and nothing lost."""
+        s = self.start("TestClutch_wears", "original", self.INI)
+        d = self.grid(s)
+        self.assertEqual((d.box["parts"], d.box["clutch_wear"]), (1, 0))
+        d.run(480, clutch=0.5, lever=4, throttle=1)
+        wear = d.box["clutch_wear"]
+        self.assertGreater(wear, 0.08)
+        self.leave(s)
+        with tempfile.TemporaryDirectory() as folder:
+            card = s.save_card(Path(folder) / "card")
+            before = self.kept(card)
+            self.assertAlmostEqual(before[0] / 1e5, wear, delta=0.001)
+            self.assertEqual(before[1:], [0, 0, 0])
+            money = s.credits()
+            self.assertRegex(self.asks(s), r"clutch is %d percent worn.\nA new clutch costs Cr. 1,000" % (before[0] // 1000))
+            s.press("cross", settle=1.0)
+            s.look(0.5)
+            self.assertIn("has a new clutch", " ".join(t["words"] for t in s.ui()["words"]))
+            s.press("cross", settle=1.0)
+            self.assertIn("as good as new", self.asks(s))
+            s.press("cross", settle=1.0)
+            s.back_to_map()
+            self.assertEqual(s.credits(), money - 1000)
+            s.close(False)
+            with ThreadPoolExecutor(2) as two:
+                on, off = two.submit(self.again, card, wear), two.submit(self.without, card, before)
+                on.result(), off.result()
+
+    def again(self, card, wear):
+        s = self.start("TestClutch_again", "original", self.INI, card)
+        d = self.grid(s)
+        self.assertAlmostEqual(d.box["clutch_wear"], round(wear * 15) / 15, delta=0.001)  # (what a replay's packets can say)
+        s.close(False)
+
+    def without(self, card, before):
+        """The feature gone: GT4's own GT Auto, a race and a save, and the note is still there."""
+        s = self.start("TestClutch_without", "original", ("rygar = true", self.FEATURES), card)
+        s.open_map_icon("GTAuto", "GTAutoRoot")
+        self.assertIsNone(s.widget(s.ui(), "Clutch"))
+        s.back_to_map()
+        s.enter_sunday_cup()
+        s.press("cross", settle=0.5)
+        st = s.c.wait_for_race(timeout=60, min_cars=6)
+        self.assertNotIn("gearbox", st["cars"][0])
+        self.leave(s)
+        self.assertEqual(self.kept(s.save_card(s.artifacts / "card")), before)
+        s.close(False)
+
+    def test_upgraded(self):
+        """A worn clutch says so, bites higher and holds less; the tuning shop's triple-plate one bites elsewhere, holds more, and
+        has its own wear. Z-tune's restoration renews the clutch too."""
+        s = self.start("TestClutch_upgraded", "ztune", self.INI, worn(self, 80000, 0, 0, 0, "rich"))
+        d = self.grid(s)
+        own = dict(d.box)
+        self.assertEqual((own["parts"], round(own["clutch_wear"], 2)), (1, 0.8))
+        self.assertIn("gearbox.worn", d.said())
+        self.leave(s)
+        self.assertRegex(self.asks(s), "clutch is 80 percent worn")
+        s.press("triangle", settle=1.0)
+        s.move_focus_to("Restore")
+        for _ in range(3):  # it, yes, done
+            s.press("cross", settle=1.0)
+        s.look(0.5)
+        self.assertIn("as good as new", self.asks(s))
+        s.press("cross", settle=1.0)
+        s.back_to_map()
+        s.move_focus_to("DealerJapan")
+        s.press("cross", settle=2.0)
+        s.wait_page("NationRoot")
+        s.move_focus_to("honda")
+        s.press("cross", settle=1.5)
+        s.wait_page("DealerRoot")
+        s.move_focus_to("Tuner")
+        s.press("cross", settle=1.5)
+        s.wait_page("TuningRoot")
+        s.move_focus_to("DriveTrain")
+        s.press("cross", settle=1.5)
+        s.wait_page("TuningApplyRoot")
+        s.look(0.5)
+        parts = []
+        for _ in range(12):
+            parts += [t["words"] for t in s.ui()["words"] if re.match(r"\w[^:.]{3,30}: ", t["words"]) and len(t["words"]) < 60]
+            if "triple" in parts[-1].lower():
+                break
+            s.press("right", settle=0.6)
+        self.assertIn("triple", parts[-1].lower(), parts)
+        s.press("cross", settle=1.0)
+        s.wait_page("TuningDialog")
+        s.screenshot("buy")
+        s.press("right", settle=0.5)
+        s.press("cross", settle=1.5)
+        s.look(1.0)
+        s.screenshot("bought")
+        s.press("cross", settle=1.0)
+        s.back_to_map()
+        d = self.grid(s)
+        new = dict(d.box)
+        self.assertEqual((new["parts"], new["clutch_wear"]), (4, 0))
+        self.assertLess(new["bites_from"] - new["bites_to"], 0.3)
+        self.assertGreater(own["bites_from"] - own["bites_to"], 0.5)
+        self.assertLess(own["bites_to"], 0)
+        s.close(False)
 
 
 class TestReplay(Kept):
@@ -571,7 +883,7 @@ class TestReplay(Kept):
     def test_replay(self):
         """A race with a launch, shifts, a stall, the starter and reverse, shown again from memory, from the card, and from the
         card without the mod: every time what was driven, to the centimetre and the engine's revs."""
-        s = self.start(type(self).__name__, self.variant, self.INI, env=self.env)
+        s = self.start(type(self).__name__, self.variant, self.INI, worn(self, 40000, 0, 0, 0), env=self.env)
         s.enter_sunday_cup()
         s.press("cross", settle=0.5)
         s.c.wait_for_race(timeout=60, min_cars=6)
@@ -581,6 +893,7 @@ class TestReplay(Kept):
         self.assertTrue(d.run(900, lambda: not d.car["active_hold"] and d.st["race_clock_ms"] > 0, clutch=1, lever=1))
         d.launch(revs=3500)
         self.assertEqual(d.box["kind"], H)
+        self.assertGreater(d.box["clutch_wear"], 0.4)  # (as it came to the race, which the replay has to know)
         d.run(200, lambda: d.box["rpm"] > 5500)
         d.shift(2)
         d.run(60)

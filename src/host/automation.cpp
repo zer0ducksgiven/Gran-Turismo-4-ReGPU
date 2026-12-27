@@ -500,10 +500,10 @@ Value CarStateToJson(const Gt4AutoCarState& c, const CarAutoSlot* slot, bool com
     o.Set("shift_state", Value::Int(c.shift_state));
     if (c.gearbox)
     {
-        static constexpr const char* kNames[] = { "gear", "rpm", "shaft", "bite", "torque", "heat", "stalled", "grind", "clutch_wear", "engine_wear", "locked", "pedal" };
+        static constexpr const char* kNames[] = { "gear", "rpm", "shaft", "bite", "torque", "heat", "stalled", "grind", "clutch_wear", "engine_wear", "locked", "pedal", "parts", "bites_to", "bites_from", "side" };
         Value g = Value::Object();
         g.Set("kind", Value::Int(c.gearbox));
-        for (int i = 0; i < 12; i++)
+        for (int i = 0; i < 16; i++)
             g.Set(kNames[i], Value::Num(c.real[i]));
         o.Set("gearbox", std::move(g));
     }

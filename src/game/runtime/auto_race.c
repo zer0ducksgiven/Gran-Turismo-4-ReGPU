@@ -51,7 +51,7 @@ typedef struct Gt4AutoCarState
     int car_countdown;
     int shift_state;
     int gearbox;       /* driven with its real gearbox: its kind, gearbox.c's gt4_gearbox_state behind it */
-    float real[12];
+    float real[16];
     int tcs_state;
     unsigned lap_start_ms;
     unsigned current_lap_ms;
@@ -278,7 +278,7 @@ static float cond_vcall_fi(char *con, int off, int n)
     return v->f(con + v->d, n);
 }
 
-int gt4_gearbox_state(int car, float out[12]);
+int gt4_gearbox_state(int car, float out[16]);
 static void fill_car_state(const char *conductor, const u8 *car, const char *carName,
                            unsigned clockMs, int idx, Gt4AutoCarState *t)
 {

@@ -27,11 +27,14 @@ enum {                                      /* gt4_gbx.events: what the driver h
 typedef struct {
     int type;  /* GBX_H .. */
     int gears; /* forward ones */
-    int wear;  /* 1: what is mistreated wears out for the rest of the race */
+    int wear;  /* 1: what is mistreated wears out */
+    int parts; /* the clutch fitted: 1 the car's own, 2 single-plate, 3 twin, 4 triple. 0: the first build's, whose clutch
+                  bites in one place and doesn't wear by use: its replays play as they were driven */
     float ratio[GT4_GBX_RATIOS];
     float je;            /* the engine with its flywheel */
     float idle, redline;
     float lock;          /* the most the clutch carries, cold and new */
+    float box;           /* and the one the gearbox was made for: its synchronisers go by that */
 } gt4_gbx_spec;
 
 typedef struct {
@@ -42,6 +45,7 @@ typedef struct {
     int lever;      /* H: GBX_LEVER_N, 1.., GBX_LEVER_R */
     int shift;      /* sequential, paddles: +1 / -1, on the first tick of the pull */
     int reverse;    /* the reverse button is held */
+    int held;       /* the car is held on the grid */
     int pedal;      /* the driver has a clutch pedal (sequential: without one the car works the clutch, and blips) */
 } gt4_gbx_in;
 
@@ -67,7 +71,7 @@ typedef struct {
     float bite;     /* how far the clutch is closed: 0 open .. 1 */
     float face, body; /* the clutch's temperature: its faces, the rest */
     float slip;     /* engine less shaft, the last tick's */
-    float clutchWear, engineWear;
+    float clutchWear, engineWear; /* 0 new .. 1 */
     float wear[GT4_GBX_RATIOS];
     float tShift;   /* since the shift began */
     float tClash;   /* since the gear asked for doesn't go in */
@@ -87,7 +91,9 @@ typedef struct {
 
 #define GBX_STEP 0.0005f      /* the inner step */
 #define GBX_BITE_TOP 0.2f     /* pedal travel: closed down to here, */
-#define GBX_BITE_FLOOR 0.75f  /* and open from here */
+#define GBX_BITE_FLOOR 0.75f  /* and open from here; the car's own clutch, new */
+#define GBX_BITE_RISE 0.45f   /* how far a clutch bites higher up once it has nothing left */
+#define GBX_LIFE 8e6f         /* J: the work a clutch of 400 Nm does in its life, kept cool: a career's, not a road car's */
 #define GBX_ANGLE 0.35f       /* rad the disc's springs give at the clutch's greatest torque */
 #define GBX_DAMP 0.3f         /* their damping, of critical */
 #define GBX_SHAFT 0.05f       /* the input shaft and the disc, of the engine's inertia */
@@ -98,6 +104,7 @@ typedef struct {
 #define GBX_WARN 200.0f
 #define GBX_FADE 300.0f
 #define GBX_BURN 500.0f
+#define GBX_SMOKE 430.0f /* the driver is told: a lining that goes with use seldom gets hotter, it slips ever more weakly */
 #define GBX_AIR 60.0f
 #define GBX_STALL 0.5f        /* of idle */
 
@@ -113,21 +120,55 @@ static inline float gbx_sqrt(float x)
     return r;
 }
 
-/* the clutch pedal's travel to how far the clutch is closed */
-static inline float gt4_gbx_bite(float pedal)
+/* where the clutch bites: pedal travel at which it is all closed, and open. The car's own has a soft disc that gives long; the
+   more a clutch is for racing, the less its plates give, so it takes within a shorter stretch of the pedal, and the twin and
+   the triple let go well before the floor. Its lining worn, the plate sits further in and the pedal comes up further before it
+   takes; in the end it is still pressing on the clutch with the foot off it */
+static inline void gt4_gbx_zone(const gt4_gbx_spec *s, float worn, float *closed, float *open)
 {
-    const float x = gbx_clamp((GBX_BITE_FLOOR - pedal) / (GBX_BITE_FLOOR - GBX_BITE_TOP), 0, 1);
+    static const float top[5] = { GBX_BITE_TOP, GBX_BITE_TOP, 0.28f, 0.36f, 0.44f }, floor[5] = { GBX_BITE_FLOOR, GBX_BITE_FLOOR, 0.73f, 0.69f, 0.65f };
+    const float up = s->parts ? GBX_BITE_RISE * worn : 0;
+    const int i = s->parts < 0 || s->parts > 4 ? 0 : s->parts;
+    *closed = top[i] - up, *open = floor[i] - up;
+}
+/* the clutch pedal's travel to how far the clutch is closed */
+static inline float gt4_gbx_bite(const gt4_gbx_spec *s, float worn, float pedal)
+{
+    float closed, open, x;
+    gt4_gbx_zone(s, worn, &closed, &open);
+    x = gbx_clamp((open - pedal) / (open - closed), 0, 1);
     return x * x * (3 - 2 * x);
 }
 
 /* BeamNG's rule for a clutch that isn't said: it stops the engine from the red line within a second against its full pull */
 static inline float gt4_gbx_lock(float pull, float je, float redline) { return pull + je * redline; }
+/* and an upgraded one, of that: what clutches sold as stage 1, twin-plate and triple-plate claim over the car's own */
+static inline float gt4_gbx_strength(int parts) { return parts == 2 ? 1.25f : parts == 3 ? 1.55f : parts == 4 ? 2.0f : 1; }
 
-/* what the clutch carries when closed: less when hot, less for good when burnt */
+/* what the clutch carries when closed: less when hot, less for good when worn */
 static inline float gt4_gbx_capacity(const gt4_gbx *g, const gt4_gbx_spec *s)
 {
-    const float hot = gbx_clamp((g->face - GBX_FADE) / (GBX_BURN - GBX_FADE), 0, 1);
-    return s->lock * (1 - 0.55f * hot) * (1 - 0.7f * g->clutchWear);
+    const float hot = gbx_clamp((g->face - GBX_FADE) / (GBX_BURN - GBX_FADE), 0, 1), w = g->clutchWear;
+    /* (thinner by use it loses little, until the rivets are through) */
+    const float left = s->parts ? 1 - 0.3f * w - 0.4f * gbx_clamp((w - 0.6f) / 0.4f, 0, 1) : 1 - 0.7f * w;
+    return s->lock * (1 - 0.55f * hot) * left;
+}
+
+/* A tyre the engine drags along lengthwise has little left for the side: how much of its side force it keeps. GT4's tyre has
+   one number for the most it holds and loses next to nothing in a bend, where it holds less than that most. past: its slip, 1
+   being where it holds best lengthwise. drag: what the engine holds it back with, of the grip it has. Nothing is taken for the
+   engine braking a car does all the time, all of it from half the tyre's grip on: a change down without a blip. *much: how much
+   of it is taken; what broke the tyre loose may be over (the clutch has gripped), it slides until its slip is back.
+   (A tyre's side force goes with its share of the whole slip; so says every tyre model of combined slip, Pacejka's first.) */
+static inline float gt4_gbx_side(float past, float drag, float *much)
+{
+    const float now = gbx_clamp((drag - 0.2f) / 0.3f, 0, 1), over = past - 0.5f;
+    if (over <= 0) {
+        *much = 0;
+        return 1;
+    }
+    if (now > *much) *much = now;
+    return *much > 0 ? 1 - *much * (1 - 1 / gbx_sqrt(1 + 2.5f * over * over)) : 1;
 }
 
 static inline float gbx_ratio(const gt4_gbx_spec *s, int gear)
@@ -285,15 +326,14 @@ static inline void gt4_gbx_moved(gt4_gbx *g, const gt4_gbx_spec *s, float out)
     if (g->locked) g->omega = g->shaft > 0 ? g->shaft : 0;
 }
 
-/* the tick's first half: returns the engine's throttle */
-static inline float gt4_gbx_controls(gt4_gbx *g, const gt4_gbx_spec *s, const gt4_gbx_in *in)
+static inline float gbx_controls(gt4_gbx *g, const gt4_gbx_spec *s, const gt4_gbx_in *in)
 {
     float throttle = in->throttle;
     g->grind = 0;
     gt4_gbx_moved(g, s, in->out);
     if (s->type == GBX_H) {
         const int to = gbx_of_lever(s, in->lever);
-        g->bite = gt4_gbx_bite(in->clutch);
+        g->bite = gt4_gbx_bite(s, g->clutchWear, in->clutch);
         if (g->kept && (in->lever != g->lever || in->clutch > 0.3f || to == g->gear)) g->kept = 0;
         if (!g->kept) {
             if (g->gear >= 0 && to != g->gear) gbx_out_of_gear(g, s, in->out);
@@ -307,7 +347,7 @@ static inline float gt4_gbx_controls(gt4_gbx *g, const gt4_gbx_spec *s, const gt
     }
     /* sequential, paddles */
     if (s->type == GBX_SEQ && in->pedal)
-        g->bite = gt4_gbx_bite(in->clutch);
+        g->bite = gt4_gbx_bite(s, g->clutchWear, in->clutch);
     else if (!g->phase)
         gbx_auto_clutch(g, s, in);
     if (in->shift) {
@@ -330,6 +370,20 @@ static inline float gt4_gbx_controls(gt4_gbx *g, const gt4_gbx_spec *s, const gt
     }
     throttle = gbx_shifting(g, s, in, throttle);
     return g->stalled ? 0 : throttle;
+}
+
+/* the tick's first half: returns the engine's throttle. On the grid the clutch is open for the driver, wherever the pedal is: the
+   car is held, and its wheels would spin under it. When it is let go the clutch is where the foot is, at once; the engine
+   doesn't stall in the first moment of that */
+static inline float gt4_gbx_controls(gt4_gbx *g, const gt4_gbx_spec *s, const gt4_gbx_in *in)
+{
+    const float throttle = gbx_controls(g, s, in);
+    if (in->held && s->parts) {
+        g->bite = 0, g->locked = 0;
+        g->passed = g->passedv = 0;
+        g->tFired = 0;
+    }
+    return throttle;
 }
 
 /* the engine's torque at `omega`, `t` being GT4's for this tick: its idle control, its misfire near a standstill, its starter */
@@ -360,11 +414,13 @@ static inline void gbx_warm(gt4_gbx *g, const gt4_gbx_spec *s, float joules, flo
 {
     const float size = gbx_clamp(s->lock / 400, 0.4f, 4); /* a bigger clutch has more metal */
     const float before = g->face, across = (g->face - g->body) * 300 * size * dt;
+    if (s->wear && s->parts) /* the lining goes with the work it does, faster the hotter */
+        gbx_wear(&g->clutchWear, joules * (1 + gbx_clamp((before - 150) / 100, 0, 4)) / (GBX_LIFE * size));
     g->face += (joules - across) / (1200 * size);
     g->body += (across - (g->body - GBX_AIR) * 60 * size * dt) / (5000 * size);
     if (before < GBX_WARN && g->face >= GBX_WARN) g->events |= GBX_EV_HOT;
+    if (before <= (s->parts ? GBX_SMOKE : GBX_BURN) && g->face > (s->parts ? GBX_SMOKE : GBX_BURN)) g->events |= GBX_EV_BURNT;
     if (g->face > GBX_BURN) {
-        if (before <= GBX_BURN) g->events |= GBX_EV_BURNT;
         if (s->wear) gbx_wear(&g->clutchWear, (g->face - GBX_BURN) * 0.002f * dt);
         if (g->face > 900) g->face = 900;
     }
@@ -375,7 +431,7 @@ static inline float gbx_synchro(gt4_gbx *g, const gt4_gbx_spec *s, float out, fl
 {
     const int to = g->want;
     const float target = gbx_target(s, to, out), off = g->shaft - target, gap = gbx_abs(off);
-    const float sync = GBX_SYNC * s->lock;
+    const float sync = GBX_SYNC * s->box;
     const int drags = cap > sync * 0.5f; /* the engine is still on the shaft */
     const int far = to == GBX_R && gbx_abs(target) > 40; /* (3 km/h: reverse is for a car that stands) */
     float t;
@@ -467,7 +523,7 @@ static inline void gt4_gbx_solve(gt4_gbx *g, const gt4_gbx_spec *s, const gt4_gb
             ii = l->held ? 0 : r * r / l->inertia;
             ai = l->held ? 0 : r * l->load / l->inertia;
         } else {
-            const float drag = gbx_clamp(g->shaft * 0.1f, -1, 1) * GBX_DRAG * s->lock;
+            const float drag = gbx_clamp(g->shaft * 0.1f, -1, 1) * GBX_DRAG * s->box;
             ii = 1 / ji;
             ai = (sync - drag) / ji;
         }

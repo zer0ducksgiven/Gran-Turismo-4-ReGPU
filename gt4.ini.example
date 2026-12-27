@@ -108,7 +108,7 @@ rygar_on =
 # backspace, t, g, x, f or z on the keyboard
 #rygar_restart_button = l3
 #rygar_restart_key = backspace
-# the real gearbox: whether what is mistreated stays worn for the race
+# the real gearbox: whether what is mistreated stays worn for the race, and your own car's clutch until GT Auto renews it
 #rygar_gearbox_wear = on
 # What the controller's buttons do in a race, in every save: modern (RT and LT are the pedals, X shifts down and A up; what
 # the launcher gives a new player), forza (RT and LT are the pedals, X shifts down and B up), shoulder (RT and LT are the pedals,

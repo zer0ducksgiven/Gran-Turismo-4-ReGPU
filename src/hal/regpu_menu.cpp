@@ -276,7 +276,7 @@ const std::vector<Page>& Pages()
               HudRow<HUD_TYRES>("Tyre wear", "How worn the tyres are, in races where they wear."),
               HudRow<HUD_FUEL>("Fuel gauge", "The fuel left, and nitrous where the car has it."),
               HudRow<HUD_AIDS>("Warning lights", "The driving aid, brake and oil lights."),
-              HudRow<HUD_PEDALS>("Throttle and brake", "Bars showing how hard the pedals are pressed."),
+              HudRow<HUD_PEDALS>("Throttle and brake", "Bars showing how hard the pedals are pressed, with a real gearbox the clutch too."),
           } },
         { "RegpuCamera", "Cameras", "The race views: GT3 style camera, Ultracam and looking around.", "Replay",
           {
