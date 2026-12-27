@@ -244,8 +244,7 @@ void Work()
             else
                 louder = hal::TuneEngine(spec, parts);
             g_louder = std::pow(10.0f, louder / 20), g_tuned = lab.on || louder > 0;
-            const float crackles = float(spec.crackle);
-            spec.crackle = 0, extras.Set(spec, crackles); // (the crackles are theirs)
+            extras.Set(spec);
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             made = car, gear = car.gear, clock = Seconds() - kBehind;
@@ -263,8 +262,7 @@ void Work()
                     EngineSpec spec = plain;
                     hal::ShapeEngine(spec, now);
                     restOn = !lab.sheet.follow, restLouder = restOn ? hal::TuneEngine(spec, rest) : 0;
-                    const float crackles = float(spec.crackle);
-                    spec.crackle = 0, extras.Set(spec, crackles);
+                    extras.Set(spec);
                     next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
                 }
                 tone.Set(now), g_louder = std::pow(10.0f, (now[hal::kVolume] + restLouder) / 20);
@@ -282,10 +280,8 @@ void Work()
         if (const int size = g_bang.exchange(0))
             extras.Bang(float(size) / 1000), g_bangs++;
         {
-            static bool was = false;
-            if (engine->blowing() && !was)
-                g_blows++;
-            was = engine->blowing(), g_gas = car.throttle, g_pops += extras.pops, extras.pops = 0;
+            g_gas = car.throttle, g_pops += extras.pops, g_blows += extras.blows;
+            extras.pops = extras.blows = 0;
         }
         // (blocks are made in pairs as the sound card asks: each has its own time, and that keeps with the real one slowly)
         clock += double(kBlock) / 48000 + (due - clock) * 0.02;
@@ -295,8 +291,7 @@ void Work()
         blower.clear(), engine->blowerTo = &blower;
         studio->render(*engine, out, int(kBlock));
         float extra[kBlock];
-        // (0.2: a blow-off or a flutter in full is about as loud as the engine)
-        extras.Run(hal::Frames(blower, int(kBlock)), 1 / 0.2f, car.throttle, car.top > 0 ? car.rpm / float(car.top) : 0, extra, int(kBlock));
+        extras.Run(hal::Frames(blower, int(kBlock)), 1 / 0.2f, car.throttle, car.top > 0 ? car.rpm / float(car.top) : 0, car.gear, extra, int(kBlock));
         if (next.valid() && next.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {
             hal::MadeEngine m = next.get(); // the lab's new one, faded in over this block
@@ -437,7 +432,8 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         if (dump != INVALID_HANDLE_VALUE)
         {
             const auto s16 = [](float s) { return int16_t(std::clamp(s, -32768.0f, 32767.0f)); };
-            const int16_t four[4] = { s16(a), s16(b), s16(u), s16(v) };
+            static const bool apart = getenv("GT4_ENGINE_DUMP_EXTRAS") != nullptr; // (the bangs and the turbo in the second's place)
+            const int16_t four[4] = { s16(a), s16(apart ? e * blend : b), s16(u), s16(v) };
             DWORD done;
             static std::vector<int16_t> hold;
             hold.insert(hold.end(), four, four + 4);

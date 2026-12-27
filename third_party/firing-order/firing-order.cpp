@@ -356,16 +356,11 @@ public:
     }
     void release()                  { holdRpm = false; }                 // back to finding its own speed
     void click(double strength = 9) { clunk = strength; }                // the sound of a gear going in
-    // GT4 ReGPU: a bang in the exhaust now, for a flash of the game's. Size 0.2: a pop, 1: a loud one, with a few after it.
-    void bang(double size) {
-        for (auto& b : banks) {
-            const double unit = Vd * 1.2;
-            b.popAmp = size * 1.6 * unit * 55000; b.popEnv = b.popTail = 1; b.popRise = 0; b.popTau = 0.0012 + 0.0024 * size;
-            b.fuel += unit * 2.5 * size; heat = std::max(heat, 0.25);
-        }
+    // GT4 ReGPU: a pocket of unburnt mixture lights in the exhaust now. Size 0..1, seconds: how long its front lasts.
+    void bang(double size, double seconds) {
+        for (auto& b : banks) { b.popAmp = size * 1.6 * Vd * 1.2 * 55000; b.popEnv = b.popTail = 1; b.popRise = 0; b.popTau = seconds; }
     }
     std::vector<float>* blowerTo = nullptr;
-    bool blowing() const { return bovT > 0; }                          // GT4 ReGPU: the blow-off valve or the flutter is heard
     void setFiring(int cylinder, bool on) { cyls.at(cylinder).fires = on; }   // off = misfires, still pumps air; from 0, as in spec.cyl
 
     enum class Shift { Ok, AtEnd, TooFast };
