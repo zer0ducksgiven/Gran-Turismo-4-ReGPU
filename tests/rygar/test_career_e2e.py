@@ -151,10 +151,10 @@ class TestBigGrid(Game):
         st = s.c.wait_for_race(timeout=60, min_cars=16)
         self.assertEqual(st["cars"][0]["rank"], place, rows)
         s.c.set_speed(16)
-        s.wait_page("PrizeRoot", timeout=180, focus="OK")
+        s.wait_for(lambda ui: s.page(ui) == "AfterRoot" or (s.page(ui), s.focus(ui)) == ("PrizeRoot", "OK"), "the race's end", 180)
         s.c.clear_inputs()
         s.c.set_speed(s.speed)
-        for _ in range(5):
+        for _ in range(5):  # (a place that pays, and what comes with it)
             if s.page(s.ui()) == "AfterRoot":
                 break
             s.press("cross", settle=1.0)
