@@ -276,9 +276,13 @@ int gt4_rygar_display(void *display, void *message, void *car)
 }
 const char *gt4_rygar_under(void *message) { return message == g.message && g.under[0] ? g.under : 0; }
 
-/* The rules a race was driven with, in its replay's header behind the port's own tags (func_0034DB30.cpp): only when it had any,
- * so that a replay without them is what GT4 writes, and plays without them */
-typedef struct Tag /* 80 bytes are free there */
+/* The rules a race was driven with, in its replay's header behind the port's own tags (func_0034DB30.cpp:
+ * rate +0xC8, start +0xD8, Vspec cars +0xE8, damage +0xF8; 0x108..0x147 = 64 bytes remain): only when it
+ * had any, so that a replay without them is what GT4 writes, and plays without them. Older replays saved
+ * without full damage had this tag at +0xF8, so loading checks +0x108 first and falls back to +0xF8. */
+#define REPLAY_TAG_OFFSET 0x108
+#define REPLAY_TAG_LEGACY_OFFSET 0xF8
+typedef struct Tag /* fits in 0x108..0x147 (64 bytes) */
 {
     char magic[8];
     u8 version, penalties, dq, rolling, room[2]; /* rolling: the start in two files, and the room they had when it began */
@@ -286,6 +290,7 @@ typedef struct Tag /* 80 bytes are free there */
     RygarWeatherSeed weather;
     int check;
 } Tag;
+typedef char gt4_rygar_tag_fits[REPLAY_TAG_OFFSET + sizeof(Tag) <= 0x148 ? 1 : -1];
 static const char kMagic[8] = { 'G', 'T', '4', 'P', 'C', 'R', 'Y', 0 };
 static u8 g_room[2], g_replay_room[2];
 static int check_of(const Tag *t)
@@ -297,15 +302,23 @@ static int check_of(const Tag *t)
     return (int)h;
 }
 
-void gt4_rygar_replay_load(const char *replay)
+static const Tag *read_tag(const char *at)
 {
-    static const Gt4RygarRules none;
-    const Tag *t = (const Tag *)(replay + 0xF8);
+    const Tag *t = (const Tag *)at;
     int i, same = 1;
     for (i = 0; i < 8; i++)
         same &= t->magic[i] == kMagic[i];
+    return same && t->version == 1 && t->check == check_of(t) ? t : 0;
+}
+
+void gt4_rygar_replay_load(const char *replay)
+{
+    static const Gt4RygarRules none;
+    const Tag *t = read_tag(replay + REPLAY_TAG_OFFSET);
+    if (!t)
+        t = read_tag(replay + REPLAY_TAG_LEGACY_OFFSET);
     g_replay = none;
-    if (same && t->version == 1 && t->check == check_of(t))
+    if (t)
     {
         g_replay.penalties = t->penalties;
         g_replay.dq = t->dq;
@@ -322,7 +335,7 @@ void gt4_rygar_replay_load(const char *replay)
 void gt4_rygar_replay_save(char *replay)
 {
     static const Tag none;
-    Tag *t = (Tag *)(replay + 0xF8), tag = none;
+    Tag *t = (Tag *)(replay + REPLAY_TAG_OFFSET), tag = none;
     u8 room[2];
     int i;
     tag.rolling = (u8)gt4_rygar_roll_room(room);
@@ -349,9 +362,10 @@ void gt4_rygar_start_chosen(void *conductor, int rolls)
     static const Gt4RygarRules none;
     Gt4RygarRules r = none;
     const int again = replaying(conductor);
-    if (P(conductor, 0x10140) == DynamicsConductorSinglePlayer__vtable)
+    if (ours(conductor))
         rules(conductor, &r);
-    r.start = rolls && (r.start == GT4_START_ROLLING || (r.files && !loose(conductor))) ? GT4_START_ROLLING : GT4_START_GAME;
+    r.start = P(conductor, 0x10140) == DynamicsConductorSinglePlayer__vtable && rolls
+        && (r.start == GT4_START_ROLLING || (r.files && !loose(conductor))) ? GT4_START_ROLLING : GT4_START_GAME;
     gt4_rygar_roll_begin(r.start == GT4_START_ROLLING ? conductor : 0, again ? g_replay_room : 0);
     gt4_rygar_roll_room(g_room); /* (as it begins: a wall met on the way changes it) */
     if (!again) /* the race just driven is shown again from memory: nothing is loaded then */

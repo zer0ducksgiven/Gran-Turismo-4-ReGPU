@@ -106,7 +106,8 @@ $("launch").onclick = () => guarded(async () => {
 let wasRunning = false
 async function afterState() {
   const running = !!(state && state.checks.running)
-  if (wasRunning && !running) { await garageLook(); garageMake(); loudness() }
+  if (wasRunning && !running) { await garageLook(); garageMake(); loudness(); if (typeof wheelSync === "function") wheelSync(true) }
+  else if (!wasRunning && running && typeof wheelSync === "function") wheelSync()
   wasRunning = running
 }
 

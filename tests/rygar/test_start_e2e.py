@@ -6,6 +6,7 @@
 import math
 import unittest
 
+from career import gtmode
 from common import FAST, logged, race
 
 ROLLS, STANDS = "am_spider_0001", "am_kcar_0001"
@@ -163,6 +164,59 @@ class TestOff(Start):
 
 class TestFeatureOff(TestOff):
     more = {"ini": ("rygar = true", "rygar_off = start_types")}
+
+
+def off_the_boxes(cars, bend=0.0):
+    """How far each car stands from the box its place has, (sideways, along), first place first: the boxes go on straight back from
+    GT4's six, two columns, but for a course that bends there (metres to the right, times the row behind the six squared)."""
+    at = [(c["pos"][0], c["pos"][2]) for c in sorted(cars, key=lambda c: c["rank"])]
+    off = []
+    for place, (x, z) in enumerate(at):
+        first, third = at[place % 2], at[place % 2 + 4]
+        dx, dz = (third[0] - first[0]) / 2, (third[1] - first[1]) / 2
+        row, k = math.hypot(dx, dz), place // 2
+        ax, az = x - first[0] - k * dx, z - first[1] - k * dz
+        off.append((round((ax * dz - az * dx) / row - bend * max(k - 2, 0) ** 2, 2), round((ax * dx + az * dz) / row, 2)))
+    return off
+
+
+class TestPaintedGrid(unittest.TestCase):
+    """The courses that paint more boxes than GT4 has cars: those behind the sixth stand in them too, not beside them."""
+    # course: the boxes there are (of 16 cars), the way they bend
+    PAINTED = {"fisco": (16, 0), "new_fisco": (16, 0), "suzuka": (16, 0), "suzuka_east": (16, 0), "motegi": (16, 0), "motegi_east": (16, 0), "motegi_west": (16, 0),
+               "grandvalley": (16, 0), "r_grandvalley": (16, 0), "montecarlo": (16, 0.088), "mini": (11, 0), "trialmt": (8, 0)}
+    CARS, variant, mods = 16, "original", ("rygar = false",)
+
+    def test_they_stand_in_the_boxes(self):
+        if self.variant == "ztune_specii" and gtmode.specii_image() is None:
+            self.skipTest("no Spec II image")
+        inst = None
+        try:
+            for course, (boxes, bend) in self.PAINTED.items():
+                if inst is None:
+                    ini = (*gtmode.variant_ini(self.variant), *self.mods, f"grid_cars = {self.CARS}", "start_type = standing")
+                    inst = race(course=course, race=STANDS, cars=self.CARS, skip_countdown=False, ini=ini, speed=4)
+                    inst.client.wait_for_race(timeout=60, min_cars=self.CARS)
+                else:
+                    inst.client.resume()
+                    inst.client.launch_race(course=course, race=STANDS, car="ka_01", opponents=["today_g_85"] * (self.CARS - 1), grid_cars=self.CARS,
+                                            start_type="standing", wait=True)
+                inst.client.pause()
+                cars = inst.client.get_race_state()["cars"]
+                with self.subTest(course=course):
+                    self.assertEqual(len(cars), self.CARS)
+                    off = off_the_boxes(cars, bend)[:boxes]
+                    print(f"{type(self).__name__} {course}: {off[6:]}", flush=True)
+                    self.assertLess(max(abs(side) for side, _ in off), 0.6, off)
+                    self.assertLess(max(abs(along) for _, along in off), 1.5, off)
+        finally:
+            if inst:
+                inst.close()
+
+
+class TestPaintedGridMods(TestPaintedGrid):
+    """With Z-tune, Spec II's content and Rygar Edition."""
+    variant, mods = "ztune_specii", ("rygar = true",)
 
 
 if __name__ == "__main__":

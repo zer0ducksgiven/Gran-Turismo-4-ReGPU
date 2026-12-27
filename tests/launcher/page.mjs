@@ -340,10 +340,48 @@ try {
   same(await js(`return [$("wz-ask").textContent, [...$("wz-rows").querySelectorAll(".ok")].length]`), ["Your wheel turns the right way", 3], "left, right and back")
   await wheel({ a: { 0: -16384 } })
   same(await js(`return Math.round(parseFloat($("wz-rim").style.transform.slice(7)))`), -225, "the wheel in the picture turns as the real one does")
+  // a wheel that steers on another axis, its X resting at an end; nothing is reported (all 0) until it is first moved (report 134, a MOZA R9)
+  for (const end of [-32768, 32767]) {
+    const r9 = (a, r) => js(`tell("wheel", ${JSON.stringify({ state: { [G29.id]: { a, r, b: "0".repeat(25), h: [-1] } } })})`).then(() => wait(40))
+    const off = Array(8).fill(0), rest = [end, 0, 0, 0, 0, 0, 0, 0], turned = (v) => [end, 0, v, 0, 0, 0, 0, 0]
+    await js(`test.bindings.steer = []; go("drive/wheel/1")`); await js(`go("drive/wheel/2")`); await r9(off, off); await r9(turned(-300), rest)
+    same(await js(`return $("wz-ask").textContent`), "Turn the wheel to the left", "the first report is no turn, X at " + end)
+    await r9(turned(-12000), rest); await r9(turned(12000), rest); await r9(turned(100), rest); await wait(60)
+    same(await js(`return [$("wz-ask").textContent, test.bindings.steer]`), ["Your wheel turns the right way", ["046d_c24f/a2"]], "steering on another axis, X at " + end)
+  }
+  await js(`wmBindings.steer = []; await wmSave(); go("drive/wheel/1")`); await js(`go("drive/wheel/2")`)
   await js(`wz.id = null`); await wheel({ a: { 0: 16384 } })
   same(await js(`return [wz.id, Math.round(parseFloat($("wz-rim").style.transform.slice(7)))]`), [G29.id, 225], "a wheel found after the page was opened")
   await js(`go("drive/wheel/3")`); await wheel(); await wheel(); await wheel({ a: { 1: -30000 } }); await wait(900); await wheel(); await wheel({ a: { 5: -30000 } }); await wait(300)
   same(await js(`return [$("wz-ask").textContent, test.bindings.throttle, test.bindings.brake]`), ["Your pedals are ready", ["046d_c24f/a1"], ["046d_c24f/a5"]], "the pedals")
+  // separate pedals on one USB box pressed gradually over several frames (as a foot does): gas never binds brake too
+  const SIMLAB = { id: "30b70001", name: "Sim-Lab XP1 Pedals", vid: 0x30b7, pid: 0x0001, wheel: false, forceFeedback: false, axes: [0, 1, 2], buttons: 0, hats: 0 }
+  const sim = (a0 = -32768, a1 = -32768, r0 = -32768, r1 = -32768) => js(`tell("wheel", ${JSON.stringify({
+    state: {
+      [G29.id]: { a: [0, 32767, 32767, 0, 0, 32767, 0, 0], r: [0, 32767, 32767, 0, 0, 32767, 0, 0], b: "0".repeat(25), h: [-1] },
+      [SIMLAB.id]: { a: [a0, a1, -32768, 0, 0, 0, 0, 0], r: [r0, r1, -32768, 0, 0, 0, 0, 0], b: "", h: [] },
+    },
+  })})`).then(() => wait(35))
+  await js(`wmBindings = {}; tell("wheel", ${JSON.stringify({ devices: [G29, SIMLAB] })}); go("drive/wheel/3")`); await sim(); await sim()
+  for (const v of [-24000, -10000, 10000, 32767]) await sim(v, -32768)
+  same(await js(`return [wz.phase, test.bindings.throttle, test.bindings.brake || [], $("wz-throttle").style.height, $("wz-brake").style.height]`),
+    [1, ["30b70001/a0"], [], "100%", "0%"], "pressing the gas pedal steadily binds only throttle, not brake")
+  await wait(800); await sim(25000, -32768); await sim(32767, -32768) // still on the gas past the pause: still ignored for brake
+  same(await js(`return [wz.phase, test.bindings.brake || []]`), [1, []], "moving the gas pedal further still does not bind brake")
+  await sim(-32768, -32768); await sim(-32768, -20000); await sim(-32768, 32767); await wait(100)
+  same(await js(`return [$("wz-ask").textContent, test.bindings.throttle, test.bindings.brake]`),
+    ["Your pedals are ready", ["30b70001/a0"], ["30b70001/a1"]], "brake then binds to its own axis")
+  await sim(32767, -32768)
+  same(await js(`return [$("wz-throttle").style.height, $("wz-brake").style.height]`), ["100%", "0%"], "gas moves only the throttle bar")
+  await sim(-32768, 32767)
+  same(await js(`return [$("wz-throttle").style.height, $("wz-brake").style.height]`), ["0%", "100%"], "brake moves only the brake bar")
+  // a pedal resting at 0 (half-range 0..32767) reaches 100%, matching wheel.cpp FromRest
+  await sim(32767, 0, 0, 0)
+  same(await js(`return [$("wz-throttle").style.height, $("wz-brake").style.height]`), ["100%", "0%"], "a 0-resting pedal fills the bar")
+  // unbound brake never mirrors throttle when throttle is bound to the wheel's fallback brake axis (a5)
+  await js(`wmBindings = { throttle: ["046d_c24f/a5"] }`); await wheel({ a: { 5: -32768 } })
+  same(await js(`return [$("wz-throttle").style.height, $("wz-brake").style.height]`), ["100%", "0%"], "unbound brake does not mirror throttle on a5")
+  await js(`wmBindings = {}; tell("wheel", ${JSON.stringify({ devices: [G29] })})`)
   await js(`go("drive/wheel/5")`); await wait(60)
   await js(`[...$("wz-bt").children].find((b) => b.textContent === "Pull").click()`); await wait(150)
   same(await js(`return [test.calls.includes("wheel.pull"), $("wz-ask").textContent]`), [true, "Did the wheel pull to the left?"], "the pull")
@@ -352,6 +390,56 @@ try {
   await js(`go("drive/wheel/6")`); await wait(60); await shot("wheel")
   await js(`driveDone()`); await wait(60)
   same(await js(`return place`), "options/controls", "done: back at Controls")
+
+  // wheel buttons navigate the launcher everywhere: bound buttons and the picked wheel's own defaults, without firing on pads or during Bind
+  const wheelState = (devs) => js(`tell("wheel", ${JSON.stringify({ state: devs })})`).then(() => wait(40))
+  const g29 = (o = {}) => { const b = Array(25).fill("0"); if (o.b !== undefined) b[o.b] = "1"; return { a: [0, 32767, 32767, 0, 0, 32767, 0, 0], r: [0, 32767, 32767, 0, 0, 32767, 0, 0], b: b.join(""), h: [o.h ?? -1] } }
+  const DS_DI = { id: "054c0ce6", name: "DualSense Wireless Controller", vid: 0x054c, pid: 0x0ce6, wheel: false, forceFeedback: false, axes: [0, 1, 2, 5], buttons: 14, hats: 1 }
+  await js(`go("home", true); test.watches = []; test.settings.wheel = "auto"; wmBindings = {}; tell("wheel", ${JSON.stringify({ devices: [G29, DS_DI] })}); $("launch").focus(); use("mouse")`)
+  await wheelState({ [G29.id]: g29(), [DS_DI.id]: g29() })
+  // a gamepad reported by DirectInput (not a wheel, no bindings) must not drive wheel navigation
+  await wheelState({ [G29.id]: g29(), [DS_DI.id]: g29({ h: 18000, b: 0 }) }); await wheelState({ [G29.id]: g29(), [DS_DI.id]: g29() })
+  same(await js(`return [place, ${focus}, using]`), ["home", "launch", "mouse"], "a non-wheel DirectInput pad does not fire wheel navigation")
+  // default wheel hat down moves from Play to the bar, and wheel Cross opens the focused tile; Circle goes back
+  await wheelState({ [G29.id]: g29({ h: 18000 }) }); await wheelState({ [G29.id]: g29() })
+  same(await js(`return [!!document.activeElement.closest("#bar"), using]`), [true, "ps"], "wheel hat down moves to the bar and shows PS prompts")
+  await js(`document.querySelector('#bar [data-go=options]').focus()`)
+  await wheelState({ [G29.id]: g29({ b: 0 }) }); await wheelState({ [G29.id]: g29() })
+  same(await js(`return place`), "options", "wheel Cross opens Options")
+  await wheelState({ [G29.id]: g29({ b: 4 }) }); await wheelState({ [G29.id]: g29() })
+  same(await js(`return place`), "options/graphics", "wheel R1 advances group")
+  await wheelState({ [G29.id]: g29({ b: 5 }) }); await wheelState({ [G29.id]: g29() })
+  same(await js(`return place`), "options", "wheel L1 goes back a group")
+  await wheelState({ [G29.id]: g29({ b: 2 }) }); await wheelState({ [G29.id]: g29() })
+  same(await js(`return place`), "home", "wheel Circle returns to Home")
+  // custom wheel_bindings.ini buttons override defaults and work anywhere in the launcher (even on a non-wheel device like a button box)
+  const BOX = { id: "1234abcd", name: "Sim Button Box", vid: 0x1234, pid: 0xabcd, wheel: false, forceFeedback: false, axes: [], buttons: 8, hats: 0 }
+  await js(`tell("wheel", ${JSON.stringify({ devices: [G29, BOX] })}); wmBindings = { down: ["1234abcd/b0"], cross: ["1234abcd/b1"], circle: ["1234abcd/b2"] }; $("launch").focus()`)
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "00000000", h: [] } })
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "10000000", h: [] } })
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "00000000", h: [] } })
+  same(await js(`return !!document.activeElement.closest("#bar")`), true, "bound button on a separate device navigates down")
+  await js(`document.querySelector('#bar [data-go=options]').focus()`)
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "01000000", h: [] } })
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "00000000", h: [] } })
+  same(await js(`return place`), "options", "bound Cross opens Options")
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "00100000", h: [] } })
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "00000000", h: [] } })
+  same(await js(`return place`), "home", "bound Circle goes back to Home")
+  // pressing wheel Cross on Bind in Wheel buttons starts listening, releasing and pressing Cross binds Cross without firing nav
+  await js(`wmBindings = {}; tell("wheel", ${JSON.stringify({ devices: [G29] })}); go("options/controls/bindings"); wmLoaded = true; wmDrawRows()`); await wait(60)
+  await wheelState({ [G29.id]: g29() })
+  await js(`[...document.querySelectorAll(".wm-row")].find((r) => r.querySelector(".what").textContent === "Cross").querySelector(".primary").focus()`)
+  await wheelState({ [G29.id]: g29({ b: 0 }) }) // presses Bind via wheel Cross
+  same(await js(`return wmListen && wmListen.key`), "cross", "wheel Cross activates Bind")
+  await wheelState({ [G29.id]: g29() }) // release Cross
+  await wheelState({ [G29.id]: g29({ b: 0 }) }) // press Cross again to bind it
+  same(await js(`return [wmListen, test.bindings.cross, place]`), [null, ["046d_c24f/b0"], "options/controls/bindings"], "releasing and pressing Cross binds it without triggering navigation")
+  await wheelState({ [G29.id]: g29() })
+  // wheel watch starts at launcher startup (before visiting Controls) and restarts after the game exits
+  await js(`go("home", true); test.watches = []; test.running = true; await refresh(); test.running = false; await refresh()`)
+  same(await js(`return test.watches.some((w) => w && w.on === true)`), true, "wheel watch restarts when the game exits")
+  await js(`wmBindings = {}; go("options/controls", true)`)
 
   // Mods: Z-tune first, then what belongs to it, the first party mod, and the player's own
   await js(`change({ rygar: false, vspec: true, evoOff: "" }); go("mods")`); await wait(400)
@@ -377,6 +465,21 @@ try {
   await js(`$("card-manage").click()`); await wait(60); await js(`$("card-delete").click()`); await wait(60)
   same(await js(`return [layer().id, $("card-modal").hidden]`), ["confirm", false], "Delete asks first")
   await js(`$("confirm-yes").click()`); await wait(150); same(await js(`return layer()`), null, "and closes the card's box: it doesn't go on with the next card")
+  // a Spec II save: imported, offered to be converted, and the new card shown with what came of it
+  await js(`test.specCard = { name: "Mcd001", bytes: 1540000, lastSaved: "2026-12-20T08:55:00", active: false, gt4: false, saves: ["Gran Turismo 4 (Spec II)"], specii: true, speciiActive: false, cheats: null }; test.calls = []; $("card-import").click()`); await wait(200)
+  same(await js(`return [layer().id, $("confirm-title").textContent, $("side-title").textContent, seen($("card-convert"))]`), ["confirm", "This is a Spec II save", "Mcd001", true], "a Spec II save imported: converting it is offered")
+  await shot("specii-card")
+  await js(`$("confirm-yes").click()`); await wait(250)
+  same(await js(`return [layer().id, $("convert-title").textContent, $("convert-info").children[3].textContent, [...$("convert-notes").querySelectorAll(".meta, .names")].map((x) => x.textContent), seen($("convert-disc")), document.activeElement.id]`),
+    ["convert-box", "Converted: Mcd001 Z-tune", "8,874,400", ["Replays and ghosts stay on the Spec II card: Z-tune can't play them.", "Parts Z-tune doesn't have: the stock ones are fitted instead. (6)", "Mini Cooper 1.3i '98: turbo kit, Mercedes-Benz SL 600 '04: gearbox, Audi TT Coupe 3.2 quattro '03: tyres, and 3 more", "Paint numbers changed, so that cars keep their colour."], true, "convert-disc"], "what came of it: what is gone before what is only different")
+  same(await js(`const d = document.querySelector(".convert-dialog").getBoundingClientRect(), b = $("convert-play").getBoundingClientRect(); return [d.bottom <= innerHeight, b.bottom <= d.bottom]`), [true, true], "its box fits, buttons and all")
+  await shot("specii-converted")
+  await js(`$("convert-play").click()`); await wait(200)
+  same(await js(`return [layer(), $("side-title").textContent, $("card-convert-box").hidden, test.calls.filter((c) => c.startsWith("saves.") && c !== "saves.list")]`), [null, "Mcd001 Z-tune", true, ["saves.import", "saves.convertSpecII", "saves.use"]], "and it is played")
+  await js(`[...document.querySelectorAll("#card-list .mc")].find((c) => c.textContent.includes("Mcd001") && !c.textContent.includes("Z-tune")).click()`); await wait(150)
+  same(await js(`return [$("side-title").textContent, seen($("card-convert")), test.calls.includes("saves.useSpecII")]`), ["Mcd001", true, false], "the Spec II card is still there, and picking it starts nothing in a Spec II that isn't installed")
+  await js(`$("card-convert").click()`); await wait(200); await js(`$("convert-disc").click()`); await wait(150)
+  same(await js(`return [layer(), place]`), [null, "ztune/specii"], "its disc is chosen on Z-tune's page")
   // nobody has to scroll
   await send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
   same(await js(`change({ rygar: true }); const long = []; for (const e of document.querySelectorAll("#panels > [data-at]")) { const p = e.dataset.at; if (p === "options/controls/bindings" || !groupsOf(p).includes(e)) continue; go(p, true); await new Promise((r) => setTimeout(r, 40)); for (const b of $("panels").querySelectorAll(".range-field > span b")) { const i = b.closest(".range-field").querySelector("input"); if (!seen(i)) continue; const x = b.getBoundingClientRect(), y = i.getBoundingClientRect(); if (x.left < y.left - 2 || x.right > y.right + 2 || Math.abs(x.top + x.height / 2 - y.top - y.height / 2) > 3) long.push([p, i.id || i.dataset.option, "its figure is elsewhere"]) }; if (canScroll($("panels"))) long.push([p, $("panels").scrollHeight, $("panels").clientHeight]) } change({ rygar: false }); go("ztune", true); return long`), [], "a page that has to be scrolled, or a slider's figure that isn't on it")

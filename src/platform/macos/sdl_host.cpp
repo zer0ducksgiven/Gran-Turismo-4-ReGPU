@@ -31,6 +31,7 @@
 #include "host/perf_overlay.h"
 #include "host/audio.h"
 #include "host/log.h"
+#include "host/pad_latch.h"
 #include "host/presenter.h"
 #include "host/ps_pad.h"
 #include "host/settings.h"
@@ -41,6 +42,23 @@ namespace
 std::mutex g_padLock; // the open gamepads (opened and closed on the main thread, read from the game's)
 std::vector<SDL_Gamepad*> g_pads;
 std::atomic<bool> g_padsOn{ false };
+// A PlayStation pad's presses between two looks of the game (host/pad_latch.h), noted from SDL's events (g_padLock)
+ButtonLatch<uint16_t> g_psButtons;
+TravelLatch g_psTravel[2];
+uint16_t g_psHeld = 0; // the buttons as the events have them
+// the DualShock 2's order: Select, L3, R3, Start, Up, Right, Down, Left, L2, R2, L1, R1, Triangle, Circle, Cross, Square
+constexpr SDL_GamepadButton kPsBits[16] = {
+    SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_START,
+    SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_LEFT,
+    SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+    SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_WEST,
+};
+// How long ago an event happened, in milliseconds: it may have waited for the pump
+uint32_t EventAge(uint64_t timestamp)
+{
+    const uint64_t now = SDL_GetTicksNS();
+    return now > timestamp ? uint32_t((now - timestamp) / 1000000) : 0;
+}
 
 bool IsPlayStation(SDL_Gamepad* g)
 {
@@ -69,6 +87,7 @@ void PadRemoved(SDL_JoystickID id)
             Log("pad: %s disconnected", SDL_GetGamepadName(*it));
             SDL_CloseGamepad(*it);
             g_pads.erase(it);
+            g_psButtons = {}, g_psTravel[0] = g_psTravel[1] = {}, g_psHeld = 0;
             return;
         }
 }
@@ -84,6 +103,27 @@ SDL_Gamepad* Pad(bool playStation, int n)
 
 uint8_t StickByte(int16_t v) { return uint8_t(std::clamp((int(v) + 32768) >> 8, 0, 255)); }
 uint8_t TriggerByte(int16_t v) { return uint8_t(std::clamp(int(v) * 255 / 32767, 0, 255)); }
+
+// A button's or a trigger's event of the first PlayStation pad
+void NotePs(const SDL_Event& e)
+{
+    std::lock_guard lk(g_padLock);
+    const bool axis = e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    SDL_Gamepad* g = Pad(true, 0);
+    if (!g || SDL_GetGamepadID(g) != (axis ? e.gaxis.which : e.gbutton.which))
+        return;
+    const uint32_t at = PressClock() - EventAge(e.common.timestamp);
+    if (axis)
+    {
+        if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
+            g_psTravel[e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER].Note(TriggerByte(e.gaxis.value), at);
+        return;
+    }
+    for (int b = 0; b < 16; b++)
+        if (kPsBits[b] != SDL_GAMEPAD_BUTTON_INVALID && kPsBits[b] == SDL_GamepadButton(e.gbutton.button))
+            g_psHeld = uint16_t(e.gbutton.down ? g_psHeld | 1u << b : g_psHeld & ~(1u << b));
+    g_psButtons.Note(g_psHeld, at);
+}
 
 // ---- the DualSense's output (ps_pad.h) ----------------------------------------------------------------------
 pspad::Output g_want, g_sent;
@@ -169,11 +209,21 @@ int VirtualKey(SDL_Scancode s)
     }
 }
 
-void Key(SDL_Scancode s, bool down)
+std::atomic<uint32_t> g_keyPressed[256][4]{}; // PresenterTakeKeyPress
+
+// at: when it was pressed (GetTickCount's clock), 0 for a repeat or a key let go
+void Key(SDL_Scancode s, bool down, uint32_t at)
 {
     const int vk = VirtualKey(s);
     if (!vk)
         return;
+    if (at)
+    {
+        const int any = vk == 0xA0 || vk == 0xA1 ? 0x10 : vk == 0xA2 || vk == 0xA3 ? 0x11 : vk == 0xA4 || vk == 0xA5 ? 0x12 : vk;
+        for (auto& press : g_keyPressed[any]) // (before the key's state: a look must not see it held first)
+            if (uint32_t none = 0; press.compare_exchange_strong(none, at))
+                break;
+    }
     gt4_mac_key(vk, down);
     // the either-side codes (VK_SHIFT, VK_CONTROL, VK_MENU) follow the sided ones
     const auto both = [](int l, int r, int any) {
@@ -341,7 +391,7 @@ bool PsPadTest()
     return test;
 }
 
-bool PsPadRead(PsPadInput& in)
+bool PsPadRead(PsPadInput& in, bool used)
 {
     const char* e = getenv("GT4_PSPAD");
     if (!g_padsOn || (e && e[0] == '0'))
@@ -350,23 +400,14 @@ bool PsPadRead(PsPadInput& in)
     SDL_Gamepad* g = Pad(true, 0);
     if (!g)
         return false;
-    // the DualShock 2's order: Select, L3, R3, Start, Up, Right, Down, Left, L2, R2, L1, R1, Triangle, Circle, Cross, Square
-    static const SDL_GamepadButton kBits[16] = {
-        SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_START,
-        SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_LEFT,
-        SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
-        SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_WEST,
-    };
     PsPadInput p;
-    for (int b = 0; b < 16; b++)
-        if (kBits[b] != SDL_GAMEPAD_BUTTON_INVALID && SDL_GetGamepadButton(g, kBits[b]))
-            p.buttons |= uint16_t(1u << b);
+    const uint32_t now = PressClock();
+    p.buttons = g_psButtons.Take(now, used); // (NotePs)
     p.lx = StickByte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX));
     p.ly = StickByte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY));
     p.rx = StickByte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTX));
     p.ry = StickByte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY));
-    p.l2 = TriggerByte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
-    p.r2 = TriggerByte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+    p.l2 = g_psTravel[0].Take(kPadTriggerRest, now, used), p.r2 = g_psTravel[1].Take(kPadTriggerRest, now, used);
     in = p;
     SendOutput(g, false); // (keeps the motors going past SDL's rumble duration)
     return true;
@@ -408,6 +449,25 @@ void PsPadStop()
     SendOutput(Pad(true, 0), true);
     for (SDL_Gamepad* g : g_pads)
         SDL_RumbleGamepad(g, 0, 0, 0);
+}
+
+// GT4_PADLOG (ps_pad.h)
+bool PadLogOn()
+{
+    static const bool on = getenv("GT4_PADLOG") != nullptr;
+    return on;
+}
+
+void PadLog(char what, int leftX, unsigned buttons)
+{
+    if (!PadLogOn())
+        return;
+    static std::mutex mutex;
+    static FILE* const f = fopen(getenv("GT4_PADLOG"), "w");
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    std::lock_guard lock(mutex);
+    if (f)
+        fprintf(f, "%lld %c %d %x\n", (long long)std::chrono::duration_cast<std::chrono::microseconds>(now).count(), what, leftX, buttons), fflush(f);
 }
 
 // ---- the window (presenter.h) -------------------------------------------------------------------------------
@@ -498,7 +558,7 @@ bool PresenterPump()
             }
             if (down && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F8) // the frame rate overlay (fn+F8 on a Mac keyboard)
                 PerfOverlayToggle();
-            Key(e.key.scancode, down);
+            Key(e.key.scancode, down, down && !e.key.repeat ? std::max<uint32_t>(GetTickCount() - EventAge(e.key.timestamp), 1) : 0);
             break;
         }
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
@@ -524,6 +584,11 @@ bool PresenterPump()
                 g_mouseButtons &= ~bit;
             break;
         }
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            NotePs(e);
+            break;
         case SDL_EVENT_GAMEPAD_ADDED:
             PadAdded(e.gdevice.which);
             break;
@@ -702,6 +767,13 @@ bool PresenterIsFullscreen() { return g_fullscreen; }
 bool FullscreenOrGoing() { return g_fullscreen || g_fullscreenWanted; } // (the drawables: d3d12_sdl.cpp)
 void PresenterSetFullscreen(bool on) { g_fullscreenWanted = on; }
 unsigned PresenterMouseButtons() { return g_mouseButtons; }
+uint32_t PresenterTakeKeyPress(int vk)
+{
+    for (auto& press : g_keyPressed[vk & 255])
+        if (press.load(std::memory_order_relaxed))
+            return press.exchange(0);
+    return 0;
+}
 PresenterPerf PresenterGetPerf()
 {
     PresenterPerf p;

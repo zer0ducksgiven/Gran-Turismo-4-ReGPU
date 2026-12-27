@@ -37,6 +37,7 @@
 
 // the game's side (src/game/runtime/vspec_car.c)
 extern "C" int GT4_GAME_ABI gt4_vspec_event_won(const char* event);
+extern "C" int GT4_GAME_ABI gt4_vspec_prize_given(int row);
 extern "C" const char* GT4_GAME_ABI gt4_vspec_owned(const char* label);
 
 namespace
@@ -325,7 +326,7 @@ bool Vauxhall(std::string& d)
 // The prizes (PresentData): lists of strings, one a prize. Here the places of their strings in the script
 struct Prizes
 {
-    std::vector<size_t> condition, detail, content, content2;
+    std::vector<size_t> condition, detail, type, content, content2;
 };
 std::string StringAt(const std::string& d, size_t at) { return d.substr(at + 2, uint8_t(d[at]) | uint8_t(d[at + 1]) << 8); }
 bool ReadPrizes(const std::string& d, Prizes& p)
@@ -333,7 +334,7 @@ bool ReadPrizes(const std::string& d, Prizes& p)
     Function f;
     if (!Find(d, "", "PresentData", f))
         return false;
-    const std::pair<const char*, std::vector<size_t>*> lists[] = { { "condition_carlist", &p.condition }, { "detail_carlist", &p.detail },
+    const std::pair<const char*, std::vector<size_t>*> lists[] = { { "condition_carlist", &p.condition }, { "detail_carlist", &p.detail }, { "type_carlist", &p.type },
         { "content_carlist", &p.content }, { "content2_carlist", &p.content2 } };
     std::vector<size_t>* list = nullptr;
     bool here = false;
@@ -350,7 +351,7 @@ bool ReadPrizes(const std::string& d, Prizes& p)
         else if (i.op == kStringConst && list)
             list->push_back(i.operands);
     const size_t n = p.condition.size();
-    return n && p.detail.size() == n && p.content.size() == n && p.content2.size() == n;
+    return n && p.detail.size() == n && p.type.size() == n && p.content.size() == n && p.content2.size() == n;
 }
 
 // A list of strings of a script (its first of that name), read as it lies: Spec II's are a later version (ADCH007) than the
@@ -421,10 +422,11 @@ bool AddedPrizes(std::string& d)
 }
 
 std::vector<std::string> g_prizePool; // the cars there are to win, with the randomizer on
-std::map<std::string, std::string> g_ownPrizes; // and what each event gave before it (EarnedPrizes)
-// The randomizer's prize cars (hal::VspecSeed): each event gives a car drawn from all of the disc's by the seed, no car twice.
-// The same seed always gives the same list. A number after a car is its colour and goes with it, a word (ending) belongs to
-// the event. Licences, missions and the rest keep theirs
+std::map<size_t, std::string> g_ownPrizes; // and what each row of the list gave before it (EarnedPrizes)
+// The randomizer's prize cars (hal::VspecSeed): every car the game gives (events, licences, missions, completion) is drawn from
+// all of the disc's by the seed, no car twice. The same seed always gives the same list. A number after a car is its colour and
+// goes with it, a word (ending) belongs to the event. The events are drawn first: a seed's cars for them are those it gave
+// when it dealt out only the events'
 bool ShufflePrizes(std::string& d)
 {
     uint64_t state;
@@ -437,6 +439,10 @@ bool ShufflePrizes(std::string& d)
     std::vector<size_t> rows;
     for (size_t i = 0; i < p.condition.size(); i++)
         if (StringAt(d, p.condition[i]) == "win")
+            rows.push_back(i);
+    const size_t events = rows.size();
+    for (size_t i = 0; i < p.condition.size(); i++)
+        if (StringAt(d, p.condition[i]) != "win" && StringAt(d, p.type[i]) == "car") // (a licence's paper is a row too)
             rows.push_back(i);
     g_prizePool.clear();
     for (const SynthCar& c : kSynthCars) // (every car of the disc's that races)
@@ -452,17 +458,18 @@ bool ShufflePrizes(std::string& d)
         z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9;
         z = (z ^ z >> 27) * 0x94D049BB133111EB;
         std::swap(deck[i], deck[i + size_t((z ^ z >> 31) % (deck.size() - i))]);
-        const std::string event = StringAt(d, p.detail[rows[i]]), own = StringAt(d, p.content2[rows[i]]);
-        g_ownPrizes[event] = StringAt(d, p.content[rows[i]]);
+        const std::string own = StringAt(d, p.content2[rows[i]]);
+        g_ownPrizes[rows[i]] = StringAt(d, p.content[rows[i]]);
         now.emplace_back(p.content[rows[i]], deck[i]);
         if (!own.empty() && own.find_first_not_of("0123456789") == std::string::npos) // its car's colour
             now.emplace_back(p.content2[rows[i]], "-");
-        Log("vspec: prize %s: %s, was %s", event.c_str(), deck[i].c_str(), g_ownPrizes[event].c_str());
+        Log("vspec: prize %s %s: %s, was %s", StringAt(d, p.condition[rows[i]]).c_str(), StringAt(d, p.detail[rows[i]]).c_str(), deck[i].c_str(),
+            g_ownPrizes[rows[i]].c_str());
     }
     std::sort(now.begin(), now.end(), [](const auto& a, const auto& b) { return a.first > b.first; }); // from the end: the places before stay
     for (const auto& [at, text] : now)
         d.replace(at, 2 + StringAt(d, at).size(), Text(text));
-    Log("vspec: prize cars drawn by the seed: %zu events, from %zu cars", rows.size(), g_prizePool.size());
+    Log("vspec: prize cars drawn by the seed: %zu events and %zu others, from %zu cars", events, rows.size() - events, g_prizePool.size());
     return true;
 }
 
@@ -514,12 +521,18 @@ bool EarnedPrizes(std::string& d)
         return false;
     std::vector<std::string> won; // the cars of the events won, as they are dealt out now
     for (size_t i = 0; i < prizes.condition.size(); i++)
-        if (StringAt(d, prizes.condition[i]) == "win" && gt4_vspec_event_won(hal::GameString(StringAt(d, prizes.detail[i]).c_str())))
+    {
+        const auto own = g_ownPrizes.find(i); // (the randomizer's list may not have it)
+        const bool event = StringAt(d, prizes.condition[i]) == "win";
+        if (event && gt4_vspec_event_won(hal::GameString(StringAt(d, prizes.detail[i]).c_str())))
         {
             won.push_back(StringAt(d, prizes.content[i]));
-            if (const auto own = g_ownPrizes.find(StringAt(d, prizes.detail[i])); own != g_ownPrizes.end())
-                won.push_back(own->second); // (the randomizer's list may not have it)
+            if (own != g_ownPrizes.end())
+                won.push_back(own->second);
         }
+        else if (!event && own != g_ownPrizes.end() && gt4_vspec_prize_given(int(i))) // a licence's or a mission's: another car came
+            won.push_back(own->second);
+    }
     std::string names;
     for (const PrizeForSale& p : kPrizesForSale)
         if (all || std::find(won.begin(), won.end(), p.label) != won.end() || *gt4_vspec_owned(hal::GameString(p.label)))
@@ -3638,6 +3651,9 @@ bool Champ(std::string& d)
                 }
             }
         )") ||
+        // Spec II's course at the end of World Circuits, with what the other courses there offer: Practice, Family Cup, Track Meet
+        // and Photo Drive, at their fees. The page takes its buttons from CourseEvents: a course without a row there has none, and the
+        // game crashed on the next press, with nothing to press on
         !InsertText(now, "onInitialize", "image/gtmode/course/bg_", 0, { { "context", 0 } }, R"(
             if (main::menu::MUtility::GetFormatString("@synth", "specii") == "1") {
                 have = 0;
@@ -3646,7 +3662,10 @@ bool Champ(std::string& d)
                     if (EventData::RealCircuitList[i][0] == "tt_valencia") { have = 1; }
                     i = i + 1;
                 }
-                if (have == 0) { EventData::RealCircuitList.push(["tt_valencia", nil]); }
+                if (have == 0) {
+                    EventData::RealCircuitList.push(["tt_valencia", nil]);
+                    EventData::CourseEvents.push(["tt_valencia", EventInfo("freerun", 5), EventInfo("family", 0), EventInfo("practice", 5), EventInfo("photo_drive", 3)]);
+                }
             }
         )") ||
         !InsertText(now, "onKeyPress", "keysym|CourseEntryRoot", 0, { { "context", 0 }, { "event", 1 } }, R"(
@@ -4987,6 +5006,38 @@ bool EventLists(std::string& d)
     return true;
 }
 
+// Spec II's own events (vspec.cpp's SpecIIEvents) and its missions 35 to 40 count in GT Mode's A-spec total, as they did in
+// Spec II. The game's total goes over AllEvents and missions 1 to 34, so that completion and wins stay GT4's; in
+// getRaceEventRecordStatistics, before the total is put together, for each of their races:
+//   s2unit = main::game.race_record.getUnit(code);  if (s2unit != nil) { race_score = race_score + s2unit.best_score; }
+bool SpecIIPoints(std::string& d)
+{
+    Function f;
+    if (!Find(d, "getRaceEventRecordStatistics", "family", f))
+        return false;
+    // (a name of the project's is its path and then the whole; the function's own, one name)
+    const std::string total = Word(2) + Text("cached_aspec_score") + Text("cached_aspec_score"), score = Word(1) + Text("race_score");
+    const auto pushes = [&](size_t i, const std::string& name) { return f.list[i].op == kVariablePush && !d.compare(f.list[i].operands, name.size(), name); };
+    size_t at = 0; // cached_aspec_score = race_score + mission_score + family_score;
+    for (size_t i = 0; i + 1 < f.list.size() && !at; i++)
+        if (pushes(i, total) && pushes(i + 1, score))
+            at = i;
+    if (!at)
+        return false;
+    uint32_t slot;
+    memcpy(&slot, &d[f.list[at + 1].operands + score.size()], 4);
+    std::vector<std::string> codes;
+    for (const hal::SpecIIEvent& e : hal::SpecIIEvents())
+        for (const auto& pool : e.pools)
+            codes.push_back(pool.first);
+    for (int m = 35; m <= 40; m++)
+        codes.push_back("usl0m00" + std::to_string(m));
+    std::string text;
+    for (const std::string& code : codes)
+        text += "s2unit = main::game.race_record.getUnit(\"" + code + "\"); if (s2unit != nil) { race_score = race_score + s2unit.best_score; }\n";
+    return InsertText(d, "getRaceEventRecordStatistics", "family", at, { { "race_score", slot } }, text.c_str());
+}
+
 // Trade-in: a third button in the dealers' purchase window, by Cancel and Purchase. The car you are in goes in part
 // exchange: what the garage would pay for it, up to the next 100, comes off the price (and is paid out where it is more).
 // Its layout: a copy of Cancel, out of sight until the window has a use for it. What it brings up is the same window's other
@@ -5450,7 +5501,10 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
     // Spec II's course, from the user's own image (docs/SPECII-ASSETS.md): its name, and its pictures for World Circuits
     if (SpecIIOn())
     {
-        for (const char* path : { "projects/gtmode/US/rtext.rt2", "projects/arcade/US/rtext.rt2" })
+        // (each project has its own: also those of the races the course is driven in, whose pages showed its code)
+        for (const char* path : { "projects/gtmode/US/rtext.rt2", "projects/arcade/US/rtext.rt2", "projects/quick-freerun/US/rtext.rt2",
+                 "projects/quick-practice/US/rtext.rt2", "projects/quick-event/US/rtext.rt2", "projects/quick-championship/US/rtext.rt2",
+                 "projects/quick-arcade/US/rtext.rt2", "projects/logger/US/rtext.rt2" })
         {
             std::vector<uint8_t> t = read(path);
             const std::vector<uint8_t> theirs = SpecIIFile(path);
@@ -5621,6 +5675,12 @@ bool hal::VspecFile(const char* path, std::string& text)
         if (done)
             text.swap(with), changed = true;
         Log("events: the halls' lists: %s", done ? "in" : "the script is not as expected, no mod events");
+        if (VspecOn() && !SpecIIEvents().empty())
+        {
+            const bool in = !text.empty() && SpecIIPoints(text);
+            changed |= in;
+            Log("events: Spec II's events in the A-spec total: %s", in ? "in" : "the script is not as expected");
+        }
     }
     return changed;
 }

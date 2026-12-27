@@ -77,8 +77,9 @@ HEADERS_MTIME = 0.0
 
 
 def shader_text():
-    """build/gen/gs_shader_text.h, as CMakeLists.txt makes it on Windows: gs.hlsl with shape_math.inl put in, as raw literals."""
+    """build/gen/gs_shader_text.h, as CMakeLists.txt makes it on Windows: gs.hlsl with bilinear.inl and shape_math.inl put in, as raw literals."""
     text = (ROOT / "src/host/renderer/gs.hlsl").read_text()
+    text = text.replace('#include "bilinear.inl"', (ROOT / "src/host/renderer/bilinear.inl").read_text())
     text = text.replace('#include "native/shape_math.inl"', (ROOT / "src/native/shape_math.inl").read_text())
     out = "".join(f'R"GS({text[i:i + 12000]})GS"\n' for i in range(0, len(text), 12000))
     p = ROOT / "build/gen/gs_shader_text.h"

@@ -1385,7 +1385,7 @@ bool Init()
     params[8].Descriptor = { 9, 0 };
     params[6].ShaderVisibility = params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
     params[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL; // (t8 the mesh ring: the livery's decals are read from its end too)
-    D3D12_STATIC_SAMPLER_DESC samp[8]{};
+    D3D12_STATIC_SAMPLER_DESC samp[10]{};
     samp[0].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
     samp[0].AddressU = samp[0].AddressV = samp[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     samp[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
@@ -1411,7 +1411,15 @@ bool Init()
         samp[k].AddressU = k == 4 || k == 6 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         samp[k].AddressV = k == 4 || k == 7 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     }
-    D3D12_ROOT_SIGNATURE_DESC rs{ 9, params, 8, samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
+    // The same address modes as s6-s7, with sharp_textures' filtering and LOD bias.
+    for (UINT k = 8; k < 10; k++)
+    {
+        samp[k] = samp[2];
+        samp[k].ShaderRegister = k;
+        samp[k].AddressU = samp[k - 2].AddressU;
+        samp[k].AddressV = samp[k - 2].AddressV;
+    }
+    D3D12_ROOT_SIGNATURE_DESC rs{ 9, params, UINT(std::size(samp)), samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
     ComPtr<ID3DBlob> blob, err;
     if (!Check(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), "root signature") ||
         !Check(g_r.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&g_r.root)), "CreateRootSignature"))
@@ -7724,9 +7732,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     const float fix = float((p0.alpha >> 32) & 0xFF) / 128.0f;
                     if (eq)
                         g_bound.Factor(list, std::min(fix, 1.0f));
-                    const bool ordinary = !mem && uiScale == 1.0f && !shaderBlend && paintCoat == 0.0f, plain = ordinary && !fb && !date;
+                    // (a pack texture carries its cut bits in uiScale, so !pack keeps it off the PLAIN/FILTERED shaders
+                    //  without shadowing the outer `pack` SRV that drives m6.z below)
+                    const bool ordinary = !mem && !pack && uiScale == 1.0f && !shaderBlend && paintCoat == 0.0f, plain = ordinary && !fb && !date;
                     const uint32_t tex1 = uint32_t(p0.tex1), mmin = (tex1 >> 6) & 7;
-                    const bool pack = p0.pack >= 0, filtered = plain && textured && !pack && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && !pack && (p0.clamp & 15) == 0;
+                    const bool filtered = plain && textured && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && (p0.clamp & 15) == 0;
                     unsigned psoKinds = darkens && !mem && fb && !date && uiScale == 1.0f && paintCoat == 0.0f ? (ontoDisplay ? 15u : 11u) : plain ? 1u | unsigned(filtered) << 1 | unsigned(repeated) << 2 : ordinary && fb ? (curved && date ? 0u : date ? 25u : curved ? 13u : 9u) : 0u;
                     const unsigned scanMask = (p0.regBits >> 4) & 3;
                     if (scanMask >= 2)

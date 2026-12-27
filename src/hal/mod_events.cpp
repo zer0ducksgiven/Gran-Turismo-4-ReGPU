@@ -528,10 +528,21 @@ void hal::ModEventsSave()
 
 // ---- the game's side (src/game/include/mod_events.h)
 
+// Spec II's missions 35 to 40 (usl0m0035 to usl0m0040): no races of Z-tune's, but a save converted from Spec II keeps their
+// results in [results], and the A-spec total counts their points (vspec_script.cpp). By the whole code only: GT Mode's loop
+// over the missions asks for "l0m0035" and must go on finding none, or they would count as missions of the game's
+static bool SpecIIMission(const char* code)
+{
+    if (!code || strlen(code) != 9 || strncmp(code, "usl0m00", 7))
+        return false;
+    const int n = atoi(code + 7);
+    return n >= 35 && n <= 40 && !hal::SpecIIEvents().empty();
+}
+
 // A race's record word (func_00430D20), or null for a race of the game's
 extern "C" unsigned* GT4_GAME_ABI gt4_modevent_record(const char* code)
 {
-    if (!Find(code))
+    if (!Find(code) && !SpecIIMission(code))
         return nullptr;
     std::lock_guard guard(g_lock);
     ReadRecords();

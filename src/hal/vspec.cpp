@@ -639,8 +639,25 @@ std::set<std::string> g_specIIReplaces; // those that take the place of the disc
 // A save with one of Spec II's cars must still load without the image (moved, left out of the settings, or Z-tune off: the
 // garage's car page crashed on a car with no rows). Whenever the image gives them, the new cars' rows and files are kept
 // beside the program in specii_cars.bin, and that is used when the image is not there. (Not their opponents' rows, nor the
-// disc cars' extra paints and engine sounds: those are the image's alone.)
+// disc cars' extra paints and engine sounds: those are the image's alone.) So are the rows of Spec II's parts that Z-tune
+// makes none of its own for (a fourth turbo stage, ...): a save's car may be fitted with one.
 std::vector<std::pair<std::string, Bytes>> g_cachedFiles;
+const std::map<std::string, std::pair<std::string, Bytes>>& SpecIIParts();
+// a turbo kit stage, supercharger or AWD conversion that Z-tune makes itself (vspec_super.h): Spec II's of that name gives way
+bool OwnPart(const std::string& name)
+{
+    for (const Supercharger& c : kSuperchargers)
+        if (name == std::string("sc_") + c.car + "_b")
+            return true;
+    for (const TurboKit& t : kTurboKits)
+        for (const char stage : { 'b', 'c', 'd' })
+            if (name == std::string("tk_") + t.car + "_" + stage)
+                return true;
+    for (const char* car : kAwdSwaps)
+        if (name == std::string("dt_") + car + "_b")
+            return true;
+    return false;
+}
 std::filesystem::path SpecIICacheFile()
 {
     wchar_t p[MAX_PATH] = {};
@@ -690,12 +707,23 @@ void CopySpecIICache(const std::filesystem::path& from, const std::filesystem::p
         DeleteFileW(temp.c_str()), Log("Spec II image: specii_cars.bin could not be copied beside %s", to == SpecIICacheFile() ? "the game" : "the cards");
 }
 void SaveSpecIICache(const std::vector<Edit>& edits, size_t firstEdit, size_t firstFile, const std::set<std::string>& newModels,
-    const std::set<uint16_t>& newSounds)
+    const std::set<uint16_t>& newSounds, const std::set<std::string>& newWheels)
 {
     std::vector<const Edit*> keep;
     for (size_t i = firstEdit; i < edits.size(); i++)
         if (const Edit& e = edits[i]; e.sets.empty() && !e.rows.empty() && !e.append && e.table != "ENEMY_CARS" && e.table != "ARCADEINFO_NORMAL")
             keep.push_back(&e);
+    std::vector<Edit> parts; // (Spec II's parts for the disc's cars are not among SpecIICars' rows)
+    for (const auto& [name, row] : SpecIIParts())
+        if (!OwnPart(name))
+        {
+            Edit e;
+            e.table = row.first, e.name = name, e.key = hal::VspecNewKey(name);
+            e.rows.push_back(row.second);
+            parts.push_back(std::move(e));
+        }
+    for (const Edit& e : parts)
+        keep.push_back(&e);
     std::vector<const Edit*> files;
     for (size_t i = firstFile; i < g_specIIFiles.size(); i++)
     {
@@ -703,7 +731,8 @@ void SaveSpecIICache(const std::vector<Edit>& edits, size_t firstEdit, size_t fi
         std::string last = path.substr(path.find_last_of('/') + 1);
         if (last.size() > 4 && !last.compare(last.size() - 4, 4, ".pat"))
             last.resize(last.size() - 4);
-        if ((!path.compare(0, 4, "car/") || !path.compare(0, 6, "wheel/")) ? newModels.count(last) > 0 :
+        if (!path.compare(0, 6, "wheel/") ? newModels.count(last) > 0 || newWheels.count(last) > 0 :
+            !path.compare(0, 4, "car/") ? newModels.count(last) > 0 :
             !path.compare(0, 6, "sound/") ? newSounds.count(uint16_t(atoi(last.c_str()))) > 0 : true)
             files.push_back(&g_specIIFiles[i]);
     }
@@ -963,6 +992,46 @@ void SpecIICars(std::vector<Edit>& edits)
             if (!strcmp(f, "car/lod/") || !strcmp(f, "car/open/"))
                 file(f + m + ".pat", f + m + ".pat");
         }
+    // Spec II's own wheels (WHEEL rows the disc has not, with Spec II's keys): a car of a Spec II save may wear one. The disc
+    // holds most of their models, the image the rest. No shop lists them (the shops' lists are the scripts' and kWheelMakers).
+    // A row only where there is a model: a car whose wheel has no row, or a row with no model, never finishes loading
+    std::set<std::string> newWheels; // those with the image's models, kept in specii_cars.bin with their rows
+    {
+        Names theirs, ours;
+        Table wheelRows;
+        const Bytes d = hal::DiscVolumeFile((kDir + std::string("WHEEL.idi")).c_str());
+        unsigned wheels = 0;
+        if (table("WHEEL", theirs, wheelRows) && ReadNames(d.data(), d.size(), ours))
+        {
+            std::set<uint32_t> keys;
+            for (const auto& n : ours)
+                keys.insert(n.second);
+            const auto onDisc = [](const std::string& path) {
+                uint64_t at = 0;
+                uint32_t bytes = 0;
+                return hal::DiscVolumeWhere(path.c_str(), at, bytes);
+            };
+            for (const auto& [n, key] : theirs)
+            {
+                const auto r = wheelRows.rows.find(key);
+                if (ours.count(n) || keys.count(key) || r == wheelRows.rows.end())
+                    continue;
+                const std::string race = "wheel/lod/" + n, menu = "wheel/menu/" + n;
+                if (!onDisc(race) || !onDisc(menu))
+                {
+                    if (hal::SpecIIFile(race.c_str()).empty() || hal::SpecIIFile(menu.c_str()).empty())
+                        continue; // (fpv_0003 and a stray "dir.txt": no model anywhere)
+                    file(race, race), file(menu, menu);
+                    newWheels.insert(n);
+                }
+                Edit e;
+                e.table = "WHEEL", e.name = n, e.key = key;
+                e.rows.push_back(r->second);
+                edits.push_back(std::move(e)), wheels++;
+            }
+        }
+        Log("Spec II image: %u more wheels, %zu of them with its own models", wheels, newWheels.size());
+    }
     Names cars;
     const Bytes carNames = hal::SpecIIFile((std::string(kSpecIIDir) + "GENERIC_CAR.idi").c_str());
     if (ReadNames(carNames.data(), carNames.size(), cars))
@@ -1023,7 +1092,7 @@ void SpecIICars(std::vector<Edit>& edits)
         }
     }
     Log("Spec II image: %u car rows, %u paint sets, %u models, %u engine sounds", rows, unsigned(variations.size()), unsigned(models.size()), unsigned(sounds.size()));
-    SaveSpecIICache(edits, firstEdit, firstFile, newModels, newSounds);
+    SaveSpecIICache(edits, firstEdit, firstFile, newModels, newSounds, newWheels);
     CopySpecIICache(SpecIICacheFile(), SpecIICacheCopy());
 }
 

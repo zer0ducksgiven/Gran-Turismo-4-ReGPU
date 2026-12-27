@@ -28,6 +28,8 @@ SamplerState packRR : register(s4); // a texture pack's pictures (Packed): repea
 SamplerState packCC : register(s5);
 SamplerState packRC : register(s6);
 SamplerState packCR : register(s7);
+SamplerState sharpRC : register(s8);
+SamplerState sharpCR : register(s9);
 // m7: x clarity (settings.h: target reads keep every sample, not one per GS pixel), y the run's sprites cover
 // whole target pixels (GS pixel i at [i, i+1) * m3.xy: the 8-bit index passes), z FOGCOL (24 bits), w the
 // shader's own blend (BlendFloors): 1 + ALPHA's low byte | PSMCT24 << 8 | FIX << 9, 0 for none
@@ -214,6 +216,16 @@ float4 Packed(float2 uv) {
     t.a = min(t.a * (255.0 / 128.0), 1.0);
     return t;
 }
+#ifdef SHARP
+// A wider tap can reach a painted edge on the other side of a road even when
+// all the shape's coordinates stop short of the join. Keep tiling on the other axis.
+static uint g_inset;
+float4 SharpGrad(float2 uv, float2 gx, float2 gy) {
+    [branch] if (g_inset == 1) return tex.SampleGrad(sharpCR, uv, gx, gy);
+    [branch] if (g_inset == 2) return tex.SampleGrad(sharpRC, uv, gx, gy);
+    return tex.SampleGrad(sampA, uv, gx, gy);
+}
+#endif
 float4 Sampled(float2 uv, float q) {
 #ifdef FILTERED
     const bool bilinear = true;
@@ -309,7 +321,7 @@ float4 Sampled(float2 uv, float q) {
 #endif
     const float texels = max(dot(gx * size, gx * size), dot(gy * size, gy * size)); // across a pixel, squared
     if (texels > 0.5)
-        return tex.SampleGrad(sampA, uv, gx, gy);
+        return SharpGrad(uv, gx, gy);
     const float2 at = uv * size, c = floor(at - 0.5) + 0.5, f = at - c;
     const float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
     const float2 w12 = w1 + w2, p0 = max((c - 1.0) / size, lo), p3 = min((c + 2.0) / size, hi), p12 = clamp((c + w2 / w12) / size, lo, hi);
@@ -317,7 +329,7 @@ float4 Sampled(float2 uv, float q) {
                tex.SampleLevel(sampW, p12, 0) * w12.x * w12.y + tex.SampleLevel(sampW, float2(p3.x, p12.y), 0) * w3.x * w12.y +
                tex.SampleLevel(sampW, float2(p12.x, p3.y), 0) * w12.x * w3.y;
     s = saturate(s / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y));
-    return lerp(s, tex.SampleGrad(sampA, uv, gx, gy), smoothstep(0.25, 0.5, texels));
+    return lerp(s, SharpGrad(uv, gx, gy), smoothstep(0.25, 0.5, texels));
 #else
     if (!bilinear)
         return Texel(int2(floor(uv * size + 1.0 / 64.0))); // GS UVs are exact fixed point: a texel edge must not round down
@@ -332,6 +344,9 @@ float4 Sampled(float2 uv, float q) {
 
 struct V { float4 p : POSITION; float4 c : COLOR; float4 t : TEXCOORD; float f : FOG; };
 struct P { float4 p : SV_Position; noperspective float4 c : COLOR; float4 t : TEXCOORD; noperspective float f : FOG;
+#ifdef NATIVE
+    nointerpolation uint inset : TEXCOORD8;
+#endif
 #ifdef LIVERY
     float4 mp : TEXCOORD1; // a car body's point from its box's middle (metres), w 1: the livery's decals go on it (livery.h)
     float4 mn : TEXCOORD2; // the surface's direction, model space; w how lit it is against its first light's full (the livery's colours lit so), -1 not known
@@ -349,7 +364,7 @@ struct P { float4 p : SV_Position; noperspective float4 c : COLOR; float4 t : TE
     nointerpolation float3 ds : TEXCOORD7; // the way to the sun
 #endif
 };
-P vs(V i) { P o; o.p = float4(i.p.x * scale.x - 1.0, 1.0 - i.p.y * scale.y, i.p.z, 1.0); o.c = i.c; o.t = i.t; o.f = i.f; return o; }
+P vs(V i) { P o = (P)0; o.p = float4(i.p.x * scale.x - 1.0, 1.0 - i.p.y * scale.y, i.p.z, 1.0); o.c = i.c; o.t = i.t; o.f = i.f; return o; }
 struct PO { float4 c : SV_Target0; float a : SV_Target1; };
 
 #ifdef NATIVE
@@ -579,7 +594,7 @@ NV vsn(uint vid : SV_VertexID) {
         pre = SH_PRE_NONE;
     }
     float X, Y, Z, W, S, T, R, G, B, A;
-    ShShape(pre, (flags >> 8) & 255u, p.x, p.y, p.z, t.x, t.y, t.z, c.x, c.y, c.z, c.w, X, Y, Z, W, S, T, R, G, B, A);
+    ShShape(pre, (flags >> 8) & 63u, p.x, p.y, p.z, t.x, t.y, t.z, c.x, c.y, c.z, c.w, X, Y, Z, W, S, T, R, G, B, A);
     // Keep clip tests in VU space. The GS gets FTOI4 X/Y, integer
     // XYZF depth and perspective-correct STQ. Behind the eye, keep the
     // homogeneous position finite so the hardware can clip crossing edges.
@@ -597,6 +612,7 @@ NV vsn(uint vid : SV_VertexID) {
     o.v.p = float4((h.xy + sk[25].xy * W) * sk[25].zw + float2(-W, W), h.z * sk[23].w, W);
     o.v.c = float4(saturate(floor(float3(R, G, B)) / 255.0), clamp(trunc(A), 0.0, 255.0) / 128.0);
     o.v.t = float4(S * sk[5].x, T * sk[5].y, W, float((flags >> 25) & 1u));
+    o.v.inset = (flags >> 14) & 3u;
     o.v.f = !((flags >> 17) & 1u) ? -1.0 : W <= 0.0 ? 1.0 : saturate(floor(min(W, sk[4].z) / W * sk[4].x + sk[4].y) / 255.0);
     o.cd = (flags >> 16) & 1u ? float2(W - Z, W + Z) : float2(1.0, 1.0);
 #ifdef LIVERY
@@ -608,7 +624,7 @@ NV vsn(uint vid : SV_VertexID) {
     o.v.mp.w += 16.0 * float((flags >> 30) & 1u); // (the car the eye is in)
     // (GT4's lighting: the ambient and each light's colour, the material's in them, times how much the surface faces
     // it. Over the first light's colour: how lit it is, whatever the paint's colour, 1 facing that light fully)
-    const uint lk = (flags >> 8) & 255u;
+    const uint lk = (flags >> 8) & 63u;
     const float keyLum = dot(sk[11].xyz, float3(0.299, 0.587, 0.114));
     o.v.k0 = float4(sk[27].xyz * sk[27].w, sk[26].w), o.v.k1 = sk[28], o.v.k2 = sk[29];
     o.v.mn.xyz = sk[28].w > 0.5 ? (pre == SH_PRE_INT_NORMAL ? float3(asint(c.xyz)) / 127.0 : asfloat(c.xyz)) : float3(0.0, 0.0, 0.0);
@@ -888,6 +904,9 @@ PO ps(P i) {
             if (m3.x > 1.5 || m7.y > 0.5) uv += duvx * dh.x;
             uv += duvy * dh.y;
         }
+#ifdef SHARP
+        g_inset = i.inset;
+#endif
         float4 t = Sampled(uv, gsq);
         if (mode.w > 0.5) t.a = mode.w - 1.0;
 #ifdef LIVERY
