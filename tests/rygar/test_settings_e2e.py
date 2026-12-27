@@ -12,13 +12,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import Track, run  # noqa: E402
 from test_career_e2e import Game  # noqa: E402
+from gtmode import CONFIRM_BUTTONS  # noqa: E402
 
 
 class Options(Game):
     def options(self):
         """From GT Mode's map out to the title, and to its Options."""
         s = self.s
-        s.press("triangle", settle=0.6)
+        for _ in range(5):  # (the map takes no button while it comes in)
+            s.press("triangle", settle=0.8)
+            if s.focus(s.ui()) in CONFIRM_BUTTONS:
+                break
         s.press("cross", settle=0.5)
         s.wait_for(lambda ui: s.focus(ui) == "GTmode", "the title", 30)
         for _ in range(5):
@@ -60,10 +64,12 @@ class Options(Game):
         for _ in range(row):
             s.press("up", settle=0.15)
 
-    def ok(self, rows=10):
-        for _ in range(rows):
+    def ok(self):
+        for _ in range(20):  # down over the rows, however many
             self.s.press("down", settle=0.15)
-        ui = self.s.ui()
+            ui = self.s.ui()
+            if self.s.focus(ui) in ("Cancel", "OK"):
+                break
         if self.s.focus(ui) != "OK":
             self.s.press("right", settle=0.2)
         self.assertEqual(self.s.focus(self.s.ui()), "OK")
@@ -83,23 +89,30 @@ class TestSettings(Options):
         self.options()
         self.tile("Rygar Edition", "RegpuRygar")
         s.screenshot("switches")
-        self.choose(4, 1)  # Penalties: Off
+        ok = next(w for w in s.ui()["widgets"] if w.get("text") == "OK")
+        self.assertLessEqual(ok["y"] + ok["h"], 438, "the buttons are above the help line")
+        self.choose(5, 1)  # Penalties: Off
         s.press("triangle", settle=0.8)  # left without OK
         s.wait_page("OptionRoot")
         self.assertNotIn("rygar_off", self.file())
         self.tile("Rygar Edition", "RegpuRygar")
-        self.choose(4, 1)
-        self.choose(8, 1)  # Used car dealer: Off
+        self.choose(5, 1)
+        self.choose(9, 1)  # Used car dealer: Off
+        self.choose(2, -1)  # Real clutch and gearbox, which is off as shipped: On
         self.ok()
         self.assertEqual(self.file()["rygar_off"], "penalties, dealer")
+        self.assertEqual(self.file()["rygar_on"], "gearbox")
         self.assertEqual(self.file()["rygar"], "true")
         self.tile("Rygar options", "RegpuRygarMore")
         self.choose(1, 2)  # Disqualification: 6 g -> 8 g
-        self.choose(6, 1)  # Restart button: L3 -> R3
+        self.choose(6, 1)  # Real gearboxes, cars: three -> all
+        self.choose(8, 1)  # Restart button: L3 -> R3
         s.screenshot("options")
         self.ok()
         now = self.file()
         self.assertEqual((now["rygar_dq_g"], now["rygar_restart_button"]), ("8", "r3"))
+        self.assertEqual(now["rygar_gearbox_cars"], "all")
+        self.assertNotIn("rygar_gearbox_wear", now, "a row left alone is not written")
         self.assertNotIn("rygar_payout", now, "a row left alone is not written")
         self.tile("Rygar options", "RegpuRygarMore")  # they show what was chosen
         self.assertIn("8 g", [t["words"].strip() for t in s.ui()["words"]])
