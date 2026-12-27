@@ -29,8 +29,9 @@ inline int StartFor(const EventInfo& e)
             return 1;
     return 0;
 }
-// A start that rolls does so in two files: where the player made the race, or asks for a rolling start in every race
-inline bool TwoFilesFor(const EventInfo& e, bool asked) { return MadeByPlayer(e) || (asked && PenaltiesFor(e)); }
+// A start that rolls does so in two files, whoever made the race and whatever made it roll: the course, the cup or the player. The
+// circuits' Family Cup and Arcade's races for two, on the stages and the snow, have no other rule of the mod's.
+inline bool TwoFilesFor(std::string_view race) { return EventOf(race).origin != EventOrigin::None || race == "family" || race == "sample_entry_2"; }
 // Its weather: the author's table for GT4's and Spec II's series, else by the hall. Rally, licences and missions keep GT4's own.
 struct WeatherOf
 {

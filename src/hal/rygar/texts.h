@@ -108,6 +108,8 @@ inline constexpr Said kTexts[] = {
     { "rule.qualifying.tip", { "Qualifying: a session alone on the track sets the grid. Without a lap you start last." } },
     { "rule.rolling", { "Rolling" } },
     { "rule.rolling.tip", { "Rolling start: two files at 30 km/h." } },
+    { "rule.mixed", { "Mixed" } },
+    { "rule.mixed.tip", { "Starts: %d of its %d races roll to the line in two files, the others stand on the grid." } },
     { "rule.standing", { "Standing" } },
     { "rule.standing.tip", { "Standing start from the grid." } },
     { "rule.penalties", { "%d s" } },

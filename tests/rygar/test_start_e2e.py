@@ -4,9 +4,13 @@
   python3 tests/rygar/test_start_e2e.py [-v] [Test...]     (tests/rygar/side_by_side.sh runs the classes one or two at once)
 """
 import math
+import os
+import struct
+import sys
 import unittest
 
 from career import gtmode
+import gt4_env
 from common import FAST, logged, race
 
 ROLLS, STANDS = "am_spider_0001", "am_kcar_0001"
@@ -15,6 +19,7 @@ ROLLS, STANDS = "am_spider_0001", "am_kcar_0001"
 class Start(unittest.TestCase):
     """The run-up of one race, 0.25 s apart, until every rival is 500 m past the line."""
     course, race, cars, more, files, front = "autumn", ROLLS, 6, {}, (-2.25, 2.25), -120
+    straight, apart = 999, 1  # metres before the line where the files go straight; further back they follow the road, so far apart
     ends = True  # watched until the field has merged
 
     @classmethod
@@ -61,13 +66,18 @@ class Start(unittest.TestCase):
 
 class TestTwoFiles(Start):
     def test_1_the_grid(self):
-        self.assertTrue(logged(self.g, "two files"))
+        self.assertTrue(logged(self.g, "rolling start in two files"))
         by_place = sorted(self.seen[0], key=lambda c: -c["at"])
         rows = len(by_place)
         gap = 16
+        late = by_place[0]["at"] - self.front  # (the race went on until the first look)
+        self.assertTrue(-1 < late < 5, late)
         for i, c in enumerate(by_place):
-            self.assertAlmostEqual(c["at"], self.front - i // 2 * gap - i % 2 * gap / 2, delta=5, msg=f"place {i + 1} of {rows}")
-            self.assertAlmostEqual(c["beside"], self.files[i % 2], delta=0.5, msg=f"place {i + 1}")
+            self.assertAlmostEqual(c["at"], self.front + late - i // 2 * gap - i % 2 * gap / 2, delta=5, msg=f"place {i + 1} of {rows}")
+            if c["at"] > -self.straight:
+                self.assertAlmostEqual(c["beside"], self.files[i % 2], delta=0.5, msg=f"place {i + 1}")
+            else:  # each still on its own side of the car before it
+                self.assertGreater((c["beside"] - by_place[i - 1]["beside"]) * (1 if i % 2 else -1), self.apart, f"place {i + 1}")
 
     def test_2_the_run_up(self):
         up = self.run_up()
@@ -76,7 +86,8 @@ class TestTwoFiles(Start):
         for moment in up:
             for i, c in enumerate(moment):
                 self.assertTrue(26 < c["kmh"] < 34, (i, c))
-                self.assertAlmostEqual(c["beside"], side[i], delta=0.6, msg=(i, c))
+                if c["at"] > -self.straight:
+                    self.assertAlmostEqual(c["beside"], side[i], delta=0.6, msg=(i, c))
                 self.assertEqual(c["auto"], 1)
 
     def test_3_they_go_together(self):
@@ -106,12 +117,14 @@ class TestTwoFiles360(TestTwoFiles):
 
 
 class TestBigGrid(TestTwoFiles):
+    """The last rows begin in the last corner."""
+    straight = 190
     cars, more = 16, {"ini": ("rygar = true", "grid_cars = 16")}
 
 
 class TestNarrow(TestTwoFiles):
     """Autumn Ring Mini reversed: its island leaves half a metre on one side."""
-    course, files, front, ends = "r_mini", (-0.5, 4.0), -75, False
+    course, files, front, ends, straight = "r_mini", (-0.5, 4.0), -75, False, 55
 
 
 class TestTwoCars(TestTwoFiles):
@@ -123,17 +136,166 @@ class TestStandingCourse(TestTwoFiles):
     course = "highspeedring"
 
 
+class TestClubmanCup(TestTwoFiles):
+    """The Clubman Cup's second race: a cup without a rule for its start, on a course that rolls. The racing line is near the
+    road's edge there: both files move over."""
+    course, race, ends, straight, apart = "motegi_east", "pr_clubman_0002", False, 0, 3
+
+
+class TestFamilyCup(TestTwoFiles):
+    """A circuit's own Family Cup, which is in no hall."""
+    course, race, ends, straight, apart = "motegi_east", "family", False, 0, 3
+
+
+class TestOnAnyCore(unittest.TestCase):
+    """While the files last a car's driver looks at the others, so the cars take turns; after them they run on several cores again. The
+    race is the same with one core, with several, and with the cars' order turned round."""
+
+    def drive(self, env):
+        inst = race(course="motegi_east", race=ROLLS, cars=6, skip_countdown=False, autodrive=True, speed=4, env=env)
+        try:
+            g = inst.client
+            g.wait_for_race(timeout=60, min_cars=6)
+            g.pause()
+            g.set_speed(FAST)
+            st, seen = g.get_race_state(), []
+            for _ in range(1500):  # (each tick, so that every run is looked at from the same one)
+                if any(c["lap"] for c in st["cars"]):
+                    break
+                st = g.step(1, include_state=True).get("state") or g.get_race_state()
+            for _ in range(45):
+                seen.append([(c["lap"], round(c["course_v"], 3), round(c["pos"][0], 4), round(c["pos"][2], 4)) for c in st["cars"]])
+                st = g.step(60, include_state=True).get("state") or g.get_race_state()
+            return seen
+        finally:
+            inst.close()
+
+    def test_the_same_race(self):
+        several, one, backwards = (self.drive(env) for env in ({}, {"GT4_PHYS_PASSES": "0"}, {"GT4_PHYS_ORDER": "1"}))
+        self.assertGreater(min(c[0] for c in several[-1]), 0)
+        self.assertEqual(several, one)
+        self.assertEqual(several, backwards)
+
+
 class TestWall(Start):
-    """The Nordschleife's start: a wall 1.5 m beside the line. The field finds it and moves over."""
+    """The Nordschleife's start: a wall 1.5 m beside the line. The field's road is measured: it stands and drives clear of it."""
     course, ends = "nurburgring", False
 
     def test_they_move_over(self):
-        said = logged(self.g, "beside the line")
-        self.assertEqual(len(said), 1, said)
+        self.assertEqual(logged(self.g, "beside the line"), [])  # (nobody had to find it by driving against it)
         near = [c["beside"] for s in self.seen[-3:] for c in s]
         self.assertLess(max(near), 4.6)
         self.assertGreater(min(near), -1.9)
-        self.assertGreater(min(c["kmh"] for s in self.seen for c in s), 10)
+        self.assertGreater(min(c["kmh"] for s in self.seen for c in s), 20)
+
+
+def courses():
+    """The disc's courses for a race of two or more, from its own tables: (name, the most cars, it rolls, its surface: 0 tarmac, 1 wet, 2 dirt, 3 snow)."""
+    sys.path.insert(0, str(gtmode.ROOT / "tools"))
+    import specdb
+    db = specdb.DB(str(gt4_env.disc()[0]))
+    rows, texts = db.table("COURSE").rows, db.raw("UnistrDB.sdb")
+    count = struct.unpack_from("<I", texts, 4)[0]
+    found = []
+    for name, key in sorted(db.ids("COURSE").items()):
+        row = rows.get(key)
+        at = 16 + 4 * count + struct.unpack_from("<I", texts, 16 + 4 * struct.unpack_from("<I", row, 8)[0])[0] if row else 0
+        # (no drag strips; and GT4 measures no way round its 100 m skid pad, which no event uses: nobody ever gets to a line there)
+        if row and row[17] >= 2 and row[18] != 1 and str(name) != "testcourse_100m":
+            found.append((str(name), row[17], texts[at + 2:at + 3] not in (b"0", b"\0"), row[16]))
+    return found
+
+
+class TestEveryCourse(unittest.TestCase):
+    """The run-up and the first seconds on every course that has a rolling start: all reach the line, side by side, and drive on."""
+    ini, asked, most, part, parts = ("rygar = true",), None, 6, 0, 3  # (in parts, which side_by_side.sh runs at once)
+
+    def courses(self):
+        return [(c, cars) for c, cars, rolls, _ in courses() if rolls][self.part :: self.parts]
+
+    def test_it(self):
+        only = os.environ.get("GT4_TEST_COURSES", "").split()
+        inst = None
+        try:
+            for course, cars in self.courses():
+                if only and course not in only:
+                    continue
+                cars = min(cars, self.most)
+                spec = {"course": course, "race": "pr_clubman_0002" if cars > 2 else "rh_capri_e_0001", "car": "ka_01", "opponents": ["today_g_85"] * (cars - 1), "grid_cars": cars,
+                        **({"start_type": self.asked} if self.asked else {})}
+                if inst is None or inst.proc.poll() is not None:
+                    inst = race(course=course, race=spec["race"], cars=cars, skip_countdown=False, autodrive=True, ini=self.ini, speed=4, **({"start_type": self.asked} if self.asked else {}))
+                    inst.client.wait_for_race(timeout=60, min_cars=cars)
+                else:
+                    inst.client.resume()
+                    inst.client.set_speed(4)
+                    inst.client.launch_race(**spec, wait=True)
+                g = inst.client
+                g.pause()
+                g.set_speed(FAST)
+                with self.subTest(course=course):
+                    self.one(g, course, cars)
+        finally:
+            if inst:
+                inst.close()
+
+    def one(self, g, course, cars):
+        st = g.get_race_state()
+        length = st["course_length"]
+
+        def metres(c):  # from the line; the lap is counted a moment after the course's metres begin again
+            return c["course_v"] - (length if c["lap"] == 0 and c["course_v"] > length / 2 else 0)
+
+        self.assertEqual(len(st["cars"]), cars)
+        self.assertGreater(min(c["speed"] for c in st["cars"]) * 3.6, 20)
+        self.assertLess(max(c["speed"] for c in st["cars"]) * 3.6, 40)
+        said = logged(g, "rygar: rolling start in two files")
+        self.assertIn(f"two files: {cars} cars", said[-1])
+        self.assertTrue(logged(g, "road measured"), "the road was not measured")
+        walls = len(logged(g, "beside the line"))
+        slow, over = [], None
+        for moment in range(200):
+            if over is None:
+                slow += [(moment, i, round(metres(c)), round(c["speed"] * 3.6)) for i, c in enumerate(st["cars"]) if c["auto_mode"] == 1 and c["speed"] * 3.6 < 20]
+                if any(c["lap"] for c in st["cars"]):
+                    over = moment
+                    self.assertEqual({c["auto_mode"] for c in st["cars"]}, {0})
+            elif moment >= over + 40:  # 10 s after the first
+                break
+            st = g.step(15, include_state=True).get("state") or g.get_race_state()
+        end, kmh = [round(metres(c)) for c in st["cars"]], [round(c["speed"] * 3.6) for c in st["cars"]]
+        met = [line.split("rygar: ")[-1] for line in logged(g, "beside the line")[walls:]]
+        print(f"{type(self).__name__} {course}: over at {over}, then {end} m, {kmh} km/h, slow {slow[:3]} {met}", flush=True)
+        self.assertIsNotNone(over, "nobody reached the line")
+        self.assertEqual(slow, [])
+        if course != "r_smtsouth":  # (a barrier that isn't in the course's mesh: found by driving)
+            self.assertEqual(met, [], "a car met something that the measured road doesn't have")
+        self.assertGreater(min(end[1:]), 0, "one never reached the line")  # (car 0 is the player's, whom nobody drives after it)
+
+
+class TestEveryCourse2(TestEveryCourse):
+    part = 1
+
+
+class TestEveryCourse3(TestEveryCourse):
+    part = 2
+
+
+class TestEveryCourseAsked(TestEveryCourse):
+    """The player asked for rolling starts in every race (start_type = rolling, the launcher's Enhancements): dirt, snow and the courses
+    with a grid of their own as well."""
+    ini, asked = ("rygar = true", "start_type = rolling"), "rolling"
+
+    def courses(self):
+        return [(c, cars) for c, cars, rolls, _ in courses() if not rolls][self.part :: self.parts]
+
+
+class TestEveryCourseAsked2(TestEveryCourseAsked):
+    part = 1
+
+
+class TestEveryCourseAsked3(TestEveryCourseAsked):
+    part = 2
 
 
 class TestStands(Start):
@@ -143,7 +305,7 @@ class TestStands(Start):
     def test_on_the_grid(self):
         self.assertLess(max(abs(c["kmh"]) for c in self.seen[0]), 1)
         self.assertEqual(self.first["start_type_used"], 2)
-        self.assertFalse(logged(self.g, "two files"))
+        self.assertFalse(logged(self.g, "rolling start in two files"))
 
 
 class TestPlayersChoice(TestStands):
@@ -159,7 +321,7 @@ class TestOff(Start):
         for c in self.seen[0]:
             self.assertAlmostEqual(c["kmh"], 80, delta=2)
         self.assertLess(max(abs(c["beside"]) for c in self.seen[0]), 0.6)
-        self.assertFalse(logged(self.g, "two files"))
+        self.assertFalse(logged(self.g, "rolling start in two files"))
 
 
 class TestFeatureOff(TestOff):

@@ -4,7 +4,7 @@ const MODULES = [
     "features": [
       {"key": "weather", "group": "Time and weather", "name": "Dynamic time and weather", "about": "Day turns to night and the weather changes as you race: rain, storms, snow, fog and grip. Needs the native renderer.", "when": "start"},
       {"key": "qualifying", "group": "Race weekend", "name": "Qualifying", "about": "A session alone on the track sets the grid. Without a time you start last.", "when": "race"},
-      {"key": "start_types", "group": "Race weekend", "name": "Cup start types", "about": "Beginner cups stand on the grid; open cars and wagons roll off at 30 km/h.", "when": "race"},
+      {"key": "start_types", "group": "Race weekend", "name": "Start types", "about": "Every rolling start is in two files at 30 km/h. Most Beginner cups stand on the grid.", "when": "race"},
       {"key": "penalties", "group": "Rules", "name": "Penalties", "about": "Time lost for contact, walls, cones and leaving the track with all four wheels.", "when": "race"},
       {"key": "disqualification", "group": "Rules", "name": "Disqualification", "about": "A very hard impact ends your race.", "when": "race"},
       {"key": "payouts", "group": "Economy", "name": "Higher payouts", "about": "The top three are paid more, the others nothing.", "when": "race"},
