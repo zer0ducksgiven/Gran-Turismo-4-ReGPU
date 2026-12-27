@@ -253,10 +253,10 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
             for (int r = 7; r <= 9; r++)
                 for (int c = 0; c < 3; c++)
                     out[r * 4 + c] = s.k[r][c] * it->second[size_t(c)];
-    if (s.pad >= kBackMark) // (up to which height, from how far ahead of the driver's eye it has its paint; metres to the unit; which way is ahead; where the door mirrors are, which have none)
+    if (s.pad >= kBackMark) // (up to which height, from how far ahead of the driver's eye it has its paint; metres to the unit; which way is ahead, twice that for a cut-out picture; where the door mirrors are, which have none)
     {
-        const float way = s.pad == kBackMark ? -1.0f : 1.0f;
-        const float at[8] = { g_backMirrors[0], g_insideEye[1] - 0.10f, 0.95f - g_insideEye[2], s.pre >= 1 && s.pre <= 3 ? 1.0f / g_insideUnit : 1.0f, way, g_backMirrors[1], -way * g_backMirrors[2], g_backMirrors[3] };
+        const float way = s.pad & 1 ? 1.0f : -1.0f;
+        const float at[8] = { g_backMirrors[0], g_insideEye[1] - 0.10f, 0.95f - g_insideEye[2], s.pre >= 1 && s.pre <= 3 ? 1.0f / g_insideUnit : 1.0f, s.pad & 4 ? way * 2 : way, g_backMirrors[1], -way * g_backMirrors[2], g_backMirrors[3] };
         memcpy(out + 26 * 4, at, sizeof at);
         return;
     }

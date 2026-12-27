@@ -29,6 +29,7 @@ struct Part
     float own = 0;                // above 0: shown at this much of its own brightness, not lit
     bool paint = false;           // in the car's own paint: the renderer gives it the body's colour
     bool body = false;            // (with paint: the very colour GT4's textures give the body, its picture over it)
+    uint32_t coat = 0;            // (with body: its points again for what the paint reflects, their colour how open they lie; 0 none)
     bool door = false;            // a door mirror of ours: the cockpit view's alone
     bool mirror = false;          // a mirror's glass: the world behind (hal/mirrors.h)
     int car = -1;                 // a piece of the car itself as a door mirror shows it: which of OwnCar's
@@ -46,6 +47,8 @@ std::shared_ptr<const hal::GsTexture> Picture(int n); // (null: there are no mor
 // Whether this place in the car (metres) is its own steering wheel's, one of ours being drawn in its stead
 bool Replacing();
 bool Replaced(const float at[3]);
+// how much higher, further ahead and further right this car's cabin has its driver's eye (metres)
+bool CabinEye(float at[3]);
 // What to draw this picture, for an eye at this place of the car (metres); light: 0 night .. 1 a sunny day. None: not for
 // this car, or the eye is too near the wheel. turned: that space is the car's turned half round
 void Parts(std::vector<Part>& out, const float eye[3], float light, bool& turned);

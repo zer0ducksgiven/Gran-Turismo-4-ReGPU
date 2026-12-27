@@ -67,6 +67,7 @@ struct Cabin
     bool open = false; // (read as such)
     fit::Fit fit;            // what it is fitted with (cockpit_fit.h)
     bool sequential = false; // its lever goes straight back and forward
+    bool stripped = false; // a racing interior: its bare metal in the body's paint
     // ("open = always": the car is raced open whatever roofs_down says)
     std::vector<Hidden> outside; // of GT4's pieces those that show through the windows from outside, left out when the cabin is drawn there
     // A hard top's back pressed flat onto the open car's deck ("squash" pieces, "squash_line = <z0> <y0> <z1> <y1> <how much stays>":
@@ -90,6 +91,8 @@ struct Cabin
     // in the car; the driver's feet work them (cockpit_arms.inl). rest: the pad for the left foot, where there is one
     struct Pedals { bool any = false, clutch = false, rest = false; float at[3][3] = {}, restAt[3] = {}, floor = 0, seat = 0; } pedals; // (c, b, t; seat: its cushion's top under the thighs, 0: not known)
     float knob[3] = {}, knobHalf = 0; // its own gear lever's knob from the lever's foot, half its width (0: no such lever)
+    float eye[3] = {}; // "eye = <higher> [<further ahead> [<further right>]]" (metres): where this car's driver sits, from where the game's figures put them
+    float wheelTilt = 0; // "wheel_tilt = <degrees>": its wheel's top further from the driver than GT4 has it
     float rim = 0; // its wheel's rim, its middle line's radius (metres; 0: none of its own)
     float rimBy[72] = {}; // the same every 5 degrees from its top, to the left (a flat bottom, a racing wheel's corners)
     float rimAt = 0; // and how far that is from the wheel's middle, towards the driver

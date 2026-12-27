@@ -830,11 +830,15 @@ extern "C" void GT4_GAME_ABI gt4_seat_move(float* m, int mount, const float* ang
     g_back = forward < 0;
     SeatSettings s = Now();
     HeadPose head = HeadSeen();
+    float own[3];
+    const bool owned = dash::CabinEye(own); // (before the lock: the dashboard's code asks for the seat under its own)
     {
         std::lock_guard lock(g_lock);
         if ((g_measure || (g_screens.load() == kAtWindscreen && RealScreens())) && !g_known[g_car].measured)
             head = HeadPose{}; // (its windscreen is being measured from here)
         s.ahead += ForScreens() + ForFraming();
+        if (owned) // (this car's driver sits higher or lower than its figures say)
+            s.up += own[0], s.ahead += own[1], s.right += own[2];
         if (dash::OwnFigure() && !dash::OursShown()) // (GT4's own driver in an open car is all there but the head: further back is inside them)
             s.ahead = std::max(s.ahead, -0.08f);
         if (g_drawn[0] != s.right || g_drawn[1] != s.up || g_drawn[2] != s.ahead)

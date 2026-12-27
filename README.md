@@ -82,7 +82,7 @@ the ones you like and leave the rest.
   break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Every car in the race can
   be damaged, and a pit stop mends yours. It only changes how cars look, unless you turn on **Damage affects driving**.
 - **Cockpit view,** by braaap-stututu: drive from the driver's seat, with live dials, a driver who steers, shifts and works
-  the pedals, and working mirrors if you turn them on. The launcher downloads the cars' **3D interiors** (437 MB) by
+  the pedals, and working mirrors if you turn them on. The launcher downloads the cars' **3D interiors** (439 MB) by
   itself when Z-tune is on; you can stop or remove them in Z-tune, **Races**. Without them, the view shows a steering
   wheel and dials. **Camera** in the
   pause menu changes the seat, the field of view and how much the view moves.

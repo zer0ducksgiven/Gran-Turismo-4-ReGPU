@@ -1,7 +1,7 @@
 // Included before native_geometry.inl's BakeShape: the cars' bodies found, the livery on them, the cockpit view's car.
 constexpr uint32_t kDashAt = native::kMeshRing + uint32_t(livery::kBytes); // where the cockpit dashboard's meshes are in the mesh buffer (dash.inl)
 constexpr uint8_t kOursMark = 1; // ShapeDraw::pad: one of those, not GT4's
-constexpr uint8_t kBackMark = 2; // the inner side of a piece of the car's (CockpitPicture); 3: of one with the car turned half round
+constexpr uint8_t kBackMark = 2; // the inner side of a piece of the car's (CockpitPicture); 1 more: of one with the car turned half round, 4 more: its picture has much cut out
 static bool Gt4Shape(const hal::GsFrame& f, const hal::GsPrim& p) { return p.type == native::kPrimShape && f.shapes[p.shapeIndex].pad == 0; }
 // The livery (livery.h): which of the picture's shapes are a car body's paint, and that body's box. A car's body is a
 // run of shapes with one matrix, lit, with GT4's reflection layer among them, car-shaped; its wheels and the course

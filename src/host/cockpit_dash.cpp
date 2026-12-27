@@ -72,7 +72,7 @@ std::atomic<ULONGLONG> g_insteadAt{ 0 }; // a wheel of ours drawn in an open car
 enum { kRim, kSpokes, kHub, kColumn, kFace, kHood, kNeedle, kCap, kGear, kBody = kGear + 16, // the driver (cockpit_arms.inl):
        kHandL = kBody, kHandR = kHandL + 3, kClothPlain = kHandR + 3, kClothStripe, kGauntlet, kStrap, kKnit, kBootMesh, kSole, kTrunkMesh, kBelt, kMeshes };
 constexpr float kUpperLong = 0.295f, kForeLong = 0.262f, kThighLong = 0.42f, kShinLong = 0.41f; // a driver's bones (metres)
-struct Range { uint32_t mesh, index, verts, indices; } g_range[kMeshes];
+struct Range { uint32_t mesh, index, verts, indices, shine = 0; } g_range[kMeshes];
 std::vector<uint8_t> g_bytes;
 uint32_t g_made = 0;
 size_t g_builtIn = 0; // the bytes of g_bytes that are ours; after them the player's wheel's
@@ -166,10 +166,14 @@ void Keep(int n, const Mesh& m)
 static V3 WheelFaces()
 {
     const V3 n = g_car.normal;
-    return n.z > 0.2f ? Unit({ 0, n.y, n.z }) : Unit({ 0, 0.27f, 0.96f });
+    const V3 faces = n.z > 0.2f ? Unit({ 0, n.y, n.z }) : Unit({ 0, 0.27f, 0.96f });
+    if (!g_cabin || !g_cabin->wheelAt.set || g_cabin->wheelTilt == 0)
+        return faces;
+    const float a = std::min(std::atan2(faces.y, faces.z) + g_cabin->wheelTilt * 3.14159265f / 180, 1.3f); // (leaned further where the cabin says so)
+    return { 0, std::sin(a), std::cos(a) };
 }
 static bool LeverFoot(V3& at);
-constexpr int kOurPictures = 2, kCabinPictures = 32; // (from there on the 3D dashboard's)
+constexpr int kOurPictures = 2, kCabinPictures = 256; // (from there on the 3D dashboard's)
 #include "cockpit_shift.inl"
 #include "cockpit_body.inl"
 #include "cockpit_grip.inl"
@@ -242,7 +246,7 @@ void MakeMeshes()
 }
 
 // The player's own wheel's after them, and the car's 3D dashboard's
-void Take(const ownwheel::Model* m, std::vector<Range>& ranges, const char* what)
+void Take(const ownwheel::Model* m, std::vector<Range>& ranges, const char* what, const std::vector<cabin::Live>* live = nullptr)
 {
     ranges.clear();
     if (m)
@@ -268,6 +272,20 @@ void Take(const ownwheel::Model* m, std::vector<Range>& ranges, const char* what
             const uint8_t* at = reinterpret_cast<const uint8_t*>(p.indices.data());
             g_bytes.insert(g_bytes.end(), at, at + p.indices.size() * 2);
             g_bytes.resize((g_bytes.size() + 15) & ~size_t(15));
+            const size_t k = ranges.size();
+            if (live && k < live->size() && (*live)[k].body && !p.flat && g_bytes.size() + p.vertices.size() * 40 + 16 < dash::kBytes - (4u << 20))
+            {
+                r.shine = uint32_t(g_bytes.size());
+                for (const ownwheel::Vertex& v : p.vertices) // (the light a point gets is in its direction's length)
+                {
+                    const float l = std::max(std::sqrt(v.n[0] * v.n[0] + v.n[1] * v.n[1] + v.n[2] * v.n[2]), 1e-6f), n[3] = { v.n[0] / l, v.n[1] / l, v.n[2] / l };
+                    const int32_t open = int32_t(128 * std::min(l, 1.0f)), c[4] = { open, open, open, 128 };
+                    uint8_t b[40];
+                    memcpy(b, v.p, 12), memcpy(b + 12, n, 12), memcpy(b + 24, c, 16);
+                    g_bytes.insert(g_bytes.end(), b, b + 40);
+                }
+                g_bytes.resize((g_bytes.size() + 15) & ~size_t(15));
+            }
             ranges.push_back(r);
         }
 }
@@ -275,7 +293,7 @@ void Retake()
 {
     g_bytes.resize(g_builtIn);
     Take(g_own.get(), g_ownRange, "steering wheel");
-    Take(g_cabin ? &g_cabin->model : nullptr, g_cabinRange, "cabin");
+    Take(g_cabin ? &g_cabin->model : nullptr, g_cabinRange, "cabin", g_cabin ? &g_cabin->live : nullptr);
     for (Other& o : g_others)
         Take(&o.c->model, o.ranges, "another car's cabin");
     g_made++;
@@ -639,6 +657,16 @@ bool Replaced(const float at[3])
     return Dot(d, d) < 0.09f * 0.09f;
 }
 
+bool CabinEye(float at[3])
+{
+    std::lock_guard lock(g_lock);
+    at[0] = at[1] = at[2] = 0;
+    if (!g_cabin || !cabin::On() || g_cabinRange.empty())
+        return false;
+    at[0] = g_cabin->eye[0], at[1] = g_cabin->eye[1], at[2] = g_cabin->eye[2];
+    return true;
+}
+
 // How the steering wheel is turned now (radians, to the left +): as the player's own wheel is, or as the car steers
 static float WheelTurn(const ownwheel::Settings& set)
 {
@@ -800,7 +828,7 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
         Part p;
         p.mesh = g_cabinRange[k].mesh, p.index = g_cabinRange[k].index, p.verts = g_cabinRange[k].verts, p.indices = indices;
         p.at[0][0] = p.at[1][1] = p.at[2][2] = 1;
-        p.cabin = true, p.lever = live.lever, p.wheel = live.wheel, p.paint = live.paint, p.body = live.body;
+        p.cabin = true, p.lever = live.lever, p.wheel = live.wheel, p.paint = live.paint, p.body = live.body, p.coat = g_cabinRange[k].shine;
         if (live.wheel && (g_cabin->wheelAt.set || driver))
         {
             if (!wheelShown)
@@ -889,7 +917,7 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
         LARGE_INTEGER t0{}, t1{}, hz{};
         if (timed)
             QueryPerformanceCounter(&t0);
-        ArmParts(out, c + n * g_cabin->rimAt, x, up, n, WheelTurn(set), g_cabin->rim, g_car.eye, g_cabin->arms, light);
+        ArmParts(out, c + n * g_cabin->rimAt, x, up, n, WheelTurn(set), g_cabin->rim, g_car.eye + V3{ g_cabin->eye[2], g_cabin->eye[0], -g_cabin->eye[1] }, g_cabin->arms, light);
         if (static double sum = 0; timed)
         {
             static int pictures = 0;

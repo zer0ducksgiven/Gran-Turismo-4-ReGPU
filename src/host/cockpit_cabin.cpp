@@ -40,6 +40,7 @@ struct Note // an .ini's
     Cabin::ArmsAt arms;
     std::string driver;
     bool leather = false; // (its seats)
+    float eye[3] = {}, wheelTilt = 0; // (Cabin's)
     float gauge[4] = {}; // where a boost gauge stands (metres) and how far it is turned (degrees); all 0: nowhere
     int wheelStyle = 1; // (a racing one's: which of its steering wheels is its standard)
     uint64_t ownLever = 0, ownWheel = 0; // (an open car's racing one's: GT4's own, which the street one may have kept, and which go)
@@ -217,6 +218,15 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                 for (float& q : n.gauge)
                     v >> q;
             }
+            else if (key == "eye")
+            {
+                std::istringstream v(value);
+                for (float& q : n.eye)
+                    if (float x = 0; v >> x)
+                        q = std::clamp(x, -0.3f, 0.3f);
+            }
+            else if (key == "wheeltilt")
+                n.wheelTilt = std::clamp(float(atof(value.c_str())), -40.0f, 40.0f);
             else if (key == "wheelstyle")
                 n.wheelStyle = std::clamp(atoi(value.c_str()), 1, 5);
             else if (key == "ownwheel" || key == "ownlever")
@@ -476,6 +486,7 @@ void Fitted(Cabin& c, const Note* racing, const fit::Fit& f)
                 c.lever = racing->ownLever;
             if ((race || wheel) && racing->ownWheel)
                 c.wheel = racing->ownWheel;
+            c.stripped = race;
             if (race && !racing->hidden.empty())
             {
                 c.hidden.insert(c.hidden.end(), racing->hidden.begin(), racing->hidden.end());
@@ -495,8 +506,10 @@ void Colours(Cabin& c)
     {
         const Group g = GroupOf(c.model.pieces[i].material);
         const int n = g == Group::Seats ? kSeatColour : g == Group::Belt ? kBeltColour : g == Group::Cage ? kCageColour : g == Group::Metal ? kMetalColour : g == Group::Dash ? kDashColour : -1;
-        if (n >= 0 && c.fit.of[n])
-            Recolour(c.model, i, c.live[i], c.fit.of[n], done);
+        // (a stripped interior's bare metal is the body's own: painted as the car is, until another colour is chosen)
+        const int colour = n < 0 ? 0 : c.fit.of[n] ? c.fit.of[n] : n == kMetalColour && c.stripped ? kBodyColour : 0;
+        if (colour)
+            Recolour(c.model, i, c.live[i], colour, done);
     }
 }
 
@@ -739,8 +752,9 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
     if (c->outside.empty() && !n.leverAt.set && !n.wheelAt.set) // (an open car's own list, made before "outside_hide": GT4's dashboard alone)
         c->outside = n.hidden;
     c->leverAt = n.leverAt, c->wheelAt = n.wheelAt, c->closed = n.leverAt.set || n.wheelAt.set;
-    c->arms = n.arms;
-    c->wheelIs = c->wheelAt, c->vintage = Vintage(n);
+    c->arms = n.arms, c->wheelTilt = n.wheelTilt;
+    std::copy(n.eye, n.eye + 3, c->eye);
+    c->vintage = Vintage(n);
     std::string error;
     try
     {
@@ -750,6 +764,7 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
         else if (ownwheel::FromGlb(b, n.name, c->model, error))
         {
             Fitted(*c, racing, f);
+            c->wheelIs = c->wheelAt; // (an open car's racing wheel has a place too, which its street one has not)
             for (const ownwheel::Piece& p : c->model.pieces)
             {
                 c->live.push_back(LiveOf(p.material)), FinishOf(p.material, c->live.back());

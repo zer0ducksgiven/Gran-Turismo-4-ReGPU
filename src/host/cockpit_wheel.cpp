@@ -434,7 +434,7 @@ bool Take(mods::Model& from, const std::string& file, Model& m, std::string& err
                 mods::Simplify(x, std::max<size_t>(x.indices.size() / 3 * kMostTriangles / triangles, 12));
     }
     std::vector<int> picture(from.images.size(), -1);
-    for (size_t i = 0; i < from.images.size() && m.pictures.size() < 24; i++)
+    for (size_t i = 0; i < from.images.size() && m.pictures.size() < 200; i++)
         if (auto t = Picture(from.images[i], i + 1))
             picture[i] = int(m.pictures.size()), m.pictures.push_back(std::move(t));
     // (what is blended after the rest)

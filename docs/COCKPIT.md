@@ -216,6 +216,9 @@ shows:
 of its triangles (counted from 0, in the order `GT4_BODY_DUMP` writes them). So the shell goes and what shares its picture
 outside, a door mirror say, stays.
 
+`eye = <up> <ahead> <right>` (metres) moves the driver's eye in that car; `wheel_tilt = <degrees>` leans its steering wheel's top
+further forward. A model may have up to 200 pictures.
+
 The cabins are for the view from the seat alone: from outside, in the showrooms and in replays GT4's own cars are drawn as they
 are. (One exception: a car raced open that GT4 has with a roof, `open = always`: the Hyundai HCD6.) From the seat:
 
@@ -255,6 +258,10 @@ The seat's page (Options, or F-keys as for the seat) has "Interior ...": what a 
   with a six-point harness, a wheel without an airbag, a sequential lever, a bulkhead where the rear seats were. The car's own dashboard and dials stay.
 - **Steering wheel, roll cage, seats, gear lever**: each by itself as well, so a street cabin can have a half cage and one racing seat.
 - **Colours** of the seats, belts, cage, bare metal and dashboard: twelve, or the car's own paint.
+  A racing interior's bare metal (floor, pillars, door skins) is the car's own paint unless another colour is chosen. That is the
+  paint most of GT4's body has below its windows (`BodyTint` in `renderer/dash.inl`), learnt while the whole car is seen from
+  outside, before the race and in the other views (`LearnPaint`), as from the seat GT4 draws only a part of it. It shines as the body does, GT4's
+  own reflection layer over it.
 - **Boost gauge**: on top of the dashboard, by itself once the car has a turbo or supercharger kit it did not leave the factory with; or always; or never.
   It shows the pressure over the open air (GT4's own figure for a turbo, in kgf/cm2; GT4 has none for a supercharger, so that is worked out from revs and throttle).
 
