@@ -107,14 +107,16 @@ class TestSettings(Options):
         self.choose(1, 2)  # Disqualification: 6 g -> 8 g
         self.choose(6, -1)  # Real gearboxes, wear: On -> Off
         self.choose(7, 1)  # Restart button: L3 -> R3
+        self.choose(10, 1)  # Arcade, weather: Random -> Clear (the eleventh row: ten were kept)
         s.screenshot("options")
         self.ok()
         now = self.file()
         self.assertEqual((now["rygar_dq_g"], now["rygar_restart_button"]), ("8", "r3"))
         self.assertEqual(now["rygar_gearbox_wear"], "off")
+        self.assertEqual(now.get("rygar_arcade_sky"), "clear")
         self.assertNotIn("rygar_payout", now, "a row left alone is not written")
         self.tile("Rygar options", "RegpuRygarMore")  # they show what was chosen
-        self.assertIn("8 g", [t["words"].strip() for t in s.ui()["words"]])
+        self.assertLessEqual({"8 g", "Clear"}, {t["words"].strip() for t in s.ui()["words"]})
         s.press("triangle", settle=0.8)
         s.wait_page("OptionRoot")
         self.leave()
