@@ -593,7 +593,8 @@ static void GhostInside(const hal::GsFrame& f)
             continue;
         const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
         double at[3];
-        if (sd.pre < 1 || sd.pre > 3 || !from(sd, at) || std::fabs(at[0]) > 4 || std::fabs(at[1]) > 2 || std::fabs(at[2]) > 8)
+        // (the wheels are of kind 0, lit; the sky and the course, of that kind too, are not)
+        if (sd.pre > 3 || (sd.pre == 0 && (sd.light < 1 || sd.light > 4)) || !from(sd, at) || std::fabs(at[0]) > 4 || std::fabs(at[1]) > 2 || std::fabs(at[2]) > 8)
             continue;
         auto b = std::find_if(bodies.begin(), bodies.end(), [&](const Body& o) { return std::fabs(o.at[0] - at[0]) + std::fabs(o.at[1] - at[1]) + std::fabs(o.at[2] - at[2]) < 0.03; });
         if (b == bodies.end())
