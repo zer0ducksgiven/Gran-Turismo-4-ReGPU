@@ -18,6 +18,8 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `test_mirror_e2e.py` | The mirror shows the whole course, or what GT4 has for it | the same |
 | `test_auction_e2e.py` | Z-tune's Auction in the dealer's cards, and as Z-tune draws it with the dealer or the edition off | the same |
 | `test_circuit_e2e.py` | Every open trial of the Circuit Experience driven, cups, prizes, restarting, records | the same |
+| `run_gearbox.sh` | The real gearboxes without the game: clutch, stalling, shifts, heat, wear, their sounds | clang++ or podman |
+| `test_gearbox_e2e.py` | A driver with a clutch pedal and an H-shifter in the running race: the three kinds of gearbox, what is heard, replays, a ghost, and that every other car is GT4's | a build, the disc |
 | `test_settings_e2e.py` | The pages on the game's Options screen, everything switched off, tips | the same |
 | `test_mods_e2e.py` | Installed mods with switches of their own | the same |
 | `test_newsave_e2e.py` | A new career's first hour: no car, no licence, the first cup, the first car bought | the same |
