@@ -143,6 +143,7 @@ struct Lab
         wchar_t path[1024];
         const DWORD n = GetModuleFileNameW(nullptr, path, 1024);
         file = std::filesystem::path(std::wstring(path, n)).parent_path() / "engine_lab.txt";
+        sheet.follow = false;
     }
     void Look()
     {
@@ -153,6 +154,8 @@ struct Lab
         const auto time = std::filesystem::last_write_time(file, e);
         if (e)
         {
+            if (on)
+                sheet = {}, sheet.follow = false;
             on = false, last = {};
             return;
         }
@@ -179,7 +182,9 @@ void Work()
     std::unique_ptr<Engine> engine;
     std::unique_ptr<Studio> studio;
     Lab lab;
-    bool shaped = false;
+    bool shaped = false, restOn = false;
+    hal::EngineParts rest(0);
+    float restLouder = 0;
     hal::Shaping shape{};
     hal::ShapeTone tone;
     EngineSpec plain; // before the lab
@@ -201,7 +206,7 @@ void Work()
             clock = due;
         Car car = At(clock);
         lab.Look();
-        const bool wanted = lab.on && car.engine && kMatches[car.engine - 1].engine == 8;
+        const bool wanted = car.engine && kMatches[car.engine - 1].engine == 8;
         if (!engine || wanted != shaped || car.engine != made.engine || car.idle != made.idle || car.top != made.top || car.parts != made.parts)
         {
             g_ready = false;
@@ -221,10 +226,17 @@ void Work()
                 next.wait(), next = {};
             float louder;
             if (shaped)
-                shape = lab.sheet.For(parts.exhaust, parts.turbo), hal::ShapeEngine(spec, shape), tone.Set(shape), louder = shape[hal::kVolume];
+            {
+                shape = lab.sheet.For(parts.exhaust), tone.Set(shape), louder = shape[hal::kVolume];
+                rest = parts, rest.exhaust = 0; // (the exhaust is the sheet's, the turbo and the rest as other engines')
+                restLouder = 0, restOn = !lab.sheet.follow;
+                hal::ShapeEngine(spec, shape);
+                if (restOn)
+                    restLouder = hal::TuneEngine(spec, rest), louder += restLouder;
+            }
             else
                 louder = hal::TuneEngine(spec, parts);
-            g_louder = std::pow(10.0f, louder / 20), g_tuned = shaped || louder > 0;
+            g_louder = std::pow(10.0f, louder / 20), g_tuned = lab.on || louder > 0;
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             made = car, gear = car.gear, clock = Seconds() - kBehind;
@@ -233,17 +245,18 @@ void Work()
         if (shaped)
         {
             const hal::EngineParts parts(car.parts);
-            const hal::Shaping& now = lab.sheet.For(parts.exhaust, parts.turbo);
-            const bool same = hal::SameEngine(now, shape);
-            if (now != shape && (same || !next.valid())) // (while one is being made, the next change waits for it)
+            const hal::Shaping& now = lab.sheet.For(parts.exhaust);
+            const bool same = hal::SameEngine(now, shape) && restOn == !lab.sheet.follow;
+            if ((now != shape || !same) && (same || !next.valid())) // (while one is being made, the next change waits for it)
             {
-                tone.Set(now), g_louder = std::pow(10.0f, now[hal::kVolume] / 20);
                 if (!same)
                 {
                     EngineSpec spec = plain;
                     hal::ShapeEngine(spec, now);
+                    restOn = !lab.sheet.follow, restLouder = restOn ? hal::TuneEngine(spec, rest) : 0;
                     next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
                 }
+                tone.Set(now), g_louder = std::pow(10.0f, (now[hal::kVolume] + restLouder) / 20);
                 shape = now;
             }
         }

@@ -435,6 +435,7 @@ int main(int argc, char** argv)
     g_file = std::filesystem::path(std::wstring(path, GetModuleFileNameW(nullptr, path, 1024))).parent_path() / "engine_lab.txt";
     if (std::ifstream in(g_file); in)
         Read(in, false);
+    g_sheet.follow = true;
     Save();
     WSADATA w;
     WSAStartup(MAKEWORD(2, 2), &w);
@@ -458,7 +459,12 @@ int main(int argc, char** argv)
     std::thread([&] { // gone a little after its page is. (A page out of sight asks once a minute.)
         for (;; Sleep(500))
             if (const int64_t since = int64_t(GetTickCount64()) - seen; since > 200000 || (bye && since > 3000))
+            {
+                std::lock_guard lock(g_m);
+                g_sheet.follow = false; // (the game goes by the car's own parts again)
+                Save();
                 ExitProcess(0);
+            }
     }).detach();
     for (;;)
         if (const SOCKET c = accept(s, nullptr, nullptr); c != INVALID_SOCKET)

@@ -11,36 +11,40 @@
 namespace hal
 {
 // Up to kTone they are the engine's own and a change makes it anew; from there on they work on its sound, at once
-enum Shape { kOpen, kWidth, kLength, kUneven, kRasp, kBright, kBass, kHiss, kBangs, kRough, kCam, kIntake, kMech, kBoost, kLag, kWhistle, kRush, kValve,
+enum Shape { kOpen, kWidth, kLength, kUneven, kThroat, kRasp, kBright, kBass, kHiss, kBangs, kRough, kCam, kIntake, kMech, kBoost, kLag, kWhistle, kRush, kValve,
     kTone, kLow = kTone, kGrowl, kBite, kAir, kGrit, kVolume, kShapes };
 constexpr int kStages = 5; // stock, sports, semi-racing and racing exhaust, racing with a big turbo
 struct ShapeInfo { const char* key; float low, high, at[kStages]; };
-// 1: as the engine is described. The first column is the engine unchanged.
+// 1: as the engine is described. The first column is the engine unchanged. The racing exhaust's was fitted to what was measured of
+// six recordings of R34s with aftermarket ones: most of it between 100 and 640 Hz, and near the top of the revs the first and
+// second orders of the crank as loud as the firing (third) one, which is the throaty howl. (Its treble is cut less than they ask:
+// they were made with phones, from afar.)
 constexpr ShapeInfo kShapeInfo[kShapes] = {
-    { "open", 0, 1, { 0, 0.35f, 0.7f, 1, 1 } },
-    { "width", 0.6f, 1.6f, { 1, 1.05f, 1.12f, 1.2f, 1.25f } },
-    { "length", 0.5f, 1.6f, { 1, 1, 0.95f, 0.85f, 0.85f } },
-    { "uneven", 0, 3, { 1, 1.2f, 1.5f, 1.9f, 1.9f } },
-    { "rasp", 0.3f, 2.2f, { 1, 1.15f, 1.35f, 1.6f, 1.6f } },
-    { "bright", 0.4f, 3, { 1, 1.2f, 1.5f, 1.9f, 1.9f } },
-    { "bass", 0, 3, { 1, 1.05f, 1.1f, 1.2f, 1.25f } },
-    { "hiss", 0, 2.5f, { 1, 1, 1.1f, 1.2f, 1.3f } },
-    { "bangs", 0, 1.5f, { 0.7f, 0.8f, 0.95f, 1.1f, 1.25f } },
-    { "rough", 0, 6, { 1, 1.3f, 1.8f, 2.4f, 2.4f } },
+    { "open", 0, 1, { 0, 0.357f, 0.612f, 0.85f, 0.85f } },
+    { "width", 0.6f, 1.6f, { 1, 1.23f, 1.4f, 1.55f, 1.55f } },
+    { "length", 0.5f, 1.6f, { 1, 0.811f, 0.676f, 0.55f, 0.55f } },
+    { "uneven", 0, 3, { 1, 0.916f, 0.856f, 0.8f, 0.8f } },
+    { "throat", 0, 1.5f, { 0, 0.588f, 1.01f, 1.4f, 1.4f } },
+    { "rasp", 0.3f, 2.2f, { 1, 1.34f, 1.58f, 1.8f, 1.8f } },
+    { "bright", 0.4f, 3, { 1, 0.895f, 0.82f, 0.75f, 0.75f } },
+    { "bass", 0, 3, { 1, 1.59f, 2.01f, 2.4f, 2.4f } },
+    { "hiss", 0, 2.5f, { 1, 1.42f, 1.72f, 2, 2 } },
+    { "bangs", 0, 1.5f, { 0.7f, 0.889f, 1.02f, 1.15f, 1.15f } },
+    { "rough", 0, 6, { 1, 1.59f, 2.01f, 2.4f, 2.4f } },
     { "cam", 0, 24, { 0, 0, 0, 0, 0 } },
-    { "intake", 0, 3, { 1, 1, 1.1f, 1.2f, 1.4f } },
+    { "intake", 0, 3, { 1, 0.79f, 0.64f, 0.5f, 0.5f } },
     { "mech", 0, 3, { 1, 1, 1, 1, 1 } },
     { "boost", 0.3f, 2, { 1, 1, 1, 1, 1.5f } },
     { "lag", 0.5f, 2, { 1, 1, 1, 1, 1.4f } },
     { "whistle", 0, 12, { 1, 1, 1.5f, 2, 5 } },
     { "rush", 0, 12, { 1, 1, 1.5f, 2, 4 } },
-    { "valve", 0, 2, { 1, 1, 1, 1, 2 } }, // none, blow-off, flutter
-    { "low", -12, 12, { 0, 0.5f, 1, 1.5f, 2 } },
-    { "growl", -12, 12, { 0, 1, 2, 3, 3.5f } },
-    { "bite", -12, 12, { 0, 1.5f, 3, 5, 5 } },
-    { "air", -12, 12, { 0, 0.5f, 1, 2, 2 } },
-    { "grit", 0, 1, { 0, 0.08f, 0.18f, 0.3f, 0.35f } },
-    { "volume", 0, 6, { 0, 0.8f, 1.7f, 2.5f, 3 } }, // dB over GT4's own
+    { "valve", 0, 2, { 1, 1, 1, 2, 2 } }, // none, blow-off, flutter
+    { "low", -18, 18, { 0, -2.1f, -3.6f, -5, -5 } },
+    { "growl", -18, 18, { 0, 3.36f, 5.76f, 8, 8 } },
+    { "bite", -18, 18, { 0, -1.5f, -3.2f, -5, -5 } },
+    { "air", -18, 18, { 0, -0.6f, -1.3f, -2, -2 } },
+    { "grit", 0, 1, { 0, 0.176f, 0.302f, 0.42f, 0.42f } },
+    { "volume", 0, 6, { 0, 0.4f, 0.8f, 1.2f, 1.5f } }, // dB over GT4's own
 };
 using Shaping = std::array<float, kShapes>;
 
@@ -96,7 +100,7 @@ struct ShapeSheet
         }
         return out.str();
     }
-    const Shaping& For(int exhaust, int turbo) const { return at[follow ? stage : turbo >= 3 ? 4 : std::clamp(exhaust, 0, 3)]; }
+    const Shaping& For(int exhaust) const { return at[follow ? stage : std::clamp(exhaust, 0, 3)]; }
 };
 
 inline bool SameEngine(const Shaping& a, const Shaping& b) { return std::equal(a.begin(), a.begin() + kTone, b.begin()); }
@@ -127,6 +131,14 @@ inline void ShapeEngine(EngineSpec& s, const Shaping& v)
         mean += c.headerLen / double(s.cyl.size());
     for (CylSpec& c : s.cyl)
         c.headerLen = std::max(0.15, mean + (c.headerLen - mean) * v[kUneven]);
+    // A straight six's manifold: the end, middle and inner cylinders' pipes are each as long as their pair's, a turn of the
+    // crank later. The more they differ, the more of the notes under the firing one: the throaty howl of a tuned RB
+    if (v[kThroat] > 0 && s.cyl.size() == 6)
+        for (size_t i = 0; i < 6; i++)
+        {
+            static const double pair[3] = { 1, 0.35, -0.6 };
+            s.cyl[i].headerLen = std::max(0.12, s.cyl[i].headerLen + v[kThroat] * 0.6 * pair[i % 3]);
+        }
     s.steep *= v[kRasp], s.deep *= v[kBass], s.exNoise *= v[kHiss], s.crackle = v[kBangs];
     s.bare = std::max(s.bare, 0.5 * v[kOpen]);
     s.burnVar *= v[kRough];
