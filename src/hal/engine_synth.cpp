@@ -16,9 +16,13 @@
 #include "../../third_party/firing-order/firing-order.cpp"
 
 #include <bit>
+#include <filesystem>
+#include <fstream>
+#include <future>
 #include <thread>
 
 #include "hal/engine_synth.h"
+#include "hal/engine_shape.h"
 #include "hal/engine_tune.h"
 #include "hal/game_abi.h"
 #include "hal/memory.h"
@@ -121,8 +125,50 @@ std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
 std::atomic<bool> g_ready{ false }; // it is this car's
 std::atomic<uint32_t> g_entries[3]{};
 std::atomic<float> g_louder{ 1 }; // than GT4's own, by its parts
+std::atomic<bool> g_tuned{ false };
 std::atomic<int> g_slow{ 0 };       // the slowest block, us
 std::atomic<float> g_raw{ 0 };      // the highest peak out of Firing Order: from 0.6 on its own stage squashes
+
+// The sound lab (tools/engine-lab): while its file lies beside the program, the Skylines' six is as its sliders say, and
+// follows them as they move
+struct Lab
+{
+    std::filesystem::path file;
+    std::filesystem::file_time_type last{};
+    int64_t looked = 0;
+    bool on = false;
+    hal::ShapeSheet sheet;
+    Lab()
+    {
+        wchar_t path[1024];
+        const DWORD n = GetModuleFileNameW(nullptr, path, 1024);
+        file = std::filesystem::path(std::wstring(path, n)).parent_path() / "engine_lab.txt";
+    }
+    void Look()
+    {
+        if (Now() - looked < 100)
+            return;
+        looked = Now();
+        std::error_code e;
+        const auto time = std::filesystem::last_write_time(file, e);
+        if (e)
+        {
+            on = false, last = {};
+            return;
+        }
+        if (time == last)
+            return;
+        std::ifstream in(file);
+        if (!in)
+            return;
+        if (!on)
+            Log("engine synth: the sound lab's sliders are in use");
+        hal::ShapeSheet fresh;
+        for (std::string line; std::getline(in, line);)
+            fresh.Line(line);
+        sheet = fresh, last = time, on = true;
+    }
+};
 
 void Work()
 {
@@ -132,6 +178,12 @@ void Work()
     const std::vector<EngineSpec> specs = makeEngines();
     std::unique_ptr<Engine> engine;
     std::unique_ptr<Studio> studio;
+    Lab lab;
+    bool shaped = false;
+    hal::Shaping shape{};
+    hal::ShapeTone tone;
+    EngineSpec plain; // before the lab
+    std::future<hal::MadeEngine> next;
     Car made;
     int gear = 0;
     double clock = 0; // the time the next block is of
@@ -148,7 +200,9 @@ void Work()
         if (std::abs(clock - due) > 0.06)
             clock = due;
         Car car = At(clock);
-        if (!engine || car.engine != made.engine || car.idle != made.idle || car.top != made.top || car.parts != made.parts)
+        lab.Look();
+        const bool wanted = lab.on && car.engine && kMatches[car.engine - 1].engine == 8;
+        if (!engine || wanted != shaped || car.engine != made.engine || car.idle != made.idle || car.top != made.top || car.parts != made.parts)
         {
             g_ready = false;
             const int64_t t0 = Now();
@@ -162,14 +216,36 @@ void Work()
             hal::EngineParts parts(car.parts);
             if (match.engine == 24) // (the 787B's: a race engine with an open exhaust to begin with)
                 parts.exhaust = 0;
-            const float louder = hal::TuneEngine(spec, parts);
-            g_louder = std::pow(10.0f, louder / 20);
-            engine = std::make_unique<Engine>(spec);
-            engine->warmStart();
-            studio = std::make_unique<Studio>();
-            studio->volume = 0.04, studio->levelControl = 0; // (clean, and as loud as the engine is: the level is made below)
+            plain = spec, shaped = wanted;
+            if (next.valid())
+                next.wait(), next = {};
+            float louder;
+            if (shaped)
+                shape = lab.sheet.For(parts.exhaust, parts.turbo), hal::ShapeEngine(spec, shape), tone.Set(shape), louder = shape[hal::kVolume];
+            else
+                louder = hal::TuneEngine(spec, parts);
+            g_louder = std::pow(10.0f, louder / 20), g_tuned = shaped || louder > 0;
+            hal::MadeEngine m = hal::MakeEngine(spec);
+            engine = std::move(m.engine), studio = std::move(m.studio);
             made = car, gear = car.gear, clock = Seconds() - kBehind;
             Log("engine synth: %s, %.1f l%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms", spec.name.c_str(), spec.litres, match.blown ? "" : " without its turbo", car.idle, car.top, car.parts, louder, int(Now() - t0));
+        }
+        if (shaped)
+        {
+            const hal::EngineParts parts(car.parts);
+            const hal::Shaping& now = lab.sheet.For(parts.exhaust, parts.turbo);
+            const bool same = hal::SameEngine(now, shape);
+            if (now != shape && (same || !next.valid())) // (while one is being made, the next change waits for it)
+            {
+                tone.Set(now), g_louder = std::pow(10.0f, now[hal::kVolume] / 20);
+                if (!same)
+                {
+                    EngineSpec spec = plain;
+                    hal::ShapeEngine(spec, now);
+                    next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
+                }
+                shape = now;
+            }
         }
         if (g_wrote.load() - g_read.load() >= g_ahead)
         {
@@ -185,6 +261,21 @@ void Work()
         float out[kBlock * 2];
         const auto t0 = std::chrono::steady_clock::now();
         studio->render(*engine, out, int(kBlock));
+        if (next.valid() && next.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        {
+            hal::MadeEngine m = next.get(); // the lab's new one, faded in over this block
+            float in[kBlock * 2];
+            m.engine->hold(car.rpm, car.throttle, false, true, double(kBlock) / 48000);
+            m.studio->render(*m.engine, in, int(kBlock));
+            for (uint32_t i = 0; i < kBlock * 2; i++)
+                out[i] += (in[i] - out[i]) * float(i / 2) / float(kBlock);
+            engine = std::move(m.engine), studio = std::move(m.studio);
+        }
+        if (shaped)
+            tone.Run(out, int(kBlock));
+        for (float& x : out)
+            if (!std::isfinite(x))
+                x = 0;
         const int us = int(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
         if (us > g_slow)
             g_slow = us;
@@ -262,7 +353,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     const float most = std::max(wantL, wantR) * peak;
     // A tuned engine's sharpest pulses, a few samples each, stand far over the rest: turned down for them it would be quieter
     // than one as sold. Up to 5 dB of them is rounded off instead.
-    const bool tuned = g_louder > 1;
+    const bool tuned = g_tuned;
     const float room = tuned ? kCeiling * 1.8f : kCeiling;
     guard += ease(0.4f) * (1 - guard); // (down at once, back slowly: no flutter)
     if (most * guard > room)
