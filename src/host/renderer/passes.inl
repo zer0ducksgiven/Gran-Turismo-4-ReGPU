@@ -676,11 +676,7 @@ void CarBox(hal::GsFrame& f)
 // GT4_OWN_WHEELS=0: as GT4 draws it; GT4_WHEELS_FIRST=0: where GT4 draws it.
 bool OwnWheelsOn()
 {
-#if GT4_MACOS
-    return GT4_AB_SWITCH("GT4_OWN_WHEELS", true);
-#else
-    return GT4_AB_SWITCH("GT4_OWN_WHEELS", false);
-#endif
+    return GT4_AB_SWITCH("GT4_OWN_WHEELS", true); // (a picture 1.23 -> 1.12 ms on an RTX 4070, Tsukuba)
 }
 void OwnWheels(hal::GsFrame& f)
 {

@@ -97,13 +97,22 @@ void gt4_crew_drop(char *model) /* a new picture */
     if (n)
         n->asked = 0;
 }
-/* A driver small in the picture (a metre under 3.5% of its height: some 30 metres off) has its joints solved 20 times a second, and is only
- * put where its car is in the pictures between: GT4's own way for a picture's second view, with the count of the solved (+0x7C0) set */
+/* A driver small in the picture (a metre under 3.5% of its height: some 30 metres off) has its joints solved 20 times a second. In the
+ * pictures between, the figure is asked for as a picture's second view is (the count of the solved, +0x7C0, set: its place is taken, its
+ * joints stay), and drawn moved as its car has moved since: the joints are the course's, not the car's (gt4_crew_carried) */
 extern float gt4_metre_seen(const float *at); /* model_render.c */
 extern unsigned gt4_damage_vsync_host(void); /* the VBLANKs since the start */
-static int crew_solved_lately(char *model)
+extern int gt4_envint(const char *name);
+static float crew_small(void) /* GT4_CREW_SMALL=n (tests): n hundredths instead of 7 */
 {
-    static struct { char *model; void *car; unsigned at; } solved[64];
+    static float small = -1.0f;
+    if (small < 0.0f)
+        small = (gt4_envint("GT4_CREW_SMALL") >= 0 ? (float)gt4_envint("GT4_CREW_SMALL") : 7.0f) * 0.01f;
+    return small;
+}
+static struct CrewSolved { char *model; void *car; unsigned at; int carried; float place[2][6]; } solved[64]; /* place: +0x7C4 of each figure then */
+static struct CrewSolved *crew_solved_lately(char *model)
+{
     static int next;
     void *car = *(void **)(model + 4);
     const unsigned now = gt4_damage_vsync_host();
@@ -114,24 +123,44 @@ static int crew_solved_lately(char *model)
     if (i < 64 && now - solved[i].at < 3u)
     {
         at[0] = func_00344798(car, g_crewTime), at[1] = func_003447F8(car, g_crewTime), at[2] = func_00344828(car, g_crewTime);
-        if (gt4_metre_seen(at) < 0.07f)
-            return 1;
+        if (gt4_metre_seen(at) < crew_small())
+            return &solved[i];
     }
     if (i == 64)
         i = next++ & 63, solved[i].model = model, solved[i].car = car;
-    solved[i].at = now;
+    solved[i].at = now, solved[i].carried = 0;
+    return 0;
+}
+static void crew_note_place(char *model)
+{
+    int i;
+    for (i = 0; i < 64; i++)
+        if (solved[i].model == model && solved[i].car == *(void **)(model + 4))
+            __builtin_memcpy(solved[i].place[0], model + 0x5E0 + 0x7C4, 24), __builtin_memcpy(solved[i].place[1], model + 0xE20 + 0x7C4, 24);
+}
+/* where a figure (func_003B12E8's) was when its joints were solved, if they are not this picture's; else 0 */
+const float *gt4_crew_carried(const char *figure)
+{
+    int i;
+    for (i = 0; i < 64; i++)
+        if (solved[i].carried && (figure == solved[i].model + 0x5E0 || figure == solved[i].model + 0xE20))
+            return solved[i].place[figure != solved[i].model + 0x5E0];
     return 0;
 }
 void gt4_crew_now(char *model) /* its figures are about to be drawn */
 {
     struct CrewNote *n = crew_note(model, 0), k;
+    struct CrewSolved *s;
     int *const done = (int *)(model + 0x5E0 + 0x7C0), *const done2 = (int *)(model + 0xE20 + 0x7C0);
     if (!n)
         return;
     k = *n, n->asked = 0;
-    if (crew_solved_lately(model))
+    if ((s = crew_solved_lately(model)))
     {
         const int two = *(int *)(model + 0x1674), was = *done2;
+        char wheel[2][0x60]; /* (what the car's own steering wheel and pedals follow, emptied by the asking) */
+        __builtin_memcpy(wheel[0], model + 0xDC0, 0x60), __builtin_memcpy(wheel[1], model + 0x1600, 0x60);
+        s->carried = 1;
         *done = 1;
         if (two)
             *done2 = 1;
@@ -139,8 +168,20 @@ void gt4_crew_now(char *model) /* its figures are about to be drawn */
         *done = 0;
         if (two)
             *done2 = was;
+        __builtin_memcpy(model + 0xDC0, wheel[0], 0x60), __builtin_memcpy(model + 0x1600, wheel[1], 0x60);
         return;
     }
+    gt4_crew_posture(model, k.first[0], k.first[1], k.firstTime);
+    if (k.asked > 1)
+        gt4_crew_posture(model, k.last[0], k.last[1], k.lastTime);
+    crew_note_place(model);
+}
+void gt4_crew_solve(char *model) /* now, whatever its size: its joints are to be written down (func_00339C08) */
+{
+    struct CrewNote *n = crew_note(model, 0), k;
+    if (!n)
+        return;
+    k = *n, n->asked = 0;
     gt4_crew_posture(model, k.first[0], k.first[1], k.firstTime);
     if (k.asked > 1)
         gt4_crew_posture(model, k.last[0], k.last[1], k.lastTime);

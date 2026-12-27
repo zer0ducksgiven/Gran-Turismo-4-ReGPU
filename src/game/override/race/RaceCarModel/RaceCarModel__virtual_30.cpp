@@ -17,6 +17,8 @@ extern "C" void RaceCarModel__virtual_30(char *arg0) {
     char *s2 = arg0 + 0xDC0;
     if (*(s32 *)(arg0 + 0x1670) != 0) {
         s32 s3 = (s32)(arg0 + 0x5E0);
+        if (gt4_crew_hidden(arg0)) return;
+        gt4_crew_now(arg0); /* (before the car's wheel and pedals follow it) */
         if (*(s32 *)s2 != 0) {
             func_004513E8((S *)(arg0 + 0x18), -*(f32 *)(s2 + 4));
         }
@@ -28,8 +30,6 @@ extern "C" void RaceCarModel__virtual_30(char *arg0) {
             func_00451578((Struct_00451578 *)s0, 0, *(f32 *)(s2 + 0x58));
             func_00451578((Struct_00451578 *)s0, 1, *(f32 *)(s2 + 0x5C));
         }
-        if (gt4_crew_hidden(arg0)) return;
-        gt4_crew_now(arg0);
         gt4_cockpit_figure(arg0);
         RaceCrewModel__virtual_04(s3);
         gt4_cockpit_figure(0);
