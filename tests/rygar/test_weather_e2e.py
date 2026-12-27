@@ -848,6 +848,94 @@ class TestLoudspeakersAreDark(Race):
         self.assertLess(self.brightest(465, (160, 78, 196, 102)), 150)  # (they shone, at 255)
 
 
+POLE_LAMP = 530.76, -.19, -487.96  # (one of Suzuka's, at its middle: src/hal/rygar/lamp_heads.h)
+
+
+class Lamps(Race):
+    """A lamp seen from close by: its picture, and how much of the middle of it is as bright, or as dark, as asked."""
+    cars = 1
+
+    def close(self, name, at, away, fov, d=100.0):
+        """at: the lamp; away: the camera from there."""
+        from PIL import Image
+        self.shaders()
+        self.g.step(120)  # (the screen has faded in)
+        self.track.put(d, 0, 0)
+        self.g.set_camera(tuple(a + b for a, b in zip(at, away)), at, fov=fov)
+        self.g.step(8)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        self.g.screenshot(str(SHOTS / f"{name}.png"))
+        return Image.open(SHOTS / f"{name}.png").convert("RGB").resize((640, 448))
+
+    def road(self, at):
+        """How far along the lap that is."""
+        return min(self.track.points, key=lambda p: math.hypot(p["x"] - at[0], p["z"] - at[2]))["d"]
+
+
+class TestGlassOfTheLamps(Lamps):
+    """The lamps beside a track shine from their glass, not only around it (it stayed as dark as the night), also one that is a flat
+    picture and leaves no depth, which had no light at all: Suzuka's on the poles of its power line. The loudspeakers on the fence, which the author's list
+    has lights on, don't."""
+    settings, env = {"course": "suzuka"}, sky(NIGHT, CLEAR)
+
+    def white(self, name, at, away, fov=10):
+        im = self.close(name, at, away, fov, self.road(at)).crop((220, 140, 420, 300))
+        return sum(min(p) > 235 for p in im.get_flattened_data())
+
+    def test_1_the_glass(self):
+        self.assertGreater(self.white("pole_lamp", POLE_LAMP, (9, -3, -9)), 150)
+
+    def test_2_a_loudspeaker(self):
+        self.assertLess(self.white("loudspeaker", (377.56, -2.77, -528.20), (3, -1, 14)), 20)
+
+
+class TestLampsWithABody(Lamps):
+    """Suzuka's street lamps are flat pictures: from ahead, along the picture, there was nothing. Now they are models, by day as well."""
+    settings, env, there = {"course": "suzuka"}, sky(NOON, CLEAR), True
+
+    def test_from_ahead(self):
+        im = self.close("body_ahead", POLE_LAMP, (0, -.5, -5), 10, self.road(POLE_LAMP))
+        sky_ = im.getpixel((200, 200))
+        there = sum(max(abs(a - b) for a, b in zip(p, sky_)) > 24 for p in im.crop((270, 180, 370, 250)).get_flattened_data())
+        (self.assertGreater if self.there else self.assertLess)(there, 300)
+        self.assertEqual(bool(logged(self.g, "lamps of the course are models now")), self.there)
+
+
+class TestLampsWithoutTheWeather(TestLampsWithABody):
+    """They have a switch of their own: they are there with GT4's own light too."""
+    settings = {"course": "suzuka", "ini": ("rygar = true", "rygar_off = weather,penalties,disqualification")}
+
+    def shaders(self):
+        pass
+
+
+class TestFlatLamps(TestLampsWithABody):
+    """The switch off: as the disc has them."""
+    settings, there = {"course": "suzuka", "ini": ("rygar = true", "rygar_off = lamps_3d,penalties,disqualification")}, False
+
+
+class TestFlatLampsOfGT4(TestLampsWithoutTheWeather):
+    settings, there = {"course": "suzuka", "ini": ("rygar = false",)}, False
+
+
+class TestLampsOfACar(Lamps):
+    """A car's lamps shine in the night as they are painted when they are lit: they were as dark as its body, with a light before them."""
+    settings, env = {"course": "tsukuba", "car": "ka_01"}, sky(NIGHT, CLEAR)
+
+    def test_its_tail_lamps(self):
+        self.shaders()
+        self.track.put(300, 0, 0)
+        self.g.step(30)
+        x, y, z = self.g.get_race_state()["cars"][0]["pos"]
+        a, b = self.track.at(300), self.track.at(305)
+        far = math.hypot(b[0] - a[0], b[2] - a[2])
+        way = (b[0] - a[0]) / far, (b[2] - a[2]) / far
+        im = self.close("tail_lamps", (x - way[0] * 2, y + .8, z - way[1] * 2), (-way[0] * 4, .3, -way[1] * 4), 26, 300)
+        red = [n % 640 for n, p in enumerate(im.crop((0, 100, 640, 330)).get_flattened_data()) if p[0] > 150 and p[0] > 2 * max(p[1], p[2])]
+        self.assertGreater(sum(k < 320 for k in red), 100)  # (one on each side)
+        self.assertGreater(sum(k >= 320 for k in red), 100)
+
+
 class TestLampsOfATower(Race):
     """A tower beside Motegi has rows of lamps, and one light in the author's list: each lamp shines by itself, and none is left out where
     a part of the picture has a hundred of them (there was room for 63)."""

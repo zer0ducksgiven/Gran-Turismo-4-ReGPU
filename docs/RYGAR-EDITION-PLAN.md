@@ -488,7 +488,9 @@ tell: GT4 draws leaves, wires and whole rows of far trees over the sky without a
 - The hills of Mid-Field are painted in the photograph of its sky, and nothing marks them. What is low there and far darker than the
   sky above it is taken for hills (`Hills`, `TestPaintedHills`).
 - A lamp beside the track shines only when something is drawn where it hangs: GT4 leaves masts out by distance and by the part of the
-  course the car is on, and their lamps floated in the dark. `HeldPS` looks for that once a picture, into one pixel per lamp.
+  course the car is on, and their lamps floated in the dark. `HeldPS` looks for that once a picture, into one pixel per lamp. A lamp
+  that is a shape of the course's own, which most are, is there when GT4 has drawn that shape (`gt4_rygar_env_drawn`): also one that is a flat
+  picture without a depth.
 - The author's list of lights leaves out the two-headed street lamps beside Tsukuba's back straight and at the old Fuji: they are in
   [street_lamps.h](../src/hal/rygar/street_lamps.h), at the masts of the courses' own models (`TestStreetLamps`).
 - That list lights the road; it does not say where a lamp is. It has one light for a whole rig, or one in front of it, on its arms or
@@ -498,11 +500,28 @@ tell: GT4 draws leaves, wires and whole rows of far trees over the sky without a
   again. A light with only other lights' lamps around it does not glow (Kashiwa's loudspeakers, `TestLoudspeakersAreDark`); one with no
   lamp we know of near it (tunnels, city streets) glows where it is, as it did. A part of the picture has room for 159 lights
   (`TestLampsOfATower`).
+- The glass of each lamp shines too, as on the courses that GT4 has painted for the night (Special Stage Route 5): white in its middle, its
+  light's colour towards its edge. `lamp_heads.h` says where on a lamp's picture the glass is, and gives it as pieces of the course's
+  own triangles; they are drawn over the finished night (`GlassPS`), hidden by what stands before them
+  (`TestGlassOfTheLamps`). Suzuka's loudspeakers, which the author's list has lights on, are dark.
+
+**Lamps with a body** (`lamps_3d`, "3D track lamps", its own switch; [lamp_models.h](../src/hal/rygar/lamp_models.h)). Suzuka's and Capri's
+street lamps are flat pictures on the disc, and Autumn Ring's floodlights are painted on a board. While the switch is on they are models: tubes, caps
+and glasses laid out on the very picture they replace, in that picture's colours and the light GT4 has given it, by day
+as well, with weather or without. Nothing on the disc changes, and nothing of the disc's is shipped: when a race loads, the course's table of shapes
+is told to use ours ([lamp_models.cpp](../src/hal/rygar/lamp_models.cpp)), and gets its own back when the switch is off (`TestLampsWithABody`,
+`TestFlatLamps`). The packets lie in the code region, where GT4 never puts any (`DmacHostBlock`). The floodlights of the other
+courses are models on the disc already; the picture at Grand Valley that looks like a lamp is the arm of a sign.
 
 **Whose lamps shine.** A car's lamps are in the picture when GT4 draws the car (`RacePS2Base::isRenderCar`: the cameras of the
 menus around a race show none), or when the camera rides in it. The replay's cameras look at cars from far away through lenses up
 to 17 times as long as the race's views: how far a car seems, not how far it is, decides how finely its lamps are drawn, and
 its two headlights stay two for as long as they are a pixel apart.
+
+What is lit on the car itself is GT4's own picture of a lit lamp, which the night used to darken with the rest of the body. GT4 draws a car's
+lamps one way when they are out and another when they are lit: what only the second has is what shines ([car_lamps.h](../src/hal/rygar/car_lamps.h);
+798 of the 807 cars have such headlights, 800 such tail lamps, the others have none on the disc). Those shapes are marked while GT4 draws them
+(marks 7 and 8) and drawn once more on the finished night (`LampsAgain` in [gs.cpp](../src/hal/gs.cpp), `TestLampsOfACar`).
 
 **The sun goes round** ([sun.h](../src/hal/rygar/sun.h)). GT4 has painted each course for one place of its sun. The day's way across the
 sky is turned so that it goes through that very place in the afternoon: at that hour the picture is GT4's own. Since weather version 4,
@@ -998,6 +1017,7 @@ What each finished file here comes from:
 | `src/game/include/rygar_weather.h` | Planner, odds and grip adapted from `rygar_weather_plan.c`, `rygar_weather_render.c`, `rygar_grip.c`. Compared over 420,000 plans: identical |
 | `src/game/runtime/rygar_weather.c`, `rygar_scene.c` | Written for this port, on retail GT4's functions |
 | `src/hal/rygar/weather_data.h` | The hour and length of each event, from `rygar_weather_catalog.h` |
+| `src/hal/rygar/car_lamps*`, `lamp_heads.h`, `lamp_models*` | Written for this port: read out of the disc's own models when they are loaded. No model or picture is shipped |
 | `src/hal/rygar/road_data.h`, `light_data.h` | `game/tracks/*.json` and `game/lamps.json`, the author's drawings, converted by `tools/rygar_data.py` |
 | `src/host/envlight*` | Written for this port. No part of `rygar_night.c`, `rygar_wet.c` or `storm/` |
 | `src/hal/rygar/storm_sound.h` | Rain, wind and thunder are made by the code itself: no recording |

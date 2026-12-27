@@ -7,7 +7,9 @@
 #include "hal/rygar/roofs.h"
 #include "hal/rygar/casters.h"
 #include "hal/rygar/head_lamps.h"
+#include "hal/rygar/car_lamps.h"
 #include "hal/rygar/lamp_heads.h"
+#include "hal/rygar/lamp_models.h"
 #include "hal/rygar/sun.h"
 #include "hal/rygar/dealer_list.h"
 #include "hal/rygar/forecast.h"
@@ -1129,8 +1131,9 @@ static void Lamps(const std::string& folder)
         size_t lights, heads;
         int dark, alone; // lights that others' lamps stand for; lights whose lamp isn't known: they shine where they are
     };
-    // (kashiwa's list has lights on loudspeakers and at the feet of masts; grandvalley's street lamps are right as they are)
-    for (const Has& h : { Has{ "tsukuba", 0x9DABF0C7u, 44, 107, 0, 0 }, Has{ "kashiwa", 0x879E99CAu, 67, 42, 42, 0 }, Has{ "fisco", 0x1EDF87BBu, 14, 14, 0, 0 }, Has{ "grandvalley", 0xC4C04908u, 65, 432, 0, 33 }, Has{ "highspeedring", 0x114F534Eu, 10, 135, 0, 0 } })
+    // (kashiwa's list has lights on loudspeakers and at the feet of masts, suzuka's on loudspeakers)
+    for (const Has& h : { Has{ "tsukuba", 0x9DABF0C7u, 44, 107, 0, 0 }, Has{ "kashiwa", 0x879E99CAu, 67, 42, 42, 0 }, Has{ "fisco", 0x1EDF87BBu, 14, 14, 0, 0 }, Has{ "grandvalley", 0xC4C04908u, 65, 487, 0, 0 }, Has{ "highspeedring", 0x114F534Eu, 10, 135, 0, 0 },
+             Has{ "seattle", 0x37A93EE9u, 277, 430, 0, 1 }, Has{ "suzuka", 0x37FE2BD7u, 272, 255, 17, 0 }, Has{ "capri", 0xFB8A9ADCu, 40, 40, 0, 0 } })
     {
         const std::vector<uint8_t> d = File(folder + "/whole_" + h.name);
         const CourseLights c = MakeCourseLights(d, h.course);
@@ -1163,8 +1166,20 @@ static void Lamps(const std::string& folder)
                 for (roofs::Point& p : all[i].p)
                     p = s.at.At(p);
         }
+        const uint32_t shapes = roofs::Read<uint16_t>(roofs::CourseModels(d), 0x18), models = roofs::Read<uint16_t>(roofs::CourseModels(d), 0x16);
         for (const LampHead& head : c.heads)
         {
+            // each has its glass, on a shape of the course's, around where it is
+            CHECK(head.panes && size_t(head.glass) + head.panes <= c.glass.size());
+            float middle = 1e9f;
+            for (uint32_t k = head.glass; k < head.glass + head.panes; k++)
+            {
+                const LampPane& t = c.glass[k];
+                CHECK(t.shape < shapes && t.model < models);
+                for (const auto& q : t.c)
+                    middle = std::min(middle, std::hypot(q.p.x - head.at.x, q.p.y - head.at.y, q.p.z - head.at.z));
+            }
+            CHECK(middle < 4);
             float nearest = 1e9f;
             for (const roofs::Triangle& t : all)
                 for (const roofs::Point& p : t.p)
@@ -1175,6 +1190,119 @@ static void Lamps(const std::string& folder)
             MakeCourseLights(std::span(d).first(cut), h.course);
         printf("%s: %zu lights, %zu lamps\n", h.name, c.lights.size(), c.heads.size());
     }
+}
+
+// Lamps that are flat pictures get a shape: packets that GT4 can draw in the place of its own
+static void LampBodies(const std::string& folder)
+{
+    using namespace hal::rygar;
+    CHECK(MakeLampModels({}).shapes.empty());
+    struct Has
+    {
+        const char* name;
+        int lamps;
+        uint32_t course;
+    };
+    for (const Has& h : { Has{ "suzuka", 36, 0x37FE2BD7u }, Has{ "capri", 40, 0xFB8A9ADCu }, Has{ "r_autumn", 60, 0xF9FA1388u }, Has{ "tsukuba", 0, 0 }, Has{ "grandvalley", 0, 0 } })
+    {
+        const std::vector<uint8_t> d = File(folder + "/whole_" + h.name);
+        const std::span<const uint8_t> own = roofs::CourseModels(d);
+        const LampModels m = MakeLampModels(d);
+        SAME(m.lamps, h.lamps), SAME(m.glass.size(), size_t(h.lamps)), SAME(m.shapes.empty(), !h.lamps), SAME(m.packets.size() % 16, 0);
+        CHECK(!memcmp(&d[m.scene], "Env0", 4));
+        for (const LampModels::Shape& s : m.shapes)
+        {
+            const uint32_t was = roofs::Read<uint32_t>(own, roofs::Read<uint32_t>(own, 0x3C) + s.number * 4);
+            CHECK(!memcmp(&own[was], s.was.data(), 16));
+            // the course's own packets are there once, or a lamp is in their place
+            int before = -1, ours = 0;
+            float low[3] = { 1e9f, 1e9f, 1e9f }, high[3] = { -1e9f, -1e9f, -1e9f };
+            roofs::ShapePackets(own, was, [&](const roofs::Packet& p) {
+                for (const auto& v : p.v)
+                    low[0] = std::min(low[0], v.x), low[1] = std::min(low[1], v.y), low[2] = std::min(low[2], v.z), high[0] = std::max(high[0], v.x), high[1] = std::max(high[1], v.y), high[2] = std::max(high[2], v.z);
+            });
+            // read as GT4 would: a shape whose packets are ours
+            std::vector<uint8_t> file(16);
+            memcpy(file.data(), s.was.data(), 16);
+            for (const LampModels::Part& p : s.parts)
+            {
+                if (p.old >= 0)
+                    CHECK(p.old > before && p.old < roofs::Read<uint16_t>(own, was + 10)), before = p.old;
+                else
+                    ours++;
+            }
+            const uint16_t count = uint16_t(ours);
+            memcpy(&file[10], &count, 2);
+            const size_t packets = 16 + size_t(ours) * 8;
+            for (const LampModels::Part& p : s.parts)
+                if (p.old < 0)
+                {
+                    const uint32_t at = uint32_t(packets + p.from);
+                    file.insert(file.end(), reinterpret_cast<const uint8_t*>(&at), reinterpret_cast<const uint8_t*>(&at) + 4);
+                    file.insert(file.end(), reinterpret_cast<const uint8_t*>(&p.qwords), reinterpret_cast<const uint8_t*>(&p.qwords) + 2);
+                    file.insert(file.end(), reinterpret_cast<const uint8_t*>(&p.texture), reinterpret_cast<const uint8_t*>(&p.texture) + 2);
+                }
+            file.insert(file.end(), m.packets.begin(), m.packets.end());
+            size_t corners = 0, triangles = 0;
+            int read = 0;
+            roofs::ShapePackets(file, 0, [&](const roofs::Packet& p) {
+                read++;
+                size_t all = 0;
+                for (const size_t n : p.strips)
+                    all += n, triangles += n - 2;
+                CHECK(!p.v.empty() && p.v.size() <= 64 && all == p.v.size() && p.texture && p.colours && p.colourSize == 4 && p.uv && p.uvWhole);
+                corners += p.v.size();
+                for (size_t i = 0; i < p.v.size(); i++)
+                {
+                    const int16_t u = roofs::Read<int16_t>(file, p.uv + i * 4), v = roofs::Read<int16_t>(file, p.uv + i * 4 + 2);
+                    CHECK(u >= 0 && u <= 4096 && v >= 0 && v <= 4096 && file[p.colours + i * 4 + 3] == 0x80);
+                    // where the picture was
+                    CHECK(p.v[i].x > low[0] - .6f && p.v[i].x < high[0] + .6f && p.v[i].y > low[1] - .6f && p.v[i].y < high[1] + .6f && p.v[i].z > low[2] - .6f && p.v[i].z < high[2] + .6f);
+                }
+            });
+            SAME(read, ours);
+            CHECK(s.corners == corners && s.triangles == triangles && ours > 0);
+        }
+        if (h.lamps)
+        {
+            CourseLights c = MakeCourseLights(d, h.course);
+            const size_t glass = c.glass.size();
+            GlassOf(m, c);
+            size_t those = 0;
+            for (const LampHead& head : c.heads)
+                those += head.glass >= glass;
+            SAME(those, size_t(h.lamps)); // each of them shines from its new glass
+            CHECK(LampPicturesGone().size() == 8);
+        }
+        for (size_t cut = 0; cut < d.size(); cut += d.size() / 25 + 1)
+            MakeLampModels(std::span(d).first(cut));
+        printf("%s: %d lamps with a body, %zu bytes\n", h.name, m.lamps, m.packets.size());
+    }
+}
+
+// What of a car shines when it is lit: its lamps, ahead and behind, and nothing of its body
+static void CarLamps(const std::string& folder)
+{
+    using namespace hal::rygar;
+    const std::vector<uint8_t> car = File(folder + "/car");
+    const std::span<const uint8_t> d = std::span(car).subspan(roofs::Read<uint32_t>(car, 0x18));
+    const uint32_t shapes = roofs::Read<uint32_t>(d, 0x3C), count = roofs::Read<uint16_t>(d, 0x18), program = roofs::Read<uint32_t>(d, roofs::Read<uint32_t>(d, 0x38) + 0x18);
+    const auto at = [&](uint32_t k) { return k < count ? roofs::Read<uint32_t>(d, shapes + k * 4) : 0u; };
+    const LitShapeMap lit = LitShapes(d, program, at);
+    int ahead = 0, behind = 0;
+    for (const auto& [shape, pictures] : lit)
+        roofs::ShapePackets(d, at(shape), [&](const roofs::Packet& p) {
+            if (!pictures.count(p.texture & 0x1FF) || p.v.empty())
+                return;
+            const bool front = p.v[0].z < 0;
+            front ? ahead++ : behind++;
+            for (const auto& v : p.v)
+                CHECK(front ? v.z < -1.7f : v.z > 1.6f);
+        });
+    CHECK(ahead > 0 && behind > 0 && lit.size() < count / 4);
+    for (size_t cut = 0; cut < d.size(); cut += d.size() / 25 + 1)
+        LitShapes(d.first(cut), program, [&](uint32_t k) { return k < count ? roofs::Read<uint32_t>(d.first(cut), shapes + k * 4) : 0u; });
+    printf("a car: %zu of %u shapes shine, %d packets ahead, %d behind\n", lit.size(), count, ahead, behind);
 }
 
 // Where a car's beams come from: lamps as the cars' files have them (half of each, the other side is the same)
@@ -1231,7 +1359,7 @@ int main(int argc, char** argv)
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)
-        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]), Lamps(argv[2]);
+        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]), Lamps(argv[2]), LampBodies(argv[2]), CarLamps(argv[2]);
     printf("%d checks, %d failed\n", g_done, g_bad);
     return g_bad != 0;
 }

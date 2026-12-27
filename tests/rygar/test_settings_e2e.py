@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from career import Career, gone_wrong, gt4_auto, gtmode  # noqa: E402
 from common import Track, run  # noqa: E402
 from test_career_e2e import Game  # noqa: E402
+from gtmode import CONFIRM_BUTTONS  # noqa: E402
 
 SAMPLE_MOD = gtmode.ROOT / "docs" / "sample-mod" / "Longer Sundays"
 
@@ -23,7 +24,10 @@ class Options(Game):
     def options(self):
         """From GT Mode's map out to the title, and to its Options."""
         s = self.s
-        s.press("triangle", settle=0.6)
+        for _ in range(5):  # (the map takes no button while it comes in)
+            s.press("triangle", settle=0.8)
+            if s.focus(s.ui()) in CONFIRM_BUTTONS:
+                break
         s.press("cross", settle=0.5)
         s.wait_for(lambda ui: s.focus(ui) == "GTmode", "the title", 30)
         for _ in range(5):
@@ -88,15 +92,18 @@ class TestSettings(Options):
         self.options()
         self.tile("Rygar Edition", "RegpuRygar")
         s.screenshot("switches")
-        self.choose(4, 1)  # Penalties: Off
+        ok = next(w for w in s.ui()["widgets"] if w.get("text") == "OK")
+        self.assertLessEqual(ok["y"] + ok["h"], 438, "the buttons are above the help line")
+        self.choose(5, 1)  # Penalties: Off
         s.press("triangle", settle=0.8)  # left without OK
         s.wait_page("OptionRoot")
         self.assertNotIn("rygar_off", self.file())
         self.tile("Rygar Edition", "RegpuRygar")
-        self.choose(4, 1)
-        self.choose(8, 1)  # Used car dealer: Off
-        self.ok()
-        self.assertEqual(self.file()["rygar_off"], "penalties, dealer")
+        self.choose(2, 1)  # 3D track lamps: Off
+        self.choose(5, 1)
+        self.choose(9, 1)  # Used car dealer: Off
+        self.ok(11)
+        self.assertEqual(self.file()["rygar_off"], "lamps_3d, penalties, dealer")
         self.assertEqual(self.file()["rygar"], "true")
         self.tile("Rygar options", "RegpuRygarMore")
         self.choose(1, 2)  # Disqualification: 6 g -> 8 g
@@ -148,7 +155,7 @@ class TestSwitchedOff(Options):
         self.assertNotIn("Rygar options", names)
         self.tile("Rygar Edition", "RegpuRygar")
         self.choose(0, -1)
-        self.ok()
+        self.ok(11)
         self.assertEqual(self.file()["rygar"], "true")
         self.assertNotIn("rygar_off", self.file())
 

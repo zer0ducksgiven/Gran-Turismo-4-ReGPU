@@ -37,6 +37,9 @@ void game_4A79B0(float deg) __asm__("_func_004A79B0");
 void game_4A79D8(float deg) __asm__("_func_004A79D8");
 
 float gt4_popup_open(int car, int on); /* hal/mod_cars.cpp */
+int gt4_rygar_scene_model(const void *set, int index, const void *callback); /* rygar_scene.c: a car's lit lamps */
+int gt4_rygar_scene_lit(int model, int shape);
+void gt4_rygar_scene_unlit(void);
 
 /* compiled from the decomp */
 void func_004AB040(u32);
@@ -684,7 +687,7 @@ int model_render(u8 *self, int index, u8 *arg)
 {
     u8 *model, *pc, *vars, *cb;
     const float *f;
-    int inside = 0, hostDone = 0, lod = 0, colour, n, v;
+    int inside = 0, hostDone = 0, lod = 0, colour, lamps, n, v;
 
     gt4_dmg_tick();
 
@@ -723,6 +726,7 @@ int model_render(u8 *self, int index, u8 *arg)
         lod = *(u16 *)(self + 0x1E) - 1;
     colour = func_004A7C00();
     vars = *(u8 **)(arg + 4);
+    lamps = gt4_rygar_scene_model(self, index, *(void **)(arg + 0x14));
 
     for (;;)
     {
@@ -739,7 +743,10 @@ int model_render(u8 *self, int index, u8 *arg)
         case 5:
             if (op == 4) { v = pc[0]; pc += 1; }
             else { v = RdU16(pc); pc += 2; }
+            n = lamps && gt4_rygar_scene_lit(lamps, v);
             Draw308((*(s32 **)(self + 0x3C))[v]);
+            if (n)
+                gt4_rygar_scene_unlit();
             GI(0x006238BC)++;
             break;
         case 53:
