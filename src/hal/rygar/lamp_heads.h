@@ -48,16 +48,17 @@ inline constexpr LampPicture kLampPictures[] = {
     { 0x3C70529Fu, .3f, .7f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .5f, .7f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .72f, .7f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .3f, .87f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .5f, .87f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .72f, .87f, 0, 0, .07f, .07f },
     { 0x251D6359u, .25f, .13f, 0, 0, .17f, .11f }, { 0x251D6359u, .72f, .13f, 0, 0, .17f, .11f }, { 0x251D6359u, .25f, .6f, 0, 0, .17f, .11f }, { 0x251D6359u, .72f, .6f, 0, 0, .17f, .11f }, { 0x517B4E6Bu, .25f, .13f, 0, 0, .17f, .11f }, { 0x517B4E6Bu, .72f, .13f, 0, 0, .17f, .11f }, { 0x517B4E6Bu, .25f, .6f, 0, 0, .17f, .11f }, { 0x517B4E6Bu, .72f, .6f, 0, 0, .17f, .11f },
     { 0xEA7B8E41u, .25f, .13f, 0, 0, .17f, .11f }, { 0xEA7B8E41u, .72f, .13f, 0, 0, .17f, .11f }, { 0xEA7B8E41u, .25f, .6f, 0, 0, .17f, .11f }, { 0xEA7B8E41u, .72f, .6f, 0, 0, .17f, .11f },
-    // heads and glasses that are a body: tsukuba's and the old fisco's street lamps, seattle's globes, paris_tarmac's lanterns, infineon's floodlights, kashiwa's street lamps
+    // heads and glasses that are a body: tsukuba's and the old fisco's street lamps, seattle's globes, paris_tarmac's lanterns, infineon's floodlights, kashiwa's, seattle's and Monaco's street lamps
     { 0x513EAB44u, -.01f, .5f, .26f, .86f }, { 0x46CA74FEu, -.01f, .5f, .26f, .86f }, { 0x299067D6u, -9, -9, 9, 9 }, { 0x59E5F4CEu, -9, -9, 9, 9 },
-    { 0xAE4A8E5Du, -.01f, .49f, .51f, 1.01f }, { 0xB251A387u, .76f, .49f, 1.01f, 1.01f }, { 0x1E7ED836u, -.01f, .05f, .46f, 1.01f }, { 0xA4D11E05u, .85f, .12f, .9f, .15f }, { 0x330C4BABu, .85f, .12f, .9f, .15f },
-    // Tokyo's, Seoul's, Suzuka's (the spot lamps, the street lamps), Seattle's, Mid-Field's, Grand Valley's, Deep Forest's and Trial Mountain's tunnels, Monaco's tunnel, Capri's, Louisburg's lanterns
+    { 0xAE4A8E5Du, -.01f, .49f, .51f, 1.01f }, { 0xB251A387u, .76f, .49f, 1.01f, 1.01f }, { 0x1E7ED836u, -.01f, .05f, .46f, 1.01f }, { 0xA4D11E05u, .85f, .12f, .9f, .15f }, { 0x330C4BABu, .85f, .12f, .9f, .15f }, { 0x97EAEF05u, .49f, .75f, 1.01f, 1.01f }, { 0x0A09817Au, .45f, .95f, .55f, 1.05f },
+    // Tokyo's, Seoul's, Suzuka's (the spot lamps, the street lamps), Mid-Field's, Grand Valley's, Deep Forest's and Trial Mountain's tunnels, Monaco's tunnel, Capri's, Louisburg's lanterns
     { 0x80EE9FD1u, .5f, .55f, 0, 0, .45f, .4f }, { 0xAA93F69Au, .6f, .64f, 0, 0, .33f, .32f, true },
     { 0x383A648Eu, .75f, .5f, 0, 0, .23f, .45f }, { 0x67F5EC51u, .12f, .17f, 0, 0, .1f, .13f }, { 0x38EE7991u, .12f, .13f, 0, 0, .11f, .1f },
-    { 0xFF940D5Au, .5f, .84f, 0, 0, .32f, .09f }, { 0xB7255DF2u, .5f, .84f, 0, 0, .32f, .09f }, { 0x4A3EC877u, .5f, .5f, 0, 0, .42f, .42f },
-    { 0xA5015F15u, .5f, .55f, 0, 0, .48f, .42f }, { 0x23493F57u, .93f, .13f, 0, 0, .05f, .12f }, { 0xD6DB05B5u, .5f, .5f, 0, 0, .42f, .42f, true }, { 0xCBAD4653u, .5f, .5f, 0, 0, .15f, .12f, true },
+    { 0x4A3EC877u, .5f, .5f, 0, 0, .42f, .42f }, { 0xEF17C0D5u, .5f, .5f, 0, 0, .42f, .42f },
+    { 0xA5015F15u, .5f, .55f, 0, 0, .48f, .42f }, { 0x23493F57u, .93f, .13f, 0, 0, .05f, .12f }, { 0x69B51976u, .93f, .13f, 0, 0, .05f, .12f }, { 0xD6DB05B5u, .5f, .5f, 0, 0, .42f, .42f, true }, { 0xCBAD4653u, .5f, .5f, 0, 0, .15f, .12f, true },
     { 0x74AFE3DDu, .26f, .25f, 0, 0, .21f, .2f, true }, { 0x74AFE3DDu, .75f, .25f, 0, 0, .21f, .2f, true },
     { 0xAC18EBC3u, .105f, .85f, 0, 0, .1f, .15f }, { 0xAC18EBC3u, .9f, .85f, 0, 0, .1f, .15f }, { 0x3EB01BBAu, .6f, .15f, 0, 0, .1f, .15f }, { 0x85C7141Du, .5f, .35f, 0, 0, .48f, .36f },
+    { 0x94F3EBC3u, .105f, .85f, 0, 0, .1f, .15f }, { 0x94F3EBC3u, .9f, .85f, 0, 0, .1f, .15f }, { 0xFD9100BAu, .6f, .15f, 0, 0, .1f, .15f }, { 0x1C32731Du, .5f, .35f, 0, 0, .48f, .36f }, // (the same the other way round)
     { 0x40ECF043u, .5f, .16f, 0, 0, .36f, .09f },
 };
 struct LampHead
