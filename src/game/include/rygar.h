@@ -47,7 +47,7 @@ void gt4_rygar_qualify_begin(void *race); /* clears every car's best lap */
 int gt4_rygar_qualify_end(void *race);    /* its cars are still there: 1 when they are to be put on the grid by their laps */
 void gt4_rygar_qualify_grid(void *race);  /* a single event's */
 unsigned gt4_rygar_qualify_lap(void *race, int i); /* an entry's lap for a championship's (func_003EE808) */
-void gt4_rygar_qualify_bspec(void *race); /* B-Spec starts last */
+void gt4_rygar_qualify_last(void *race); /* B-Spec or skipping qualifying */
 int gt4_rygar_qualify_asked(void);        /* the event has a session */
 int gt4_rygar_qualify_place(void);        /* the player's place from it, 1 first */
 int gt4_rygar_qualify_time(int place);    /* the lap of the car there, ms; 0: none */
