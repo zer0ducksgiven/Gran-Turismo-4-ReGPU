@@ -28,6 +28,7 @@ def main():
         (to / ("whole_" + name)).write_bytes(get("crs/" + name))
     (to / "car").write_bytes(get("car/lod/hond0002"))
     (to / "trophy.mdl").write_bytes(get("race/trophy.mdl"))
+    (to / "silver.mdl").write_bytes(get("piece/prize/2nd.mdl"))
 
 
 main()
