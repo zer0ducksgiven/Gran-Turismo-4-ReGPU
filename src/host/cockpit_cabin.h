@@ -115,6 +115,7 @@ std::shared_ptr<const Cabin> Model(int model);
 struct Opened { std::vector<Cabin::Hidden> roof, squash; float line[5]; };
 const std::vector<Opened>& AlwaysOpen();
 
+void LookAhead(); // looks the cabins' folder through (0.2 s), on a thread as the program starts: the first picture did
 bool On();
 void SetOn(bool on);
 bool SettingsKey(const std::string& key, const std::string& value); // gt4.ini: true when it is ours

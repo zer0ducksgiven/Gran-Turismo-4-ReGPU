@@ -477,6 +477,7 @@ bool Meshes(std::vector<uint8_t>& out, uint32_t& seen)
 }
 bool Shown() { return g_shown.load(); }
 bool OursShown() { return GetTickCount64() - g_armsAt.load() < 500; }
+void MakeHands() { HandOf(); }
 bool OwnFigure() { return GetTickCount64() - g_ownAt.load() < 1000; }
 std::shared_ptr<const hal::GsTexture> Picture(int n)
 {

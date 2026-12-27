@@ -1429,6 +1429,8 @@ bool Init()
     if (const char* dir = getenv("GT4_BOOT_SCREEN_PREVIEW"))
         BootScreenPreview(dir);
     std::thread(BootArtLoad).detach(); // (the panel's art, read off the disc now: not mid-game)
+    if (cabin::On())
+        std::thread([] { cabin::LookAhead(), dash::MakeHands(); }).detach();
     LoadShaderCache();
     constexpr int kRescaleVs = 11;
     static const char* const kEntries[21][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
@@ -4756,6 +4758,32 @@ void FillMips(const hal::GsTexture& tx, const MipPlan& plan, uint8_t* at, bool c
     }
 }
 
+// Pictures wanted soon (another car's cabin, 50 MB and more: all in one picture took 10 to 17 ms): sent a few a picture,
+// before anything is drawn with them. True: all of them are there
+constexpr size_t kWarmBytes = 4u << 20; // of their first level, a picture
+std::vector<std::shared_ptr<const hal::GsTexture>> g_warm;
+bool WarmTextures(const std::vector<std::shared_ptr<const hal::GsTexture>>& want)
+{
+    bool all = true;
+    size_t bytes = 0;
+    for (const auto& w : g_warm)
+        bytes += size_t(w->w) * w->h * 4;
+    for (const auto& w : want)
+    {
+        if (!w || !w->w || !w->h || w->pixels.size() < size_t(w->w) * w->h)
+            continue;
+        if (const auto it = g_r.textures.find(w->hash); it != g_r.textures.end() && it->second.hash == w->hash)
+        {
+            it->second.lastUse = g_r.number;
+            continue;
+        }
+        all = false;
+        if (bytes < kWarmBytes && std::none_of(g_warm.begin(), g_warm.end(), [&](const auto& g) { return g->hash == w->hash; }))
+            g_warm.push_back(w), bytes += size_t(w->w) * w->h * 4;
+    }
+    return all;
+}
+
 struct FrameTex { uint64_t gen; UINT srv; uint8_t alphaMin; bool cut, mips; };
 std::vector<FrameTex> g_frameTex;
 uint64_t g_frameTexGen = 0;
@@ -4763,6 +4791,8 @@ uint64_t g_frameTexGen = 0;
 void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
 {
     ++g_frameTexGen;
+    static std::vector<std::shared_ptr<const hal::GsTexture>> warm; // (kept till the next picture: the jobs point into it)
+    warm.clear(), warm.swap(g_warm);
     const size_t nTex = f.textures.size();
     if (g_frameTex.size() < nTex)
         g_frameTex.resize(nTex, { 0, 0, 0, false, false });
@@ -4799,7 +4829,7 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
             anyMiss = true;
     }
     const bool sharpOn = SharpOn();
-    if (!anyMiss && (!anyNoMip || !sharpOn))
+    if (!anyMiss && (!anyNoMip || !sharpOn) && warm.empty())
         return;
     // the textures this picture's shapes want with mipmaps
     static std::vector<uint8_t> wantMips;
@@ -4831,7 +4861,7 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
                 t.v0 = std::min<uint16_t>(t.v0, uint16_t(rv ? std::min(uint32_t(p.clamp >> 24) & 0x3FF, lv) : 0)), t.v1 = std::max<uint16_t>(t.v1, uint16_t(rv ? std::min(uint32_t(p.clamp >> 34) & 0x3FF, lv) : lv));
             }
         }
-        if (!anyMiss && !initialized)
+        if (!anyMiss && !initialized && warm.empty())
             return;
         if (!initialized)
             wantMips.assign(nTex, 0), parts.assign(nTex, TexPart{});
@@ -4857,6 +4887,14 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
             anyMips = anyMips || mips;
             if (mips)
                 jobs.back().plan.l[7].w = 1; // (asked for, even when it is too small for a second level)
+        }
+    for (const auto& w : warm)
+        if (seen.insert(w->hash).second && !g_r.textures.contains(w->hash))
+        {
+            jobs.push_back({ w.get(), (w->w * 4 + 255) & ~255u, nullptr, 0, nullptr, nullptr, 0, PlanMips(w->w, w->h, sharpOn), TexPart{} });
+            anyMips = true;
+            if (sharpOn)
+                jobs.back().plan.l[7].w = 1;
         }
     if (jobs.size() < 2 && !anyMips)
         return; // (one: TextureFor makes it where it is drawn)

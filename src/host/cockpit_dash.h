@@ -62,6 +62,7 @@ bool OtherParts(const cabin::Cabin* c, std::vector<Part>& out, float light);
 // The driver's arms' meshes, made anew each picture (Parts' figure parts point at them, in the last 4 MB of the room): taken once
 constexpr uint32_t kFigureAt = kBytes - (4u << 20);
 void TakeFigure(std::vector<uint8_t>& into); // (into: the last picture's, whose room is used again)
+void MakeHands(); // the driver's hands' model (0.15 to 0.3 s), on a thread as the program starts: a race's first picture did
 bool OwnFigure(); // the car the cockpit view is in is open, its driver modelled
 // Whether the car's own pieces with this texture are gone, its 3D dashboard being drawn in their place
 bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* first, std::vector<std::pair<uint32_t, uint32_t>>* only = nullptr); // (only these of its triangles, from and to; none: all)

@@ -13,6 +13,7 @@
 #include <mutex>
 #include <sstream>
 #include <thread>
+#include <unordered_set>
 #include <unordered_map>
 
 #include "hal/cockpit_seat.h"
@@ -823,7 +824,15 @@ bool ModelPicture(uint64_t texture)
     std::lock_guard lock(g_lock);
     if (!g_looked)
         g_looked = true, LookThrough();
-    return texture && std::any_of(g_notes.begin(), g_notes.end(), [&](const Note& n) { return std::any_of(n.hidden.begin(), n.hidden.end(), [&](const Cabin::Hidden& h) { return h.texture == texture; }); });
+    // (all of them in one set: asked of every picture of a race as it starts, going through the lists each time held it up 150 ms)
+    static const std::unordered_set<uint64_t> pictures = [] {
+        std::unordered_set<uint64_t> all;
+        for (const Note& n : g_notes)
+            for (const Cabin::Hidden& h : n.hidden)
+                all.insert(h.texture);
+        return all;
+    }();
+    return texture && pictures.contains(texture);
 }
 
 int ModelOf(uint64_t texture, uint32_t triangles, uint32_t points)
@@ -901,6 +910,12 @@ const std::vector<Opened>& AlwaysOpen()
     return roofs;
 }
 
+void LookAhead()
+{
+    std::lock_guard lock(g_lock);
+    if (!g_looked)
+        g_looked = true, LookThrough();
+}
 bool On() { return g_on.load() && Cockpits(); }
 void SetOn(bool on) { g_on = on; }
 bool SettingsKey(const std::string& key, const std::string& value)

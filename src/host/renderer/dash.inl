@@ -284,7 +284,16 @@ static void OutsideCabins(hal::GsFrame& f)
             continue;
         bool drawn = x.ours && x.base != SIZE_MAX && (mine ? distance < 60.0f : reach > 0 && distance < reach);
         static std::vector<dash::Part> theirs;
-        if (x.other && dash::OtherParts(x.other.get(), theirs, g_insideBright) && !theirs.empty())
+        const auto here = [&] { // (its pictures, sent little by little: GT4's own inside till they are there)
+            static std::vector<std::shared_ptr<const hal::GsTexture>> want;
+            static std::vector<int> asked;
+            want.clear(), asked.clear();
+            for (const dash::Part& p : theirs)
+                if (p.picture >= 0 && std::find(asked.begin(), asked.end(), p.picture) == asked.end())
+                    asked.push_back(p.picture), want.push_back(dash::Picture(p.picture));
+            return WarmTextures(want);
+        };
+        if (x.other && dash::OtherParts(x.other.get(), theirs, g_insideBright) && !theirs.empty() && here())
         {
             // GT4's inside of it where it shows through the windows: by its own cabin's list
             const auto& list = x.other->open ? x.other->hidden : x.other->outside;
