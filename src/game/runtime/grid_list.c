@@ -47,7 +47,7 @@ extern const int *gt4_grid_note_chip(int k);
 extern int gt4_grid_note_time_of(int k);
 extern int gt4_grid_note_stat(int k, int which);
 extern int gt4_envflag(const char *name);
-extern int gt4_rygar_qualify_asked(void), gt4_rygar_qualify_due(void), gt4_rygar_qualify_time(int place);
+extern int gt4_rygar_qualify_shown(void), gt4_rygar_qualify_time(int place);
 extern void gt4_dbg(const char *, ...);
 
 #define ROWS 6
@@ -150,6 +150,7 @@ static struct {
     char *ps[ROWS], *kg[ROWS], *tire[ROWS];     /* Arcade: power, weight, tyres */
     float statColor[4], tireColor[3][4];        /* PS / KG as the page has them; normal, sports, racing tyres */
     int arcade;
+    int before;                 /* a page before a race, with Rygar Edition's column: the times are the session's laps */
     char *header;               /* Car_text: the column's title, with the rows in view after it */
     char title[48];
     float nameColor[4], numColor[4], timeColor[4], myColor[4];
@@ -241,11 +242,9 @@ static void render(void)
         if (g_list.arcade)
             render_stats(r, k, mine);
         if (is(g_list.time[r], TEXT_VT)) { /* MUtility.GetTimeString(getGridTime(k)) */
-            int t = gt4_grid_note_time_of(k);
-            if (gt4_rygar_qualify_asked() && !(t = gt4_rygar_qualify_time(k + 1)))
-                t = NO_LAP;
-            g_gl_GetTimeString(t, buf, 0x40);
-            if (gt4_rygar_qualify_due()) /* Rygar Edition's session is still to come */
+            int t = g_list.before ? gt4_rygar_qualify_time(k + 1) : gt4_grid_note_time_of(k);
+            g_gl_GetTimeString(g_list.before && !t ? NO_LAP : t, buf, 0x40);
+            if (g_list.before && !gt4_rygar_qualify_shown()) /* no session yet, or none at all */
                 buf[0] = 0;
             buf[0x3F] = 0;
             set_text(g_list.time[r], buf);
@@ -295,6 +294,7 @@ void gt4_page_init(char *root)
        RaceEventRoot / AfterRoot, Arcade's ArcadeRoot) */
     if (!is(child(child(root, "Grid1"), "CarName"), TEXT_VT)) return;
     page = name_of(root);
+    g_list.before = same(page, "RaceEventRoot") || same(page, "ChampionshipRoot");
     for (r = 0; r < ROWS; r++) {
         char nm[8] = { 'G', 'r', 'i', 'd', (char)('1' + r), 0 };
         g_list.grid[r] = child(root, nm);

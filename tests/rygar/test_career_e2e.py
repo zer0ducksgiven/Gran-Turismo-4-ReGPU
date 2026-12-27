@@ -150,6 +150,20 @@ class TestBigGrid(Game):
         s.press("cross", settle=1.0)
         st = s.c.wait_for_race(timeout=60, min_cars=16)
         self.assertEqual(st["cars"][0]["rank"], place, rows)
+        s.c.set_speed(16)
+        s.wait_page("PrizeRoot", timeout=180, focus="OK")
+        s.c.clear_inputs()
+        s.c.set_speed(s.speed)
+        for _ in range(5):
+            if s.page(s.ui()) == "AfterRoot":
+                break
+            s.press("cross", settle=1.0)
+        s.wait_page("AfterRoot")
+        s.look(1.0)
+        s.screenshot("after")
+        result = self.rows()
+        print("session:", rows, "race:", result, sep="\n  ")
+        self.assertGreater(ms(result[0][1]), ms(rows[0][1]) * 3 // 2, result)  # (two laps: the race's time, not the session's)
 
 
 class TestBSpec(Game):

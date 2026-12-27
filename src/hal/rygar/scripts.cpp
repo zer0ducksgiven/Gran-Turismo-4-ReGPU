@@ -24,6 +24,7 @@
 // the game's side (src/game/runtime/rygar_qualify.c)
 extern "C" int GT4_GAME_ABI gt4_rygar_qualify_asked();
 extern "C" int GT4_GAME_ABI gt4_rygar_qualify_due();
+extern "C" int GT4_GAME_ABI gt4_rygar_qualify_shown();
 extern "C" int GT4_GAME_ABI gt4_rygar_qualify_time(int place);
 extern "C" int GT4_GAME_ABI gt4_rygar_qualify_place();
 
@@ -33,19 +34,20 @@ using namespace hal::script;
 using hal::rygar::Say;
 
 // The menu before a race (RaceEventRoot, ChampionshipRoot): Start says what it does now, and the grid has a lap time a row
-// once there was a session. The rows of a grid of more than six scroll: src/game/runtime/grid_list.c writes theirs.
+// once there was a session, also GT4's own Free Qualify where the mod asks for none. The rows of a grid of more
+// than six scroll: src/game/runtime/grid_list.c writes theirs.
 const char kStartText[] = R"~(
     rygarTip = main::menu::MUtility::GetFormatString("@rygar", "start");
     if (rygarTip != "") {
         PAGE::Buttons::Start.tooltip_key = rygarTip;
         PAGE::Buttons::Spectator.tooltip_key = main::menu::MUtility::GetFormatString("@rygar", "bspec");
-        rygarRow = 1;
-        while (rygarRow <= 6) {
-            rygarTime = PAGE["Grid" + rygarRow]["Time"];
-            rygarTime.text = main::menu::MUtility::GetFormatString("@rygar", "time:" + rygarRow);
-            if (rygarRow == quick_work.playerGridNumber + 1) { rygarTime.color = PAGE::Hidden::MyGridColor.color; }
-            rygarRow = rygarRow + 1;
-        }
+    }
+    rygarRow = 1;
+    while (rygarRow <= 6) {
+        rygarTime = PAGE["Grid" + rygarRow]["Time"];
+        rygarTime.text = main::menu::MUtility::GetFormatString("@rygar", "time:" + rygarRow);
+        if (rygarRow == quick_work.playerGridNumber + 1) { rygarTime.color = PAGE::Hidden::MyGridColor.color; }
+        rygarRow = rygarRow + 1;
     }
 )~";
 // and at the top right the hour and the weather it starts in, in icons: the sky, the road, what may come later. The course's name
@@ -224,7 +226,7 @@ extern "C" const char* GT4_GAME_ABI gt4_rygar_text(const char* what)
     }
     else if (!strcmp(what, "bspec") && asked)
         snprintf(b, sizeof b, "%s", Say("bspec.last"));
-    else if (!strncmp(what, "time:", 5) && asked && !due)
+    else if (!strncmp(what, "time:", 5) && gt4_rygar_qualify_shown())
         snprintf(b, sizeof b, "%s", lap(gt4_rygar_qualify_time(atoi(what + 5))).c_str());
     return hal::GameString(b);
 }
