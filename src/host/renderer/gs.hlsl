@@ -28,8 +28,6 @@ SamplerState packRR : register(s4); // a texture pack's pictures (Packed): repea
 SamplerState packCC : register(s5);
 SamplerState packRC : register(s6);
 SamplerState packCR : register(s7);
-SamplerState sharpRC : register(s8);
-SamplerState sharpCR : register(s9);
 // m7: x clarity (settings.h: target reads keep every sample, not one per GS pixel), y the run's sprites cover
 // whole target pixels (GS pixel i at [i, i+1) * m3.xy: the 8-bit index passes), z FOGCOL (24 bits), w the
 // shader's own blend (BlendFloors): 1 + ALPHA's low byte | PSMCT24 << 8 | FIX << 9, 0 for none
@@ -217,13 +215,34 @@ float4 Packed(float2 uv) {
     return t;
 }
 #ifdef SHARP
-// A wider tap can reach a painted edge on the other side of a road even when
-// all the shape's coordinates stop short of the join. Keep tiling on the other axis.
-static uint g_inset;
-float4 SharpGrad(float2 uv, float2 gx, float2 gy) {
-    [branch] if (g_inset == 1) return tex.SampleGrad(sharpCR, uv, gx, gy);
-    [branch] if (g_inset == 2) return tex.SampleGrad(sharpRC, uv, gx, gy);
-    return tex.SampleGrad(sampA, uv, gx, gy);
+// The part of the picture this pixel's strip shows (native/shape_decode.h, StripBox), an axis at a time
+static uint g_box;
+void StripPart(uint box, inout float from, inout float to) {
+    if (box == 0u) return; // more than a tile: it repeats
+    static const float kTile[4] = { 2.0, -1.0, 1.0, 0.0 };
+    const float tile = kTile[box >> 14];
+    from = max(from, tile + float(box & 127u) / 128.0), to = min(to, tile + float(((box >> 7) & 127u) + 1u) / 128.0);
+}
+// A far pixel takes in many texels, and at a strip's edge half of them lie past it, in whatever the picture has there: the
+// white line at the other end of Suzuka's asphalt, the next graffito on the Nordschleife's sheet. The GS reads a texel
+// or two there and shows none of it. So the footprint is cut to the strip's own part, and to what CLAMP holds (from, to).
+float4 SharpGrad(float2 uv, float2 gx, float2 gy, float2 from, float2 to) {
+    StripPart(g_box & 0xFFFFu, from.x, to.x);
+    StripPart(g_box >> 16, from.y, to.y);
+    // (uv may lie outside: a line's strip runs on past its picture, and CLAMP shows the picture's last texel there)
+    const float2 size = m1.xy, reach = 0.5 * (abs(gx) + abs(gy));
+    const float2 a = clamp(uv - reach, from, to), b = clamp(uv + reach, from, to);
+    const bool2 cut = uv - reach < from || uv + reach > to;
+    const float2 k = cut ? (b - a) / max(2.0 * reach, 1e-9) : 1.0;
+    gx *= k, gy *= k;
+    // What the narrower footprint still reads around it: the filter's own samples are a texel of their level wide (at least
+    // one of the picture's), and a long footprint has no more than 16 of them. (No more: a fence's top rail is the first
+    // rows of its picture.)
+    const float2 tx = gx * size, ty = gy * size;
+    const float major = sqrt(max(dot(tx, tx), dot(ty, ty)));
+    const float texel = max(abs(tx.x * ty.y - tx.y * ty.x) / max(major, 1e-6), major / 16.0);
+    const float2 pad = min(max(0.6 * texel, 0.5) / size, (to - from) * 0.5);
+    return tex.SampleGrad(sampA, clamp(cut ? (a + b) * 0.5 : uv, from + pad, to - pad), gx, gy);
 }
 #endif
 float4 Sampled(float2 uv, float q) {
@@ -315,13 +334,16 @@ float4 Sampled(float2 uv, float q) {
     const uint wms = uint(m3.z) & 3u, wmt = uint(m3.z) >> 2; // (1: the whole texture, 2: MIN to MAX)
     const float2 lo = float2(wms == 0u ? -1e9 : (wms == 2u ? m4.x + 0.5 : 0.5) / size.x, wmt == 0u ? -1e9 : (wmt == 2u ? m4.z + 0.5 : 0.5) / size.y);
     const float2 hi = float2(wms == 0u ? 1e9 : (wms == 2u ? m4.y + 0.5 : size.x - 0.5) / size.x, wmt == 0u ? 1e9 : (wmt == 2u ? m4.w + 0.5 : size.y - 0.5) / size.y);
+    const float2 from = float2(wms == 0u ? -1e6 : lo.x - 0.5 / size.x, wmt == 0u ? -1e6 : lo.y - 0.5 / size.y);
+    const float2 to = float2(wms == 0u ? 1e6 : hi.x + 0.5 / size.x, wmt == 0u ? 1e6 : hi.y + 0.5 / size.y);
+    const float2 whole = uv;
     uv = clamp(uv, lo, hi);
 #else
-    const float2 lo = -1e9, hi = 1e9;
+    const float2 whole = uv, lo = -1e9, hi = 1e9, from = -1e6, to = 1e6;
 #endif
     const float texels = max(dot(gx * size, gx * size), dot(gy * size, gy * size)); // across a pixel, squared
     if (texels > 0.5)
-        return SharpGrad(uv, gx, gy);
+        return SharpGrad(whole, gx, gy, from, to);
     const float2 at = uv * size, c = floor(at - 0.5) + 0.5, f = at - c;
     const float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
     const float2 w12 = w1 + w2, p0 = max((c - 1.0) / size, lo), p3 = min((c + 2.0) / size, hi), p12 = clamp((c + w2 / w12) / size, lo, hi);
@@ -329,7 +351,7 @@ float4 Sampled(float2 uv, float q) {
                tex.SampleLevel(sampW, p12, 0) * w12.x * w12.y + tex.SampleLevel(sampW, float2(p3.x, p12.y), 0) * w3.x * w12.y +
                tex.SampleLevel(sampW, float2(p12.x, p3.y), 0) * w12.x * w3.y;
     s = saturate(s / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y));
-    return lerp(s, SharpGrad(uv, gx, gy), smoothstep(0.25, 0.5, texels));
+    return lerp(s, SharpGrad(whole, gx, gy, from, to), smoothstep(0.25, 0.5, texels));
 #else
     if (!bilinear)
         return Texel(int2(floor(uv * size + 1.0 / 64.0))); // GS UVs are exact fixed point: a texel edge must not round down
@@ -345,7 +367,7 @@ float4 Sampled(float2 uv, float q) {
 struct V { float4 p : POSITION; float4 c : COLOR; float4 t : TEXCOORD; float f : FOG; };
 struct P { float4 p : SV_Position; noperspective float4 c : COLOR; float4 t : TEXCOORD; noperspective float f : FOG;
 #ifdef NATIVE
-    nointerpolation uint inset : TEXCOORD8;
+    nointerpolation uint box : TEXCOORD8;
 #endif
 #ifdef LIVERY
     float4 mp : TEXCOORD1; // a car body's point from its box's middle (metres), w 1: the livery's decals go on it (livery.h)
@@ -612,7 +634,7 @@ NV vsn(uint vid : SV_VertexID) {
     o.v.p = float4((h.xy + sk[25].xy * W) * sk[25].zw + float2(-W, W), h.z * sk[23].w, W);
     o.v.c = float4(saturate(floor(float3(R, G, B)) / 255.0), clamp(trunc(A), 0.0, 255.0) / 128.0);
     o.v.t = float4(S * sk[5].x, T * sk[5].y, W, float((flags >> 25) & 1u));
-    o.v.inset = (flags >> 14) & 3u;
+    o.v.box = (flags >> 14) & 1u ? t.z : 0u;
     o.v.f = !((flags >> 17) & 1u) ? -1.0 : W <= 0.0 ? 1.0 : saturate(floor(min(W, sk[4].z) / W * sk[4].x + sk[4].y) / 255.0);
     o.cd = (flags >> 16) & 1u ? float2(W - Z, W + Z) : float2(1.0, 1.0);
 #ifdef LIVERY
@@ -905,7 +927,7 @@ PO ps(P i) {
             uv += duvy * dh.y;
         }
 #ifdef SHARP
-        g_inset = i.inset;
+        g_box = i.box;
 #endif
         float4 t = Sampled(uv, gsq);
         if (mode.w > 0.5) t.a = mode.w - 1.0;

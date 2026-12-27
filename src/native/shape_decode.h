@@ -7,6 +7,7 @@
 //   on: C0 for the plain, BF + vi02 for the others)   C1..C4 matrix C5 scale C6 offset C7 limits C8 guard band
 //   C9.. lighting constants   D9.. GS registers to set first
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 
@@ -45,6 +46,31 @@ inline bool DecodeItop(uint32_t itop, uint32_t& pre, uint32_t& light)
         }
     }
     return false;
+}
+
+// Whether the texture slot holds the coordinates it is drawn with: not a normal, not two sets to mix, not a light that
+// makes its own from the position or the normal (shape_math.inl). Its third word is then nobody's.
+inline bool HoldsSt(const ShapeCall& c) { return c.pre < 3 && c.light != 6 && c.light != 8 && c.light != 9; }
+
+// The part of the picture a strip shows, for sharp_textures' filter to stay in (gs.hlsl, StripPart): for U in the low
+// half and V in the high one, bits 0..6 the first 128th of a tile, 7..13 the last, 14..15 the tile (2, -1, 1, 0).
+// 0: more than one tile, or one far off: the picture repeats there, and there is nothing to stay in.
+inline uint32_t StripBox(const float lo[2], const float hi[2])
+{
+    uint32_t box = 0;
+    for (int axis = 0; axis < 2; axis++)
+    {
+        // (a third of a step short of a line still is on it: 0.687 for 22/32, 0.9998 for 1)
+        if (!(lo[axis] > -1.002f && hi[axis] < 3.002f))
+            continue;
+        const int a = int(lo[axis] * 128.0f + 128.0f + 0.3f), b = (std::max)(a, int(hi[axis] * 128.0f + 128.0f + 0.7f - 0.001f) - 1);
+        const int tile = a >> 7;
+        if (tile > 3 || b >> 7 != tile)
+            continue;
+        static const uint32_t kTile[4] = { 1, 3, 2, 0 }; // -1, 0, 1, 2
+        box |= (uint32_t(a & 127) | uint32_t(b & 127) << 7 | kTile[tile] << 14) << (axis * 16);
+    }
+    return box;
 }
 
 // Number of lighting constant rows (TOP+0xC9.., mapped to c.k[8..]) read by shape_math.inl / AlphaMin.

@@ -67,12 +67,12 @@ def pictures_apart(a: bytes, b: bytes) -> float:
 
 @unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
 class TestSharpRoad(unittest.TestCase):
-    """The inside of Motegi East's bend just past the underpass, seen down the straight."""
+    """No white line down the middle of a far road: the sharp filter's wide samples took it from the picture's other end."""
 
-    def test_road(self):
-        from PIL import Image, ImageStat
+    def road(self, course, eye, to, up, down, fov):
+        from PIL import Image
         inst = gt4_auto.GT4Instance.launch(
-            direct_race={"course": "motegi_east", "car": "ka_01", "grid_cars": 1, "skip_countdown": True},
+            direct_race={"course": course, "car": "ka_01", "grid_cars": 1, "skip_countdown": True},
             hidden=True, render_scale=3, ini_extra=["sharp_textures = true", "clarity = true", "msaa = 4", "deflicker = false"])
         self.addCleanup(inst.close)
         g = inst.client
@@ -80,15 +80,21 @@ class TestSharpRoad(unittest.TestCase):
         g.pause()
         g.step(90)  # past the fade from black
         p = g.sample_course_spline(step_m=5)["points"]
-        a, b = p[1870 // 5], p[1915 // 5]
-        g.teleport_car(car=0, distance=1860, speed=0)
+        a, b = p[eye // 5], p[to // 5]
+        g.teleport_car(car=0, distance=eye - 10, speed=0)
         g.step(2)
-        g.set_camera((a["x"], a["y"] + 1.4, a["z"]), (b["x"], b["y"] + .45, b["z"]), fov=43)
+        g.set_camera((a["x"], a["y"] + up, a["z"]), (b["x"], b["y"] + down, b["z"]), fov=fov)
         g.step(25)
-        path = ROOT / "build" / "motegi-sharp.png"
+        path = ROOT / "build" / f"{course}-sharp.png"
         g.screenshot(str(path))
         road = Image.open(path).convert("L")
         self.assertEqual(road.size, (1920, 1344))
+        return road
+
+    def test_motegi_east(self):
+        """The inside of the bend just past the underpass, seen down the straight: the coordinates are floats."""
+        from PIL import ImageStat
+        road = self.road("motegi_east", 1870, 1915, 1.4, .45, 43)
         # A patch alongside it must still be filtered (the GS sampler alone gives 2.0).
         patch = ImageStat.Stat(road.crop((940, 710, 1120, 755)))
         self.assertGreater(patch.mean[0], 30)
@@ -99,6 +105,17 @@ class TestSharpRoad(unittest.TestCase):
             return road.getpixel((x, y)) - (road.getpixel((x - 6, y)) + road.getpixel((x + 6, y))) / 2
 
         self.assertLess(abs(sum(excess(x, y) for x, y in ridge) / len(ridge)), 5)  # 12.8 with wrap
+
+    def test_suzuka_west(self):
+        """The road coming back from the corner ahead, across the picture: whole numbers, right up to the picture's end."""
+        road = self.road("suzuka_west", 1400, 1470, 1.2, .9, 0)
+        self.assertLess(road.getpixel((1200, 680)), 90)  # (the asphalt, not the grass or a wall)
+        self.assertGreater(road.getpixel((1200, 680)), 40)
+
+        def line(x):  # how far the brightest line across the asphalt stands out from what is above and below it
+            return max(road.getpixel((x, y)) - max(road.getpixel((x, y - 3)), road.getpixel((x, y + 3))) for y in range(671, 680))
+
+        self.assertLess(sum(line(x) for x in range(1160, 1330)) / 170, 8)  # 2.5; 26.8 with the line
 
 
 class TestRaceAutomationE2E(unittest.TestCase):
