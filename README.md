@@ -6,8 +6,8 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.10.10 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.10-beta)**
-(26 December 2026), with a converter for Spec II saves and a crash fixed.
+**Latest release: [0.10.12 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.12-beta)**
+(27 December 2026), which fixes broken textures, a crash at Valencia, and wheel setup.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -98,7 +98,7 @@ the ones you like and leave the rest.
   is saved, so you can come back to it. Winning a championship wins a prize car.
 - **Driver levels:** both give XP, up to level 30. Levels raise their prize money and bring discounts at the maker you
   race most.
-- **Randomizers:** draw GT Mode's prize cars from every car in the game, and its event tracks from every tarmac circuit, by a seed. The same seed always gives the same
+- **Randomizers:** draw GT Mode's prize cars (events, licences, missions and game completion) from every car in the game, and its event tracks from every tarmac circuit, by a seed. The same seed always gives the same
   game, so you can share it.
 
 ### Buying and selling cars
@@ -362,7 +362,7 @@ their order. Use the launcher to replace the preset's values together in a fully
   with analogue triggers; keyboard driving, and the mouse in the menus and the pause menu. The sticks' deadzones can
   be set in the launcher under Options, **Controls**.
 - **Ultracam:** an extra chase view in the style of Forza Motorsport's, after GT4's own in the change-view cycle.
-  Its settings page opens from the race pause menu and changes the view live.
+  Its settings are on the race pause menu under **Camera**, and change the view live.
 - **GT3 style camera:** GT4's own chase view follows the car as loosely as Gran Turismo 3's did, so the car turns in front of
   the camera in corners. Off by default; switch it on in the launcher
   (Options, Graphics, Advanced, **Cameras**) or on the game's own Options screen (ReGPU, Cameras).
@@ -659,7 +659,9 @@ The main game settings (the launcher's Options write them):
 | `vspec` | `true`, `false` (default) | [Z-tune](#z-tune), the GT Mode overhaul |
 | `evo_off` | feature keys, separated by commas (default none) | the Z-tune features to turn off, such as `car_damage,random_lots`; the launcher's Z-tune page writes it |
 | `damage_driving` | `true`, `false` (default) | with Z-tune's car damage: it also acts on how cars drive |
-| `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: the events' prize cars and tracks dealt out again, by the seed |
+| `cockpit_head` | `100` (default), 0 to 200 | with Z-tune's cockpit view: how much the driver's head moves with the car, in percent; `0` or `off` keeps it still. Not in VR |
+| `cockpit_mirrors` | `off` (default), `on`, `follow` | with Z-tune's cockpit view: its mirrors show the road behind, at the cost of some frame rate; `follow` turns them with your head (VR) |
+| `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: every prize car, and the events' tracks, dealt out again by the seed |
 | `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |
 | `gt3_camera` | `true`, `false` (default) | GT4's own chase view follows the car as loosely as GT3's did |
 | `look_camera` | `true` (default), `false` | use the right stick to turn the race camera |
@@ -776,7 +778,7 @@ lights, windows, trim and wheels stay as they are. The computer's cars and the u
 | Driving | W / Up accelerate, S / Down brake, A / D or Left / Right steer, Space handbrake, E or Shift shift up, Q or Ctrl shift down, R reverse, C look back, V or Tab change view | Left stick; with Z-tune RT accelerates, LT brakes (analogue), A shifts up, X shifts down. GT4's own layout has A and X for the pedals and the triggers for the gears |
 | Look around; turn a showroom car (click to zoom) | | Right stick |
 | Pause | Esc, P or Pause; then the mouse picks an option | Start |
-| Ultracam page | In the pause menu: Tab opens it; Up/Down choose, Left/Right change, F resets a row, Esc or X goes back | View opens it; d-pad or left stick, X (Square) resets a row, B or Y goes back |
+| Camera settings | In the pause menu: Camera, then Ultracam or Cockpit Cam; Up/Down choose, Left/Right change, OK goes back | The same, with the d-pad or left stick |
 
 Any XInput controller, a DualShock 4 or a DualSense works as a DualShock 2. The PlayStation ones need no other
 program, by USB or Bluetooth; with Steam or DS4Windows running they work through it as before, without the trigger

@@ -1,3 +1,5 @@
+#include "host/livery.h"
+#include "hal/game_abi.h"
 #include "presenter.h"
 #include "hal/debug_panel.h"
 #include "hal/game_abi.h"
@@ -103,6 +105,7 @@ Presenter g_p;
 std::atomic<int> g_wheel[2]{};       // [0] vertical, [1] horizontal, in notches
 std::atomic<unsigned> g_mouseButtons{};
 std::atomic<uint32_t> g_keyPressed[256][4]{}; // PresenterTakeKeyPress
+std::atomic<unsigned> g_mouseRaw{}; // the buttons as they are, none swallowed (the livery editor)
 // The cursor over the client area (physical pixels), bumped on every move, for the game's own pointer;
 // and when the game last drew that pointer (GetTickCount64), to hide the Windows cursor meanwhile.
 std::atomic<uint32_t> g_mouseXY{}, g_mouseMoves{};
@@ -723,8 +726,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MOUSEMOVE:
     {
         const uint32_t xy = (uint32_t(uint16_t(GET_Y_LPARAM(lp))) << 16) | uint16_t(GET_X_LPARAM(lp));
-        if (g_mouseXY.exchange(xy) != xy) // (Windows sends one now and then with nothing moved)
+        const bool moved = g_mouseXY.exchange(xy) != xy; // (Windows sends one now and then with nothing moved)
+        if (moved)
             GpuWarmTouched();
+        if (livery::EditorOpen()) // (the livery editor has the mouse: the game's pointer stays)
+            return 0;
         if (g_mouseMode)
             g_mouseMoves++;
         else
@@ -783,6 +789,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         SetCapture(hwnd);
+        if (livery::EditorOpen())
+        {
+            g_mouseRaw = ((wp & MK_LBUTTON) ? 1u : 0u) | ((wp & MK_RBUTTON) ? 2u : 0u) | ((wp & MK_MBUTTON) ? 4u : 0u);
+            return 0;
+        }
         if (msg == WM_LBUTTONDOWN && !g_mouseMode)
         {
             // the click that hands the menus to the mouse: the pointer goes where the mouse is (g_mouseXY,
@@ -799,6 +810,14 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MBUTTONUP:
     {
         unsigned held = ((wp & MK_LBUTTON) ? 1u : 0u) | ((wp & MK_RBUTTON) ? 2u : 0u) | ((wp & MK_MBUTTON) ? 4u : 0u);
+        g_mouseRaw = held;
+        if (livery::EditorOpen()) // (the livery editor has the mouse: the game sees no button)
+        {
+            g_mouseButtons = 0;
+            if (!held)
+                ReleaseCapture();
+            return 0;
+        }
         if (g_swallowLeft)
         {
             if (!(held & 1))
@@ -813,7 +832,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_KILLFOCUS:
     case WM_CAPTURECHANGED:
         if (msg == WM_KILLFOCUS || HWND(lp) != hwnd)
-            g_mouseButtons = 0;
+            g_mouseButtons = 0, g_mouseRaw = 0;
         break;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -1006,6 +1025,19 @@ uint32_t PresenterTakeKeyPress(int vk)
         if (press.load(std::memory_order_relaxed))
             return press.exchange(0);
     return 0;
+}
+unsigned PresenterMouseRaw() { return g_mouseRaw; }
+bool PresenterMousePicture(float& u, float& v)
+{
+    if (!g_p.width || !g_p.height)
+        return false;
+    const uint32_t xy = g_mouseXY;
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(g_p.width, g_p.height, px, py, pw, ph);
+    if (!pw || !ph)
+        return false;
+    u = (float(int16_t(xy & 0xFFFF)) - float(px) + 0.5f) / float(pw), v = (float(int16_t(xy >> 16)) - float(py) + 0.5f) / float(ph);
+    return true;
 }
 unsigned PresenterMouseButtons()
 {

@@ -71,6 +71,8 @@ std::optional<ModMakerDef> parse_mod_maker(std::string_view text, const std::str
             } else if (k == "region") region = to_lower(v);
             else if (k == "icon") m.icon = v;
             else if (k == "logo") m.logo = v;
+            else if (k == "banner") m.banner = v;
+            else if (k == "banner2") m.banner2 = v;
             else if (k == "description") m.description = v;
             else if (k == "background") {
                 if (warnings) warnings->push_back("[maker] background: not used (the dealer page's backdrop is its country's)");

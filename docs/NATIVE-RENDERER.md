@@ -188,6 +188,11 @@ Native shapes' textures get mipmaps (`FillMips`: weighted by alpha, a cut-out's 
 paint's alpha is its reflection and must not be. Costs nothing measurable. Flat art and render targets keep the GS's filter.
 A placed texture's size depends on its mipmaps: `PlacedTexture2D`'s size lookup has them in its key (textures overlapped without).
 
+On Motegi East the road mirrors a strip of asphalt across its middle. The strip tiles along the road and stops just inside
+the texture across it. A wide sample wrapping across that edge picks up the white paint from the other side. For shapes
+with plain floating-point texture coordinates, the mesh cache records which axis stays strictly inside (0, 1) while the other
+spans a full tile. `SharpGrad` clamps the filter on that inset axis alone. Coordinates touching 0 or 1 still repeat.
+
 ## Speed, third round
 
 - `Bound`: the draw loop sets only what differs from the last run; shapes' constants baked on the workers; the mesh's place in them.

@@ -156,8 +156,9 @@ The launcher's **Controls** has:
   half a second) and asks which way it went, which sets `ffb_invert`.
 - **Steering wheel**, under Advanced: the wheel picker, rotation and deadzone sliders, and the four force strengths.
 - **Inputs:** live axes, buttons and hats of any connected device. They come from `gt4pc --wheel-watch`,
-  which the launcher runs while a page of the wheel is shown (`WheelWatch` in `WheelBindings.cs`) and stops when
-  the game starts. It writes JSON lines to stdout: `{"devices":[{id,name,vid,pid,wheel,forceFeedback,
+  which the launcher runs while it is open (`WheelWatch` in `WheelBindings.cs`; stopped when the game starts,
+  and restarted when it closes) so the wheel's bound controls (and its default DFP buttons when unbound) also
+  navigate the launcher. It writes JSON lines to stdout: `{"devices":[{id,name,vid,pid,wheel,forceFeedback,
   axes:[present axis indices],buttons,hats}]}` every 2 s, and `{"state":{"<id>":{"a":[8 axes],
   "r":[where each rests], "b":"0101…","h":[POV in hundredths of a degree, or -1]}}}` about 30 times a second. It reads with
   the game's own DirectInput code, so device ids match the bindings. It exits when stdout closes.

@@ -22,6 +22,7 @@
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include "chase_camera.h"
+#include "cockpit_seat.h"
 
 #include <windows.h>
 
@@ -863,7 +864,8 @@ int ChasePageRows(ChasePageRow* rows, int max, int& selected, uint32_t& version)
     return n;
 }
 
-bool ChaseChipShown() { return !g_open.load() && PresenterRaceMenuUp() && !hal::PauseCameraMenuReady(); }
+// (the pause menu has pages for both cameras; the overlay page of the cockpit's has its interior and steering wheel too)
+bool ChaseChipShown() { return !g_open.load() && !CameraPageOpen() && !SeatPageOpen() && PresenterRaceMenuUp() && (SeatViewShown() || !hal::PauseCameraMenuReady()); }
 
 // ---- the pause menu's Camera Settings page (pause.strb's sliders CAM0.., one a row of kRows, the reset row left out)
 
@@ -906,6 +908,47 @@ static const char* impl_gt4_cam_text(const char* name)
             strcat_s(text[row], r.unit);
     }
     return o;
+}
+
+// The camera pages of the pause menu: each has its camera as the view behind it, for as long as it is open (the race stands
+// still then: its next step ends it, whatever way the menu was left). The race draw asks at each picture and moves GT4's camera
+// (func_0033EAB8.cpp); which chase camera was on is kept here
+namespace
+{
+std::atomic<int> g_pageView{ 0 }; // 0 none, 1 the Ultracam's, 2 the cockpit's
+std::atomic<bool> g_pageNew{ false };
+}
+bool CameraPageOpen() { return g_pageView.load() != 0; }
+
+extern "C" void GT4_GAME_ABI gt4_camera_page(const char* name)
+{
+    const int view = !name ? 0 : _stricmp(name, "ultracam") == 0 ? 1 : _stricmp(name, "cockpit") == 0 ? 2 : 0;
+    if (g_pageView.exchange(view) != view)
+        g_pageNew = true, Log("camera page: %s", view == 1 ? "Ultracam" : view == 2 ? "Cockpit Cam" : "closed");
+}
+
+extern "C" int GT4_GAME_ABI gt4_camera_want(unsigned serial)
+{
+    static unsigned since = 0;
+    static bool held = false, active = false;
+    static int custom = -1;
+    if (g_pageNew.exchange(false))
+        since = serial;
+    else if (g_pageView.load() && serial != since)
+        g_pageView = 0;
+    const int view = g_pageView.load();
+    if (view && !held)
+        held = true, active = g_active.load(), custom = g_custom.load();
+    if (view == 1)
+    {
+        g_custom = -1;
+        const bool on = GetSettings().chase.inCycle;
+        if (g_active.exchange(on) != on)
+            g_s.have = false;
+    }
+    if (!view && held)
+        held = false, g_active = active, g_custom = custom, g_s.have = false, g_cs.have = false;
+    return view;
 }
 
 extern "C" int GT4_GAME_ABI gt4_cam_step(const char* name, int dir)

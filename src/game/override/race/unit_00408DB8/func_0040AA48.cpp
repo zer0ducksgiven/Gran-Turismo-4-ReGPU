@@ -13,6 +13,11 @@ extern "C" void func_0040A6F0(Self *, void *) throw();
 extern "C" int func_00445880(void *, int);
 extern "C" int SPEC_DATABASE__CarEquipments__getVariationOrder(void *);
 extern "C" float func_00578598(int);
+extern char D_006235A8[];
+extern "C" int SPEC_DATABASE__DatabaseStorage__IsExistID(void *, long long);
+extern "C" void func_00440B50(void *, long long, int);
+extern "C" void gt4_dbg(const char *, ...);
+extern "C" int gt4_dash_kit_part(void); /* port: a test's (src/host/cockpit_dash.cpp GT4_KIT_PART) */
 
 extern "C" void func_0040AA48(Self *self, int rng) {
     /* GT4 port: grid > 6 cars: func_0040A6F0 fills one table per car (0x304 bytes each); room for the
@@ -20,6 +25,18 @@ extern "C" void func_0040AA48(Self *self, int rng) {
     static Ent tables[GT4_GRID_MAX];
     int entryCount = self->list->count;
     int entryIndex;
+    if (gt4_dash_kit_part() && entryCount > 0) { /* port: that part on the first car, as the tuning shop puts it on (three such lists, the one in use at +0x490) */
+        static char shop[0x600], rows[0x800];
+        const long long part = (long long)(gt4_dash_kit_part() >> 16) << 32 | (gt4_dash_kit_part() & 0xFFFF);
+        char *car = (char *)self->list->arr[0] + 0x20;
+        if (SPEC_DATABASE__DatabaseStorage__IsExistID(D_006235A8, part)) {
+            __builtin_memcpy(shop + 8, car, 0x178);
+            *(int *)(shop + 0x490) = 0;
+            func_00440B50(shop, part, (int)(long)rows);
+            __builtin_memcpy(car, shop + 8, 0x178);
+        } else
+            gt4_dbg("boost: no such part %x", gt4_dash_kit_part());
+    }
     for (entryIndex = 0; entryIndex < entryCount; entryIndex++) {
         char *carEquipment = (char *)self->list->arr[entryIndex] + 0x20;
         if (SPEC_DATABASE__CarEquipments__getVariationOrder(carEquipment) == -1) {

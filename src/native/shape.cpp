@@ -1,3 +1,4 @@
+#include "hal/cockpit_seat.h"
 #include "native/shape.h"
 #include "native/mesh_window.h"
 
@@ -31,6 +32,7 @@ struct Mesh
     uint32_t indices = 0;
     float lo[3], hi[3];   // its box, as the vertex shader reads the positions
     uint8_t alpha[2] = {}; // the colour slot's least and greatest w, when it is a colour's
+    uint8_t inset = 0;
     bool used = false;
 };
 static_assert(sizeof(Mesh) == 64);
@@ -100,6 +102,17 @@ struct MeshHash
 const bool g_foldCull = !getenv("GT4_SHAPE_CULL") || atoi(getenv("GT4_SHAPE_CULL")) != 0;
 }
 bool FoldedCull() { return g_foldCull; }
+void FoldCull(ShapeDraw& s)
+{
+    if (!s.whole)
+        return;
+    const uint32_t base = (s.mesh + (((s.pre >= 4 ? s.verts * 2u : s.verts) * kVertexBytes + 15) & ~15u)) / 2;
+    if (s.cull == 2)
+        s.index += s.whole;
+    else if (s.cull == 0)
+        s.index = base + s.whole * 2 + (s.index - base) * 2, s.indices *= 2;
+    s.cull = 1, s.whole = 0;
+}
 namespace
 {
 
@@ -206,13 +219,34 @@ const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
     float f[4];
     _mm_storeu_ps(f, lo), memcpy(m.lo, f, 12);
     _mm_storeu_ps(f, hi), memcpy(m.hi, f, 12);
+    // A strip can use one half of a road across U and tile it along V. Only an axis strictly
+    // inside one tile can keep the wider filter away from the opposite edge. An endpoint
+    // at 0 or 1 may meet the next tile and must still wrap.
+    uint8_t inset = 3, low = 0, high = 0;
     uint32_t a0 = 255, a1 = 0;
     for (uint32_t n = 0; n < stored; n++)
     {
+        if (!c.pre)
+        {
+            float uv[2];
+            memcpy(uv, d + n * 40 + 12, sizeof uv);
+            for (int axis = 0; axis < 2; axis++)
+            {
+                if (uv[axis] <= 0)
+                    low |= 1 << axis;
+                if (uv[axis] >= 1)
+                    high |= 1 << axis;
+                if (!(uv[axis] > 0 && uv[axis] < 1))
+                    inset &= ~(1 << axis);
+            }
+        }
         uint32_t w;
         memcpy(&w, d + n * 40 + 36, 4);
         a0 = (std::min)(a0, (std::min)(w, 255u)), a1 = (std::max)(a1, (std::min)(w, 255u));
     }
+    // Limit this to strips that span a full tile on the other axis. Leave standalone
+    // pictures (including cut-outs) alone.
+    m.inset = (low & high) ? inset : 0;
     m.alpha[0] = uint8_t(a0), m.alpha[1] = uint8_t(a1);
     // every triangle turned as its strip's first
     uint16_t* x = reinterpret_cast<uint16_t*>(d + vb);
@@ -379,6 +413,11 @@ bool On()
     return mode && g_allowed.load(std::memory_order_relaxed) && (mode != 2 || (int(hal::GameSeconds()) & 1));
 }
 
+static bool CarUnits(const ShapeCall& c)
+{
+    return c.k[0][3] * c.k[0][3] + c.k[1][3] * c.k[1][3] + c.k[2][3] * c.k[2][3] < 0.0008f * 0.0008f;
+}
+
 bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
 {
     static thread_local ShapeCall c;
@@ -424,7 +463,11 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
     // push fog below 0, matching the pixel shader's fog-off sentinel and
     // flashing bright patches on the road). Fall back on every profile
     // before emitting any registers or GIF commands.
-    if (visible && behind && c.clips && (prim & 32))
+    // (not a car's or its driver's in the cockpit view: the own car is all around the eye, and the renderer hides, lights
+    // and mirrors its pieces as shapes, livery.inl InsideCar, dash.inl OwnCarAside. A car's units are told by their size, the
+    // matrix's w in metres: 1/4096 m or a little more, the courses' 1/500. The courses' have a pre and at times a light too:
+    // with those let through, a patch of sky went black for a picture now and then)
+    if (visible && behind && c.clips && (prim & 32) && !(SeatViewShown() && CarUnits(c)))
         return g_n.left++, false;
     // The low sun's shine on the road is first drawn into a 64 x 64 picture, then stretched over the whole
     // screen. With some of its shapes clipped by VU1 (above: cut corners truncated to 1/16 pixel) and their
@@ -457,15 +500,9 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
         // triangles that stay: 1 clockwise on the screen, 2 the others)
         if (c.cull)
             s.cull = uint8_t((c.k[4][0] * c.k[4][1] > 0.0f) == (c.cull == 1) ? 1 : 2);
-        if (g_foldCull)
-        {
-            if (s.cull == 2)
-                s.index += m.indices;
-            else if (s.cull == 0)
-                s.index += m.indices * 2, s.indices = m.indices * 2;
-            s.cull = 1;
-        }
+        s.whole = g_foldCull ? m.indices : 0; // (FoldCull, later)
         s.prim = prim, s.verts = uint16_t(c.verts), s.alphaMin = uint8_t(AlphaMin(c, m));
+        s.inset = !c.pre && !c.light ? m.inset : 0; // untransformed floating-point ST
         hal::GifShape(s);
     }
     else

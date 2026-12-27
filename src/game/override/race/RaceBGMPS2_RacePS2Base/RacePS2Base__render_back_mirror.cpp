@@ -52,6 +52,9 @@ void gt4_rygar_mirror_begin(void *,const float *);
 void gt4_rygar_scene_sky(int); void gt4_rygar_scene_course(int);
 void gt4_rygar_mirror_end(void);
 }
+extern "C" void gt4_cabin_mirror_projection(float *p); /* port: src/hal/mirrors.h */
+extern "C" void func_004A74B4(const void *); /* the matrix stack's top: load */
+extern "C" void func_004A7550(void *);       /* and store */
 extern "C" void RacePS2Base__render_back_mirror(char *self,void *out,int flag) {
  Buf b,aux;
  func_00105378(&b,out);
@@ -89,6 +92,7 @@ extern "C" void RacePS2Base__render_back_mirror(char *self,void *out,int flag) {
     does on a 16:9 one, in the same shape */
  gt4_wide_squeeze(&ratio);
  func_004A7890(ratio*scale,scale,1.0f);
+ { float p[16]; func_004A7550(p); gt4_cabin_mirror_projection(p); func_004A74B4(p); }
  gt4_rygar_mirror_projection(); /* port */
  func_00456918(1.0f);
  RaceEntryCar__update(0); func_004A7454(self, out, flag);

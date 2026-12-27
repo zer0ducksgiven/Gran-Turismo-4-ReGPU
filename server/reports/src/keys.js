@@ -208,6 +208,7 @@ export default {
     "synth",
     "champ",
     "modern_pad",
+    "cockpits",
     "backfires",
     "backfire_sounds",
     "car_damage"

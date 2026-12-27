@@ -38,6 +38,8 @@ gt4_backfire_sound_mode
 gt4_bumper_lean
 gt4_cam_step
 gt4_cam_text
+gt4_camera_page
+gt4_camera_want
 gt4_car_detail_host
 gt4_car_room
 gt4_cars_awake

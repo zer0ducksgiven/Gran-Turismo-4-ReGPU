@@ -174,9 +174,10 @@ struct Settings
     bool ultrawide = true;
     // Texture packs made for PCSX2, from the textures folder beside the exe (src/hal/texpack.h)
     bool texturePacks = true;
-    // car_detail = original | high | ultra: how far away race cars keep their detailed models, GT4's own distances,
-    // three times them (the default), or ten; but for original the mirror shows the whole course too, not GT4's short list
-    // of it (src/game/runtime/car_detail.c). GT4_CAR_DETAIL overrides it
+    // car_detail = auto | original | high | ultra | max: how far away race cars keep their detailed models: GT4's own
+    // distances, three times them, ten, or however far; auto: max up to eight cars, high with more (src/hal/game.cpp);
+    // but for original the mirror shows the whole course too, not GT4's short list of it
+    // (src/game/runtime/car_detail.c). GT4_CAR_DETAIL overrides it
     uint32_t carDetail = 1;
     // render_scale: native (0), each screen or eye drawn with the pixels it is shown with; or a number: 640 times that
     // across, whatever the window
@@ -208,6 +209,29 @@ struct Settings
     // showroom_rotate: the right stick turns the car on GT4's showroom turntable, which starts turning by
     // itself again two seconds after the stick is let go; clicking the stick zooms (src/hal/look_camera.cpp)
     bool showroomRotate = true;
+    // roofs_down: convertibles race with their roofs down, where GT4 has such a body (77 cars); false: as GT4, with two
+    // cars on the track at most
+    bool roofsDown = true;
+    // cabins_others: our 3D cabins are drawn in the other views too (through the windows, open cars): on the player's car always,
+    // on the computer's cars when the camera is this near (metres); 0: on the player's alone (renderer/dash.inl OutsideCabins)
+    float cabinsOthers = 12.0f;
+    // driver_smooth: the drivers' arms and hands drawn rounder, each triangle cut and bent along its normals
+    // (renderer/driver.inl); false: as GT4
+    bool driverSmooth = true;
+    // driver_arms: in the cockpit view, a driver of ours (cockpit_arms.inl, cockpit_body.inl, cockpit_shift.inl): hands
+    // on the wheel and the gear lever, feet on the pedals; false: none in a closed car, GT4's own in an open one
+    bool driverArms = true;
+    // cockpit_mirrors: the cockpit view's mirrors show what is behind (hal/mirrors.h). on: set once for the driver as he sits,
+    // so that moving the head changes what they show, as real ones do; follow: they turn with the head (VR), always showing
+    // the road behind; off: plain glass, and GT4's mirror on the screen where its view has it. Off unless asked for: the world
+    // behind is drawn a second time each race step
+    uint32_t cockpitMirrors = 0; // 0 off, 1 on, 2 follow
+    float cockpitHead = 100;     // the cockpit view's head movement, percent; 0: none (hal/cockpit_head.h)
+    float cockpitLook = 0;       // the cockpit view turned into corners, percent (18 degrees at the most)
+    float cockpitLevel = 0;      // its horizon kept level as the car leans, percent
+    float cockpitSpeedFov = 0;   // its field of view wider with speed: degrees at 250 km/h
+    bool cockpitDetail = true;   // the 3D cabins' surfaces up close: leather's grain, cloth's weave, what shines in metal and gloss
+    bool cockpitSun = true;      // the sun through the windows of the 3D cabins, and its shadows in them
     // The older upscaler, in no menu (ui_upscale = off | 1080p | 1440p): the menus', fonts' and HUD's 2D art
     // redrawn this many times larger on the GPU when first drawn (gs_renderer.cpp, UpscaledFor), from
     // the textures the game reads off the disc: 1 off, 3 for 1080p, 4 for 1440p
@@ -307,7 +331,7 @@ extern const char* const kHudKeys[]; // gt4.ini's keys for Settings::hud (null-t
 bool SaveSettings(const std::vector<std::pair<std::string, std::string>>& want, const char* header);
 // ui_upscale's value (off, 1080p, 1440p, or 2-4) as the factor: 1 off
 uint32_t ParseUiUpscale(std::string v);
-// car_detail's value: 0 original, 1 high, 2 ultra
+// car_detail's value: 0 original, 1 high, 2 ultra, 3 max, 4 auto
 uint32_t ParseCarDetail(std::string v);
 
 // race_gauge's value: 0 original, 1 open arc, 2 sweep, 3 heritage, 4 gear ring

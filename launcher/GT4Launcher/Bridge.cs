@@ -15,6 +15,7 @@ public sealed class Bridge
     Updater.Release? _latest;
     DateTime _lastAsked; // the Spec II page's own release lookups
     readonly WheelWatch _watch;
+    bool _watching;
     readonly Pads _pads;
 
     public Bridge(PhotinoWindow window)
@@ -76,9 +77,12 @@ public sealed class Bridge
                 }
             case "launch":
                 {
+                    var wasWatching = _watching;
                     _watch.Stop();
+                    _watching = false;
                     if (a?["settings"] is not null) GameSettings.FromPage(a, Json).Save();
-                    await Game.Launch(a?["mode"]?.GetValue<string>() ?? "normal");
+                    try { await Game.Launch(a?["mode"]?.GetValue<string>() ?? "normal"); }
+                    catch { if (wasWatching) try { _watch.Start(); _watching = true; } catch { } throw; }
                     return null;
                 }
             case "disc.pick":
@@ -148,14 +152,19 @@ public sealed class Bridge
                 return await Task.Run(Mods.State);
             case "wheel.probe": // the wheels; with seconds, the axis moved in them
                 return await Wheels.Probe(Math.Clamp(a?["seconds"]?.GetValue<double>() ?? 0, 0, 10));
-            case "wheel.watch": // a page of the wheel shown (live inputs as "wheel" events) or left
-                if (a?["on"]?.GetValue<bool>() == true) _watch.Start(); else _watch.Stop();
+            case "wheel.watch": // the wheel's live inputs as "wheel" events (force: on a wheel page; otherwise only when a wheel may be there)
+                if (a?["on"]?.GetValue<bool>() == true)
+                {
+                    bool force = a?["force"]?.GetValue<bool>() != false;
+                    if (force || WheelWatch.ShouldStart()) { _watch.Start(); _watching = true; }
+                }
+                else { _watch.Stop(); _watching = false; }
                 return null;
             case "wheel.pull": // the setup: one push to the left (the watch lets go of the wheel meanwhile)
                 {
                     if (Game.Running) throw new InvalidOperationException("Close the game first.");
                     _watch.Stop();
-                    try { await Wheels.Pull(Str(a, "device")); } finally { _watch.Start(); }
+                    try { await Wheels.Pull(Str(a, "device")); } finally { if (_watching) try { _watch.Start(); } catch { } }
                     return null;
                 }
             case "wheel.bindings":
@@ -238,6 +247,7 @@ public sealed class Bridge
                 }
             case "exit":
                 _watch.Stop();
+                _watching = false;
                 _ = Garage.Stop().ContinueWith(_ => _window.Invoke(_window.Close));
                 return null;
             case "garage.state": return Garage.State();
@@ -345,11 +355,17 @@ public sealed class Bridge
                 }
             case "specii.launch":
                 {
+                    var wasWatching = _watching;
                     _watch.Stop();
+                    _watching = false;
                     if (a?["settings"] is not null) GameSettings.FromPage(a, Json).Save();
                     if (_latest is null) try { _latest = await Updater.LatestAsync(); } catch { } // offline: the installed exe, if any
-                    await SpecII.EnsureExeAsync(_latest, (p, text) => Push("specii", new { p, text }));
-                    await SpecII.Launch();
+                    try
+                    {
+                        await SpecII.EnsureExeAsync(_latest, (p, text) => Push("specii", new { p, text }));
+                        await SpecII.Launch();
+                    }
+                    catch { if (wasWatching) try { _watch.Start(); _watching = true; } catch { } throw; }
                     return null;
                 }
             case "specii.log":

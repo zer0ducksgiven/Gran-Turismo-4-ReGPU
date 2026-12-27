@@ -61,9 +61,11 @@ whole 3.6 GB image, so start-up stays at about 70 ms. Code: `src/hal/disc_volume
 - a COURSE row with Spec II's key 177, copied from Tsukuba's, +0x00 (its files' name) set to "tt_valencia" and
   +0x14 to Spec II's 0 (`src/hal/vspec.cpp`, `kSpecIICourse`)
 - its five texts (name, caption, short name, title, description) copied from Spec II's own text files into GT Mode's
-  and Arcade's (`CopyTexts` in `src/hal/vspec_script.cpp`)
+  and Arcade's, and its name into those of the races it is driven in (`quick-freerun`, `quick-event`, ...; `CopyTexts` in
+  `src/hal/vspec_script.cpp`)
 - its logo, large map and photo added to World Circuits' picture pack, and the course added to the end of
-  `EventData::RealCircuitList` when the course screen opens
+  `EventData::RealCircuitList` when the course screen opens, with its row in `EventData::CourseEvents`: the course's
+  sessions (Practice, Family Cup, Track Meet, Photo Drive). Without the row it has no buttons, and the next press crashed
 - in the Synthesizer and Championship Builder course lists, and in their random draws, only when the image is on
 
 Tested: a direct race, and Synthesizer -> Change Course -> World Circuits (R1 to the end) -> Valencia -> race.

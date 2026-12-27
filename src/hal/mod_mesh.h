@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mods
@@ -15,6 +16,7 @@ struct Image
 {
     uint32_t w = 0, h = 0;
     Bytes rgba; // w * h * 4, alpha 0..255
+    Bytes file; // as it is in the model's file (PNG or JPEG)
     bool empty() const { return rgba.empty(); }
 };
 // PNG or JPEG bytes; empty when they are neither
@@ -38,8 +40,15 @@ struct Material
 struct Mesh // the triangles of one material at one level of detail
 {
     int material = 0, level = 0;
+    int mover = -1; // Model::movers
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
+};
+
+struct Mover // a hinged part (a pop-up headlamp): shut as it is in the file, turned by the car's lights
+{
+    std::string name;
+    float hinge[3] = {}, axis[3] = { 1, 0, 0 }, degrees = 0; // a place on the hinge, its way, how far it opens
 };
 
 struct Model
@@ -47,10 +56,13 @@ struct Model
     std::vector<Image> images;
     std::vector<Material> materials;
     std::vector<Mesh> meshes;
+    std::vector<Mover> movers;
     int levels = 1;
 };
-// A .glb; false with why in error
-bool ReadGlb(const Bytes& file, Model& out, std::string& error);
+// A .glb; false with why in error. A node named "<slot>.<option>" with "part:" before it is one of several parts that
+// can be fitted there: fitted has the option of a slot, else it is "standard". A node an animation named "popup" turns
+// becomes a Mover.
+bool ReadGlb(const Bytes& file, Model& out, std::string& error, const std::vector<std::pair<std::string, std::string>>& fitted = {});
 
 // Edges collapsed, the least visible first, until no more than target triangles are left (open borders stay put)
 void Simplify(Mesh& mesh, size_t target);

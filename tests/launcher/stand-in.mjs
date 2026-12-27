@@ -4,7 +4,7 @@ const settings = {
   profile: "enhanced", lookCamera: true, nativeLines: true, sharpTextures: false, msaa: 0, sceneLines: 1, resolution: "1920x1080", fullscreen: false, vsync: true, maxFps: 0, menuFps: 180, frameInterpolation: false, physicsHz: 360, aspect: "native", renderScale: 0,
   clarity: true, oldRenderer: false, legacySpecII: false, launcherMusic: 60, launcherSounds: 80, launcherWindow: "auto", launcherSetup: true, texturePacks: true, carDetail: "high", ultrawide: true, deflicker: false, tonemap: false, settingsReset: 1, launcherNotice: "",
   triggerEffects: true, controllerBackground: true, showroomRotate: true, stickDeadzoneLeft: -1, stickDeadzoneRight: -1,
-  clearSound: true, sharpUi: true, uiUpscale: "off", uiFont: "", gt3Camera: false, chaseCamera: true, gridCars: 6, lapMultiplier: 1, startType: "original", aiDrivers: "auto", aiStrength: 100, skipMissionWait: false, padLayout: "", padButtons: "", wheelButtons: "", drivingAids: "original", damageDriving: false,
+  clearSound: true, sharpUi: true, uiUpscale: "off", uiFont: "", gt3Camera: false, chaseCamera: true, gridCars: 6, lapMultiplier: 1, startType: "original", aiDrivers: "auto", aiStrength: 100, skipMissionWait: false, padLayout: "", padButtons: "", wheelButtons: "", drivingAids: "original", damageDriving: false, cockpitMirrors: "off",
   raceGauge: "original", wheel: "auto", wheelRotation: 900, wheelDeadzone: 0, wheelSteer: "x", wheelThrottle: "", wheelBrake: "", wheelClutch: "", ffbGain: 50, ffbSpring: 100, ffbDamper: 100, ffbConstant: 100, ffbInvert: false, vspec: true, evoOff: "", rygar: false, rygarOff: "",
   rygarValues: {}, useSpecIIImage: false, specIISounds: true, specIIEventChanges: true, randomPrizes: false, randomTracks: false, randomSeed: "", tripleResolution: "same", tripleFullscreen: true, tripleMode: "auto", tripleFov: 0, tripleDiag: 27, tripleDist: 60, tripleBezelMm: 0,
   tripleGapMm: 0, tripleAngleLeft: 0, tripleAngleRight: 0, tripleCarSize: 100, telemetry: false, telemetryTarget: "127.0.0.1:5300", telemetryFormat: "fm7", discordStatus: true, vrMode: "stereo", vrResolution: "same", vrScreenWidth: 2.2, vrScreenDistance: 2.5, vrIpd: 0, vrEyeScale: 1,
@@ -36,6 +36,7 @@ export const fake = (platform, { first = false } = {}) => `(() => {
   const mods = () => ({ mods: copy(test.mods), loose: 0, running: test.running, disc: true })
   const answer = (cmd, a) => {
     test.calls.push(cmd)
+    if (cmd === "wheel.watch") (test.watches = test.watches || []).push(copy(a))
     if (cmd === "save") { test.saves++; test.shown = a.shown; a = a.settings; Object.assign(settings, copy(a)); settings.rygarValues = a.rygarValues }
     if (cmd === "state" || cmd === "save") return told()
     if (cmd === "disc.find") return [{ path: "/games/Gran Turismo 4.iso", name: "Gran Turismo 4.iso", folder: "Games/PS2", bytes: 5314478080, good: true, note: "USA 1.01" }, { path: "/games/eu.iso", name: "Gran Turismo 4 (Europe).iso", folder: "Downloads", bytes: 5600000000, good: false, note: "European version" }]

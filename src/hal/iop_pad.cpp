@@ -26,10 +26,12 @@
 #include "hal/memory.h"
 #include "hal/spu2.h"
 #include "chase_camera.h"
+#include "cockpit_seat.h"
 #include "pad_layout.h"
 #include "pause_menu.h"
 #include "triple.h"
 #include "host/automation.h"
+#include "host/livery.h"
 #include "host/log.h"
 #include "host/pad_latch.h"
 #include "host/presenter.h"
@@ -127,6 +129,40 @@ uint32_t Scripted() // bits 0-15 buttons, 16-23 stick pushes
     return bits;
 }
 
+// GT4_INPUT also takes time:lx=VALUE (rx ry lx ly; VALUE 0-255, 128 centred): holds that stick
+// part way, for tests that need a steering angle between centre and full lock (*secs as above)
+bool ScriptedStick(int axis, uint8_t& value)
+{
+    struct Hold { double at; int axis; int value; double len; };
+    static const std::vector<Hold> holds = [] {
+        static const char* const names[4] = { "rx=", "ry=", "lx=", "ly=" };
+        std::vector<Hold> v;
+        const char* e = getenv("GT4_INPUT");
+        for (const char* c = e ? e : ""; *c;)
+        {
+            const double at = atof(c);
+            const char* colon = strchr(c, ':');
+            if (!colon)
+                break;
+            const char* end = strchr(colon, ',');
+            std::string name(colon + 1, end ? end : colon + strlen(colon));
+            c = end ? end + 1 : "";
+            double len = 0.25;
+            if (const size_t star = name.find('*'); star != std::string::npos)
+                len = atof(name.c_str() + star + 1), name.resize(star);
+            for (int a = 0; a < 4; a++)
+                if (!name.compare(0, 3, names[a]))
+                    v.push_back({ at, a, std::clamp(int(strtol(name.c_str() + 3, nullptr, 0)), 0, 255), len });
+        }
+        return v;
+    }();
+    const double now = ScriptNow();
+    for (const Hold& h : holds)
+        if (h.axis == axis && now >= h.at && now < h.at + h.len)
+            return value = uint8_t(h.value), true;
+    return false;
+}
+
 // GT4_INPUT also takes time:#KEY (a PC key through the key maps below, held like a button): a
 // letter or digit, or SPACE ENTER ESC BACK TAB SHIFT CTRL UP DOWN LEFT RIGHT. True if it is held now.
 bool ScriptedKey(int vk)
@@ -136,7 +172,7 @@ bool ScriptedKey(int vk)
         static const struct { const char* name; int vk; } names[] = {
             { "SPACE", VK_SPACE }, { "ENTER", VK_RETURN }, { "ESC", VK_ESCAPE }, { "BACK", VK_BACK }, { "TAB", VK_TAB },
             { "SHIFT", VK_SHIFT }, { "CTRL", VK_CONTROL }, { "UP", VK_UP }, { "DOWN", VK_DOWN }, { "LEFT", VK_LEFT },
-            { "RIGHT", VK_RIGHT }, { "F7", VK_F7 },
+            { "RIGHT", VK_RIGHT }, { "F7", VK_F7 }, { "F4", VK_F4 },
         };
         std::vector<Press> v;
         const char* e = getenv("GT4_INPUT");
@@ -179,7 +215,7 @@ bool ScriptedKey(int vk)
 }
 
 // GT4_INPUT also takes time:@X/Y (the mouse moves to X, Y: fractions of the window's client area) and
-// time:@click / time:@rclick (a left / right click of 0.1 s there), posted to the game window as its
+// time:@click / time:@rclick (a left / right click of 0.1 s there), time:@down / time:@up (the left button, for drags), posted to the game window as its
 // Windows mouse messages, so scripted runs drive the mouse as a real one does (hidden windows too).
 void ScriptedMouse()
 {
@@ -198,7 +234,9 @@ void ScriptedMouse()
             c = end ? end + 1 : "";
             if (item.empty() || item[0] != '@')
                 continue;
-            if (item == "@click" || item == "@rclick")
+            if (item == "@down" || item == "@up") // (the left button pressed or let go, for drags)
+                v.push_back({ at, UINT(item == "@down" ? WM_LBUTTONDOWN : WM_LBUTTONUP), -1, -1 });
+            else if (item == "@click" || item == "@rclick")
             {
                 const bool left = item == "@click";
                 v.push_back({ at, UINT(left ? WM_LBUTTONDOWN : WM_RBUTTONDOWN), -1, -1 });
@@ -287,6 +325,8 @@ uint16_t WheelButtons()
     static int tapBit = -1;
     static double phaseEnd = 0;   // the press, then the release, end here
     static bool pressing = false;
+    if (livery::EditorOpen()) // (the wheel sizes and turns the livery's decal then: LiveryInput)
+        return 0;
     for (int axis = 0; axis < 2; axis++)
         pending[axis] = std::clamp(pending[axis] + PresenterTakeWheel(axis == 1), -8, 8); // a fast spin is not a long scroll
     const double now = ScriptNow();
@@ -1003,6 +1043,11 @@ bool ChaseInput(uint16_t& pressed, uint8_t sticks[4])
         ChasePageInput(pressed, sticks[2], sticks[3]);
         swallowAll = true, empty = true;
     }
+    else if (SeatPageOpen()) // (the cockpit view's: cockpit_seat.h)
+    {
+        SeatPageInput(pressed, sticks[2], sticks[3]);
+        swallowAll = true, empty = true;
+    }
     else if (swallowAll)
     {
         if (pressed)
@@ -1016,8 +1061,8 @@ bool ChaseInput(uint16_t& pressed, uint8_t sticks[4])
         {
             if (Driving())
                 swallowSelect = ChaseSelectPressed();
-            else if (PresenterRaceMenuUp() && !hal::PauseCameraMenuReady()) // (the pause menu has its own page then)
-                ChasePageShow(), swallowAll = true, empty = true;
+            else if (PresenterRaceMenuUp() && (SeatViewShown() || !hal::PauseCameraMenuReady())) // (the pause menu has its own page for the chase camera then)
+                SeatViewShown() ? SeatPageShow() : ChasePageShow(), swallowAll = true, empty = true;
         }
         if (swallowSelect)
             pressed &= uint16_t(~1u);
@@ -1066,6 +1111,54 @@ bool TripleInput(uint16_t& pressed, uint8_t sticks[4], uint16_t padButtons)
             VrHudAdjustInput(held, sticks[2], sticks[3]);
         else
             TriplePageInput(held, sticks[2], sticks[3]);
+        swallow = empty = true;
+    }
+    else if (swallow)
+    {
+        if (pressed)
+            empty = true;
+        else
+            swallow = false;
+    }
+    if (empty)
+        pressed = 0, sticks[0] = sticks[1] = sticks[2] = sticks[3] = 0x80;
+    return empty;
+}
+
+// The livery editor (host/livery.h): F4 opens and shuts it; open, it takes the keyboard (arrows / WASD, Enter / Space
+// pick, Esc shuts), the controller and the mouse (a click puts the decal there, the wheel sizes it, Shift+wheel turns
+// it), and the game sees nothing pressed (nor after it shuts, until every button is let go). True while the report
+// is emptied.
+bool LiveryInput(uint16_t& pressed, uint8_t sticks[4], uint16_t padButtons)
+{
+    static bool f4Held = false, swallow = false;
+    const bool focused = Focused();
+    const auto key = [&](int vk) { return (focused && (GetAsyncKeyState(vk) & 0x8000)) || ScriptedKey(vk); };
+    const bool f4 = key(VK_F4) && !key(VK_MENU);
+    if (f4 && !f4Held)
+        livery::EditorToggle();
+    f4Held = f4;
+    bool empty = false;
+    if (livery::EditorOpen())
+    {
+        uint16_t held = padButtons;
+        if (key(VK_UP) || key('W'))
+            held |= 1u << 4;
+        if (key(VK_DOWN) || key('S'))
+            held |= 1u << 6;
+        if (key(VK_LEFT) || key('A'))
+            held |= 1u << 7;
+        if (key(VK_RIGHT) || key('D'))
+            held |= 1u << 5;
+        if (key(VK_RETURN) || key(VK_SPACE))
+            held |= 1u << 14;
+        if (key(VK_ESCAPE) || (padButtons & (1u << 13)))
+            livery::EditorToggle();
+        float u = -1, v = -1; // (the mouse's messages come only to the window it is over: scripted ones, hidden, too)
+        if (!PresenterMousePicture(u, v))
+            u = v = -1;
+        const int wheel = PresenterTakeWheel(false), turn = -PresenterTakeWheel(true);
+        livery::EditorInput(held, u, v, PresenterMouseRaw(), turn ? turn : wheel, turn != 0);
         swallow = empty = true;
     }
     else if (swallow)
@@ -1162,6 +1255,8 @@ void WriteReport(uint32_t socket)
             sticks[axis] = 0x00;
         else if (pushes & (2u << (axis * 2)))
             sticks[axis] = 0xFF;
+        else
+            ScriptedStick(axis, sticks[axis]);
     // Live automation pad override (host/automation.h): works unfocused, hidden, or headless.
     uint16_t autoButtons = 0;
     uint8_t autoSticks[4] = { 0x80, 0x80, 0x80, 0x80 };
@@ -1189,7 +1284,9 @@ void WriteReport(uint32_t socket)
     }
     if (socket == 0)
         RestartInput(pressed);
-    if (socket == 0 && TripleInput(pressed, sticks, padIn ? pad.buttons : 0))
+    if (socket == 0 && LiveryInput(pressed, sticks, padIn ? pad.buttons : 0))
+        pad.l2 = pad.r2 = 0;
+    else if (socket == 0 && TripleInput(pressed, sticks, padIn ? pad.buttons : 0))
         pad.l2 = pad.r2 = 0;
     else if (socket == 0 && ChaseInput(pressed, sticks))
         pad.l2 = pad.r2 = 0;

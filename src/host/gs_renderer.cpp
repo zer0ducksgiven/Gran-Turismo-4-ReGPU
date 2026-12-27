@@ -28,6 +28,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -48,9 +49,14 @@
 #include "log.h"
 #include "boot_screen.h"
 #include "hal/chase_camera.h"
+#include "hal/cockpit_seat.h"
 #include "hal/hud_art.h"
+#include "host/cockpit_cabin.h"
+#include "host/cockpit_dash.h"
+#include "host/livery.h"
 #include "hal/texpack.h"
 #include "host/texpack_load.h"
+#include "hal/mirrors.h"
 #include "hal/ultrawide.h"
 #include "hal/triple.h"
 #include "host/xr.h"
@@ -377,6 +383,8 @@ typename M::mapped_type* Find(M& m, typename M::mapped_type* (&at)[512], uint32_
 ComPtr<ID3DBlob> g_plainPs[256]; // PsoFast's pixel shaders by kind; from 32 up for native shapes, from 64 without the alpha test
 ComPtr<ID3DBlob> g_nativeVs;
 ComPtr<ID3DBlob> g_nativeInstVs;
+ComPtr<ID3DBlob> g_sunVs, g_sunPs[256];       // (a cabin's part in the sun, the shaders with SUNNY: cabin_sun.inl; kSunBits)
+ComPtr<ID3DBlob> g_liveryVs, g_liveryPs[256]; // (a car body's shape with a livery on it, LIVERY: kOwnBits; made when first wanted, but the full pair, made at boot)
 
 // What the draw loop last set on the command list: a run sets only what differs (the same target, textures and
 // constants again and again cost the drawing thread more than the draws, all of it in the driver). Whoever sets any of
@@ -1375,8 +1383,9 @@ bool Init()
     params[7].Descriptor = { 8, 0 };
     params[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV; // t9: the picture's shape constants, for merged shape draws
     params[8].Descriptor = { 9, 0 };
-    params[6].ShaderVisibility = params[7].ShaderVisibility = params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
-    D3D12_STATIC_SAMPLER_DESC samp[8]{};
+    params[6].ShaderVisibility = params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    params[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL; // (t8 the mesh ring: the livery's decals are read from its end too)
+    D3D12_STATIC_SAMPLER_DESC samp[10]{};
     samp[0].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
     samp[0].AddressU = samp[0].AddressV = samp[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     samp[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
@@ -1402,7 +1411,15 @@ bool Init()
         samp[k].AddressU = k == 4 || k == 6 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         samp[k].AddressV = k == 4 || k == 7 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     }
-    D3D12_ROOT_SIGNATURE_DESC rs{ 9, params, 8, samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
+    // The same address modes as s6-s7, with sharp_textures' filtering and LOD bias.
+    for (UINT k = 8; k < 10; k++)
+    {
+        samp[k] = samp[2];
+        samp[k].ShaderRegister = k;
+        samp[k].AddressU = samp[k - 2].AddressU;
+        samp[k].AddressV = samp[k - 2].AddressV;
+    }
+    D3D12_ROOT_SIGNATURE_DESC rs{ 9, params, UINT(std::size(samp)), samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
     ComPtr<ID3DBlob> blob, err;
     if (!Check(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), "root signature") ||
         !Check(g_r.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&g_r.root)), "CreateRootSignature"))
@@ -1414,9 +1431,10 @@ bool Init()
     std::thread(BootArtLoad).detach(); // (the panel's art, read off the disc now: not mid-game)
     LoadShaderCache();
     constexpr int kRescaleVs = 11;
-    static const char* const kEntries[17][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
+    static const char* const kEntries[21][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
                                                 { "zcopyps", "ps_5_0" }, { "upscaleps", "ps_5_0" }, { "vsn:NATIVE", "vs_5_0" }, { "ps:NATIVE", "ps_5_0" }, { "rescalevs", "vs_5_0" }, { "rescaleps", "ps_5_0" }, { "depthscaleps", "ps_5_0" }, { "curvesps", "ps_5_0" },
-                                                { "copyps", "ps_5_0" }, { "vsn:NATIVE,INSTANCED", "vs_5_0" } };
+                                                { "copyps", "ps_5_0" }, { "vsn:NATIVE,INSTANCED", "vs_5_0" },
+                                                { "vsn:NATIVE,LIVERY", "vs_5_0" }, { "ps:NATIVE,LIVERY", "ps_5_0" }, { "vsn:NATIVE,SUNNY", "vs_5_0" }, { "ps:NATIVE,SUNNY", "ps_5_0" } };
     // those, then the PLAIN ones of the pipelines to be made (PsoFast)
     std::vector<std::pair<std::string, const char*>> programs;
     for (const auto& e : kEntries)
@@ -1487,6 +1505,7 @@ bool Init()
     pd.SampleDesc.Count = 1;
     g_r.vsCode = vs;
     g_nativeVs = codes[9], g_plainPs[32] = codes[10], g_nativeInstVs = codes[16];
+    g_liveryVs = codes[17], g_liveryPs[32] = codes[18], g_sunVs = codes[19], g_sunPs[32] = codes[20];
     for (size_t i = 0; i < plains.size(); i++)
         g_plainPs[plains[i]] = codes[std::size(kEntries) + i];
     g_r.psCode = ps;
@@ -2454,9 +2473,15 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
     {
         if (!g_nativeVs)
             return nullptr;
-        pd.VS = { g_nativeVs->GetBufferPointer(), g_nativeVs->GetBufferSize() };
+        const bool own = OwnShaders(key), sunny = own && SunShaders(key);
+        ID3DBlob* const vs = sunny ? g_sunVs.Get() : own ? g_liveryVs.Get() : g_nativeVs.Get();
+        if (!vs)
+            return nullptr;
+        pd.VS = { vs->GetBufferPointer(), vs->GetBufferSize() };
         pd.InputLayout = {};
-        if (key >> 29 & 1) // (kMergedBit)
+        if (own)
+            ;
+        else if (key >> 29 & 1) // (kMergedBit)
         {
             static const ComPtr<ID3DBlob> merged = Compile("vsn:NATIVE,MERGED", "vs_5_0");
             if (!merged)
@@ -2478,10 +2503,28 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
         pd.PS = {};
     else if (const uint32_t v = (key >> kPlainShift & 31) | (nat ? 32u : 0u) | (key >> 27 & 1 ? 64u : 0u) | (key >> 28 & 1 ? 128u : 0u)) // (PsoFast)
     {
+        const bool ours = nat && OwnShaders(key), sunny = ours && SunShaders(key);
+        ComPtr<ID3DBlob>* const own = sunny ? g_sunPs : g_liveryPs;
+        if (ours)
+        {
+            bool have;
+            {
+                std::lock_guard lock(g_sc.m);
+                have = own[v] != nullptr;
+            }
+            if (const uint32_t kind = v & 31; !have && (kind == 1 || kind == 3 || kind == 5 || kind == 7)) // (else the full shader does)
+            {
+                const std::string entry = std::string("ps:PLAIN") + (v & 2 ? ",FILTERED" : "") + (v & 4 ? ",REPEATED" : "") + (sunny ? ",NATIVE,SUNNY" : ",NATIVE,LIVERY") + (v & 128 ? ",SHARP" : "") + (v & 64 ? ",NOTEST" : "");
+                ComPtr<ID3DBlob> code = Compile(entry.c_str(), "ps_5_0");
+                std::lock_guard lock(g_sc.m);
+                own[v] = code;
+            }
+        }
         std::lock_guard lock(g_sc.m);
-        if (!g_plainPs[v])
+        const ComPtr<ID3DBlob>& ps = ours ? own[v] : g_plainPs[v];
+        if (!ps)
             return nullptr;
-        pd.PS = { g_plainPs[v]->GetBufferPointer(), g_plainPs[v]->GetBufferSize() };
+        pd.PS = { ps->GetBufferPointer(), ps->GetBufferSize() };
     }
     wchar_t name[10] = L"p";
     for (int d = 0; d < 8; d++)
@@ -2649,7 +2692,7 @@ ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned
     // the drawing thread's last pipelines: they are never let go, so no lock or tree is needed
     struct Seen { uint32_t key = ~0u; ID3D12PipelineState* pso = nullptr; };
     thread_local Seen seen[64];
-    Seen& slot = seen[(key ^ key >> 6 ^ key >> 12 ^ key >> 23) & 63];
+    Seen& slot = seen[(key ^ key >> 6 ^ key >> 12 ^ key >> 23 ^ key >> 28) & 63];
     if (slot.key == key)
         return slot.pso;
     {
@@ -2731,7 +2774,7 @@ ID3D12PipelineState* PsoFast(unsigned blend, unsigned ztst, bool zwrite, unsigne
     struct Seen { uint32_t key = ~0u; ID3D12PipelineState* pso = nullptr; };
     thread_local Seen seen[128];
     thread_local std::set<uint32_t> asked;
-    Seen& slot = seen[(key ^ key >> 7 ^ key >> 13 ^ key >> 23) & 127];
+    Seen& slot = seen[(key ^ key >> 7 ^ key >> 13 ^ key >> 23 ^ key >> 28) & 127];
     if (slot.key == key)
         return slot.pso;
     {
@@ -2914,19 +2957,36 @@ void DrawDebugPanel(ID3D12GraphicsCommandList* list)
 
 // The chase camera's page (over the game at the left, middle height, while open) and the chip that
 // offers it beside the race pause menu (hal/chase_camera.cpp; pictures from boot_screen.cpp)
-OverlayPicture g_chasePage, g_chaseChip;
-uint32_t g_chasePageVersion = 0;
+OverlayPicture g_chasePage, g_chaseChip, g_seatPage, g_seatChip; // (the cockpit view's seat's likewise: hal/cockpit_seat.h)
+uint32_t g_chasePageVersion = 0, g_seatPageVersion = 0;
 bool g_chasePageActive = false;
 void DrawChaseOverlay(ID3D12GraphicsCommandList* list)
 {
-    const bool page = ChasePageOpen(), chip = !page && ChaseChipShown();
+    const bool seatPage = SeatPageOpen(), page = seatPage || ChasePageOpen(), chip = !page && ChaseChipShown(), seat = seatPage || (chip && SeatViewShown());
+    if (seatPage && MultiviewVr()) // (drawn into the headset's eyes)
+        return;
     if (!page && !chip)
         return;
     ID3D12Resource* bb = PresenterBackBuffer();
     const D3D12_RESOURCE_DESC bd = bb->GetDesc();
     const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
-    OverlayPicture& o = page ? g_chasePage : g_chaseChip;
-    if (page)
+    OverlayPicture& o = seat ? (page ? g_seatPage : g_seatChip) : page ? g_chasePage : g_chaseChip;
+    if (seatPage)
+    {
+        ChasePageRow rows[16];
+        int selected = 0;
+        uint32_t version = 0;
+        const int n = SeatPageRows(rows, 16, selected, version);
+        if (!o.have || scale != o.scale || version != g_seatPageVersion)
+        {
+            uint32_t w, h;
+            SeatPageCompose(scale, rows, n, selected, w, h, o.px);
+            if (!UploadOverlay(list, o, w, h))
+                return;
+            o.scale = scale, o.have = true, g_seatPageVersion = version;
+        }
+    }
+    else if (page)
     {
         ChasePageRow rows[16];
         int selected = 0;
@@ -2945,7 +3005,7 @@ void DrawChaseOverlay(ID3D12GraphicsCommandList* list)
     else if (!o.have || scale != o.scale)
     {
         uint32_t w, h;
-        ChaseChipCompose(scale, w, h, o.px);
+        seat ? SeatChipCompose(scale, w, h, o.px) : ChaseChipCompose(scale, w, h, o.px);
         if (!UploadOverlay(list, o, w, h))
             return;
         o.scale = scale, o.have = true;
@@ -2955,14 +3015,53 @@ void DrawChaseOverlay(ID3D12GraphicsCommandList* list)
     // 60 % down)
     uint32_t px, py, pw, ph;
     GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
+    if (seatPage && UINT(bd.Width) * 9 > UINT(bd.Height) * 40) // (three screens wide: on the middle one)
+        px = uint32_t(bd.Width / 3), pw = px;
     const UINT margin = UINT(40 * scale);
     if (o.w + margin > pw || o.h + margin > ph)
         return;
     if (!o.told)
-        o.told = true, Log("gs renderer: chase camera %s shown", page ? "page" : "chip");
+        o.told = true, Log("gs renderer: %s %s shown", seat ? "cockpit seat" : "chase camera", page ? "page" : "chip");
     const UINT x = page ? UINT(px) + margin : UINT(px + (pw - o.w) / 2);
     const UINT y = page ? UINT(py + (ph - o.h) / 2) : UINT(py + std::min<uint32_t>(ph * 69 / 100, ph - o.h - margin / 2));
     CopyOverlay(list, o, bb, x, y);
+}
+
+// The livery editor's page (host/livery.h), at the picture's left, middle height, while open
+OverlayPicture g_liveryPage;
+uint32_t g_liveryPageVersion = 0;
+void DrawLiveryOverlay(ID3D12GraphicsCommandList* list)
+{
+    if (!livery::EditorOpen())
+        return;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    OverlayPicture& o = g_liveryPage;
+    ChasePageRow rows[32];
+    int selected = 0;
+    uint32_t version = 0;
+    const int n = livery::EditorRows(rows, 32, selected, version);
+    if (!n)
+        return;
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
+    const UINT margin = UINT(40 * scale);
+    if (!o.have || scale != o.scale || version != g_liveryPageVersion)
+    {
+        uint32_t w, h;
+        LiveryPageCompose(scale, rows, n, selected, w, h, o.px);
+        if (h + margin > ph && ph > margin) // (taller than the picture: smaller)
+            LiveryPageCompose(scale * 0.98f * float(ph - margin) / float(h), rows, n, selected, w, h, o.px);
+        if (!UploadOverlay(list, o, w, h))
+            return;
+        o.scale = scale, o.have = true, g_liveryPageVersion = version;
+    }
+    if (o.w + margin > pw || o.h + margin > ph)
+        return;
+    if (!o.told)
+        o.told = true, Log("gs renderer: livery editor page shown");
+    CopyOverlay(list, o, bb, UINT(px) + margin, UINT(py + (ph - o.h) / 2));
 }
 
 uint64_t g_slotFence[kFrames] = {}; // the fence value of each frame slot's last picture (DrawPicture)
@@ -3825,6 +3924,24 @@ std::pair<ID3D12Resource*, UINT64> RingAlloc(UINT64 bytes, uint8_t*& at)
 // up to the first thing that reads the picture or writes depths any other way (Close). GT4_DEPTH_FIRST=0: not, 1 (default):
 // always, 2: every other second, 3: whichever is faster (AutoOn; it picks as measured by hand, off on tsukuba_wet and
 // nurburgring, on on newyork and grandcanyon, but the gains after it, +1.4% on tsukuba_wet, are within noise).
+// (LiveryBodies')
+std::vector<int32_t> g_liveryBody;  // by GsFrame::shapes' index: -1, or the body's number
+std::vector<float> g_liveryBoxes;   // 8 a body: its middle and livery, half its size (GT4's units)
+std::vector<uint8_t> g_insideSkip; // by GsFrame::shapes' index: 1: not drawn, 2: the car's own, solid (the shaders with LIVERY: smooth window frames, the cabin's light); empty: no view from inside
+bool LiveryOn(size_t shape) { return (shape < g_liveryBody.size() && g_liveryBody[shape] >= 0) || (shape < g_insideSkip.size() && g_insideSkip[shape] >= 2); } // (a car body's, with a livery on it)
+// (the sun in the cabin the eye is in: cabin_sun.inl)
+struct SunLit { float at[3][4] = {}, colour[3] = {}, key[3] = {}, stuff = 0, gloss = 0; };  // the part's points to the map (0 .. 1, away from the sun), its colour in the sun; the way to the windscreen's light (as long as it is bright), what it is made of, how glossy
+struct SunDraw { float at[3][4]; uint32_t mesh, index, indices; };
+std::vector<int32_t> g_sunOf; // by GsFrame::shapes' index: -1, or its SunLit
+std::vector<SunLit> g_sunLit;
+std::vector<SunDraw> g_sunDraws;
+bool SunOn(size_t shape) { return shape < g_sunOf.size() && g_sunOf[shape] >= 0; }
+// a shape's way of drawing: its pipeline's bits (a cabin's parts in the sun have culling 0, dash.inl)
+uint32_t NativeWay(size_t shape, uint32_t cull) { return kNativeBit | (SunOn(shape) ? kSunBits : cull << 25 | (LiveryOn(shape) ? kOwnBits : 0)); }
+bool LiveryAny() { return !g_liveryBoxes.empty(); }
+bool g_oursDrawn = false; // (this picture has shapes of our own, their culling not in their indices)
+// The car the eye is inside of (the cockpit view, src/game/runtime/cockpit.c; VR's head too): its shapes
+std::vector<size_t> g_insideRun;
 struct DepthFirst
 {
     struct Args { D3D12_GPU_VIRTUAL_ADDRESS consts; D3D12_DRAW_INDEXED_ARGUMENTS draw; uint32_t pad; };
@@ -3835,7 +3952,7 @@ struct DepthFirst
     D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
     D3D12_RECT rect{};
     uint8_t* at = nullptr;
-    uint32_t n[3] = {};
+    uint32_t n[7] = {}, most[7] = {}, start[7] = {}, stride[7] = {}; // (by culling; from 3 up the shapes with a livery, 6 the cabin's in the sun, of culling 0 all; start in bytes)
     ComPtr<ID3D12CommandSignature> sig;
     ComPtr<ID3D12CommandSignature> sigInst;
     uint64_t draws = 0, opened = 0;
@@ -3914,48 +4031,58 @@ struct DepthFirst
     // (the run's targets, viewport and rectangle are set)
     void Open(ID3D12GraphicsCommandList* list, uint32_t target, uint32_t z, D3D12_CPU_DESCRIPTOR_HANDLE d, const D3D12_RECT& r)
     {
-        // (shapes with their culling in their indices, native::FoldedCull: all are culling 1's, one list of them all)
+        // (a kind of culling each, then the same for the shapes with a livery, by their own vertex shader: the same depths to
+        // the bit as their colour draws'. With the culling in the indices, native::FoldedCull, GT4's shapes are all culling
+        // 1's: that list is three times as long, and the others are there only for shapes of ours)
         static const bool folded = native::FoldedCull();
         const bool useInst = instanced && !merged && sigInst;
         const uint32_t vsBit = merged ? kMergedBit : useInst ? kInstancedBit : 0u;
-        ID3D12PipelineState* pso[3];
-        for (uint32_t cull = folded ? 1 : 0; cull < (folded ? 2u : 3u); cull++)
-            if (!(pso[cull] = PsoFor(0, 2, true, 0, 1u << 24 | cull << 25 | kNoTestBit | vsBit | (msaa ? kMsaaBit : 0))))
+        ID3D12PipelineState* pso[7]{};
+        const uint32_t kinds = !g_sunDraws.empty() ? 7 : LiveryAny() || !g_insideRun.empty() ? 6 : 3;
+        uint32_t room = 0;
+        for (uint32_t kind = 0; kind < 7; kind++)
+        {
+            const uint32_t cull = kind % 3;
+            const bool here = kind < kinds && (!folded || cull == 1 || g_oursDrawn);
+            most[kind] = !here ? 0 : folded && kind == 1 ? 3 * kMost : kMost, start[kind] = room;
+            stride[kind] = useInst && kind < 3 ? uint32_t(sizeof(D3D12_DRAW_INDEXED_ARGUMENTS)) : uint32_t(sizeof(Args));
+            room += most[kind] * stride[kind];
+            const uint32_t way = kind == 6 ? kSunBits : kind >= 3 ? cull << 25 | kOwnBits : cull << 25 | vsBit;
+            if (here && !(pso[kind] = PsoFor(0, 2, true, 0, kNativeBit | way | kNoTestBit | (msaa ? kMsaaBit : 0))))
                 return;
-        const size_t stride = useInst ? sizeof(D3D12_DRAW_INDEXED_ARGUMENTS) : sizeof(Args);
-        ID3D12CommandSignature* useSig = useInst ? sigInst.Get() : sig.Get();
-        const auto [buf, off] = RingAlloc(256 + 3 * kMost * stride, at);
-        memset(at, 0, 16), n[0] = n[1] = n[2] = 0;
+        }
+        const auto [buf, off] = RingAlloc(256 + room, at);
+        memset(at, 0, 64), memset(n, 0, sizeof n);
         if (merged)
             list->IASetIndexBuffer(&mergedIb);
-        if (folded)
-            g_bound.Pso(list, pso[1]), list->ExecuteIndirect(useSig, 3 * kMost, buf, off + 256, buf, off);
-        else
-            for (UINT cull = 0; cull < 3; cull++)
+        for (UINT kind = 0; kind < kinds; kind++)
+            if (most[kind])
             {
-                g_bound.Pso(list, pso[cull]);
-                list->ExecuteIndirect(useSig, kMost, buf, off + 256 + UINT64(cull) * kMost * stride, buf, off + cull * 4);
+                g_bound.Pso(list, pso[kind]);
+                list->ExecuteIndirect(stride[kind] == sizeof(Args) ? sig.Get() : sigInst.Get(), most[kind], buf, off + 256 + start[kind], buf, off + kind * 4);
             }
         if (merged)
             list->IASetIndexBuffer(&ringIb);
         open = true, fbp = target, zbp = z, dsv = d, rect = r, opened++;
     }
-    void Add(uint32_t cull, D3D12_GPU_VIRTUAL_ADDRESS consts, UINT indices, UINT index, UINT shapeSlot = 0)
+    // own: 0 GT4's shapes, 1 those with a livery, 2 a cabin's part in the sun
+    void Add(uint32_t cull, int own, D3D12_GPU_VIRTUAL_ADDRESS consts, UINT indices, UINT index, UINT shapeSlot)
     {
-        static const bool folded = native::FoldedCull();
-        if (folded)
-            cull = 0; // (one list, three times as long)
-        if (cull > 2 || n[cull] >= (folded ? 3 * kMost : kMost))
+        if (cull > 2)
             return;
-        if (instanced && !merged && sigInst)
+        cull += uint32_t(own) * 3;
+        if (n[cull] >= most[cull])
+            return;
+        uint8_t* const to = at + 256 + start[cull] + n[cull] * stride[cull];
+        if (stride[cull] != sizeof(Args))
         {
             const D3D12_DRAW_INDEXED_ARGUMENTS a{ indices, 1, index, 0, shapeSlot };
-            memcpy(at + 256 + (cull * kMost + n[cull]) * sizeof a, &a, sizeof a);
+            memcpy(to, &a, sizeof a);
         }
         else
         {
             const Args a{ consts, { indices, 1, index, 0, 0 }, 0 };
-            memcpy(at + 256 + (cull * kMost + n[cull]) * sizeof a, &a, sizeof a);
+            memcpy(to, &a, sizeof a);
         }
         const uint32_t now = ++n[cull];
         memcpy(at + cull * 4, &now, 4), draws++;
@@ -4501,7 +4628,7 @@ namespace
 // where draws that write no alpha send it: as large as any target (a larger one made when the window's grows)
 void AbSinkHolds(const PictureGrids& g)
 {
-    const UINT w = std::min(16384u, UINT(std::ceil(float(kTargetW) * std::max({ float(Scale()), g.scene.x, g.wide.x })))),
+    const UINT w = std::min(16384u, std::max(1600u, UINT(std::ceil(float(kTargetW) * std::max({ float(Scale()), g.scene.x, g.wide.x }))))),
                h = std::min(16384u, UINT(std::ceil(float(kTargetH) * std::max({ float(ScaleY()), g.scene.y, g.wide.y }))));
     if (g_r.abSink)
     {
@@ -4528,9 +4655,12 @@ bool SquareGrids()
     return on;
 }
 Grid SquareGrid() { return { float(Scale()), float(BaseScale()) }; }
+constexpr Grid kMirrorGrid{ 3.0f, 3.5f };
 Grid GridFor(const Target& t)
 {
     const PictureGrids& g = GridsNow();
+    if (&t == g_r.targetAt[mirrors::kFramePage]) // (the cockpit's mirrors: as fine as they are seen, no finer)
+        return kMirrorGrid;
     const auto lately = [](uint64_t at) { return at && g_r.number - at < 600; };
     if (lately(t.wholeAt)) // (GS addressing counts on whole samples)
         return g.whole;
@@ -5543,6 +5673,8 @@ bool GridAt(uint32_t fbp, float (&by)[2])
 struct LampCheck { size_t at = 0; uint32_t out = 0; std::vector<std::array<float, 4>> of; } g_lampCheck;
 #include "renderer/passes.inl"
 #include "renderer/command_replay.inl"
+#include "renderer/dash.inl"
+#include "renderer/driver.inl"
 
 void NoteCost(std::chrono::steady_clock::duration d);
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt);
@@ -5628,12 +5760,12 @@ void GsRendererFrame()
         g_own.clear(), g_wheels = false;
         // (what comes before the renderer's own state is asked for: done ahead for a race's pictures)
         // (one frame at a time: the passes keep things from picture to picture)
-        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q); }), true);
+        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), MirrorPrims(q), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q); }), true);
         (void)ahead;
         if (!f.prepared)
         {
             std::lock_guard one(passing);
-            TileSets(f);
+            TileSets(f), MirrorPrims(f);
             PhaseMark("tiles");
             FoldDarken(f), DropDead(f), LampOrder(f), ShineFirst(f);
         }
@@ -5692,6 +5824,12 @@ void GsRendererFrame()
             OwnReflections(f);
         }
         g_own = std::move(f.own);
+        // (the picture's new meshes first: what is near the driver's eye is told by its size, and a mesh not here yet was
+        // measured as what lay there before: a panel of the sky, whose middle is the eye, was hidden the first time it was drawn)
+        PullMeshes();
+        MirrorOwnCar(f);
+        CockpitDash(f);
+        SmoothDrivers(f);
         OwnWheels(f);
         CarBox(f);
         FoldLampTests(f); // (asks for the renderer's targets: not done ahead)
@@ -6118,11 +6256,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     uint32_t* mergedMem = nullptr;
     UINT64 mergedCap = 0, mergedUsed = 0;
     D3D12_GPU_VIRTUAL_ADDRESS mergedGpu = 0;
-    if (shapeMem && mergeMode && (mergeMode != 2 || (int(hal::GameSeconds()) & 1)) && f.shapes.size() < 65536 && g_meshMirror)
+    if (shapeMem && mergeMode && !livery::On() && g_insideRun.empty() && (mergeMode != 2 || (int(hal::GameSeconds()) & 1)) && f.shapes.size() < 65536 && g_meshMirror)
     {
         for (const native::ShapeDraw& sd : f.shapes)
             mergedCap += sd.indices;
-        mergedCap *= 2; // (room for the depth-first draws' copies)
+        mergedCap *= 4; // (room for the depth-first draws' copies, and for culling folded in: twice the triangles)
         if (mergedCap)
         {
             uint8_t* at = nullptr;
@@ -6166,7 +6304,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     }
     if (mergedMem)
         g_depthFirst.mergedIb = { mergedGpu, UINT(mergedCap * 4), DXGI_FORMAT_R32_UINT },
-        g_depthFirst.ringIb = { g_meshRing->GetGPUVirtualAddress(), native::kMeshRing, DXGI_FORMAT_R16_UINT };
+        g_depthFirst.ringIb = { g_meshRing->GetGPUVirtualAddress(), kDashAt + dash::kBytes, DXGI_FORMAT_R16_UINT };
     FinishReadbacks();
     PhaseMark("readbacks");
     g_r.drawn.clear();
@@ -6180,7 +6318,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             return;
         list->SetGraphicsRootShaderResourceView(7, g_meshRing->GetGPUVirtualAddress());
         list->SetGraphicsRootShaderResourceView(8, shapeGpu);
-        const D3D12_INDEX_BUFFER_VIEW ibv{ g_meshRing->GetGPUVirtualAddress(), native::kMeshRing, DXGI_FORMAT_R16_UINT };
+        const D3D12_INDEX_BUFFER_VIEW ibv{ g_meshRing->GetGPUVirtualAddress(), kDashAt + dash::kBytes, DXGI_FORMAT_R16_UINT };
         list->IASetIndexBuffer(&ibv);
         if (g_shapeIds)
         {
@@ -6340,6 +6478,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             for (size_t k = a; k < b; k++)
             {
                 const hal::GsPrim& p = f.prims[k];
+                if (p.type == native::kPrimShape && f.shapes[p.shapeIndex].pad == kOursMark)
+                    continue;
                 if (p.type == native::kPrimShape && g_meshMirror)
                 {
                     // a native shape: its vertices through its matrix, in view space as below (w is the distance)
@@ -6542,6 +6682,33 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         };
         constexpr uint32_t shapesMark = 1;
         PhaseMark("draw prep");
+        if (std::exchange(g_insideFor, nullptr) != &f)
+            InsideCar(f);
+        LiveryBodies(f); // (the draws choose their shaders by it, BakeShape reads it)
+        // (only now: the cockpit and the liveries know a car's pieces by their triangles as GT4 has them)
+        // and for this drawing alone: a menu's picture is drawn again, a little on (InBetweenPictures; both callers' frames
+        // are their own to change)
+        struct Folded
+        {
+            struct Was { uint32_t index, indices, whole; uint8_t cull; };
+            std::vector<native::ShapeDraw>& shapes;
+            std::vector<Was>& was;
+            ~Folded()
+            {
+                for (size_t k = 0; k < was.size(); k++)
+                    shapes[k].index = was[k].index, shapes[k].indices = was[k].indices, shapes[k].whole = was[k].whole, shapes[k].cull = was[k].cull;
+            }
+        };
+        static std::vector<Folded::Was> was;
+        was.clear(), g_oursDrawn = false;
+        const Folded folded{ const_cast<std::vector<native::ShapeDraw>&>(f.shapes), was };
+        for (native::ShapeDraw& s : folded.shapes)
+        {
+            was.push_back({ s.index, s.indices, s.whole, s.cull });
+            if (s.pad == kOursMark)
+                s.whole = 0;
+            native::FoldCull(s), g_oursDrawn |= s.cull != 1;
+        }
         const bool original = GetSettings().profile == Profile::Original;
         const bool depthFirst = g_native.h && !shadow && g_depthFirst.On();
         g_depthFirst.Close();
@@ -6788,7 +6955,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             Target* dc = readsItself ? &t : selfTex || ((date || needDst) && fullCopies) ? &SelfCopy(t, list, selfBoxAt, selfTex) : ontoDisplay ? &TargetFor(uint32_t(p0.composite.scene), list) : nullptr;
             Target* fb = textured && p0.fbTex >= 0 ? (selfTex ? dc : g_wheels && uint32_t(p0.fbTex) >> 16 >= kRim ? &WheelPicture(uint32_t(p0.fbTex) >> 16) : p0.fbTex >= 0x10000 && !g_own.empty() ? &OwnPicture(uint32_t(p0.fbTex) >> 16, list) : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
             // another view's last picture read as this one's: this view's own copy of it (ViewHistory)
-            if (fb && !selfTex && g_drawView >= 0 && fb->writeNum != g_r.number && fb->writeView >= 0 && fb->writeView != g_drawView)
+            if (fb && !selfTex && g_drawView >= 0 && uint32_t(p0.fbTex) != mirrors::kFramePage * 32 && fb->writeNum != g_r.number && fb->writeView >= 0 && fb->writeView != g_drawView)
             {
                 if (!g_viewFeedback.count(uint32_t(p0.fbTex)))
                     Log("gs renderer: views: FBP %u read as the last picture: kept per view from now on", unsigned(p0.fbTex));
@@ -7565,9 +7732,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     const float fix = float((p0.alpha >> 32) & 0xFF) / 128.0f;
                     if (eq)
                         g_bound.Factor(list, std::min(fix, 1.0f));
-                    const bool ordinary = !mem && uiScale == 1.0f && !shaderBlend && paintCoat == 0.0f, plain = ordinary && !fb && !date;
+                    // (a pack texture carries its cut bits in uiScale, so !pack keeps it off the PLAIN/FILTERED shaders
+                    //  without shadowing the outer `pack` SRV that drives m6.z below)
+                    const bool ordinary = !mem && !pack && uiScale == 1.0f && !shaderBlend && paintCoat == 0.0f, plain = ordinary && !fb && !date;
                     const uint32_t tex1 = uint32_t(p0.tex1), mmin = (tex1 >> 6) & 7;
-                    const bool pack = p0.pack >= 0, filtered = plain && textured && !pack && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && !pack && (p0.clamp & 15) == 0;
+                    const bool filtered = plain && textured && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && (p0.clamp & 15) == 0;
                     unsigned psoKinds = darkens && !mem && fb && !date && uiScale == 1.0f && paintCoat == 0.0f ? (ontoDisplay ? 15u : 11u) : plain ? 1u | unsigned(filtered) << 1 | unsigned(repeated) << 2 : ordinary && fb ? (curved && date ? 0u : date ? 25u : curved ? 13u : 9u) : 0u;
                     const unsigned scanMask = (p0.regBits >> 4) & 3;
                     if (scanMask >= 2)
@@ -7587,12 +7756,14 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     static const int shineMode = getenv("GT4_SMOOTH_SHINE") ? atoi(getenv("GT4_SMOOTH_SHINE")) : 1;
                     const bool smoothShine = shineMode && (shineMode != 2 || (int(hal::GameSeconds()) & 1));
                     const uint32_t tbp = uint32_t(p0.tex0 & 0x3FFF), cbp = uint32_t((p0.tex0 >> 37) & 0x3FFF);
+                    // (a GS texture's side is 1024 at most; our own models' pictures, dash.inl, up to 2048)
+                    const uint32_t sideBits = p0.tex >= 0 && (f.textures[p0.tex]->w > 1024 || f.textures[p0.tex]->h > 1024) ? 11 : 10;
                     float consts[kConsts] = { 2.0f / float(kTargetW * s), 2.0f / float(kTargetH * sy), float(atst), float(aref),
                                               float(tfx), float((p0.tex0 >> 34) & 1), float(failing),
                                               fb && ((p0.tex0 >> 20) & 0x3F) == 1 ? 1.0f + float(p0.texa & 0xFF) / 128.0f : 0.0f, // PSMCT24: alpha is TEXA.TA0
                                               // m0..m3: MemTexel
                                               mem ? 1.0f : 0.0f, mi ? 1.0f : curved ? 2.0f : 0.0f, mc ? 1.0f : 0.0f, float((p0.tex1 >> 19) & 3), // TEX1.L
-                                              float(1u << std::min<uint32_t>(10, uint32_t((p0.tex0 >> 26) & 0xF))), float(1u << std::min<uint32_t>(10, uint32_t((p0.tex0 >> 30) & 0xF))),
+                                              float(1u << std::min<uint32_t>(sideBits, uint32_t((p0.tex0 >> 26) & 0xF))), float(1u << std::min<uint32_t>(sideBits, uint32_t((p0.tex0 >> 30) & 0xF))),
                                               float((p0.tex0 >> 14) & 0x3F), float(ontoDisplay ? p0.composite.scene / 32 + 1 : p0.memIdxFbw),
                                               mi ? float((tbp - uint32_t(p0.memIdxFbp)) * 64) : darkens ? float(p0.composite.alpha) : 0.0f, mc ? float((cbp - uint32_t(p0.memClutFbp)) * 64) : 0.0f, float(ontoDisplay ? p0.composite.rgb : p0.memClutFbw), idxAlpha ? 1.0f : 0.0f,
                                               float(s), float(sy), float(p0.clamp & 15), (f.smode2 & 3) == 3 ? (float((p0.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f,
@@ -7626,10 +7797,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             {
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
+                                if (InsideOf(at) == 1)
+                                    continue;
                                 if (!g_depthFirst.merged)
-                                    g_depthFirst.Add(sd.cull, shapeGpu + UINT64(at) * kShapeBytes, sd.indices, sd.index, at);
+                                    g_depthFirst.Add(sd.cull, SunOn(at) ? 2 : LiveryOn(at) ? 1 : 0, shapeGpu + UINT64(at) * kShapeBytes, sd.indices, sd.index, at);
                                 else if (mergedUsed + sd.indices <= mergedCap) // (else left to the colour draw, which writes its own depths)
-                                    g_depthFirst.Add(sd.cull, shapeGpu + UINT64(at) * kShapeBytes, sd.indices, UINT(appendMerged(at, sd)));
+                                    g_depthFirst.Add(sd.cull, SunOn(at) ? 2 : LiveryOn(at) ? 1 : 0, shapeGpu + UINT64(at) * kShapeBytes, sd.indices, UINT(appendMerged(at, sd)), at);
                             }
                     }
                     if (shapes)
@@ -7674,23 +7847,41 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                 appendMerged(at, sd);
                             }
                             flush();
-                            const D3D12_INDEX_BUFFER_VIEW ibv{ g_meshRing->GetGPUVirtualAddress(), native::kMeshRing, DXGI_FORMAT_R16_UINT };
+                            const D3D12_INDEX_BUFFER_VIEW ibv{ g_meshRing->GetGPUVirtualAddress(), kDashAt + dash::kBytes, DXGI_FORMAT_R16_UINT };
                             list->IASetIndexBuffer(&ibv);
                             g_cnt.worked = true;
                         }
                         else if (shapeIndirect && drawArgUsed + (j - i) <= drawArgCap)
                         {
-                            static const bool foldedCull = native::FoldedCull();
+                            // (with none of our own shapes in the picture, no culling but the indices' own)
+                            const bool ours = g_oursDrawn || LiveryAny() || !g_insideRun.empty();
+                            const bool foldedCull = native::FoldedCull() && !ours;
+                            const auto wayOf = [&](size_t k) { const uint32_t at = prims[k].shapeIndex; return ours ? NativeWay(at, f.shapes[at].cull) : NativeKey(f.shapes[at].cull); };
+                            const auto gone = [&](size_t k) { return ours && InsideOf(prims[k].shapeIndex) == 1; };
                             for (size_t k = i; k < j;)
                             {
-                                const uint32_t c = foldedCull ? 1u : f.shapes[prims[k].shapeIndex].cull;
+                                if (gone(k))
+                                {
+                                    k++;
+                                    continue;
+                                }
+                                const uint32_t way = foldedCull ? NativeKey(1) : wayOf(k);
+                                const bool own = OwnShaders(way);
                                 size_t m = foldedCull ? j : k + 1;
-                                if (!foldedCull)
-                                    while (m < j && f.shapes[prims[m].shapeIndex].cull == c)
+                                if (!foldedCull && !own)
+                                    while (m < j && !gone(m) && wayOf(m) == way)
                                         m++;
-                                if (c != cull)
-                                    cull = c, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | kInstancedBit | msBit | noTest | (sharp ? kSharpBit : 0)));
-                                if (drawable)
+                                if (way != cull)
+                                    cull = way, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, way | (own ? 0 : kInstancedBit) | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                if (drawable && own) // (its constants bound: they reach past those the shapes' numbers bring)
+                                {
+                                    const uint32_t at = prims[k].shapeIndex;
+                                    const native::ShapeDraw& sd = f.shapes[at];
+                                    list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
+                                    Noted(list, __LINE__)->DrawIndexedInstanced(sd.indices, 1, sd.index, 0, 0);
+                                    g_cnt.draws++;
+                                }
+                                else if (drawable)
                                 {
                                     const UINT count = UINT(m - k);
                                     if (count == 1)
@@ -7722,8 +7913,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             {
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
-                                if (sd.cull != cull)
-                                    cull = sd.cull, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                if (InsideOf(at) == 1)
+                                    continue;
+                                if (const uint32_t way = NativeWay(at, sd.cull); way != cull)
+                                    cull = way, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, way | msBit | noTest | (sharp ? kSharpBit : 0)));
                                 if (!drawable)
                                     continue;
                                 list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
@@ -7741,6 +7934,43 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         sslDirty = !envDone, sslCopied = false, ssl.zbp = uint32_t(p0.zbuf & 0x1FF); // (lit with the world Z buffer it last drew with)
                         if (rtOn && sslCars && !failing && !blend)
                             rtAddTris(i, j);
+                    }
+                    // GT4_CAR_LOG=seconds (livery work): the race world's shapes from the cars' start, one picture
+                    {
+                        static const double carLogAt = getenv("GT4_CAR_LOG") ? atof(getenv("GT4_CAR_LOG")) : -1;
+                        static uint32_t carLogPic = 0;
+                        if (carLogAt >= 0 && sslCars && shapes && fbp == ssl.fbp && g_meshMirror && hal::GameSeconds() >= carLogAt &&
+                            (carLogPic == 0 || carLogPic == g_r.number))
+                        {
+                            carLogPic = g_r.number;
+                            for (size_t k = i; k < j; k++)
+                            {
+                                const hal::GsPrim& p = f.prims[k];
+                                if (!Gt4Shape(f, p))
+                                    continue;
+                                const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
+                                float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+                                for (uint32_t n = 0; n < sd.verts; n++)
+                                {
+                                    const uint8_t* at = g_meshMirror + sd.mesh + n * native::kVertexBytes;
+                                    float q[3];
+                                    if (sd.pre >= 1 && sd.pre <= 3)
+                                    {
+                                        int32_t iq[3];
+                                        memcpy(iq, at, 12);
+                                        q[0] = float(iq[0]), q[1] = float(iq[1]), q[2] = float(iq[2]);
+                                    }
+                                    else
+                                        memcpy(q, at, 12);
+                                    for (int c = 0; c < 3; c++)
+                                        lo[c] = std::min(lo[c], q[c]), hi[c] = std::max(hi[c], q[c]);
+                                }
+                                Log("carlog %zu: light %u pre %u v %u i %u tex0 %llx alpha %llx zw %d blend %d mesh %u | m %.4f %.4f %.4f %.4f / %.4f %.4f %.4f %.4f / %.4f %.4f %.4f %.4f / %.4f %.4f %.4f %.4f | box %.3f %.3f %.3f .. %.3f %.3f %.3f",
+                                    k, sd.light, sd.pre, sd.verts, sd.indices, (unsigned long long)p.tex0, (unsigned long long)p.alpha, int(zw), int(blend), sd.mesh,
+                                    sd.k[0][0], sd.k[0][1], sd.k[0][2], sd.k[0][3], sd.k[1][0], sd.k[1][1], sd.k[1][2], sd.k[1][3], sd.k[2][0], sd.k[2][1], sd.k[2][2], sd.k[2][3],
+                                    sd.k[3][0], sd.k[3][1], sd.k[3][2], sd.k[3][3], lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+                            }
+                        }
                     }
                     const bool sslHere = ssl.at != SIZE_MAX && fbp == ssl.fbp, envHere = env && fbp == env->fbp;
                     if ((sslHere || envHere) && !failing && !zw && zte && ztst >= 2 && colour && !blend && !mem && !fb && !dc && !dcBox && !date && p0.type >= 3)
@@ -7849,7 +8079,23 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (jb.at == kShapeJob)
                     BakeShape(f, p, f.shapes[p.shapeIndex], g_vertexRuns[jb.run], reinterpret_cast<float*>(shapeMem + size_t(p.shapeIndex) * kShapeBytes));
                 else
+                {
                     PrimVertices(f, p, g_vertexRuns[jb.run], vb + jb.at);
+                    // the player's headlights' flares in the colour painted on them (a sprite's vertices up to the next job's)
+                    if (!g_beamSprites.empty())
+                        if (const auto it = g_beamSprites.find(jb.prim); it != g_beamSprites.end())
+                        {
+                            uint32_t end = jb.at + 6;
+                            for (size_t y = x + 1; y < g_vertexJobs.size(); y++)
+                                if (g_vertexJobs[y].at != kShapeJob)
+                                {
+                                    end = g_vertexJobs[y].at;
+                                    break;
+                                }
+                            for (uint32_t v = jb.at; v < end && v < jb.at + 6; v++)
+                                vb[v].r *= it->second[0], vb[v].g *= it->second[1], vb[v].b *= it->second[2];
+                        }
+                }
             }
         };
         if (g_vertexJobs.size() < 600)
@@ -8067,14 +8313,31 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         drawFull(Rtv(im.rtv), float(ew * unsigned(g_tri.view)), 0, float(ew), float(eh));
                         // F7's HUD adjust mode: its panel in the eye, where the HUD's middle is (at the HUD's depth)
                         XrEyePoses ps;
-                        if (VrHudAdjustOpen() && XrPoses(f.pose, ps))
+                        const bool seat = SeatPageOpen() && !VrHudAdjustOpen(); // (the cockpit seat's page, a little to the left)
+                        if ((VrHudAdjustOpen() || seat) && XrPoses(f.pose, ps))
                         {
                             const VrSettings& vs = GetSettings().vr;
                             const float s = std::clamp(float(ew) * 0.32f / 560.0f, 0.75f, 3.0f);
                             const float key = s * 7919.0f + vs.hudDistance * 101.0f + vs.hudFov;
-                            OverlayPicture& o = g_vrHudPage;
+                            OverlayPicture& o = seat ? g_vrSeatPage : g_vrHudPage;
                             bool ok = o.have && key == g_vrHudPageKey;
-                            if (!ok)
+                            if (seat)
+                            {
+                                ChasePageRow rows[16];
+                                int selected = 0;
+                                uint32_t version = 0;
+                                const int n = SeatPageRows(rows, 16, selected, version);
+                                ok = o.have && o.scale == s && version == g_vrSeatPageVersion;
+                                if (!ok)
+                                {
+                                    uint32_t pw, ph;
+                                    SeatPageCompose(s, rows, n, selected, pw, ph, o.px);
+                                    ok = UploadOverlay(list, o, pw, ph);
+                                    if (ok)
+                                        o.have = true, o.scale = s, g_vrSeatPageVersion = version;
+                                }
+                            }
+                            else if (!ok)
                             {
                                 ChasePageRow rows[2] = {};
                                 strncpy_s(rows[0].label, "HUD distance", _TRUNCATE);
@@ -8097,7 +8360,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             if (ok && tr > tl && tu > td && o.w < ew && o.h < eh)
                             {
                                 const float nx = (2 * (-ex / vs.hudDistance) - (tr + tl)) / (tr - tl), ny = -(tu + td) / (tu - td);
-                                const float cxp = (nx + 1) * 0.5f * float(ew), cyp = (1 - ny) * 0.5f * float(eh);
+                                const float cxp = (nx + 1) * 0.5f * float(ew) - (seat ? 0.15f * float(ew) : 0.0f), cyp = (1 - ny) * 0.5f * float(eh) - (seat && SeatWheelPage() ? 0.20f * float(eh) : 0.0f); // (the wheel's rows: clear of the wheel)
                                 const UINT px = UINT(std::clamp(cxp - float(o.w) * 0.5f, 0.0f, float(ew - o.w)));
                                 const UINT py = UINT(std::clamp(cyp - float(o.h) * 0.5f, 0.0f, float(eh - o.h)));
                                 CopyOverlay(list, o, im.tex.Get(), ew * unsigned(e) + px, py);
@@ -8326,6 +8589,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawChaseOverlay(list);
                 DrawPerfOverlay(list);
                 DrawDebugPanel(list);
+                DrawLiveryOverlay(list);
                 DrawTripleOverlay(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
@@ -8582,6 +8846,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     DrawMouseToast(list);
     DrawChaseOverlay(list);
     DrawDebugPanel(list);
+    DrawLiveryOverlay(list);
     DrawTripleOverlay(list);
     DrawPerfOverlay(list);
     PhaseMark("shown picture");

@@ -59,6 +59,9 @@ void PackLoop()
         try
         {
             ok = LoadPackImage(file, 2048, im, why);
+            if (const int a = hal::PackAlpha(r.picture); ok && a >= 0 && im.format == DXGI_FORMAT_R8G8B8A8_UNORM)
+                for (const PackLevel& l : im.levels)
+                    for (size_t k = l.at + 3; k < l.at + size_t(l.pitch) * l.rows; k += 4) im.bytes[k] = uint8_t(a);
         }
         catch (const std::bad_alloc&)
         {

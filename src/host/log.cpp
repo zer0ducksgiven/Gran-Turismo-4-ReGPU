@@ -30,7 +30,7 @@ FILE* LogFile()
     if (!g_logFile)
     {
         const char* dir = getenv("GT4_LOG_DIR");
-        g_logFile = fopen(dir && *dir ? (std::string(dir) + "\\gt4.log").c_str() : "gt4.log", "w");
+        g_logFile = fopen(dir && *dir ? (std::string(dir) + "/gt4.log").c_str() : "gt4.log", "w");
     }
     return g_logFile;
 }
