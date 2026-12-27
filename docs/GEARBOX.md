@@ -12,10 +12,10 @@ the model below is our own, built on GT4's car.
 
 | The car has | Shifter | Clutch |
 |---|---|---|
-| H-pattern (541 cars) | The lever's gate is the gear. The paddles do nothing | The pedal, for pulling away and for every change |
-| Sequential (77) | The paddles, or a sequential lever bound to them. R, N, 1, 2 ... | The pedal to pull away; changes go in without it, up at full throttle |
-| Paddles (17) | The paddles. No N: it goes down to 1 by itself as the car stops | None: the car works it |
-| Automatic, CVT, electric (87) | GT4's own | None |
+| H-pattern (557 cars) | The lever's gate is the gear. The paddles do nothing | The pedal, for pulling away and for every change |
+| Sequential (87) | The paddles, or a sequential lever bound to them. R, N, 1, 2 ... | The pedal to pull away; changes go in without it, up at full throttle |
+| Paddles (18) | The paddles. No N: it goes down to 1 by itself as the car stops | None: the car works it |
+| Automatic, CVT, electric (83) | GT4's own | None |
 
 The wrong one does nothing, and a line on the screen says what this car has. In H-pattern and sequential cars reverse is a gate or
 a step below N; with paddles it is GT4's reverse button.
