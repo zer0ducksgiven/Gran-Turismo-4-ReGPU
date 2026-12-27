@@ -319,6 +319,7 @@ static float g_hipZ = -10; // where LegParts has his hips
 // left), the rim's radius (its middle line), the eye
 static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float turnRad, float rim, V3 eye, const cabin::Cabin::ArmsAt& set, float light)
 {
+    static const bool trace = std::getenv("GT4_HAND_LOG") != nullptr;
     const float turn = turnRad * 180 / kPi;
     // the hand nearer the lever goes to it
     V3 foot;
@@ -416,7 +417,7 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
             }
             else if (away <= 0)
             {
-                if (static ULONGLONG at2[2] = {}; std::getenv("GT4_HAND_LOG") && GetTickCount64() - at2[k] > 1000)
+                if (static ULONGLONG at2[2] = {}; trace && GetTickCount64() - at2[k] > 1000)
                     at2[k] = GetTickCount64(), Log("hand %d: home %.0f on %.0f turn %.1f roll %.2f yaw %.2f bends %.0f %.0f %.0f %.0f thumb %.1f lift %.3f", k, mine.home, mine.on, turn, std::atan2(Dot(hand.z, o), Dot(hand.z, n)), std::asin(Dot(hand.z, thumb)),
                         mine.now.bend[0][0] + mine.now.bend[0][1] + mine.now.bend[0][2], mine.now.bend[1][0] + mine.now.bend[1][1] + mine.now.bend[1][2], mine.now.bend[2][0] + mine.now.bend[2][1] + mine.now.bend[2][2], mine.now.bend[3][0] + mine.now.bend[3][1] + mine.now.bend[3][2], mine.now.thumb, mine.now.lift);
                 const V3 wx = x * std::cos(turnRad) + u * std::sin(turnRad), wy = u * std::cos(turnRad) - x * std::sin(turnRad), from = hand.at - (c - n * g_cabin->rimAt);

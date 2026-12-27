@@ -165,14 +165,35 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
         to(D3D12_RESOURCE_STATE_COPY_DEST);
         g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + livery::kBytes, from, off, dashMeshes.size());
     }
-    // the drivers' smoother arms (driver.inl), this picture's
+    // the drivers' figures and smoother arms (driver.inl), this picture's: most of their 900 KB is as it was in the last one, and
+    // only the pages that changed are sent (writing them all over PCIe took a sixth of this thread's time)
     if (!g_driverBytes.empty())
     {
-        uint8_t* at;
-        const auto [from, off] = RingAlloc(g_driverBytes.size(), at);
-        memcpy(at, g_driverBytes.data(), g_driverBytes.size());
-        to(D3D12_RESOURCE_STATE_COPY_DEST);
-        g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + livery::kBytes + dash::kBytes - (4u << 20), from, off, g_driverBytes.size());
+        constexpr size_t kPage = 4096;
+        static std::vector<uint8_t> there; // (what the mesh buffer has)
+        const size_t size = g_driverBytes.size(), known = there.size();
+        if (known < size)
+            there.resize(size);
+        const auto same = [&](size_t p) { return p + std::min(kPage, size - p) <= known && !memcmp(there.data() + p, g_driverBytes.data() + p, std::min(kPage, size - p)); };
+        for (size_t p = 0; p < size;)
+        {
+            if (same(p))
+            {
+                p += kPage;
+                continue;
+            }
+            const size_t start = p;
+            do
+                p += kPage;
+            while (p < size && !same(p));
+            const size_t bytes = std::min(p, size) - start;
+            memcpy(there.data() + start, g_driverBytes.data() + start, bytes);
+            uint8_t* at;
+            const auto [from, off] = RingAlloc(bytes, at);
+            memcpy(at, g_driverBytes.data() + start, bytes);
+            to(D3D12_RESOURCE_STATE_COPY_DEST);
+            g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + livery::kBytes + dash::kBytes - (4u << 20) + start, from, off, bytes);
+        }
     }
     // the paint faces painted on since the last picture (1 MB each)
     for (uint64_t dirty = livery::TakePaintDirty(); dirty; dirty &= dirty - 1)

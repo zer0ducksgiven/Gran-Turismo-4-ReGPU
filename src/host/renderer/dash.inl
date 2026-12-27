@@ -114,17 +114,22 @@ static void OutsideCabins(hal::GsFrame& f)
     static std::shared_ptr<const cabin::Cabin> kindsOf;
     if (kindsOf != c)
         kinds.assign(kinds.size(), {});
-    static std::unordered_map<uint64_t, uint8_t> cabins; // CabinPicture's answers
-    if (kindsOf != c || cabins.size() > 20000)
-        cabins.clear();
+    struct Asked { uint64_t picture; uint8_t whose; bool set; };
+    static std::vector<Asked> cabins(1u << 14); // CabinPicture's answers, each at the first free place from its hash's low bits on
+    static size_t askedOf = 0;
+    if (kindsOf != c || askedOf > cabins.size() / 2)
+        cabins.assign(cabins.size(), {}), askedOf = 0;
     kindsOf = c;
     static std::vector<std::pair<uint64_t, uint8_t>> hashes; // the frame's pictures'
     hashes.resize(f.textures.size());
     const auto known = [&](uint64_t t) {
-        const auto [it, fresh] = cabins.try_emplace(t);
-        if (fresh)
-            it->second = CabinPicture(c, always, t);
-        return std::pair{ t, it->second };
+        size_t at = size_t(t) & (cabins.size() - 1);
+        while (cabins[at].set && cabins[at].picture != t)
+            at = (at + 1) & (cabins.size() - 1);
+        Asked& a = cabins[at];
+        if (!a.set)
+            a = { t, CabinPicture(c, always, t), true }, askedOf++;
+        return std::pair{ t, a.whose };
     };
     for (size_t n = 0; n < hashes.size(); n++)
         hashes[n] = known(f.textures[n] ? f.textures[n]->hash : 0);
