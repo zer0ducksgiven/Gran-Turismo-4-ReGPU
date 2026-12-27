@@ -903,13 +903,17 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
     static std::vector<std::pair<size_t, hal::GsPrim>> more;
     more.clear();
     // GT4 paints pillars and frames on its windows' glass: from the seat they were grey ghosts beside our cabin's own (the glass's
-    // shine is another piece, and stays)
+    // shine is another piece, and stays). Some are black pictures with the rest cut out, unlit, and not blended (the post of the
+    // Toyota 2000GT's front quarter windows, a flat bar across them from in here)
+    static const bool posts = !getenv("GT4_INSIDE_POSTS") || atoi(getenv("GT4_INSIDE_POSTS")); // (tests: 0 leaves these)
     if (g_insideCabin != SIZE_MAX)
         for (const size_t k : g_insideRun)
         {
             const hal::GsPrim& p = f.prims[k];
             const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
-            if (!((p.prim >> 6) & 1) || sd.light > 4 || p.tex < 0 || InsideOf(p.shapeIndex) < 2)
+            if (sd.light > 4 || p.tex < 0 || InsideOf(p.shapeIndex) < 2)
+                continue;
+            if (!((p.prim >> 6) & 1) && (!posts || sd.light != 0 || !(p.test & 1) || LiveryTexLook(f, p).solid > 0.25f))
                 continue;
             const float to = sd.pre >= 1 && sd.pre <= 3 ? 1.0f / g_insideUnit : 1.0f;
             for (uint32_t v = 0; v < sd.verts; v++)
@@ -918,6 +922,9 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
                 ShapePoint(sd, v, q);
                 if (q[1] * to > g_insideEye[1] - 0.05f)
                 {
+                    if (static const bool trace = getenv("GT4_INSIDE_LOG") != nullptr; trace && !((p.prim >> 6) & 1))
+                        if (static std::unordered_set<uint32_t> seen; seen.insert(sd.indices).second)
+                            Log("inside: post: a cut-out piece of %u triangles is left out, picture %016llx", sd.indices / 3, (unsigned long long)LiveryTexLook(f, p).hash);
                     g_insideSkip[p.shapeIndex] = 1;
                     break;
                 }
@@ -1016,6 +1023,37 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
     static std::vector<dash::Part> parts;
     bool turned = false;
     dash::Parts(parts, g_insideEye, g_insideBright, turned);
+    float inRoom[3];
+    const bool room = dash::Room(inRoom, turned);
+    // GT4_INSIDE_LOG=1 (tests): how many of the bodywork's points are in that room: before a crash and after it the same
+    if (static const bool trace = getenv("GT4_INSIDE_LOG") != nullptr; trace && room)
+        if (static int pictures = 0; ++pictures == 60 || pictures == 3000)
+            for (const size_t k : g_insideRun)
+            {
+                const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
+                const uint8_t in = InsideOf(f.prims[k].shapeIndex);
+                if (in < 2 || f.prims[k].tex < 0)
+                    continue;
+                const float unit = sd.pre >= 1 && sd.pre <= 3 ? 1.0f / g_insideUnit : 1.0f;
+                int many = 0;
+                float deep = 0, at[3] = {};
+                for (uint32_t n = 0; n < sd.indices; n++)
+                {
+                    float q[3];
+                    ShapePoint(sd, (reinterpret_cast<const uint16_t*>(g_meshMirror) + sd.index)[n], q);
+                    q[0] *= unit, q[1] *= unit, q[2] *= in == 3 ? -unit : unit;
+                    const float up = q[1] - inRoom[1], over = std::max(up, 0.0f), x = inRoom[0] - 0.9f * over - std::fabs(q[0]);
+                    const float z = q[2] - inRoom[2] - (up < -0.12f ? -0.45f : 1.5f * over), back = inRoom[2] + 1.1f - q[2];
+                    if (up <= -0.64f || up >= 0.25f || x <= 0 || z <= 0 || back <= 0)
+                        continue;
+                    many++;
+                    if (const float d = std::min({ x, z, back }); d > deep)
+                        deep = d, std::copy_n(q, 3, at);
+                }
+                if (many)
+                    Log("inside: room: picture %d: piece light %u of %u triangles: %d corners in it, %.2f m deep at %.2f %.2f %.2f, picture %016llx", pictures, sd.light, sd.indices / 3, many, deep, at[0], at[1], at[2],
+                        (unsigned long long)LiveryTexLook(f, f.prims[k]).hash);
+            }
     bool liningPainted = false;
     if (static const bool plain = getenv("GT4_INSIDE_TRIM") && !atoi(getenv("GT4_INSIDE_TRIM")); plain || !dash::Lining(g_insideLining, liningPainted)) // (tests: 0 leaves the printed pillars black)
         g_insideLining[0] = g_insideLining[1] = g_insideLining[2] = 0;

@@ -757,6 +757,97 @@ bool Lining(float out[3], bool& painted)
     std::copy_n(g_lining, 3, out);
     return g_lining[3] > 0;
 }
+static std::atomic<int> g_room[8]; // (RoomPart)
+int RoomPart(int which)
+{
+    static const bool off = getenv("GT4_INSIDE_ROOM") && !atoi(getenv("GT4_INSIDE_ROOM"));
+    return off ? 0 : g_room[which & 7].load();
+}
+bool Room(float out[3], bool turned)
+{
+    float mirrors[4];
+    const bool has = DoorMirrorsAt(mirrors);
+    for (int c = 0; c < 4; c++)
+        g_room[4 + c] = has ? int(std::lround(mirrors[c] * 10000)) : 0;
+    static std::weak_ptr<const cabin::Cabin> of;
+    static float room[3] = {};
+    std::lock_guard lock(g_lock);
+    if (!g_cabin || !g_cabin->wheelIs.set)
+        return g_room[0] = 0, false;
+    if (of.lock() != g_cabin)
+    {
+        of = g_cabin, room[0] = 0;
+        const float* wheel = g_cabin->wheelIs.at;
+        // (the door trims' plane: the middle one of the places where rays to either side meet them, beside the driver. A race car
+        // has none: its outermost panels, a little nearer)
+        for (const bool trims : { true, false })
+        {
+            std::vector<const float*> tri;
+            for (const ownwheel::Piece& p : g_cabin->model.pieces)
+            {
+                if (trims ? !p.material.starts_with("card") && !p.material.starts_with("doorskin") : p.material.find(':') != std::string::npos)
+                    continue;
+                for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+                {
+                    const float *q[3] = { p.vertices[p.indices[t]].p, p.vertices[p.indices[t + 1]].p, p.vertices[p.indices[t + 2]].p };
+                    if (std::min({ std::fabs(q[0][0]), std::fabs(q[1][0]), std::fabs(q[2][0]) }) > 0.3f && std::max({ q[0][2], q[1][2], q[2][2] }) > wheel[2] && std::min({ q[0][2], q[1][2], q[2][2] }) < wheel[2] + 0.65f)
+                        tri.insert(tri.end(), q, q + 3);
+                }
+            }
+            std::vector<float> tops, sides;
+            const auto middle = [](std::vector<float>& v) { std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end()); return v[v.size() / 2]; };
+            float top = wheel[1] + 0.09f;
+            if (trims)
+            {
+                for (int a = 0; a < 13; a++)
+                    for (const bool right : { false, true })
+                    {
+                        const float z = wheel[2] + 0.01f + float(a) * 0.05f;
+                        float high = -9;
+                        for (size_t t = 0; t < tri.size(); t += 3)
+                            if ((tri[t][0] > 0) == right && std::min({ tri[t][2], tri[t + 1][2], tri[t + 2][2] }) < z && std::max({ tri[t][2], tri[t + 1][2], tri[t + 2][2] }) > z)
+                                high = std::max({ high, tri[t][1], tri[t + 1][1], tri[t + 2][1] });
+                        if (high > -9)
+                            tops.push_back(high);
+                    }
+                if (tops.size() < 8)
+                    continue;
+                top = middle(tops);
+            }
+            for (int a = 0; a < 13; a++)
+                for (int b = 0; b < 6; b++)
+                    for (const bool right : { false, true })
+                    {
+                        const float z = wheel[2] + 0.01f + float(a) * 0.05f, y = top - 0.06f - float(b) * 0.05f;
+                        float at = -1;
+                        for (size_t t = 0; t < tri.size(); t += 3)
+                        {
+                            const float *A = tri[t], *B = tri[t + 1], *C = tri[t + 2];
+                            const float d = (B[1] - C[1]) * (A[2] - C[2]) + (C[2] - B[2]) * (A[1] - C[1]);
+                            if ((A[0] > 0) != right || std::fabs(d) < 1e-9f)
+                                continue;
+                            const float u = ((B[1] - C[1]) * (z - C[2]) + (C[2] - B[2]) * (y - C[1])) / d, v = ((C[1] - A[1]) * (z - C[2]) + (A[2] - C[2]) * (y - C[1])) / d;
+                            if (u < 0 || v < 0 || u + v > 1)
+                                continue;
+                            const float x = std::fabs(u * A[0] + v * B[0] + (1 - u - v) * C[0]);
+                            at = at < 0 ? x : trims ? std::min(at, x) : std::max(at, x);
+                        }
+                        if (at > 0)
+                            sides.push_back(at);
+                    }
+            if (sides.size() < 20)
+                continue;
+            room[0] = middle(sides) + (trims ? 0.02f : -0.03f), room[1] = top, room[2] = wheel[2] - 0.22f;
+            Log("cabin: %s: the room inside it is %.2f m to either side, up to %.2f, from %.2f back%s", g_cabin->name.c_str(), room[0], room[1], room[2], trims ? "" : " (no door trims)");
+            break;
+        }
+    }
+    for (int c = 0; c < 3; c++)
+        g_room[c] = int(std::lround(room[c] * 10000));
+    g_room[3] = turned;
+    std::copy_n(room, 3, out);
+    return room[0] > 0;
+}
 // A piece's picture, all of it mixed (1 without one), as the shader takes it times a colour
 static void LiningMean(const ownwheel::Piece& from, float mean[3])
 {

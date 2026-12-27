@@ -224,7 +224,12 @@ are. (One exception: a car raced open that GT4 has with a roof, `open = always`:
 
 - GT4 draws only the outer side of its bodywork. The inner side is drawn too then, dark about the cabin and in the car's paint
   ahead of the windscreen, so the road does not show through wings and bonnet (`GT4_BODY_BACKS=0` leaves it out, to compare).
-- The pillars GT4 has painted on its window glass are left out; the cabin has its own.
+- The pillars GT4 has painted on its window glass are left out, and the posts it has there as black cut-out pictures; the cabin has
+  its own (`GT4_INSIDE_POSTS=0` leaves the posts in, to compare).
+- With car damage on, a crash pushed the bodywork in by up to 45 cm, through doors and dashboard. The player's car has a rigid room
+  inside its cabin now, found from the door trims (`dash::Room`): dents stop there, whichever view they are seen in, and what is
+  in it anyway (an open car's own seats) stays as it is (`game/runtime/damage_model.c` `keep_out`; `GT4_INSIDE_ROOM=0` leaves it
+  out, to compare). Only what is drawn: the driving is the same.
 - The back of the driver's own seat is not drawn (but in VR it is): the eye is just ahead of it, and with the head turned it was
   most of the view.
 - The ghost of a lap, or a free run's second car, is not drawn while it is in the same place as the player's car.

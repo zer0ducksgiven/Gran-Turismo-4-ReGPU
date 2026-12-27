@@ -54,6 +54,12 @@ bool CabinEye(float at[3]);
 void Parts(std::vector<Part>& out, const float eye[3], float light, bool& turned);
 // the lining's colour in the light of the last Parts, as its key light has it (1: the brightest); false: none
 bool Lining(float out[3], bool& painted);
+// The room inside this car's cabin, where none of the bodywork is unless a crash has pushed it in (metres, the car's space): half
+// its width at the door trims' top, that top's height, how far ahead it goes there (z); false: not known. turned: as Parts has it
+bool Room(float out[3], bool turned);
+// The same for the damage's code, which keeps the dents out of it (game/runtime/damage_model.c): in tenths of a millimetre, 3: 1
+// for a car turned half round, 4 to 7: DoorMirrorsAt's (7: 0 without). 0 all: not known (GT4_INSIDE_ROOM=0, tests)
+int RoomPart(int which);
 bool LooksTurned(const float eye[3]); // whether the eye, as the pieces give it, is that of the car turned half round
 // The cabin's parts for the views from outside (renderer/dash.inl OutsideCabins): as Parts' own, but none that moves by a piece
 // of GT4's (an open car's wheel and lever: GT4 draws its own there)

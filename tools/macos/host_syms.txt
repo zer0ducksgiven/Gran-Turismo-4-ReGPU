@@ -60,6 +60,7 @@ gt4_crash_blur
 gt4_curve_cache_said
 gt4_damage_host
 gt4_damage_param_host
+gt4_damage_room_host
 gt4_damage_vsync_host
 gt4_dbg
 gt4_debug_status
