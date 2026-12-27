@@ -29,6 +29,7 @@ struct Live
     enum Stuff : uint8_t { kBare, kLeather, kCloth, kPlastic, kCarpet, kSuede = 6, kLining, kGlossy, kMetal } stuff = kBare;
     char pedal = 0; // c, b or t: of the clutch, the brake or the throttle (SplitPedals): it turns about its arm's top
     char head = 0; // "...:head:<l, r or i>": a mirror's housing (left, right, inner), "mirror:<which>" its glass: they turn as one (cockpit_mirrors.inl)
+    bool mine = false; // the back of the driver's own seat (SplitSeat): from the seat it is not drawn, the eye being nearly in it
     bool door = false; // of the door mirrors of the folder cabins/mirrors: the cockpit view's alone
     bool paint = false; // "paint" and anything after a colon: in the car's own paint (its body's colour), lit as the rest
     bool body = false; // (with it: painted by the player's choice, its picture's light and shade over the very colour)

@@ -1,7 +1,8 @@
 // Included before native_geometry.inl's BakeShape: the cars' bodies found, the livery on them, the cockpit view's car.
 constexpr uint32_t kDashAt = native::kMeshRing + uint32_t(livery::kBytes); // where the cockpit dashboard's meshes are in the mesh buffer (dash.inl)
 constexpr uint8_t kOursMark = 1; // ShapeDraw::pad: one of those, not GT4's
-static bool Gt4Shape(const hal::GsFrame& f, const hal::GsPrim& p) { return p.type == native::kPrimShape && f.shapes[p.shapeIndex].pad != kOursMark; }
+constexpr uint8_t kBackMark = 2; // the inner side of a piece of the car's (CockpitPicture); 3: of one with the car turned half round
+static bool Gt4Shape(const hal::GsFrame& f, const hal::GsPrim& p) { return p.type == native::kPrimShape && f.shapes[p.shapeIndex].pad == 0; }
 // The livery (livery.h): which of the picture's shapes are a car body's paint, and that body's box. A car's body is a
 // run of shapes with one matrix, lit, with GT4's reflection layer among them, car-shaped; its wheels and the course
 // have matrices of their own. A body gets the livery made for its size (one car model). GT4_LIVERY_CAR=n: only the
@@ -365,6 +366,7 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
     return best;
 }
 // The car the eye is inside of (its shapes: g_insideRun, gs_renderer.cpp)
+float g_backMirrors[4] = { 1e9f, 0, 0, 0 }; // dash::DoorMirrorsAt, for the inner sides (kBackMark)
 float g_insideEye[3] = {}; // the eye in its car's space, metres
 float g_insideUnit = 4096; // that car's model's units to the metre
 static bool EyeOf(const native::ShapeDraw& s, double eye[3]) // (in the shape's space: where its clip x, y and w are all 0)
@@ -564,6 +566,93 @@ static const std::vector<uint8_t>& LampPiece(const std::shared_ptr<const cabin::
         it->second = std::move(gone);
     return it->second;
 }
+// A ghost driving through the player's car, seen from the seat: its bodywork would stand in the cabin, so it is out of the picture
+// while the two are in one place. Its body is told by its matrix; what moves by itself (the wheels) by the player's own such
+// pieces being where they always are, learnt while there is no ghost about
+static void GhostInside(const hal::GsFrame& f)
+{
+    if (!SeatGhosts() || g_insideRun.empty())
+        return;
+    struct Body { double at[3]; size_t n; };
+    static std::vector<Body> bodies;
+    struct Loose { size_t prim; uint64_t key; double at[3]; };
+    static std::vector<Loose> loose;
+    struct Own { float at[3]; int seen; }; // (the player's own wheels are always in their places: a piece seen there for a second or so is one)
+    static std::unordered_map<uint64_t, std::vector<Own>> ours;
+    constexpr int kOwn = 60;
+    bodies.clear(), loose.clear();
+    const native::ShapeDraw& own = f.shapes[f.prims[g_insideRun[0]].shapeIndex];
+    const auto from = [&](const native::ShapeDraw& sd, double at[3]) { return PlaceIn(own, g_insideUnit, sd, at); };
+    std::vector<int> of(f.prims.size(), -1);
+    size_t next = 0; // (in g_insideRun)
+    for (size_t k = 0; k < f.prims.size(); k++)
+    {
+        while (next < g_insideRun.size() && g_insideRun[next] < k)
+            next++;
+        if (!Gt4Shape(f, f.prims[k]) || (next < g_insideRun.size() && g_insideRun[next] == k))
+            continue;
+        const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
+        double at[3];
+        if (sd.pre < 1 || sd.pre > 3 || !from(sd, at) || std::fabs(at[0]) > 4 || std::fabs(at[1]) > 2 || std::fabs(at[2]) > 8)
+            continue;
+        auto b = std::find_if(bodies.begin(), bodies.end(), [&](const Body& o) { return std::fabs(o.at[0] - at[0]) + std::fabs(o.at[1] - at[1]) + std::fabs(o.at[2] - at[2]) < 0.03; });
+        if (b == bodies.end())
+            b = bodies.insert(bodies.end(), Body{ { at[0], at[1], at[2] }, 0 });
+        b->n++, of[k] = int(b - bodies.begin());
+    }
+    const auto keyOf = [&](const native::ShapeDraw& sd) { return uint64_t(sd.indices) << 32 | sd.verts; };
+    const auto body = [&](int b) { return bodies[size_t(b)].n >= 24 && std::fabs(bodies[size_t(b)].at[1]) < 0.8; };
+    bool ghost = false, near_ = false;
+    for (size_t b = 0; b < bodies.size(); b++)
+        if (body(int(b)) && std::fabs(bodies[b].at[0]) + std::fabs(bodies[b].at[2]) > 0.03)
+            ghost = true, near_ |= std::fabs(bodies[b].at[0]) < 1.75 && std::fabs(bodies[b].at[2]) < 4.4;
+    for (size_t k = 0; k < f.prims.size(); k++)
+    {
+        if (of[k] < 0)
+            continue;
+        const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
+        const double* at = bodies[size_t(of[k])].at;
+        std::vector<Own>& places = ours[keyOf(sd)];
+        const auto here = [&](float within) { return std::find_if(places.begin(), places.end(), [&](const Own& p) { return std::fabs(p.at[0] - at[0]) + std::fabs(p.at[1] - at[1]) + std::fabs(p.at[2] - at[2]) < within; }); };
+        const auto known = [&](float within) { return std::any_of(places.begin(), places.end(), [&](const Own& p) { return p.seen >= kOwn && std::fabs(p.at[0] - at[0]) + std::fabs(p.at[1] - at[1]) + std::fabs(p.at[2] - at[2]) < within; }); };
+        if (!ghost)
+        {
+            if (body(of[k]))
+                continue;
+            if (std::fabs(at[0]) < 1.2 && std::fabs(at[2]) < 3)
+            {
+                if (const auto p = here(0.05f); p != places.end())
+                    p->seen = std::min(p->seen + 1, 100000);
+                else if (places.size() < 32)
+                    places.push_back({ { float(at[0]), float(at[1]), float(at[2]) }, 1 });
+            }
+            // (close by, GT4 leaves the ghost's body out itself, but not its wheels)
+            if (std::fabs(at[0]) < 3 && std::fabs(at[2]) < 7.5 && !known(0.25f) && std::any_of(places.begin(), places.end(), [&](const Own& p) { return p.seen >= kOwn; }))
+                g_insideSkip[f.prims[k].shapeIndex] = 1;
+            continue;
+        }
+        if (!near_)
+            continue;
+        bool gone = false;
+        if (body(of[k]))
+            gone = std::fabs(at[0]) + std::fabs(at[2]) > 0.03 && std::fabs(at[0]) < 1.75 && std::fabs(at[2]) < 4.4;
+        else if (!known(0.12f))
+            for (size_t b = 0; b < bodies.size() && !gone; b++)
+                gone = body(int(b)) && std::fabs(bodies[b].at[0] - at[0]) < 1.4 && std::fabs(bodies[b].at[2] - at[2]) < 3.2;
+        if (gone)
+            g_insideSkip[f.prims[k].shapeIndex] = 1;
+    }
+    if (ours.size() > 4000)
+        ours.clear();
+    if (static const bool log = getenv("GT4_INSIDE_LOG") != nullptr; log)
+        if (static ULONGLONG told = 0; ghost && GetTickCount64() - told > 200)
+        {
+            told = GetTickCount64();
+            for (size_t b = 0; b < bodies.size(); b++)
+                if (body(int(b)))
+                    Log("inside: another car %.2f %.2f %.2f from the player's, %zu pieces, near %d", bodies[b].at[0], bodies[b].at[1], bodies[b].at[2], bodies[b].n, near_);
+        }
+}
 bool g_insidePart = false; // the frame closed amid the car: here is the lesser part of its pieces
 // Where each picture of a frame begins (g_insideAll is the frame's). A frame can hold two of the race's or more (the renderer
 // behind: merged, or closed late): another has begun where the car's pieces go on after drawing into other buffers
@@ -606,7 +695,50 @@ void InsideCar(const hal::GsFrame& f)
                 places.push_back({ { eye[0], eye[1], eye[2] }, k, 1 });
         }
     static struct { float eye[3], unit; ULONGLONG at; } last{}; // the car as it was last found
-    const auto most = std::max_element(places.begin(), places.end(), [](const Place& a, const Place& b) { return a.n < b.n; });
+    auto most = std::max_element(places.begin(), places.end(), [](const Place& a, const Place& b) { return a.n < b.n; });
+    // (another car can be about the eye too, a ghost driving through the player's: the player's is the one with the eye where the
+    // seat has it. How far the models' own places are off the seat's is learnt while there is one car alone)
+    if (float seat[3]; SeatViewShown() && most != places.end() && most->n >= 4 && SeatEye(seat))
+    {
+        static float off[3] = {}, of[3] = {};
+        const auto near_ = [&](const Place& p, float d[3]) { // (some pieces have the car turned half round)
+            const auto& m = f.shapes[f.prims[p.first].shapeIndex].k;
+            const double unit = 1 / std::max(std::sqrt(m[0][3] * m[0][3] + m[1][3] * m[1][3] + m[2][3] * m[2][3]), 1e-6f);
+            float best = 1e30f;
+            for (const double way : { 1.0, -1.0 })
+            {
+                const float e[3] = { float(p.eye[0] * way / unit) - seat[0], float(p.eye[1] / unit) - seat[1], float(p.eye[2] * way / unit) - seat[2] };
+                if (const float at = std::fabs(e[0] - off[0]) + std::fabs(e[1] - off[1]) + std::fabs(e[2] - off[2]); at < best)
+                    best = at, std::copy_n(e, 3, d);
+            }
+            return best;
+        };
+        if (std::fabs(of[0] - (seat[0] > 0 ? 1.0f : -1.0f)) > 0.5f) // (the other side's seat: another car)
+            off[0] = off[1] = off[2] = 0, of[0] = seat[0] > 0 ? 1.0f : -1.0f;
+        float d[3] = {}, nearest = 1e30f;
+        auto pick = places.end();
+        size_t many = 0;
+        for (auto p = places.begin(); p != places.end(); ++p)
+        {
+            if (p->n < 4 || p->n * 5 < most->n)
+                continue;
+            many++;
+            float e[3];
+            if (const float at = near_(*p, e); at < nearest - 0.01f || (at < nearest + 0.01f && pick != places.end() && p->n > pick->n))
+                nearest = std::min(nearest, at), pick = p, std::copy_n(e, 3, d);
+        }
+        if (static const bool log = getenv("GT4_INSIDE_LOG") != nullptr; log)
+            if (static ULONGLONG told = 0; (pick != most && nearest < 0.6f) || GetTickCount64() - told > 2000)
+                told = GetTickCount64(), Log("inside: %zu cars about the eye, the most pieces %zu at %.2f %.2f %.2f, taken %zu at %.2f %.2f %.2f, off the seat's %.3f %.3f %.3f (as a rule %.3f %.3f %.3f)", many, most->n, most->eye[0] / 4096, most->eye[1] / 4096, most->eye[2] / 4096,
+                                                      pick->n, pick->eye[0] / 4096, pick->eye[1] / 4096, pick->eye[2] / 4096, d[0], d[1], d[2], off[0], off[1], off[2]);
+        if (nearest < 0.6f)
+        {
+            most = pick;
+            if (many == 1 || nearest < 0.03f)
+                for (int c = 0; c < 3; c++)
+                    off[c] += (d[c] - off[c]) * 0.05f;
+        }
+    }
     if (most != places.end() && most->n >= (SeatViewShown() ? 4u : 12u))
     {
         g_insideRun.push_back(most->first);
@@ -691,6 +823,7 @@ void InsideCar(const hal::GsFrame& f)
             if (small_ && d2 < 0.30 * 0.30)
                 g_insideSkip[f.prims[k].shapeIndex] = 1;
         }
+    GhostInside(f);
     static const bool plain = getenv("GT4_INSIDE_PLAIN") != nullptr; // (as GT4 draws it)
     static std::vector<float> lights;
     lights.clear();

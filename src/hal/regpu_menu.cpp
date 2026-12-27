@@ -206,8 +206,6 @@ const std::vector<Page>& Pages()
                   { "40", 40, "40" }, { "48", 48, "48" }, { "56", 56, "56" }, { "64", 64, "64" } } },
               { "Convertibles", "Roofs down in races. Original does so with two cars at most.", "roofs_down", [] { return double(S().roofsDown); }, [](double v) { S().roofsDown = v != 0; },
                 { { "Original", 0, "false" }, { "Roof down", 1, "true" } } },
-              { "Other cars' cabins", "3D cabins of the computer's cars, seen through their windows when this near.", "cabins_others", [] { return double(S().cabinsOthers); }, [](double v) { S().cabinsOthers = float(v); },
-                { { "Off", 0, "0" }, { "Near (12 m)", 12, "12" }, { "Far (40 m)", 40, "40" } } },
               { "Smooth drivers", "The drivers' arms and hands drawn rounder.", "driver_smooth", [] { return double(S().driverSmooth); }, [](double v) { S().driverSmooth = v != 0; },
                 { { "Original", 0, "false" }, { "Smooth", 1, "true" } } },
               { "Driver's body", "In the cockpit view: hands on the wheel and the gear lever, feet on the pedals.", "driver_arms", [] { return double(S().driverArms); }, [](double v) { S().driverArms = v != 0; },

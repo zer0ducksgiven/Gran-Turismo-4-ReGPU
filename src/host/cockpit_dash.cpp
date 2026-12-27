@@ -525,6 +525,31 @@ bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* f
     }
     return any;
 }
+bool DoorMirrorsAt(float at[4])
+{
+    std::lock_guard lock(g_lock);
+    static std::weak_ptr<const cabin::Cabin> of;
+    static float is[4];
+    static bool any = false;
+    if (g_cabin && of.lock() != g_cabin)
+    {
+        of = g_cabin, any = false;
+        float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        for (size_t k = 0; k < g_cabin->model.pieces.size(); k++)
+            if (g_cabin->live[k].door)
+                for (const auto& v : g_cabin->model.pieces[k].vertices)
+                {
+                    const float p[3] = { std::fabs(v.p[0]), v.p[1], v.p[2] };
+                    for (int c = 0; c < 3; c++)
+                        lo[c] = std::min(lo[c], p[c]), hi[c] = std::max(hi[c], p[c]);
+                    any = true;
+                }
+        is[0] = lo[0] + 0.3f * (hi[0] - lo[0]), is[1] = (lo[1] + hi[1]) / 2, is[2] = (lo[2] + hi[2]) / 2;
+        is[3] = std::min(std::max(hi[1] - lo[1], hi[2] - lo[2]) / 2 + 0.03f, 0.25f);
+    }
+    std::copy(is, is + 4, at);
+    return g_cabin && any;
+}
 int MirrorPaint(uint32_t& triangles, uint32_t& points, float at[3], float uv[7][2])
 {
     std::lock_guard lock(g_lock);
@@ -768,6 +793,8 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
             break;
         default:;
         }
+        if (live.mine && !MultiviewVr()) // (in VR one sits in it)
+            indices = 0;
         if (!indices)
             continue;
         Part p;

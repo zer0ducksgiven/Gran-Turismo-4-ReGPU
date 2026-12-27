@@ -1,6 +1,7 @@
 #include "host/livery.h"
 #include "hal/game_abi.h"
 #include "events.h"
+#include "hal/cockpit_seat.h"
 
 #include <windows.h>
 
@@ -70,7 +71,7 @@ void Event(const char* tag, const char* fmt, ...)
     if (tag && !strcmp(tag, "page"))
         host::AutomationNotePage(text);
     else if (tag && !strcmp(tag, "mode"))
-        host::AutomationNoteMode(text);
+        host::AutomationNoteMode(text), SeatRaceMode(text);
 }
 
 std::vector<EventRecord> EventsSnapshot(uint32_t sinceSeq, uint32_t& latestSeq)

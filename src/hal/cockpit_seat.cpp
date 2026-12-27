@@ -86,6 +86,8 @@ std::map<std::array<float, 6>, Car> g_known; // by its seat and wheel
 std::array<float, 6> g_car{};
 float g_drawn[3] = {};       // the eye from the seat in the pictures drawn now
 ULONGLONG g_drawnAt = 0;     // since when
+float g_eye[3] = {};         // the seat's eye in the car
+bool g_eyeKnown = false;
 
 bool RealScreens() { return TripleOn() && GetSettings().triple.physical; }
 
@@ -368,6 +370,18 @@ extern "C" int GT4_GAME_ABI gt4_cockpits(void) { return Cockpits(); }
 bool SeatViewShown() { return g_shown.load() && GetTickCount64() - g_shownAt.load() < 1000; }
 bool SeatLooksBack() { return g_back.load() && SeatViewShown(); }
 extern "C" int GT4_GAME_ABI gt4_seat_back() { return SeatLooksBack(); }
+bool SeatEye(float eye[3])
+{
+    const HeadPose head = SeatLooksBack() ? HeadPose{} : HeadSeen();
+    std::lock_guard lock(g_lock);
+    if (!g_eyeKnown)
+        return false;
+    eye[0] = g_eye[0] + g_drawn[0] + head.right, eye[1] = g_eye[1] + g_drawn[1] + head.up, eye[2] = g_eye[2] - g_drawn[2] - head.ahead;
+    return true;
+}
+static std::atomic<bool> g_ghosts{ false };
+void SeatRaceMode(const char* mode) { g_ghosts = mode && (!strcmp(mode, "freerun") || !strcmp(mode, "time_trial") || !strcmp(mode, "practice")); }
+bool SeatGhosts() { return g_ghosts.load(); }
 void SeatMoved(float moved[3])
 {
     std::lock_guard lock(g_lock);
@@ -783,6 +797,7 @@ extern "C" void GT4_GAME_ABI gt4_seat_car(const float* seat, const float* wheel,
 {
     std::lock_guard lock(g_lock);
     g_car = { seat[0], seat[1], seat[2], wheel[0], wheel[1], wheel[2] };
+    std::copy_n(eye, 3, g_eye), g_eyeKnown = true;
     HeadReset();
     const float d = eye[2] - wheel[2];
     Car& c = g_known[g_car];

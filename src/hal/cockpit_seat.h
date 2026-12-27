@@ -32,6 +32,9 @@ bool SeatPageOpen();
 bool SeatLooksBack(); // the cockpit view turned round (L1)
 bool SeatWheelPage(); // and it shows the steering wheel's rows (host/cockpit_wheel.h)
 bool SeatFitPage(); // its interior's page
+bool SeatEye(float eye[3]); // where the pictures' eye is in the car (its space, metres: front at -z), its head's movement and all; false: not known
+void SeatRaceMode(const char* mode); // the race's kind, as GT4 names it (host/events.cpp)
+bool SeatGhosts(); // the other car is a ghost: it drives through the player's
 void SeatMoved(float moved[3]); // right, up, ahead: how the pictures' eye is from the car's own seat, metres
 void SeatPageShow();
 void SeatPageInput(uint16_t held, uint8_t lx, uint8_t ly); // as ChasePageInput

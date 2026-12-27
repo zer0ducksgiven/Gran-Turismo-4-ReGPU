@@ -1,7 +1,7 @@
-// Our 3D cabins seen from outside (cockpit_cabin.h): on the player's car in the other views, and on the computer's cars of
-// the same model when the camera is near (gt4.ini cabins_others, metres), with GT4's own inside left out where it shows through
-// the windows ("outside_hide"); and the roofs of cars raced open ("roof": the player's with roofs_down, any car's with
-// "open = always"). A car is known by its pieces' matrix: all of one car's share it. Of a piece, the triangles that stay are its
+// Cars raced open that GT4 has with a roof alone (the Hyundai HCD6: "open", cockpit_cabin.h), seen from outside: their roofs taken
+// off, and our 3D cabin in them, as there is nothing of GT4's under the roof. No other car has our cabin in the views from outside
+// nor in the showrooms: made to be seen from its seat, it stood out of the bodywork there (a Tuscan's roof, a March's); GT4's
+// own inside is what shows through their windows. A car is known by its pieces' matrix: all of one car's share it. Of a piece, the triangles that stay are its
 // first run in its own shape and a shape more for each other run, drawn right after it.
 namespace
 {
@@ -38,7 +38,9 @@ static void OutsideCabins(hal::GsFrame& f)
 {
     if (!g_meshMirror || !g_meshRing || !cabin::On())
         return;
-    const auto c = cabin::Now(); // (the player's car's)
+    auto c = cabin::Now(); // (the player's car's)
+    if (c && !c->open)
+        c = nullptr;
     const auto& always = cabin::AlwaysOpen();
     if (!c && always.empty())
         return;
@@ -63,10 +65,9 @@ static void OutsideCabins(hal::GsFrame& f)
         if (c)
         {
             ours = Matching(c->hidden, t, sd, first) != nullptr;
-            out = Matching(c->open ? c->hidden : c->outside, t, sd, first), ours |= out != nullptr; // (an open car's whole inside is ours: its own hide)
-            if (c->open)
-                roof = Matching(c->roof, t, sd, first), ours |= roof != nullptr;
-            else if (!ours && sd.verts <= 64) // (a piece drawn while the lamps are lit)
+            out = Matching(c->hidden, t, sd, first), ours |= out != nullptr; // (an open car's whole inside is ours: its own hide)
+            roof = Matching(c->roof, t, sd, first), ours |= roof != nullptr;
+            if (!ours && sd.verts <= 64) // (a piece drawn while the lamps are lit)
                 if (const std::vector<uint8_t>& gone = LampPiece(c, c->outsideTri, sd, t); !gone.empty())
                 {
                     Hidden& h = lamps.emplace_back();
@@ -78,7 +79,7 @@ static void OutsideCabins(hal::GsFrame& f)
         }
         bool alwaysOpen = false;
         const float* line = nullptr;
-        if (c && c->open && Matching(c->squash, t, sd, first))
+        if (c && Matching(c->squash, t, sd, first))
             line = c->squashLine, ours = true;
         for (size_t n = 0; n < always.size() && !alwaysOpen; n++)
         {
@@ -118,7 +119,7 @@ static void OutsideCabins(hal::GsFrame& f)
     for (Car& x : cars) // (one piece alike is not enough: some textures many cars share)
     {
         x.ours = x.oursBy >= 3;
-        if (x.ours || x.modelBy < 2)
+        if (x.ours || x.modelBy < 2 || !x.opened) // (the computer's car of one always open)
             x.model = -1;
         std::erase_if(x.hits, [&](const Hit& h) { return h.always ? !x.opened : !x.ours; });
     }
@@ -155,12 +156,12 @@ static void OutsideCabins(hal::GsFrame& f)
             player = b >= 0 ? of[size_t(b)] : -1;
         }
     }
-    const float reach = GetSettings().cabinsOthers;
-    // the computer's cars of other models with cabins of ours, near enough: theirs, once read and among the meshes
+    constexpr float reach = 40; // (metres)
+    // the computer's cars always open, near enough: their cabins, once read and among the meshes
     {
         std::vector<std::shared_ptr<const cabin::Cabin>> want;
         for (Car& x : cars)
-            if (!x.ours && x.model >= 0 && x.base != SIZE_MAX && reach > 0 && x.k[15] < reach && !(seat && x.k[15] < 1.5f))
+            if (!x.ours && x.model >= 0 && x.base != SIZE_MAX && x.k[15] < reach && !(seat && x.k[15] < 1.5f))
                 if ((x.other = cabin::Model(x.model)))
                     want.push_back(x.other);
         if (!want.empty())
@@ -194,7 +195,7 @@ static void OutsideCabins(hal::GsFrame& f)
                 }
         if (seat && distance < 1.5f) // (the car the eye is in: the cockpit view's own)
             continue;
-        bool drawn = x.ours && x.base != SIZE_MAX && (mine ? distance < 60.0f : reach > 0 && distance < reach);
+        bool drawn = x.ours && x.base != SIZE_MAX && (mine ? distance < 60.0f : distance < reach);
         static std::vector<dash::Part> theirs;
         if (x.other && dash::OtherParts(x.other.get(), theirs, g_insideBright) && !theirs.empty())
         {
@@ -640,6 +641,27 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
     // pieces of which only some triangles stay: the first run of them in its own shape, a shape more for each other one
     static std::vector<std::pair<size_t, hal::GsPrim>> more;
     more.clear();
+    // GT4 paints pillars and frames on its windows' glass: from the seat they were grey ghosts beside our cabin's own (the glass's
+    // shine is another piece, and stays)
+    if (g_insideCabin != SIZE_MAX)
+        for (const size_t k : g_insideRun)
+        {
+            const hal::GsPrim& p = f.prims[k];
+            const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
+            if (!((p.prim >> 6) & 1) || sd.light > 4 || p.tex < 0 || InsideOf(p.shapeIndex) < 2)
+                continue;
+            const float to = sd.pre >= 1 && sd.pre <= 3 ? 1.0f / g_insideUnit : 1.0f;
+            for (uint32_t v = 0; v < sd.verts; v++)
+            {
+                float q[3];
+                ShapePoint(sd, v, q);
+                if (q[1] * to > g_insideEye[1] - 0.05f)
+                {
+                    g_insideSkip[p.shapeIndex] = 1;
+                    break;
+                }
+            }
+        }
     for (const InsideTrim& s : g_insideTrim)
     {
         const hal::GsPrim p = f.prims[s.prim];
@@ -661,6 +683,34 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
         }
     }
     g_insideTrim.clear();
+    // GT4 draws its bodywork's outer side alone, so from the seat the road shone through wings and bonnet wherever our cabin does not
+    // reach them: their inner sides too, black about the cabin and with the paint ahead of the windscreen (gs.hlsl). What is seen past the cabin is then the glass or the inside of the bodywork
+    static const bool backs = !getenv("GT4_BODY_BACKS") || atoi(getenv("GT4_BODY_BACKS")) != 0; // (tests: 0 none)
+    if (backs)
+    {
+        if (!dash::DoorMirrorsAt(g_backMirrors)) // (a mirror's thin shell has nothing to hide)
+            g_backMirrors[0] = 1e9f;
+        const auto back = [&](size_t k, const hal::GsPrim& p) {
+            const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
+            // (the solid ones, and the paint's shine over them: blended, where they have marked the picture, DATE)
+            const bool shine = ((p.prim >> 6) & 1) && sd.light == 6 && ((p.test >> 14) & 1) && InsideOf(p.shapeIndex) != 1;
+            if (!shine && (InsideOf(p.shapeIndex) < 2 || ((p.prim >> 6) & 1) || ((p.zbuf >> 32) & 1)))
+                return;
+            if (!sd.cull || sd.pad || !((p.test >> 16) & 1))
+                return;
+            native::ShapeDraw q = sd;
+            q.cull = uint8_t(3 - q.cull), q.pad = uint8_t(kBackMark + (InsideOf(p.shapeIndex) == 3));
+            hal::GsPrim r = p;
+            r.shapeIndex = uint32_t(f.shapes.size());
+            f.shapes.push_back(q), more.push_back({ k, r });
+        };
+        for (const size_t k : g_insideRun)
+            back(k, hal::GsPrim(f.prims[k]));
+        for (size_t n = 0, all = more.size(); n < all; n++)
+            if (f.shapes[more[n].second.shapeIndex].pad == 0)
+                back(more[n].first, hal::GsPrim(more[n].second));
+        g_insideSkip.resize(f.shapes.size(), 0);
+    }
     size_t cabinAt = SIZE_MAX, cabinMany = 0;
     struct Last // (however this ends)
     {

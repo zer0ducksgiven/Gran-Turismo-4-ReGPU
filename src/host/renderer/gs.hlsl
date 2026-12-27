@@ -611,6 +611,18 @@ NV vsn(uint vid : SV_VertexID) {
     }
     o.v.p = float4((h.xy + sk[25].xy * W) * sk[25].zw + float2(-W, W), h.z * sk[23].w, W);
     o.v.c = float4(saturate(floor(float3(R, G, B)) / 255.0), clamp(trunc(A), 0.0, 255.0) / 128.0);
+    if (flags >> 31) { // the inner side of the bodywork, from the cockpit: painted ahead of the windscreen's foot, black about the cabin and behind (the tail lights would show inside out)
+#if defined(MERGED) || defined(INSTANCED)
+        const float4 b0 = asfloat(shapeK.Load4(slot * 512u + 416u)), b1 = asfloat(shapeK.Load4(slot * 512u + 432u));
+#else
+        const float4 b0 = sk[26], b1 = sk[27];
+#endif
+        const float3 at = (pre == SH_PRE_NONE ? asfloat(p) : float3(asint(p))) * b0.w;
+        o.v.c.rgb *= saturate((at.z * b1.x - b0.z) * 8.0) * saturate((b0.y - at.y) * 12.0);
+        if (abs(at.x) > b0.x && abs(at.y - b1.y) < b1.w && abs(at.z - b1.z) < b1.w) // (the door mirrors' shells: no triangle with a corner here)
+            o.v.p = asfloat(0x7fc00000u | (flags & 1u));
+        o.v.p.z *= 0.965; // (some 3 cm further off at a metre: where they and the cabin are all but in one place, the cabin is seen)
+    }
     o.v.t = float4(S * sk[5].x, T * sk[5].y, W, float((flags >> 25) & 1u));
     o.v.inset = (flags >> 14) & 3u;
     o.v.f = !((flags >> 17) & 1u) ? -1.0 : W <= 0.0 ? 1.0 : saturate(floor(min(W, sk[4].z) / W * sk[4].x + sk[4].y) / 255.0);

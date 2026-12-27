@@ -589,6 +589,62 @@ void SplitPedals(Cabin& c)
         c.pedals.rest = true, c.pedals.restAt[0] = w[0] - 0.192f, c.pedals.restAt[1] = y, c.pedals.restAt[2] = w[2] - 0.485f;
     Log("cabin: %s: pedals: %s, throttle at %.3f %.3f %.3f, the seat %.3f below the wheel%s", c.name.c_str(), have[0] ? "three" : "two", c.pedals.at[2][0], c.pedals.at[2][1], c.pedals.at[2][2], c.pedals.seat ? w[1] - c.pedals.seat : 0.0f, c.pedals.rest ? ", a foot rest" : "");
 }
+// The back of the driver's seat, its headrest and its harness, as pieces of their own: the eye is a hand's breadth ahead of them, so
+// with the head turned they were most of what there was to see
+void SplitSeat(Cabin& c)
+{
+    if (!c.wheelIs.set)
+        return;
+    const float* w = c.wheelIs.at;
+    const float over = (c.pedals.seat ? c.pedals.seat : w[1] - 0.27f) + 0.10f;
+    size_t moved = 0;
+    for (size_t i = 0, all = c.model.pieces.size(); i < all; i++)
+    {
+        const std::string& m = c.model.pieces[i].material;
+        const Live& live = c.live[i];
+        if (live.mine || live.door || live.wheel || live.lever || live.pedal || live.head || (GroupOf(m) != Group::Seats && m.find("strap") == std::string::npos && m.find("pad") == std::string::npos))
+            continue;
+        ownwheel::Piece own;
+        {
+            ownwheel::Piece& p = c.model.pieces[i];
+            std::vector<uint16_t> stay;
+            std::vector<int> to(p.vertices.size(), -1);
+            for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+            {
+                float mid[3] = {};
+                for (size_t q = t; q < t + 3; q++)
+                    for (int k = 0; k < 3; k++)
+                        mid[k] += p.vertices[p.indices[q]].p[k] / 3;
+                const bool mine = std::fabs(mid[0] - w[0]) < 0.34f && mid[1] > over && mid[2] > w[2] + 0.20f && mid[2] < w[2] + 1.00f;
+                for (size_t q = t; q < t + 3; q++)
+                    if (!mine)
+                        stay.push_back(p.indices[q]);
+                    else
+                    {
+                        int& n = to[p.indices[q]];
+                        if (n < 0)
+                            n = int(own.vertices.size()), own.vertices.push_back(p.vertices[p.indices[q]]);
+                        own.indices.push_back(uint16_t(n));
+                    }
+            }
+            if (own.indices.empty())
+                continue;
+            moved += own.indices.size() / 3;
+            own.picture = p.picture, own.blend = p.blend, own.cut = p.cut, own.repeat = p.repeat, own.flat = p.flat, own.material = p.material;
+            std::copy_n(p.color, 3, own.color);
+            if (stay.empty())
+            {
+                c.live[i].mine = true;
+                continue;
+            }
+            p.indices = std::move(stay);
+        }
+        Live l = c.live[i];
+        l.mine = true;
+        c.model.pieces.push_back(std::move(own)), c.live.push_back(l);
+    }
+    Log("cabin: %s: the driver's seat's back: %zu triangles", c.name.c_str(), moved);
+}
 // Its lever's knob: the middle of its top four centimetres
 void FindKnob(Cabin& c)
 {
@@ -719,7 +775,7 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
         triangles += p.indices.size() / 3, p.flat = c->live[i].glow;
     }
     Shade(*c);
-    SplitPedals(*c), FindKnob(*c);
+    SplitPedals(*c), SplitSeat(*c), FindKnob(*c);
     MeasureWheel(*c);
     Log("cabin: %s: %zu pieces, %zu triangles, %zu pictures, read in %llu ms", n.name.c_str(), c->model.pieces.size(), triangles, c->model.pictures.size(), GetTickCount64() - t0);
     return c;
@@ -767,7 +823,7 @@ std::shared_ptr<const Cabin> Seated(const std::shared_ptr<const Cabin>& cabin, c
 {
     auto c = std::make_shared<Cabin>(*cabin);
     c->wheelIs.set = true, std::copy(wheel, wheel + 3, c->wheelIs.at);
-    SplitPedals(*c), FindKnob(*c);
+    SplitPedals(*c), SplitSeat(*c), FindKnob(*c);
     c->gt4s = std::none_of(c->live.begin(), c->live.end(), [](const Live& l) { return l.wheel; });
     if (!c->gt4s)
         MeasureWheel(*c);

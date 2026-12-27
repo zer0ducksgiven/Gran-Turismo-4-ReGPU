@@ -67,6 +67,8 @@ bool OwnFigure(); // the car the cockpit view is in is open, its driver modelled
 bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* first, std::vector<std::pair<uint32_t, uint32_t>>* only = nullptr); // (only these of its triangles, from and to; none: all)
 // Which of GT4's pieces the player's car's door mirrors' colour is read from, at which points of its texture (their number; 0: none)
 int MirrorPaint(uint32_t& triangles, uint32_t& points, float at[3], float uv[7][2]);
+// Where its door mirrors of ours are, either side: from how far out, their middle's height and place along the car, and how far they reach from it (metres; false: none)
+bool DoorMirrorsAt(float at[4]);
 // The car's own body and wheels, as GT4 drew them last for its mirror (once a race step; metres, in the car), each point with its
 // light on it (GS colours) and its place on its texture: the door mirrors show its side
 struct CarPoint { float p[3], n[3], s, t; int32_t c[4]; };

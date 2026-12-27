@@ -216,6 +216,16 @@ shows:
 of its triangles (counted from 0, in the order `GT4_BODY_DUMP` writes them). So the shell goes and what shares its picture
 outside, a door mirror say, stays.
 
+The cabins are for the view from the seat alone: from outside, in the showrooms and in replays GT4's own cars are drawn as they
+are. (One exception: a car raced open that GT4 has with a roof, `open = always`: the Hyundai HCD6.) From the seat:
+
+- GT4 draws only the outer side of its bodywork. The inner side is drawn too then, dark about the cabin and in the car's paint
+  ahead of the windscreen, so the road does not show through wings and bonnet (`GT4_BODY_BACKS=0` leaves it out, to compare).
+- The pillars GT4 has painted on its window glass are left out; the cabin has its own.
+- The back of the driver's own seat is not drawn (but in VR it is): the eye is just ahead of it, and with the head turned it was
+  most of the view.
+- The ghost of a lap, or a free run's second car, is not drawn while it is in the same place as the player's car.
+
 GT4 draws other pieces of the body, with the same triangles, while the car's lamps are lit (at night, and at each touch of the
 brakes). `hide_tri` and `outside_tri` name the hidden triangles by a number made of where their corners are, in the body's own
 units (4295, 4539, 5461 or 5705 to the metre, by the car), so they go from those too. `interiors/tools/units.py` finds each
