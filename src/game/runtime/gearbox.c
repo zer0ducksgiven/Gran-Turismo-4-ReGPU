@@ -303,15 +303,18 @@ void gt4_gearbox_give(char *car, const void *from)
     b->kind = kind;
 }
 
-/* the gear the race display writes: 30 is its "N" (it adds the gear to '0') */
+/* the gear the race display writes. It adds the gear to '0' and prints that letter in the font GT4meter, which has the
+   digits, C, R and an N, but the N is under the letter K; any other letter draws the font's whole texture */
+#define GEAR_N ('N' - '0')
+#define GEAR_N_PICTURE ('K' - '0')
 static int g_shown;
 void gt4_gearbox_displays(const char *car) { g_shown = U8(car, 0x544); }
 int gt4_gearbox_shown(int gear)
 {
     const Box *b = g_shown < GT4_GRID_MAX ? &g_box[g_shown] : 0;
-    if (b && b->on && b->running && b->g.gear < 0 && !b->g.phase) gear = 30;
-    if (!g_shown) g_say.gear = gear;
-    return gear;
+    const int none = b && b->on && b->running && b->g.gear < 0 && !b->g.phase;
+    if (!g_shown) g_say.gear = none ? GEAR_N : gear;
+    return none ? GEAR_N_PICTURE : gear;
 }
 
 /* for the tests, the overlay of the automation and the cockpit: 0 when GT4 has the car */

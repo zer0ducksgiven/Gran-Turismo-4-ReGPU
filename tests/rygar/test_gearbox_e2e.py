@@ -12,9 +12,12 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from PIL import Image, ImageChops
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from career import Career, gone_wrong  # noqa: E402
 from common import FAST, Track, race, ready, run, still  # noqa: E402
+import test_circuit_e2e as circuit  # noqa: E402
 import phys_trace  # noqa: E402  (tools/)
 
 H, SEQUENTIAL, PADDLES = 1, 2, 3  # src/game/include/gearbox.h
@@ -131,6 +134,24 @@ class Live(unittest.TestCase):
 
 class TestHPattern(Live):
     kind = H
+
+    def test_n_in_the_gear_window(self):
+        """An N, and only that: GT4's font draws its whole texture, down to the picture's edge, for a letter it hasn't."""
+        d, shots = self.d, {}
+        d.run(240, clutch=1, lever=0)  # (the panel fades in after the start)
+        with tempfile.TemporaryDirectory(prefix="gt4-gear-") as at:
+            for name, lever in (("n", 0), ("1", 1)):
+                d.run(30, clutch=1, lever=lever)
+                self.assertEqual(d.st["rygar"]["gear_shown"], name.upper())
+                self.g.screenshot(f"{at}/{name}.png")
+                with Image.open(f"{at}/{name}.png") as i:
+                    shots[name] = i.convert("L")
+        w, h = shots["n"].size
+        changed = ImageChops.difference(shots["n"], shots["1"]).point(lambda v: 255 * (v > 24))
+        window = changed.crop((int(w * .78), int(h * .87), int(w * .83), int(h * .94)))
+        under = changed.crop((int(w * .60), int(h * .97), w, h))
+        self.assertGreater(sum(window.histogram()[1:]), 20, "the letter in the window changed")
+        self.assertEqual(sum(under.histogram()[1:]), 0, "and nothing under it")
 
     def test_drive(self):
         """Pulled away and through the gears: nothing grinds, stalls or is hurt, and the numbers are a Honda S2000's."""
@@ -540,6 +561,66 @@ class TestReplay(Kept):
         seen = self.shown(s, until)
         s.close(False)
         return seen
+
+
+class TestGhost(circuit.Pages):
+    """The ghost of a trial driven with the clutch and the lever goes where its driver went, its engine turning as theirs did."""
+    ini, autodrive, hz = ("rygar = true", "rygar_on = gearbox", "rygar_gearbox_cars = all"), False, 360
+    records, base = "", staticmethod(circuit.saved)
+    FRAMES = 300
+
+    def past_start(self, d, t):
+        """Up to START, where the player gets the car, their feet and lever as the car is driven there."""
+        d.run(1500, lambda: d.car["current_lap_ms"] > 0 and t.start <= d.car["course_v"] < t.start + 300 and "gearbox" in d.car, clutch=0, lever=2, throttle=1)
+        self.assertIn("gearbox", d.car)
+
+    @staticmethod
+    def watch(d, who, frames, hands):
+        seen = {}
+        for i in range(frames):
+            hands(i)
+            c = d.st["cars"][who]
+            seen[d.st["race_clock_ms"]] = [round(v, 2) for v in (c["pos"][0], c["pos"][2])], round(c["gearbox"]["rpm"], 1), c["gearbox"]["gear"]
+        return seen
+
+    def test_ghost(self):
+        s, c = self.s, self.s.c
+        t = circuit.NAMED["motegi_west"].trials[0]
+        self.hall()
+        self.circuit("motegi_west")
+        self.trial(t.n)
+        self.menu()
+        s.press("cross", settle=0.2)
+        c.set_speed(1.0)
+        c.wait_for_race(timeout=60, min_cars=1)
+        c.pause()
+        c.set_speed(12)
+        d = Driver(c)
+        self.past_start(d, t)
+
+        def hands(i):  # second to third and back, once without the clutch
+            d.frame(clutch=1 if 60 <= i < 80 or 160 <= i < 180 else 0, lever=0 if 64 <= i < 68 or 164 <= i < 168 else 3 if 68 <= i < 164 else 2,
+                    throttle=0 if 58 <= i < 80 or 150 <= i < 184 else 1)
+
+        driven = self.watch(d, 0, self.FRAMES, hands)
+        self.assertEqual({v[2] for v in driven.values()}, {NEUTRAL, 2, 3})
+        goal = min(t.goal, t.circuit.length - 8)
+        c.teleport_car(car=0, distance=goal - 60, speed=30)
+        c.resume()
+        s.look(1.0)
+        c.clear_inputs()  # (the wheel's: the menus are worked by the pad)
+        s.look(3.0)
+        s.press("cross", settle=0.3)  # RETRY
+        c.set_speed(1.0)
+        s.wait_for(lambda _ui: len(c.get_race_state().get("cars", [])) == 2, "the ghost", 20)
+        c.pause()
+        c.set_speed(12)
+        d = Driver(c)
+        d.run(1500, lambda: d.st["race_clock_ms"] >= min(driven) - 20 and "gearbox" in d.st["cars"][1], clutch=0, lever=2, throttle=0.5)
+        ghost = self.watch(d, 1, self.FRAMES - 30, lambda i: d.frame())
+        both = sorted(set(ghost) & set(driven))
+        self.assertGreater(len(both), 200)
+        self.assertFalse([(k, driven[k], ghost[k]) for k in both if driven[k] != ghost[k]][:3])
 
 
 if __name__ == "__main__":
