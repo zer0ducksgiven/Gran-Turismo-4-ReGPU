@@ -7,6 +7,7 @@ Test Course's straight, one frame at a time.
 import array
 import math
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -21,6 +22,7 @@ from career import Career, gone_wrong  # noqa: E402
 from common import FAST, Track, race, ready, run, still  # noqa: E402
 import test_circuit_e2e as circuit  # noqa: E402
 import gt4_auto  # noqa: E402  (tools/)
+import gtmode  # noqa: E402  (tests/regression/)
 import phys_trace  # noqa: E402  (tools/)
 
 H, SEQUENTIAL, PADDLES = 1, 2, 3  # src/game/include/gearbox.h
@@ -498,8 +500,8 @@ class Kept(unittest.TestCase):
     FEATURES = "rygar_off = weather,qualifying,penalties,ai,tips"
     INI = ("rygar = true", "rygar_on = gearbox", "rygar_gearbox_cars = all", FEATURES, "start_type = standing")
 
-    def start(self, name, variant, ini, card=True):
-        s = Career.start(name, variant, ini=ini, card=card, autodrive=False, hz=360)
+    def start(self, name, variant, ini, card=True, **more):
+        s = Career.start(name, variant, ini=ini, card=card, autodrive=False, hz=360, **more)
         self.addCleanup(lambda: s.close(gone_wrong(self)))
         s.boot_to_map()
         return s
@@ -532,10 +534,16 @@ class Kept(unittest.TestCase):
 
 
 class TestReplay(Kept):
+    variant, env = "original", None
+
+    def ways(self):
+        """What the card is put into later: (what is said of it, the game, gt4.ini, its environment, whether it plays as driven)"""
+        return [("the feature off", "original", ("rygar = true", self.FEATURES), None, True), ("no mod", "original", ("rygar = false",), None, True)]
+
     def test_replay(self):
         """A race with a launch, shifts, a stall, the starter and reverse, shown again from memory, from the card, and from the
         card without the mod: every time what was driven, to the centimetre and the engine's revs."""
-        s = self.start("GearboxReplay", "original", self.INI)
+        s = self.start(type(self).__name__, self.variant, self.INI, env=self.env)
         s.enter_sunday_cup()
         s.press("cross", settle=0.5)
         s.c.wait_for_race(timeout=60, min_cars=6)
@@ -583,15 +591,17 @@ class TestReplay(Kept):
             card = Path(folder) / "card"
             s.save_card(card)
             s.close(False)
-            ways = {"the feature off": ("rygar = true", self.FEATURES), "no mod": ("rygar = false",)}
+            ways = self.ways()
             with ThreadPoolExecutor(2) as two:
-                shown = two.map(lambda w: self.theatre("GearboxReplay_" + w[0].split()[-1], w[1], card, max(driven)), ways.items())
-                for what, seen in zip(ways, shown):
-                    self.same(driven, seen, what)
+                shown = two.map(lambda w: self.theatre(f"{type(self).__name__}_{w[0].replace(' ', '_')}", *w[1:3], card, max(driven), env=w[3]), ways)
+                for (what, *_, exact), seen in zip(ways, shown):
+                    if exact:
+                        self.same(driven, seen, what)
+                    self.assertGreater(len(seen), 30, what)
 
-    def theatre(self, name, ini, card, until):
+    def theatre(self, name, variant, ini, card, until, **more):
         """The card's replay, in Replay Theater."""
-        s = self.start(name, "original", ini, card)
+        s = self.start(name, variant, ini, card, **more)
         for _ in range(4):  # (a press while the map still comes in is lost)
             s.press("triangle", settle=1.5)
             if s.page(s.ui()) == "ConfirmDialog":
@@ -615,6 +625,28 @@ class TestReplay(Kept):
         seen = self.shown(s, until)
         s.close(False)
         return seen
+
+
+class TestReplayMods(TestReplay):
+    """The same with everything that touches a race: Z-tune, Spec II's image, an installed mod, the weather, modern drivers. Then
+    with the mods there but the gearbox off, and with all of them gone."""
+    variant = "ztune_specii" if gtmode.specii_image() else "ztune"
+    INI = ("rygar = true", "rygar_on = gearbox", "rygar_gearbox_cars = all", "rygar_off = qualifying,penalties", "start_type = standing", "ai_drivers = modern")
+
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp(prefix="gt4-gear-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        shutil.copytree(Path(__file__).resolve().parents[2] / "docs/sample-mod/Longer Sundays", folder / "Longer Sundays")
+        self.env = {"GT4_MODS_DIR": gt4_auto.to_wine_path(folder)}
+
+    def start(self, name, variant, ini, card=True, env=None):
+        s = super().start(name, variant, ini, card, env=env)
+        self.assertEqual(bool(s.logged("mods: Longer Sundays: on")), env is not None, "the mods are there, or gone")
+        return s
+
+    def ways(self):
+        without = tuple(line for line in self.INI if "gearbox" not in line)
+        return [("the gearbox off", self.variant, without, self.env, True), ("no mods", "original", ("rygar = false",), None, False)]
 
 
 class TestGhost(circuit.Pages):
