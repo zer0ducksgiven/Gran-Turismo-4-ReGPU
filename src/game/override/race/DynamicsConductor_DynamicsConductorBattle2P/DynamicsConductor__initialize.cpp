@@ -216,20 +216,13 @@ static int gt4_choose_start(Conductor *self) { /* 1: the race rolls */
     gt4_dbg("race start: %s, wanted %d, the course %s, start type %d, %d cars, course kind %d, replay %d",
             self->vtbl == DynamicsConductorSinglePlayer__vtable ? "single player" : "other", want, rolls ? "rolls" : "stands",
             info[0x40], self->count, ((u8 *)self)[0xCBDE], replay);
-    if (rolls && gt4_course_cannot_roll()) { /* its run-up never hands the car over: it stands */
-        self->xF886 = 0;
-        if (!replay)
-            gt4port_start_used = GT4_START_STANDING;
-        return 0;
-    }
-    if (want == GT4_START_GAME || (want == GT4_START_ROLLING) == rolls)
+    bool free = self->vtbl == DynamicsConductorSinglePlayer__vtable && gt4_start_free(info[0x40], self->count, ((u8 *)self)[0xCBDE]);
+    for (i = 0; free && i < self->xF858 + 1; i++)
+        free = !GRID_DELAY(self, i) && !GRID_F86C(self, i) && !GRID_F866(self, i);
+    const int now = gt4_start_rolls(want, rolls, gt4_course_cannot_roll(), free);
+    if (now == rolls)
         return rolls;
-    if (self->vtbl != DynamicsConductorSinglePlayer__vtable || info[0x40] != 2 || self->count < 2 || ((u8 *)self)[0xCBDE] == 1)
-        return rolls;
-    for (i = 0; i < self->xF858 + 1; i++)
-        if (GRID_DELAY(self, i) || GRID_F86C(self, i) || GRID_F866(self, i))
-            return rolls;
-    if (want == GT4_START_STANDING) {
+    if (!now) {
         self->xF886 = 0;
     } else {
         /* the course's own values where it has them, else the game's defaults (as above), or on dirt and snow a
@@ -241,8 +234,8 @@ static int gt4_choose_start(Conductor *self) { /* 1: the race rolls */
         self->xF886 = src->x24 ? src->x24 : loose ? 60 : 80;
         self->xF887 = src->x25 ? src->x25 : 20;
     }
-    gt4port_start_used = want;
-    return want == GT4_START_ROLLING;
+    gt4port_start_used = now ? GT4_START_ROLLING : GT4_START_STANDING;
+    return now;
 }
 
 extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {

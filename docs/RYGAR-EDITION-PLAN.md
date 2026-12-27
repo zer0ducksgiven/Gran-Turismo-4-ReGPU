@@ -375,13 +375,22 @@ together 25 m before the line; files merge after the start.
 |---|---|---|
 | Front row | 120 m before the line | Same |
 | Row gap | 16 m, 8 m stagger | Shrinks to a floor so that the last row stays on a usable stretch |
-| Lanes | 2.25 m each side | Narrowed by the course's room, as 1.3.3 does |
+| Lanes | 2.25 m each side | Narrowed by the course's room, measured |
 
 At 1.3.3's spacing 64 cars are 32 rows, about 500 m long, with the last row over 600 m before the line. Where even the
 smallest spacing does not fit, the grid starts further back or the race stands, and the event page says so.
 
-- The two files are also how a race of the Synthesizers rolls, and any race the player asks to roll (`TwoFilesFor`); not on dirt
-  or snow, nor on courses that cannot roll. `test_start_e2e.py TestTwoFiles` checks the whole start in ten seconds.
+- **The two files are how every race rolls** (`TwoFilesFor`), whatever makes it roll: its course (more than half of GT4's have a
+  rolling start, so four of the Clubman Cup's five races do), the cup, or the player's choice for every race. In every hall, Special
+  Conditions too, in Arcade, the circuits' Family Cup, mod events and the Synthesizers' races, on dirt and snow as on tarmac. Not on
+  the drag strips and Spec II's Valencia, which cannot roll. Licences and missions keep GT4's own.
+- **The files follow the road.** The room beside the racing line is measured on the course's mesh, as the computer drivers' road is
+  (`survey` in [rygar_start.c](../src/game/runtime/rygar_start.c)): both files move over where one side has none, draw in for a tight
+  bend, and drive one behind the other where the road is too narrow for two. A barrier the mesh doesn't have is still learned by
+  driving against it, on a straight. A replay says which way its files went; one from before the measuring plays by the old way.
+- While anybody is in a file the cars take turns on one core, since a driver looks at the others; after that they run on several again.
+- `test_start_e2e.py TestTwoFiles` checks the whole start in ten seconds, `TestEveryCourse` and `TestEveryCourseAsked` the run-up on
+  every course, `TestOnAnyCore` that the race is the same however many cores drive it.
 - Autumn Ring Mini reversed and Amalfi reversed keep the special grids of 1.3.3.
 - **Not matched in retail yet**: the pace limiter (0x20DA78, 0x20DC18 in Spec II) and the lap release (0x208988). The port's
   own rolling start already does part of this (`gt4_roll_distance`, `func_00358608`, `func_00363B10`).
@@ -710,7 +719,7 @@ TIME AND WEATHER                           restart needed
 
 RACE WEEKEND
   Qualifying                                         [x]
-  Cup start types                                    [x]
+  Start types                                        [x]
      Overridden: Start type is set to Standing
      Super Wagon and Six Cylinder need a Spec II image
 
@@ -755,7 +764,10 @@ Prizes   (after the multiplier)
 [Cancel] [Garage] [Buy Used] [OK]
 ```
 
-- Icons, in fixed order: qualifying, start, penalties, disqualification, weather. A rule that is off has no icon.
+- Icons, in fixed order: qualifying, start, penalties, disqualification, weather. A rule that is off, or not for this hall (4.5), has
+  no icon. The start is on every event's page.
+- The start is the one the race will have (`gt4_rygar_start_of`, the same answer as `gt4_choose_start`): the player's choice, else the
+  cup's, else the course's. One page stands for all of an event's races, so it says Rolling, Standing, or Mixed with how many roll.
 - The icons can be focused; the focused one's text is the native tooltip.
 - Widescreen and 4:3 are both checked, with four buttons in the row.
 

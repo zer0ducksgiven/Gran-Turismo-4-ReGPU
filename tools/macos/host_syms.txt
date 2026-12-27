@@ -56,6 +56,7 @@ gt4_cheat_licence_record
 gt4_cheat_money_host
 gt4_cop0_status
 gt4_course_cannot_roll
+gt4_course_never_rolls
 gt4_crash_blur
 gt4_curve_cache_said
 gt4_damage_host
