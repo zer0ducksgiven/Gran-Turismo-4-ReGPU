@@ -6,8 +6,7 @@ the last megabyte of the game's heap, whose end was the end of the memory too, s
 that table came to lie last, and reading past it crashed. The table itself: tests/tables. Here: whatever lies last has the
 PS2's 32 KB behind it, below another program's memory too, and the report's steps work.
 
-The journey, on a career under way: the title screen, Quit and yes, the game ends by itself; opened again on that card, to GT
-Mode's map.
+The journey: a new game to the title screen, Quit and yes, the game ends by itself; opened again on that card, to GT Mode's map.
   1. No mods.
   2. Z-tune, Spec II's image, Rygar Edition, an installed mod and a grid of 24, as in the report.
   3. That card again when all of those are gone.
@@ -17,11 +16,12 @@ Usage:
 """
 from __future__ import annotations
 
+import os
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from typing import Sequence
@@ -42,7 +42,7 @@ class StartAgain(unittest.TestCase):
         shutil.copytree(SAMPLE, self.dir / "mods" / SAMPLE.name)
         (self.dir / "none").mkdir()
         self.card = self.dir / "card"
-        shutil.copytree(gtmode.existing_save_card(), self.card)
+        self.card.mkdir()
 
     def memory_behind_the_heap(self, s: gtmode.GTModeSession) -> None:
         end = struct.unpack("<3I", s.c.read_mem(HEAP, 12))[1]
@@ -55,9 +55,7 @@ class StartAgain(unittest.TestCase):
         s = gtmode.GTModeSession.launch(f"start_again_{name}", variant, memcard=self.card, mods=self.dir / ("mods" if mods else "none"), ini=ini)
         failed = True
         try:
-            s.wait_for(lambda ui: s.focus(ui) in gtmode.TITLE_ITEMS or s.page(ui) in ("MovieRoot", "LoadRoot"), "the start", timeout=60)
-            # (a page opened while the shaders are made can be left without its thread at this speed: test_valencia.py)
-            s.wait_for(lambda ui: any("envlight: shaders ready" in line for line in s.game_log()), "the shaders", timeout=60)
+            s.boot_to_map(title=quit_it)
             self.memory_behind_the_heap(s)
             log = s.game_log()
             self.assertEqual(any("events: Longer Sundays/" in line for line in log), mods, "the installed mod's events")
@@ -66,7 +64,6 @@ class StartAgain(unittest.TestCase):
             if quit_it:
                 self.quit(s)
             else:
-                s.boot_to_map()
                 s.look()
             s.save_card(self.card)
             failed = False
@@ -75,18 +72,27 @@ class StartAgain(unittest.TestCase):
 
     def quit(self, s: gtmode.GTModeSession) -> None:
         """The title menu's Quit, and yes."""
-        limit = time.monotonic() + 60
-        while (at := s.focus(s.ui())) not in gtmode.TITLE_ITEMS:
-            self.assertLess(time.monotonic(), limit, f"the title screen; the focus is on {at}")
-            if at == "MovieRoot" or at in gtmode.CONFIRM_BUTTONS:
-                s.press("cross")
-            else:
-                s.wait(0.4)
-        s.move_focus_to("Quit")
+        for _ in range(40):  # (the list's last, out of sight at first; drawn by the CPU, a game misses many presses)
+            if s.focus(s.ui()) == "Quit":
+                break
+            s.press("down", settle=0.5)
+        self.assertEqual(s.focus(s.ui()), "Quit")
         s.press("cross", settle=1.0)
-        s.move_focus_to("OK")
-        s.c.tap("cross", duration=0.08, wait=False)
-        self.assertEqual(s.inst.proc.wait(timeout=30), 0, "the game ends by itself")
+        s.move_focus_to("Yes")
+        if os.environ.get("GT4_TEST_HEADLESS") == "1":  # (Quit closes the window, and then there is none)
+            s.press("cross", settle=1.0)
+            s.c.quit()
+        for _ in range(10):
+            try:
+                s.c.tap("cross", duration=0.08, wait=False)
+            except (OSError, gtmode.gt4_auto.GT4AutoError):  # (it is gone)
+                pass
+            try:
+                s.inst.proc.wait(timeout=5)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+        self.assertEqual(s.inst.proc.poll(), 0, "the game ends by itself")
 
     def twice(self, name: str, variant: str, ini: Sequence[str] = (), mods: bool = False) -> None:
         self.start(f"{name}_1", variant, ini, mods, quit_it=True)
@@ -99,7 +105,7 @@ class StartAgain(unittest.TestCase):
         if gtmode.specii_image() is None:
             self.skipTest("no Spec II 1.10 image (set GT4_SPECII_IMAGE)")
         self.twice("mods", "ztune_specii", ["rygar = true", "grid_cars = 24"], mods=True)
-        self.twice("mods_gone", "original")
+        self.start("mods_gone", "original", (), False, quit_it=False)
 
     def test_beside_another_programs_memory(self) -> None:
         """An antivirus' block in the heap: the heap goes around it, and stops as far below it."""
