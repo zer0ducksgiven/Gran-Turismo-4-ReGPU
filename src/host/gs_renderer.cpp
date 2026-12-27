@@ -1385,7 +1385,7 @@ bool Init()
     params[8].Descriptor = { 9, 0 };
     params[6].ShaderVisibility = params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
     params[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL; // (t8 the mesh ring: the livery's decals are read from its end too)
-    D3D12_STATIC_SAMPLER_DESC samp[10]{};
+    D3D12_STATIC_SAMPLER_DESC samp[8]{};
     samp[0].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
     samp[0].AddressU = samp[0].AddressV = samp[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     samp[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
@@ -1410,14 +1410,6 @@ bool Init()
         samp[k].MaxAnisotropy = 8;
         samp[k].AddressU = k == 4 || k == 6 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         samp[k].AddressV = k == 4 || k == 7 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-    }
-    // The same address modes as s6-s7, with sharp_textures' filtering and LOD bias.
-    for (UINT k = 8; k < 10; k++)
-    {
-        samp[k] = samp[2];
-        samp[k].ShaderRegister = k;
-        samp[k].AddressU = samp[k - 2].AddressU;
-        samp[k].AddressV = samp[k - 2].AddressV;
     }
     D3D12_ROOT_SIGNATURE_DESC rs{ 9, params, UINT(std::size(samp)), samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
     ComPtr<ID3DBlob> blob, err;
