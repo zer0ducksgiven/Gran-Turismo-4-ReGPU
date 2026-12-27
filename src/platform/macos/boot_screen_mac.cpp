@@ -37,6 +37,31 @@ void Text(CGContextRef c, const char* s, double size, bool bold, double x, doubl
 }
 }
 
+// The cockpit's dials' figures (host/cockpit_dash.cpp): Windows' Bahnschrift is a DIN, and so is this one of macOS
+void gt4_mac_text(const char* s, double size, int w, int h, uint8_t* cover)
+{
+    std::fill_n(cover, size_t(w) * size_t(h), uint8_t(0));
+    CGContextRef c = CGBitmapContextCreate(cover, size_t(w), size_t(h), 8, size_t(w), nullptr, uint32_t(kCGImageAlphaOnly));
+    CFStringRef text = CFStringCreateWithCString(nullptr, s, kCFStringEncodingWindowsLatin1);
+    CTFontRef font = CTFontCreateWithName(CFSTR("DINAlternate-Bold"), size, nullptr); // (the system's own font if it is gone)
+    if (c && text && font)
+    {
+        const void* keys[] = { kCTFontAttributeName };
+        const void* values[] = { font };
+        CFDictionaryRef how = CFDictionaryCreate(nullptr, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFAttributedStringRef styled = CFAttributedStringCreate(nullptr, text, how);
+        CTLineRef line = CTLineCreateWithAttributedString(styled);
+        CGFloat up = 0, down = 0;
+        const double width = CTLineGetTypographicBounds(line, &up, &down, nullptr);
+        CGContextSetTextPosition(c, (w - width) / 2, (h - (up + down)) / 2 + down);
+        CTLineDraw(line, c);
+        CFRelease(line), CFRelease(styled), CFRelease(how);
+    }
+    for (CFTypeRef r : { CFTypeRef(text), CFTypeRef(font), CFTypeRef(c) })
+        if (r)
+            CFRelease(r);
+}
+
 bool BootScreenCompose(uint32_t w, uint32_t h, const char* title, uint32_t done, uint32_t total, const char* detail, double t, std::vector<uint8_t>& rgba)
 {
     if (!w || !h)

@@ -4,8 +4,13 @@
 #include "host/livery.h"
 
 #include <windows.h>
+#if GT4_MACOS
+#include "hal/mod_mesh.h"
+#include "host/png.h"
+#else
 #include <wincodec.h>
 #include <wrl/client.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -20,7 +25,9 @@
 #include "hal/chase_camera.h" // (ChasePageRow)
 #include "log.h"
 
+#if !GT4_MACOS
 using Microsoft::WRL::ComPtr;
+#endif
 
 namespace livery
 {
@@ -114,7 +121,7 @@ std::wstring Folder()
 {
     wchar_t p[MAX_PATH];
     std::wstring exe(p, GetModuleFileNameW(nullptr, p, MAX_PATH));
-    return exe.substr(0, exe.find_last_of(L"\\/") + 1) + L"livery\\";
+    return exe.substr(0, exe.find_last_of(L"\\/") + 1) + L"livery/";
 }
 std::wstring Wide(const std::string& s)
 {
@@ -133,6 +140,30 @@ std::string Narrow(const std::wstring& w)
     return s;
 }
 
+#if GT4_MACOS
+bool LoadPicture(const std::wstring& path, uint32_t maxSide, Picture& out)
+{
+    FILE* f = _wfopen(path.c_str(), L"rb");
+    if (!f)
+        return false;
+    std::vector<uint8_t> file;
+    uint8_t part[65536];
+    for (size_t n; (n = fread(part, 1, sizeof part, f)) > 0;)
+        file.insert(file.end(), part, part + n);
+    fclose(f);
+    mods::Image img = mods::ReadImage(file.data(), file.size());
+    if (img.empty())
+        return false;
+    if (std::max(img.w, img.h) > maxSide)
+    {
+        const double k = double(maxSide) / std::max(img.w, img.h);
+        img = mods::Resize(img, std::max(1u, uint32_t(img.w * k)), std::max(1u, uint32_t(img.h * k)));
+    }
+    out.w = img.w, out.h = img.h;
+    out.rgba.assign(img.rgba.begin(), img.rgba.end());
+    return true;
+}
+#else
 bool LoadPicture(const std::wstring& path, uint32_t maxSide, Picture& out)
 {
     static ComPtr<IWICImagingFactory> factory;
@@ -166,6 +197,7 @@ bool LoadPicture(const std::wstring& path, uint32_t maxSide, Picture& out)
     out.w = fw, out.h = fh;
     return true;
 }
+#endif
 
 // The pictures in the folder, by name
 std::vector<std::string> PictureFiles()
@@ -441,6 +473,20 @@ std::wstring MetalFile(const Livery& l, int kind, int face)
     return p.substr(0, p.size() - 4) + L"_metal.png";
 }
 
+#if GT4_MACOS
+bool SavePng(const std::wstring& path, const uint8_t* rgba, uint32_t w, uint32_t h)
+{
+    const std::vector<uint8_t> png = EncodePng(w, h, std::vector<uint8_t>(rgba, rgba + size_t(w) * h * 4));
+    FILE* f = _wfopen(path.c_str(), L"wb");
+    const bool written = f && fwrite(png.data(), 1, png.size(), f) == png.size();
+    if ((f && fclose(f) != 0) || !written)
+    {
+        Log("livery: %ls could not be written", path.c_str());
+        return false;
+    }
+    return true;
+}
+#else
 bool SavePng(const std::wstring& path, const uint8_t* rgba, uint32_t w, uint32_t h)
 {
     ComPtr<IWICImagingFactory> factory;
@@ -465,6 +511,7 @@ bool SavePng(const std::wstring& path, const uint8_t* rgba, uint32_t w, uint32_t
     }
     return true;
 }
+#endif
 
 void Save(Livery& l)
 {

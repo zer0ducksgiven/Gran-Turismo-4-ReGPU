@@ -36,6 +36,11 @@ gt4_backfire_prepare
 gt4_backfire_shot
 gt4_backfire_sound_mode
 gt4_bumper_lean
+gt4_cabin_mirror
+gt4_cabin_mirror_done
+gt4_cabin_mirror_model
+gt4_cabin_mirror_projection
+gt4_cabin_mirror_rect
 gt4_cam_step
 gt4_cam_text
 gt4_camera_page
@@ -54,6 +59,7 @@ gt4_chase_view
 gt4_cheat_arcade_host
 gt4_cheat_licence_record
 gt4_cheat_money_host
+gt4_cockpits
 gt4_cop0_status
 gt4_course_cannot_roll
 gt4_crash_blur
@@ -61,6 +67,12 @@ gt4_curve_cache_said
 gt4_damage_host
 gt4_damage_param_host
 gt4_damage_vsync_host
+gt4_dash_car
+gt4_dash_instead
+gt4_dash_kit_forced
+gt4_dash_kit_part
+gt4_dash_own
+gt4_dash_values
 gt4_dbg
 gt4_debug_status
 gt4_debug_take
@@ -89,6 +101,8 @@ gt4_grid_cars_host
 gt4_gt3_camera
 gt4_guest_hole
 gt4_guest_ram_top
+gt4_head_picture
+gt4_head_step
 gt4_heap_note
 gt4_hfr_display_cap
 gt4_hfr_fixed
@@ -128,6 +142,9 @@ gt4_lap_percent_host
 gt4_layout_keep
 gt4_layout_live
 gt4_layout_take
+gt4_livery_places
+gt4_livery_riding_car
+gt4_livery_wanted
 gt4_log_missing
 gt4_look_hides_mirror
 gt4_look_view
@@ -188,6 +205,7 @@ gt4_phys_replay_log
 gt4_phys_tick_log
 gt4_phys_time
 gt4_phys_trace
+gt4_popup_open
 gt4_presence_on
 gt4_presence_race
 gt4_quit_game
@@ -213,6 +231,7 @@ gt4_regpu_rows
 gt4_regpu_tile
 gt4_regpu_tip
 gt4_regpu_title
+gt4_roofs_down
 gt4_rygar_bonus
 gt4_rygar_ce_azure
 gt4_rygar_ce_gates
@@ -257,6 +276,14 @@ gt4_rygar_weather_road
 gt4_rygar_weather_seed
 gt4_rygar_weather_shown
 gt4_scripted_char
+gt4_seat_back
+gt4_seat_car
+gt4_seat_move
+gt4_seat_projection
+gt4_seat_reset
+gt4_seat_step
+gt4_seat_text
+gt4_seat_tilt
 gt4_showroom_fov
 gt4_showroom_stick
 gt4_showroom_zoom
