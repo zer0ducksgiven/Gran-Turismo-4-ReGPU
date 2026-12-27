@@ -427,13 +427,19 @@ function interiorsRow(full) {
   return row
 }
 async function interiorsPress() {
-  if (interiorsAt !== null) return call("interiors.stop")
+  if (interiorsAt !== null) { change({ wantInteriors: false }); return call("interiors.stop") }
   const mb = Math.round(interiors.bytes / 1048576)
   if (interiors.current) {
     if (!await confirmBox("Remove the 3D interiors?", `This frees ${mb} MB. The cockpit view then shows only a steering wheel and dials. You can download them again.`, "Remove")) return
     interiors = await call("interiors.remove")
+    change({ wantInteriors: false })
     return renderInteriors()
   }
+  interiorsAsked = true
+  change({ wantInteriors: true })
+  return interiorsGet()
+}
+async function interiorsGet() {
   interiorsAt = 0
   renderInteriors()
   try {
@@ -445,9 +451,21 @@ async function interiorsPress() {
     renderInteriors()
   }
 }
+// They come with Z-tune by themselves, unless the player said no (Stop, Remove): once for each run of the launcher. Without a
+// connection nothing is said; the next start tries again, and goes on from what had arrived.
+let interiorsAsked = false
+function interiorsAuto() {
+  const s = state && state.settings
+  if (interiorsAsked || !interiors || interiors.current || interiorsAt !== null || firstTime() || !s.vspec || !s.wantInteriors || !state.checks.exe || !state.checks.disc || evoOffSet(s).has("cockpits")) return
+  interiorsAsked = true
+  toast(`Downloading the 3D interiors for the cockpit view (${Math.round(interiors.bytes / 1048576)} MB). You can play meanwhile. To stop it, open Z-tune, then Races.`, true)
+  interiorsGet().catch(() => {})
+}
 events.interiors = (d) => { if (interiorsAt !== null) { interiorsAt = d.p; renderInteriors() } }
 function renderInteriors() {
   if (!interiors) return
+  interiorsAuto()
+  if (at("home")) homeRender()
   const mb = Math.round(interiors.bytes / 1048576), going = interiorsAt !== null
   const about = going ? `Downloading ${Math.round(interiorsAt * mb)} of ${mb} MB. You can leave this page.`
     : interiors.current ? "Every car has its own dashboard, seats and doors in the cockpit view."
@@ -458,6 +476,8 @@ function renderInteriors() {
     b.textContent = going ? `Stop (${Math.round(interiorsAt * 100)}%)` : interiors.current ? "Remove" : interiors.installed ? `Update (${mb} MB)` : `Download (${mb} MB)`
     b.setAttribute("aria-label", `3D interiors: ${b.textContent}`)
     row.dataset.tip = about
+    const s = state.settings
+    block(b, !going && !interiors.current && (!s.vspec ? NEED_ZTUNE : evoOffSet(s).has("cockpits") && "This is part of Cockpit view. Turn Cockpit view on first."))
     if (sub) sub.textContent = about
   }
 }
@@ -525,6 +545,7 @@ function renderEvo(set) {
     sw.classList.toggle("on", cockpit && mirrorsOn(set))
     block(sw, !set.vspec ? NEED_ZTUNE : !cockpit && "This is part of Cockpit view. Turn Cockpit view on first.")
   }
+  renderInteriors()
   for (const e of document.querySelectorAll(".evo-on")) e.hidden = !set.vspec // (its features are there while it is on)
   const say = (count, b, features, all) => {
     const on = set.vspec ? features.filter((f) => !off.has(f.key)).length : 0

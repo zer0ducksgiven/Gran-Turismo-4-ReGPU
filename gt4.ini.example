@@ -241,8 +241,10 @@ native_lines = true
 # anti-aliasing of the race's 3D scene: 0 (off), 2, 4 or 8 samples; 2 costs about 15-25 % of the frame rate, 4 about 30-35 %
 msaa = 0
 # the launcher itself: the loudness of its music and of its menus' sounds (0 to 100), its window (auto: the whole screen
-# in Steam's Big Picture and on a Steam Deck; full; window), and whether the questions of the first start were answered
+# in Steam's Big Picture and on a Steam Deck; full; window), whether the questions of the first start were answered,
+# and whether Z-tune's 3D interiors are downloaded by themselves
 launcher_music = 60
 launcher_sounds = 80
 launcher_window = auto
 launcher_setup = false
+launcher_interiors = true

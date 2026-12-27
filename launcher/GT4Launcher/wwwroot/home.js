@@ -58,8 +58,9 @@ function homeRender() {
   car.replaceChildren()
   if (saved && f.car) { car.append(f.car); if (f.power) car.append(el("small", "", [f.power, f.weight, f.engine].filter(Boolean).join("   "))) }
   else if (!saved) car.append("Your garage is empty", el("small", "plain", "Buy your first car in GT Mode, and it will be waiting here."))
-  $("g-making").hidden = !garageSays
-  $("g-making").textContent = garageSays
+  const says = garageSays || (interiorsAt !== null ? `Downloading 3D interiors, ${Math.round(interiorsAt * 100)}%` : "")
+  $("g-making").hidden = !says
+  $("g-making").textContent = says
 
   const head = $("head-car")
   head.replaceChildren()
