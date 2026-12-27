@@ -415,6 +415,52 @@ const mirrorsOn = (set) => ["on", "follow"].includes(set.cockpitMirrors)
 const cockpitMirrorsRow = (full) => subRow(full, "Working mirrors",
   "The mirrors in the cockpit view show the road behind you. This lowers the frame rate, so leave it off on a slower PC.",
   "cockpitMirrors", () => change({ cockpitMirrors: mirrorsOn(state.settings) ? "off" : "on" }))
+// The cockpit view's 3D interiors: a download of their own (Interiors.cs), its button here, under the cockpit view
+let interiors = null, interiorsAt = null // (the state; how far a download is, 0 to 1)
+function interiorsRow(full) {
+  const row = el("div", "toggle-row evo-row"), text = el("div"), b = el("button", "ghost small")
+  text.append(el("div", "toggle-title", "3D interiors"))
+  if (full) text.append(el("div", "toggle-sub"))
+  b.dataset.interiors = ""
+  b.onclick = () => guarded(interiorsPress)
+  row.append(text, b)
+  return row
+}
+async function interiorsPress() {
+  if (interiorsAt !== null) return call("interiors.stop")
+  const mb = Math.round(interiors.bytes / 1048576)
+  if (interiors.current) {
+    if (!await confirmBox("Remove the 3D interiors?", `This frees ${mb} MB. The cockpit view then shows only a steering wheel and dials. You can download them again.`, "Remove")) return
+    interiors = await call("interiors.remove")
+    return renderInteriors()
+  }
+  interiorsAt = 0
+  renderInteriors()
+  try {
+    const r = await call("interiors.get")
+    interiors = r.state
+    if (r.done) toast("The 3D interiors are ready", true)
+  } finally {
+    interiorsAt = null
+    renderInteriors()
+  }
+}
+events.interiors = (d) => { if (interiorsAt !== null) { interiorsAt = d.p; renderInteriors() } }
+function renderInteriors() {
+  if (!interiors) return
+  const mb = Math.round(interiors.bytes / 1048576), going = interiorsAt !== null
+  const about = going ? `Downloading ${Math.round(interiorsAt * mb)} of ${mb} MB. You can leave this page.`
+    : interiors.current ? "Every car has its own dashboard, seats and doors in the cockpit view."
+    : interiors.installed ? "Newer interiors are ready to download."
+    : "Every car's own dashboard, seats and doors. Without them, the cockpit view shows a steering wheel and dials."
+  for (const b of document.querySelectorAll("[data-interiors]")) {
+    const row = b.closest(".evo-row"), sub = row.querySelector(".toggle-sub")
+    b.textContent = going ? `Stop (${Math.round(interiorsAt * 100)}%)` : interiors.current ? "Remove" : interiors.installed ? `Update (${mb} MB)` : `Download (${mb} MB)`
+    b.setAttribute("aria-label", `3D interiors: ${b.textContent}`)
+    row.dataset.tip = about
+    if (sub) sub.textContent = about
+  }
+}
 // the groups, each saying how many of its features are on, with one button for all of them
 function evoRows() {
   if ($("evo-cards").childElementCount) return
@@ -443,13 +489,14 @@ function evoRows() {
       for (const f of keys) {
         rows.append(evoRow(f, page.full))
         if (f.key === "car_damage") rows.append(damageDrivingRow(page.full))
-        if (f.key === "cockpits") rows.append(cockpitMirrorsRow(page.full))
+        if (f.key === "cockpits") rows.append(interiorsRow(page.full), cockpitMirrorsRow(page.full))
       }
       while (rows.childElementCount % page.cols) rows.append(el("div", "evo-row evo-none"))
       sec.append(head, rows)
       box.append(sec)
     }
   }
+  guarded(async () => { interiors = await call("interiors.state"); renderInteriors() })
 }
 // everything on, or off if it is on already
 function evoAll(features) {

@@ -15,6 +15,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "cabin_pack.h"
 #include "hal/cockpit_seat.h"
 #include "hal/mod_mesh.h"
 #include "livery.h"
@@ -52,6 +53,40 @@ std::atomic<int> g_boostKit{ 0 };
 std::shared_ptr<const Cabin> g_read; // the last one read: kept, so a restart of the race need not read it again
 std::atomic<bool> g_on{ true };
 bool g_looked = false; // (the folder looked through: under g_lock)
+
+// The folder the interiors are in: beside the exe. A file that is not there is looked for in cabins.pak
+const std::filesystem::path& Folder()
+{
+    static const std::filesystem::path folder = [] {
+        wchar_t exe[MAX_PATH * 4] = {};
+        GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)) - 1);
+        return std::filesystem::path(exe).parent_path() / L"cabins";
+    }();
+    return folder;
+}
+
+// A file's bytes; none: it could not be read
+mods::Bytes FileOf(const std::filesystem::path& file)
+{
+    mods::Bytes b;
+    if (std::ifstream in(file, std::ios::binary | std::ios::ate); in)
+    {
+        if (const std::streamoff size = in.tellg(); size > 0 && size < (256 << 20))
+        {
+            b.resize(size_t(size)), in.seekg(0);
+            if (!in.read(reinterpret_cast<char*>(b.data()), size))
+                b.clear();
+        }
+        return b;
+    }
+    const std::u8string name = file.lexically_relative(Folder()).generic_u8string();
+    return cabinpack::Read(std::string(name.begin(), name.end()));
+}
+std::istringstream TextOf(const std::filesystem::path& file)
+{
+    const mods::Bytes b = FileOf(file);
+    return std::istringstream(std::string(b.begin(), b.end()));
+}
 
 // letters and figures alone, small: a car's name in a file need not have GT4's own signs
 std::string Plain(const std::string& s)
@@ -115,7 +150,7 @@ std::unordered_map<std::string, DoorMirrors> g_doorMirrors;
 
 void LookThroughMirrors(const std::filesystem::path& folder)
 {
-    std::ifstream in(folder / L"mirrors.txt");
+    std::istringstream in = TextOf(folder / L"mirrors.txt");
     for (std::string line; std::getline(in, line);) // <car's name> | <file> | <GT4's pieces> | <where their colour is: triangles/points@x,y,z,u,v>
     {
         const size_t a = line.find('|'), b = a == std::string::npos ? a : line.find('|', a + 1);
@@ -135,15 +170,20 @@ void LookThroughMirrors(const std::filesystem::path& folder)
 void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
 {
     std::error_code ec;
+    std::vector<std::filesystem::path> files;
     for (const auto& e : std::filesystem::directory_iterator(folder, ec))
+        if (std::error_code e2; e.is_regular_file(e2) && _wcsicmp(e.path().extension().c_str(), L".ini") == 0)
+            files.push_back(e.path());
+    const std::u8string inside = folder == Folder() ? std::u8string() : folder.lexically_relative(Folder()).generic_u8string();
+    for (const std::string& name : cabinpack::Names(std::string(inside.begin(), inside.end()))) // (the folder's own go before the pack's)
+        if (const std::filesystem::path f = folder / std::filesystem::path(name).filename(); f.extension() == L".ini" && !std::filesystem::exists(f, ec))
+            files.push_back(f);
+    for (const std::filesystem::path& file : files)
     {
-        std::error_code e2;
-        if (!e.is_regular_file(e2) || _wcsicmp(e.path().extension().c_str(), L".ini") != 0)
-            continue;
         Note n;
-        for (const wchar_t c : e.path().stem().wstring())
+        for (const wchar_t c : file.stem().wstring())
             n.name += c < 128 ? char(c) : '?';
-        std::ifstream in(e.path());
+        std::istringstream in = TextOf(file);
         for (std::string line; std::getline(in, line);)
         {
             const size_t eq = line.find('=');
@@ -151,7 +191,7 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                 continue;
             const std::string key = Plain(line.substr(0, eq)), value = Trim(line.substr(eq + 1));
             if (key == "model" && value.find_first_of("/\\:") == std::string::npos && value != "..") // (beside it, not elsewhere)
-                n.model = e.path().parent_path() / std::filesystem::path(value);
+                n.model = folder / std::filesystem::path(value);
             else if (key == "car" || key == "cars")
             {
                 std::istringstream v(value);
@@ -191,7 +231,7 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                 v >> n.arms.suit[0] >> n.arms.suit[1] >> n.arms.suit[2];
             }
             else if (key == "openmodel" && value.find_first_of("/\\:") == std::string::npos && value != "..")
-                n.openModel = e.path().parent_path() / std::filesystem::path(value);
+                n.openModel = folder / std::filesystem::path(value);
             else if (key == "open")
                 n.openAlways = Plain(value) == "always";
             else if (key == "squashline")
@@ -222,9 +262,7 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
 }
 void LookThrough()
 {
-    wchar_t exe[MAX_PATH * 4] = {};
-    GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)) - 1);
-    const std::filesystem::path cabins = std::filesystem::path(exe).parent_path() / L"cabins";
+    const std::filesystem::path& cabins = Folder();
     LookThrough(cabins, g_notes);
     std::vector<Note> racing;
     LookThrough(cabins / L"race", racing);
@@ -318,20 +356,6 @@ bool Vintage(const Note& n)
     const std::string& car = n.cars[0];
     const int year = car.size() > 2 && isdigit((unsigned char)car[car.size() - 1]) && isdigit((unsigned char)car[car.size() - 2]) ? atoi(car.c_str() + car.size() - 2) : 90;
     return year >= 15 && year <= 74; // (00 to 14: a car of this century)
-}
-
-// A model file's bytes; none: it could not be read
-mods::Bytes FileOf(const std::filesystem::path& file)
-{
-    mods::Bytes b;
-    if (std::ifstream in(file, std::ios::binary | std::ios::ate); in)
-        if (const std::streamoff size = in.tellg(); size > 0 && size < (256 << 20))
-        {
-            b.resize(size_t(size)), in.seekg(0);
-            if (!in.read(reinterpret_cast<char*>(b.data()), size))
-                b.clear();
-        }
-    return b;
 }
 
 // --- fittings (cockpit_fit.h). A racing interior's options are all in its one model, each piece's told by what is after a ~ in its
@@ -712,11 +736,7 @@ static std::shared_ptr<const Cabin> WithMirrors(const std::shared_ptr<const Cabi
     std::string error = "it could not be read";
     try
     {
-        mods::Bytes b;
-        std::error_code ec;
-        if (const auto size = std::filesystem::file_size(at->second.model, ec); !ec && size > 0 && size < (16u << 20))
-            if (std::ifstream in(at->second.model, std::ios::binary); in)
-                b.resize(size_t(size)), in.read(reinterpret_cast<char*>(b.data()), std::streamsize(size));
+        const mods::Bytes b = FileOf(at->second.model);
         if (b.empty() || !ownwheel::FromGlb(b, "mirrors", m, error))
             m.pieces.clear();
     }
@@ -769,11 +789,9 @@ static std::shared_ptr<const Cabin> WithGauge(const std::shared_ptr<const Cabin>
 {
     if (!cabin || std::all_of(n.gauge, n.gauge + 4, [](float q) { return q == 0; }))
         return cabin;
-    wchar_t exe[MAX_PATH * 4] = {};
-    GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)) - 1);
     ownwheel::Model m;
     std::string error = "it could not be read";
-    const mods::Bytes b = FileOf(std::filesystem::path(exe).parent_path() / L"cabins" / L"gauge" / L"boost.glb");
+    const mods::Bytes b = FileOf(Folder() / L"gauge" / L"boost.glb");
     try
     {
         if (b.empty() || !ownwheel::FromGlb(b, "gauge", m, error))
