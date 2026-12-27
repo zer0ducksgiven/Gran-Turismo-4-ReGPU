@@ -1592,7 +1592,16 @@ unsigned arch::AvailableCores()
 
 const arch::Policy& arch::Scheduling()
 {
-    static const Policy policy = ForCores(Enabled("GT4_ARCH_SCHED") ? AvailableCores() : 0);
+    static const Policy policy = [] {
+        const unsigned cores = AvailableCores();
+        if (getenv("GT4_ARCH_SCHED") || getenv("GT4_ARCH_OPT"))
+            return ForCores(Enabled("GT4_ARCH_SCHED") ? cores : 0);
+        // On its own with two cores: threads that wait there keep the others from working (races were a sixth faster, their worst
+        // pictures a fifth shorter). With four it changed nothing
+        if (cores && cores <= 2)
+            Log("%u processor cores: threads wait asleep", cores);
+        return ForCores(cores <= 2 ? cores : 0);
+    }();
     return policy;
 }
 
