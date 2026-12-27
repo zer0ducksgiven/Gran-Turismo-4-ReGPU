@@ -93,11 +93,12 @@ static class Tests
         if (OperatingSystem.IsLinux()) PageVariables(); // (first of all: before .NET has its copy of the variables)
         ModTests.Run(args[0], Same); // (first: it says where the game's folder is)
         var file = Path.GetTempFileName();
-        File.WriteAllText(file, "# mine\nrygar = true\nrygar_off = Payouts, qualifying,, bad key\nrygar_penalty_s = 7\nrygar_dq_g = 4.5\nrygar_payout = 1.5 # half more\nsome_key = kept\n");
+        File.WriteAllText(file, "# mine\nrygar = true\nrygar_off = Payouts, qualifying,, bad key\nrygar_on = Gearbox,, bad key\nrygar_gearbox_cars = all\nrygar_penalty_s = 7\nrygar_dq_g = 4.5\nrygar_payout = 1.5 # half more\nsome_key = kept\n");
         var s = GameSettings.Load(file);
         Same(true, s.Rygar, "on");
         Same("payouts,qualifying", s.RygarOff, "off");
-        Same("dq_g=4.5 payout=1.5 penalty_s=7", string.Join(" ", s.RygarValues.OrderBy(v => v.Key).Select(v => $"{v.Key}={v.Value}")), "values");
+        Same("gearbox", s.RygarOn, "on, though off as shipped");
+        Same("dq_g=4.5 gearbox_cars=all payout=1.5 penalty_s=7", string.Join(" ", s.RygarValues.OrderBy(v => v.Key).Select(v => $"{v.Key}={v.Value}")), "values");
 
         // through the page and back (Bridge.cs), one value changed and one back at its normal
         var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -109,6 +110,8 @@ static class Tests
         s.Save(file);
         Same("rygar = false", Line(file, "rygar"), "switched off");
         Same("rygar_off = payouts,qualifying", Line(file, "rygar_off"), "off is kept");
+        Same("rygar_on = gearbox", Line(file, "rygar_on"), "on is kept");
+        Same("rygar_gearbox_cars = all", Line(file, "rygar_gearbox_cars"), "its option too");
         Same("rygar_penalty_s = 3", Line(file, "rygar_penalty_s"), "changed");
         Same("rygar_dq_g = 4.5", Line(file, "rygar_dq_g"), "kept");
         Same("", Line(file, "rygar_payout"), "back at its normal value");
@@ -118,6 +121,7 @@ static class Tests
         Same(false, File.ReadAllText(file).Contains("evil"), "a key of another kind");
         File.WriteAllText(file, "disc = x\n");
         Same(false, GameSettings.Load(file).Rygar, "off in a gt4.ini from before it");
+        Same("", GameSettings.Load(file).RygarOn, "nothing that is off as shipped is on by itself");
         Same(false, new GameSettings().Rygar, "off for a new player");
         s.Save(file);
         var again = File.ReadAllText(file);
