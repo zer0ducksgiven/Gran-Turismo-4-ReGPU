@@ -1,0 +1,2 @@
+https://github.com/Meenic/firing-order at 2f74473, unchanged. A physically based engine sound simulator by Meenic (MIT).
+Used by src/hal/engine_synth.cpp.
