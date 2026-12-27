@@ -361,6 +361,7 @@ public:
         for (auto& b : banks) { b.popAmp = size * 1.6 * Vd * 1.2 * 55000; b.popEnv = b.popTail = 1; b.popRise = 0; b.popTau = seconds; }
     }
     std::vector<float>* blowerTo = nullptr;
+    double surgeTone = 0.10;                                           // GT4 ReGPU: the shaft's ring in the flutter
     void setFiring(int cylinder, bool on) { cyls.at(cylinder).fires = on; }   // off = misfires, still pumps air; from 0, as in spec.cyl
 
     enum class Shift { Ok, AtEnd, TooFast };
@@ -1767,7 +1768,7 @@ private:
                     bovPhase += (27 - 15 * t) * DT; bovPhase -= std::floor(bovPhase);
                     const double chop = std::exp(-bovPhase * 5.5) * (1 - std::exp(-bovPhase * 60));
                     y += nz * bovAmp * chop * std::exp(-t * 2.6) * 1.5;
-                    y += std::sin(2 * PI * phTurbo * 0.5) * chop * bovAmp * std::exp(-t * 3) * 0.10;
+                    y += std::sin(2 * PI * phTurbo * 0.5) * chop * bovAmp * std::exp(-t * 3) * surgeTone;
                 }
             }
         } else {

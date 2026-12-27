@@ -80,7 +80,7 @@ inline Bangs MakeBangs(EngineSpec spec)
             Engine e(spec);
             e.warmStart();
             std::vector<float> steps, &to = all.valve[kind];
-            e.blowerTo = &steps;
+            e.blowerTo = &steps, e.surgeTone = 0;
             double a, b, c, d;
             for (int i = 0; i < 260; i++) // (10 ms each)
             {
@@ -92,6 +92,29 @@ inline Bangs MakeBangs(EngineSpec spec)
             }
             for (size_t i = 0; i + 1 < steps.size(); i += 2)
                 to.push_back(0.5f * (steps[i] + steps[i + 1]));
+            // Firing Order's is a hiss, most of it over 3 kHz, and rings like tin. Air let out of a pipe is duller: the flutter
+            // is puffs of it, with the intake's own hollow note under them.
+            const auto dull = [&to](double hz) {
+                const float a = float(1 - std::exp(-6.2832 * hz / 48000));
+                float y = 0;
+                for (float& x : to)
+                    y += a * (x - y), x = y;
+            };
+            if (kind == 2)
+            {
+                const double w = 6.2832 * 520 / 48000, al = std::sin(w) / (2 * 0.9), a0 = 1 + al;
+                const float b0 = float(al / a0), a1 = float(-2 * std::cos(w) / a0), a2 = float((1 - al) / a0);
+                float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+                for (float& x : to)
+                {
+                    const float y = b0 * (x - x2) - a1 * y1 - a2 * y2;
+                    x2 = x1, x1 = x, y2 = y1, y1 = y;
+                    x += 2 * y;
+                }
+                dull(1400), dull(2000), dull(3200);
+            }
+            else
+                dull(2600), dull(4500);
             finish(to, 2400, 200);
         }
     return all;
@@ -162,7 +185,7 @@ public:
         const bool up = inGear > gear && gear > 0;
         gear = inGear;
         if (kind && rest <= 0 && charge > 0.3f && (most - gas > 0.35f || (up && gas > 0.5f)))
-            Play(bangs.valve[kind], 0.7f + 1.1f * charge, Rnd(0.94f, 1.06f)), blows++, rest = 0.5f, most = gas, charge *= 0.35f;
+            Play(bangs.valve[kind], (kind == 2 ? 1.15f : 1.0f) * (0.7f + 1.1f * charge), Rnd(0.94f, 1.06f)), blows++, rest = 0.5f, most = gas, charge *= 0.35f;
         // Off the throttle with the revs up it crackles for a second or so, less and less
         if (gasWas > 0.5f && gas < 0.15f && revs > 0.5f)
             coast = 0, wait = Rnd(0.03f, 0.15f);
@@ -181,8 +204,8 @@ public:
         }
         for (int i = 0; i < frames; i++)
         {
-            // The whistle stays under the engine; off the throttle the valve is heard in full. Never louder than the engine.
-            whistle += ((gas > 0.3f ? 0.35f : 1.0f) - whistle) * (1 / 960.0f);
+            // The whistle stays under the engine, and goes as the throttle shuts: alone it is a bare tone
+            whistle += ((gas > 0.3f ? 0.35f : 0.06f) - whistle) * (1 / 4800.0f);
             out[i] = i < int(blower.size()) ? std::tanh(blower[i] * blowLoud * whistle) : 0;
         }
         for (Playing& p : voices)
