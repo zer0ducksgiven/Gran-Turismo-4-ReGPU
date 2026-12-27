@@ -1,12 +1,14 @@
 // The real gearboxes (src/game/include/gearbox.h) in a car without the game. tests/rygar/run_gearbox.sh builds and runs it;
 // with a file name as its argument it also writes there what the car did in a few drives (CSV).
 #include "game/include/gearbox.h"
+#include "hal/rygar/gearbox_sound.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <functional>
 #include <string>
+#include <vector>
 
 static int g_bad = 0, g_done = 0;
 static const char* g_what = "";
@@ -819,10 +821,77 @@ static void Drives(const char* path)
     fclose(f);
 }
 
+// How much of a sound is at one pitch: its share of the whole's power, 0..1
+static double Share(const std::vector<float>& x, double hz)
+{
+    double re = 0, im = 0, all = 0;
+    for (size_t i = 0; i < x.size(); i += 2)
+        re += x[i] * std::cos(2 * 3.14159265358979 * hz * double(i / 2) / 48000), im += x[i] * std::sin(2 * 3.14159265358979 * hz * double(i / 2) / 48000), all += x[i] * x[i];
+    return all > 0 ? 2 * (re * re + im * im) / (double(x.size() / 2) * all) : 0;
+}
+static double Loud(const std::vector<float>& x, int side)
+{
+    double all = 0;
+    for (size_t i = size_t(side); i < x.size(); i += 2)
+        all += x[i] * x[i];
+    return std::sqrt(all / double(x.size() / 2));
+}
+static void Sound()
+{
+    g_what = "sound";
+    using hal::rygar::GearboxSound;
+    const auto play = [](GearboxSound& s, const GearboxSound::Wanted& w, int ms) {
+        std::vector<float> all;
+        for (int i = 0; i < ms / 10; i++)
+        {
+            std::vector<float> part(960);
+            s.Render(part.data(), 480, w);
+            all.insert(all.end(), part.begin(), part.end());
+        }
+        for (const float v : all)
+            if (!(std::fabs(v) <= 1.2f)) { CHECK(!"within bounds"); break; }
+        return all;
+    };
+    GearboxSound s;
+    CHECK(s.Silent());
+    RANGE(Loud(play(s, {}, 100), 0), 0, 0);
+    GearboxSound::Wanted w;
+    w.grind = 1, w.teeth = 1500, w.left = 1, w.right = .5f;
+    play(s, w, 200); // (it has come in)
+    const auto grind = play(s, w, 1000);
+    CHECK(!s.Silent());
+    RANGE(Loud(grind, 0), .15, .5);
+    NEAR(Loud(grind, 1) / Loud(grind, 0), .5, .01);
+    w.grind = .2f;
+    play(s, w, 200);
+    RANGE(Loud(play(s, w, 1000), 0) / Loud(grind, 0), .3, .6);
+    CHECK(Share(grind, 440) < .02); // (a scrape, no note)
+    w.grind = 0;
+    const auto end = play(s, w, 200);
+    CHECK(s.Silent());
+    NEAR(end[end.size() - 2], 0, .001);
+    // the starter: 244 rpm, its teeth sing at 130 times that, and a cylinder that compresses is heard in its level
+    w = {};
+    w.starter = 1, w.crank = 244 / 60.0f, w.left = w.right = 1;
+    play(s, w, 400);
+    const auto start = play(s, w, 1000);
+    RANGE(Loud(start, 0), .1, .4);
+    double most = 0, at = 0;
+    for (double hz = 100; hz < 3000; hz += 1)
+        if (const double v = Share(start, hz); v > most) most = v, at = hz;
+    NEAR(at, 244 / 60.0 * 130 * .95, 30);
+    float jump = 0;
+    GearboxSound fresh;
+    const auto in = play(fresh, w, 30); // it comes in without a click
+    for (size_t i = 2; i < in.size() && i < 200; i += 2)
+        jump = std::max(jump, std::fabs(in[i] - in[i - 2]));
+    CHECK(jump < .02f);
+}
+
 int main(int argc, char** argv)
 {
     Clutch(), Idle(), Launches(), Stall(), LockedIsGt4(), Shifts(), NoClutch(), Broken(), Reverse(), Heat(), MoneyShift(), Kick();
-    Sequential(), Paddles(), Handover(), Grid(), Rates(), Wild();
+    Sequential(), Paddles(), Handover(), Grid(), Rates(), Wild(), Sound();
     if (argc > 1) Drives(argv[1]);
     printf("gearbox: %d checks, %d failed\n", g_done, g_bad);
     return g_bad != 0;

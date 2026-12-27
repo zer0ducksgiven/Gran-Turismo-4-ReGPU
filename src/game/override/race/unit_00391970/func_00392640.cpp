@@ -176,6 +176,7 @@ static void engineArbitrate(Self *self, f32 score)
  * trigger whose level reaches the threshold D_006213E4 fires func_00392EB8 on its channel.
  */
 extern "C" void gt4_backfire_play(void *self, f32 gain, f32 x, f32 y); /* src/game/runtime/backfire.c */
+extern "C" f32 gt4_gearbox_play(f32 gain, f32 x, f32 y); /* src/game/runtime/gearbox.c: how much of the engine is heard */
 extern "C" void func_00392640(Self *self, Info *info) {
     f32 px[3], py[3], atten[3], gain[3];
     f32 amp;
@@ -193,9 +194,10 @@ extern "C" void func_00392640(Self *self, Info *info) {
         engineArbitrate(self, heard);
     }
     f32 chanGain = gain[0], chanX = px[0], chanY = py[0];
+    const f32 alive = gt4_gearbox_play(gain[0], px[0], py[0]); /* GT4 port: Rygar Edition's real gearboxes: 0 once it has stalled */
     for (int i = 0; i < 2; i++) {
         const VoiceParam &param = info->voices[i];
-        amp = chanGain * param.volume;
+        amp = chanGain * param.volume * alive;
         s32 vol = toVolume(amp);
         Voice *v = self->voices[i];
         if (!v) continue; /* GT4 port: grid > 6 cars: no engine pool entry this frame (engineArbitrate) */
@@ -211,13 +213,13 @@ extern "C" void func_00392640(Self *self, Info *info) {
     for (int i = 0; i < 2; i++) {
         const PlayerParam &param = info->players[i];
         SePlayer &player = self->players[i];
-        amp = chanGain * param.volume;
+        amp = chanGain * param.volume * alive;
         SePlayer__Play(&player, toVolume(amp), key, 0x40, chanX * amp, chanY * amp, param.pitch);
     }
     chanGain = gain[2]; chanX = px[2]; chanY = py[2];
     if (self->voice2) { /* GT4 port: grid > 6 cars: no engine pool entry this frame */
         const VoiceParam &param = info->voice2;
-        amp = chanGain * param.volume;
+        amp = chanGain * param.volume * alive;
         s32 vol = toVolume(amp);
         Voice *v = self->voice2;
         s32 l = pan(chanX * amp);

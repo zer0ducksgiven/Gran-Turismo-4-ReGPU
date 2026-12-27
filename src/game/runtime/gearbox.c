@@ -29,6 +29,7 @@ extern int gt4port_phys_div, gt4port_phys_tick, gt4port_phys_last; /* func_0034D
 extern int gt4_gearbox_option(void);                  /* src/hal/rygar/gearbox.cpp */
 extern int gt4_gearbox_of(const char *label, int all);
 extern int gt4_wheel_rig(int *clutch, int *lever);    /* src/host/wheel.cpp: 1 a clutch pedal, 2 an H-shifter are set up; the pedal 0..255 */
+extern void gt4_gearbox_noise(int grind, int teeth, int starter, int crank, int left, int right); /* gearbox.cpp */
 extern const char *gt4_rygar_say(const char *key);
 extern void gt4_dbg(const char *, ...);
 extern float func_00350DA0(char *car);                /* the driven axle's speed */
@@ -315,6 +316,37 @@ int gt4_gearbox_shown(int gear)
     const int none = b && b->on && b->running && b->g.gear < 0 && !b->g.phase;
     if (!g_shown) g_say.gear = none ? GEAR_N : gear;
     return none ? GEAR_N_PICTURE : gear;
+}
+
+/* The sound. GT4 lets an engine that stands still drone on at its idle's volume, slowed down: the player's fades as it dies and
+   is all but silent while the starter turns it. func_003B6B78 says whose sound func_00392640 sets next */
+static const char *g_sounds;
+void gt4_gearbox_heard(const char *car) { g_sounds = car; }
+float gt4_gearbox_play(float gain, float x, float y)
+{
+    static float alive = 1;
+    static int noisy;
+    const char *car = g_sounds;
+    const Box *b = car ? box_of(car) : 0;
+    float to = 1;
+    g_sounds = 0;
+    if (!b || U8(car, 0x544) != 0 || !b->on || !b->running) {
+        if (car && U8(car, 0x544) == 0) alive = 1;
+        return 1;
+    }
+    if (b->g.stalled) to = gbx_clamp(b->g.omega / (GBX_STALL * b->s.idle), 0, 1), to *= to * 0.4f;
+    alive += (to - alive) * 0.4f;
+    if (alive < 0.004f && to < 0.004f) alive = 0;
+    {
+        const int grind = (int)(b->g.grind * 1000), starter = b->g.stalled && b->g.tCrank > 0.25f ? 1000 : 0;
+        if (grind || starter || noisy) {
+            const float apart = b->g.want >= 0 ? gbx_abs(b->g.shaft - gbx_ratio(&b->s, b->g.want) * b->in.out) : 0;
+            const float loud = gbx_abs(gain) * 1000;
+            gt4_gearbox_noise(grind, (int)(apart * 0.1592f * 36), starter, (int)(b->g.omega * 159.2f), (int)(loud * gbx_abs(x)), (int)(loud * gbx_abs(y)));
+        }
+        noisy = grind || starter;
+    }
+    return alive;
 }
 
 /* for the tests, the overlay of the automation and the cockpit: 0 when GT4 has the car */

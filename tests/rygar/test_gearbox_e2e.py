@@ -4,6 +4,8 @@ Test Course's straight, one frame at a time.
 
   python3 tests/rygar/test_gearbox_e2e.py -v [Class…]      (tests/rygar/side_by_side.sh runs the classes two at once)
 """
+import array
+import math
 import os
 import sys
 import tempfile
@@ -18,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from career import Career, gone_wrong  # noqa: E402
 from common import FAST, Track, race, ready, run, still  # noqa: E402
 import test_circuit_e2e as circuit  # noqa: E402
+import gt4_auto  # noqa: E402  (tools/)
 import phys_trace  # noqa: E402  (tools/)
 
 H, SEQUENTIAL, PADDLES = 1, 2, 3  # src/game/include/gearbox.h
@@ -437,6 +440,57 @@ class TestSame(unittest.TestCase):
             for a, b in zip(off, other):
                 for where, size in ((0x544, 0x100), (0x888, 12), (0xA28, 12)):  # the drivetrain's state, where and how fast
                     self.assertEqual(a[1][0][where:where + size], b[1][0][where:where + size], (how, a[0], hex(where)))
+
+
+class TestSound(unittest.TestCase):
+    """What is heard, from the game's own mix written to a file (src/hal/rygar/gearbox_sound.h, gt4_gearbox_play)."""
+
+    def test_heard(self):
+        with tempfile.TemporaryDirectory(prefix="gt4-gear-") as at:
+            wav = Path(at) / "race.wav"
+            parts = {}
+            with alone(S2000, env={"GT4_AUDIO_WAV": gt4_auto.to_wine_path(wav), "GT4_NO_MUSIC": "1"}) as g:
+                ready(g, 1)
+
+                def box():
+                    return g.get_race_state()["cars"][0]["gearbox"]
+
+                def hands(seconds, name="", **k):
+                    g.set_wheel(rig=True, **k)
+                    since = wav.stat().st_size
+                    time.sleep(seconds)
+                    if name:
+                        parts[name] = since, wav.stat().st_size, box()
+
+                hands(1, clutch=1, lever=0)
+                hands(0.6, "idle", clutch=1, lever=0)
+                hands(0.4, clutch=1, lever=1)
+                hands(1.2, clutch=0, lever=1)
+                hands(0.6, "dead", clutch=0, lever=1)
+                hands(0.55, clutch=1, lever=1)
+                hands(0.3, "starter", clutch=1, lever=1)
+                hands(1, clutch=1, lever=1)
+                hands(0.6, "idle again", clutch=1, lever=0)
+                hands(1.2, clutch=0, lever=0, throttle=0.25)
+                hands(0.6, "revs", clutch=0, lever=0, throttle=0.25)
+                hands(0.2, clutch=0, lever=1, throttle=0.25)
+                hands(0.6, "grinds", clutch=0, lever=1, throttle=0.25)
+            data = array.array("h", wav.read_bytes()[44:])  # (left, right, at 48 kHz)
+
+        def loud(name, high=False):
+            a, b, _ = parts[name]
+            x = data[(a - 44) // 4 * 2:(b - 44) // 4 * 2:2]
+            if high:
+                x = [p - 2 * q + r for p, q, r in zip(x, x[1:], x[2:])]
+            return math.sqrt(sum(v * v for v in x) / max(len(x), 1))
+
+        self.assertEqual([parts[n][2]["stalled"] for n in ("idle", "dead", "starter", "idle again")], [0, 1, 1, 0])
+        self.assertGreater(parts["grinds"][2]["grind"], 0)
+        self.assertGreater(loud("idle"), 600)
+        self.assertLess(loud("dead"), loud("idle") * 0.05, "a dead engine is silent")
+        self.assertGreater(loud("starter"), loud("dead") * 5 + 200)
+        self.assertGreater(loud("idle again"), loud("idle") * 0.7)
+        self.assertGreater(loud("grinds", True), loud("revs", True) * 2, "teeth on teeth")
 
 
 class Kept(unittest.TestCase):
