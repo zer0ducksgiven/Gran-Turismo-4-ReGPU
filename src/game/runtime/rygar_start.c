@@ -57,7 +57,7 @@ static const struct { const char *course; int front; float room; } kNarrow[] = {
 static struct
 {
     void *conductor; /* the race that starts this way */
-    int cars, front, gap, go;
+    int cars, front, gap, go, legacy_go;
     float room[2];   /* side -1's, side +1's */
     char course[32]; /* theirs */
     s8 side[GT4_GRID_MAX];
@@ -85,12 +85,13 @@ static float lane(int side)
 }
 
 /* conductor: a race set up, before its cars are put on the grid; 0: another start. room: a replay's, else 0 */
-void gt4_rygar_roll_begin(void *conductor, const u8 *room)
+void gt4_rygar_roll_begin(void *conductor, const u8 *room, int legacy_go)
 {
     const char *course;
     int i, rows;
     float length;
     g.conductor = conductor;
+    g.legacy_go = legacy_go != 0;
     if (!conductor)
         return;
     course = func_004472A0(P(P(conductor, 0), 0x70));
@@ -263,7 +264,11 @@ int gt4_rygar_roll_pace(char *car)
     }
     if (g.go)
     {
-        F(car, BODY + 0x494) = 1.0f;
+        /* func_003F7880 runs after func_003F7828 (autopilot TCS/ASM) inside func_003F79A0; returning 0 lifts the
+         * 30 km/h cap while keeping autopilot's own throttle, braking and TCS intact. Only replays saved before
+         * this fix (legacy_go) still force raw full throttle here. */
+        if (g.legacy_go)
+            F(car, BODY + 0x494) = 1.0f;
         return 0;
     }
     learn_room(car);

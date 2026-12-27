@@ -30,7 +30,7 @@ int gt4_rygar_display(void *display, void *message, void *car); /* that car has 
 const char *gt4_rygar_under(void *message);  /* the line under a message of the race display (the reason), or 0 */
 
 /* src/game/runtime/rygar_start.c: the rolling start in two files. car: an entrant */
-void gt4_rygar_roll_begin(void *conductor, const unsigned char *room); /* set up, before its cars are put on the grid; 0: another start. room: a replay's, else 0 */
+void gt4_rygar_roll_begin(void *conductor, const unsigned char *room, int legacy_go); /* set up, before its cars are put on the grid; 0: another start. room: a replay's, else 0. legacy_go: older replay that forced full throttle past TCS */
 int gt4_rygar_roll_room(unsigned char room[2]);                        /* 1: the race started this way; the room its files had, for a replay */
 int gt4_rygar_roll_place(void *conductor, int car, int place, int *distance, float *beside); /* 0: not one of its cars; its metres from the line and beside the racing line */
 int gt4_rygar_roll_pace(char *car);                                    /* the run-up's limit in km/h; 0 none, -1 GT4's own way */
