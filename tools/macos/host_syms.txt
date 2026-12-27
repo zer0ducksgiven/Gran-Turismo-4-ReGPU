@@ -319,6 +319,9 @@ gt4_vspec_xp_discount
 gt4_vspec_xp_place
 gt4_vu0
 gt4_vu0_callms
+gt4_weigh
+gt4_weigh_check
+gt4_weigh_figure
 gt4_wheel_gear_shown
 gt4_wheel_handbrake
 gt4_wheel_shift
