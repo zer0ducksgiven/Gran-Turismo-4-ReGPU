@@ -192,17 +192,24 @@ static void OutsideCabins(hal::GsFrame& f)
             continue;
         car->oursBy += ours && !lamp && t != 0, car->opened |= alwaysOpen && t != 0;
         car->hits.push_back({ k, roof, out, alwaysOpen, line });
-        for (uint32_t n = 0; n < sd.verts && n < 64; n++)
-        {
-            float q[3];
-            ShapePoint(sd, n, q);
-            for (int a = 0; a < 3; a++)
-                car->lo[a] = std::min(car->lo[a], q[a]), car->hi[a] = std::max(car->hi[a], q[a]);
-        }
     }
+    int alike = 0; // cars of the player's model
     for (Car& x : cars) // (one piece alike is not enough: some textures many cars share)
+        x.ours = x.oursBy >= 3, alike += x.ours;
+    for (Car& x : cars)
     {
-        x.ours = x.oursBy >= 3;
+        if (x.ours && alike > 1) // (where each is, to tell the player's by)
+            for (const Hit& h : x.hits)
+            {
+                const native::ShapeDraw& sd = f.shapes[f.prims[h.prim].shapeIndex];
+                for (uint32_t n = 0; n < sd.verts && n < 64; n++)
+                {
+                    float q[3];
+                    ShapePoint(sd, n, q);
+                    for (int a = 0; a < 3; a++)
+                        x.lo[a] = std::min(x.lo[a], q[a]), x.hi[a] = std::max(x.hi[a], q[a]);
+                }
+            }
         if (x.ours || x.modelBy < 2)
             x.model = -1;
         std::erase_if(x.hits, [&](const Hit& h) { return h.always ? !x.opened : !x.ours; });

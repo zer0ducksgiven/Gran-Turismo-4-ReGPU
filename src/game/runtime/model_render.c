@@ -600,6 +600,16 @@ int gt4_box_hidden(const float *lo, const float *hi)
     return past[0] | past[1] | past[2] | past[3] | past[4];
 }
 
+/* Port: how large a metre at a point of the current matrix's space is in the picture, in halves of its height (0: behind the eye) */
+float gt4_metre_seen(const float *at)
+{
+    float a[4], b[4];
+    const float up[3] = { at[0], at[1] + 1.0f, at[2] };
+    model_49E3E0();
+    ToScreen(a, (const u8 *)at), ToScreen(b, (const u8 *)up);
+    return a[3] > 0.01f ? fabsf(b[1] - a[1]) / a[3] : 0.0f;
+}
+
 /* a gcc 2.96 virtual call: table entries are { short delta; short pad; function } */
 static int VCallI(u8 *obj, int slot, int arg)
 {

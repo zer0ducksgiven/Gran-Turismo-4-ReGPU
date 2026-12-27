@@ -10,7 +10,8 @@ extern "C" void func_00451578(Struct_00451578 *arg0, u32 arg1, f32 fparg0);
 
 extern "C" void gt4_cockpit_figure(char *model); /* port: the driver whose eyes the view is from (runtime/cockpit.c) */
 
-extern "C" int gt4_crew_hidden(void); /* port: no driver of this car to be seen in this picture (runtime/car_detail.c) */
+extern "C" void gt4_crew_now(char *model); /* port: its posture, noted by slot 29 */
+extern "C" int gt4_crew_hidden(char *model); /* port: no driver of this car to be seen in this picture (runtime/car_detail.c) */
 
 extern "C" void RaceCarModel__virtual_30(char *arg0) {
     char *s2 = arg0 + 0xDC0;
@@ -27,7 +28,8 @@ extern "C" void RaceCarModel__virtual_30(char *arg0) {
             func_00451578((Struct_00451578 *)s0, 0, *(f32 *)(s2 + 0x58));
             func_00451578((Struct_00451578 *)s0, 1, *(f32 *)(s2 + 0x5C));
         }
-        if (gt4_crew_hidden()) return;
+        if (gt4_crew_hidden(arg0)) return;
+        gt4_crew_now(arg0);
         gt4_cockpit_figure(arg0);
         RaceCrewModel__virtual_04(s3);
         gt4_cockpit_figure(0);
