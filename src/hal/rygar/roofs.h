@@ -174,6 +174,7 @@ struct Drawn
     uint32_t shape; // where in the set
     bool solid, placed; // placed: by the program, else its corners say where it is
     Matrix at;
+    uint32_t number = 0, model = 0; // the shape's in the set, and which of the set's models draws it
 };
 inline std::vector<Drawn> DrawnShapes(std::span<const uint8_t> d)
 {
@@ -220,7 +221,7 @@ inline std::vector<Drawn> DrawnShapes(std::span<const uint8_t> d)
                 case 0x04: case 0x05:
                     if (const uint32_t shape = step.value < count && !s.moving ? Read<uint32_t>(d, shapes + step.value * 4) : 0; shape && shape < d.size())
                     {
-                        const Drawn one{ shape, !s.tested && !s.noDepth, s.now != Matrix(), s.now };
+                        const Drawn one{ shape, !s.tested && !s.noDepth, s.now != Matrix(), s.now, step.value, i };
                         if (std::none_of(out.begin() + ptrdiff_t(first), out.end(), [&](const Drawn& o) { return o.shape == one.shape && o.solid == one.solid && o.at == one.at; }))
                             out.push_back(one);
                     }

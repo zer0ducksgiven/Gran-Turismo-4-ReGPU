@@ -8,7 +8,7 @@ struct Light // in the view: x right, y up, z ahead
     float3 pos; float reach;
     float3 colour; float kind;     // 0 a lamp beside the track, 1 a car's beam, 2 a point (its tail lamps), 3 a car's own box
     float3 dir; float cosOuter;
-    float3 up; float cosInner;     // (a lamp beside the track: up.x 1; a beam's: the cars before it, their boxes' numbers + 1, 8 bits each)
+    float3 up; float cosInner;     // (a lamp beside the track: up.x 1, and up.z 1 where its glass is drawn; a beam's: the cars before it, their boxes' numbers + 1, 8 bits each)
 };
 #ifdef GT4_SDL_BUFFERS // (the SDL layer's: no typed buffers, and a struct of numbers alone is packed as the 28 bytes it is)
 struct Ground { float x, y, z, along; uint what; float slopeX, slopeZ; };
@@ -99,6 +99,8 @@ Texture2DArray<float> castMap : register(t17); // the course as the sun sees it,
 SamplerComparisonState behind_ : register(s0);
 SamplerState nearest_ : register(s1), smooth_ : register(s2);
 Texture2D<float> shineMap : register(t18);
+struct Glass { float x, y, z, u, v; uint colour, what; float there; }; // (GlassCorner in envlight.cpp)
+StructuredBuffer<Glass> glass : register(t20);
 static const uint2 TILES = uint2(32, 18);
 static const uint TILE = 159; // the most lights of one
 static const uint LIT = 0x10000, SEEN = 0x20000, BOX = 0x40000; // (BOX: a car's)
@@ -634,8 +636,8 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out 
                 // (how far away it seems: through a long lens it is no bigger than the lens shows it)
                 const float seems = along / max(1, abs(fx) / 1.75);
                 const float near = saturate(1 - seems / 420), edge = saturate(1.2 - r2 / (GLOW * GLOW) * 1.2);
-                // (what shines of a car nearby is its lamp's own shape: gs.cpp, LampsAgain. From afar that is no more than a dot)
-                const float dot_ = s.kind > .5 ? lerp(.07, .55, smoothstep(12, 60, seems)) : .55;
+                // (what shines of a car nearby is its lamp's own shape: gs.cpp, LampsAgain; of the track: GlassPS. From afar that is no more than a dot)
+                const float dot_ = s.kind > .5 ? lerp(.07, .55, smoothstep(12, 60, seems)) : s.up.z > .5 ? lerp(.1, .55, smoothstep(20, 90, seems)) : .55;
                 glow += s.colour * (facing * near * edge * (dot_ * exp(-r2 / (size * size + seems * seems * 1.6e-6)) + haze * .0016 / (.02 + r2 * 1.5 + seems * seems * 1e-5)));
             }
         }
@@ -832,6 +834,32 @@ float HeldPS(float4 sv : SV_Position) : SV_Target
                 return 1;
         }
     return 0;
+}
+
+// The glass of a lamp beside the track: white in its middle, its light's colour towards its edge. What stands before it hides it
+struct GlassOut { float4 pos : SV_Position; float3 view : TEXCOORD0; float2 at : TEXCOORD1; nointerpolation float4 colour : TEXCOORD2; nointerpolation uint what : TEXCOORD3; };
+GlassOut GlassVS(uint id : SV_VertexID)
+{
+    const Glass g = glass[id];
+    GlassOut o;
+    o.view = float3(g.x, g.y, g.z);
+    o.pos = float4(fx * g.x + ox * g.z, fy * g.y + oy * g.z, .5 * g.z, g.z);
+    const float3 c = Lin(float3((g.colour >> 16) & 255, (g.colour >> 8) & 255, g.colour & 255) / 255);
+    o.at = float2(g.u, g.v), o.colour = float4(c / max(max(c.r, max(c.g, c.b)), 1e-3), g.there), o.what = g.what;
+    return o;
+}
+float4 GlassPS(GlassOut i, bool front : SV_IsFrontFace) : SV_Target
+{
+    if ((i.what & 2) && !front)
+        discard;
+    const float r = (i.what & 1) ? max(abs(i.at.x), abs(i.at.y)) : length(i.at), soft = max(fwidth(r), .02);
+    const float3 plane = normalize(cross(ddx(i.view), ddy(i.view)));
+    const float d = DepthAt(int2(i.pos.xy));
+    if (d > 0 && WOf(d) < i.view.z && abs(dot(plane, i.view) * (WOf(d) / i.view.z - 1)) > .12 + i.view.z * .003)
+        discard;
+    const float there = saturate((1 - r) / soft) * i.colour.a;
+    const float3 c = lerp(i.colour.rgb * lerp(.7, 1, smoothstep(1, .75, r)), 1, smoothstep(.85, .15, r));
+    return float4(Out(c) * there, there);
 }
 
 // The sky without what is drawn over it, near there

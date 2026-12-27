@@ -165,11 +165,21 @@ void gt4_wide_mark(void)
  * it draws them again when the night is over the world */
 extern char *D_0084AF58; /* the bound set's pictures, 40 bytes each */
 static int g_lit;        /* how much */
+/* Which lamps beside the track are in the picture: those whose shapes GT4 draws */
+static const void *g_course;
+static unsigned g_shapes[2048], g_models[2048];
+static void drawn_none(void) { g_course = gt4_rygar_course_models(), __builtin_memset(g_shapes, 0, sizeof g_shapes), __builtin_memset(g_models, 0, sizeof g_models); }
 int gt4_rygar_scene_model(const void *set, int index, const void *callback)
 {
     float m[16] __attribute__((aligned(16)));
     int model;
-    if (!g_open || !callback)
+    if (!g_open)
+        return 0;
+    if (set == g_course) {
+        g_models[(index >> 5) & 2047] |= 1u << (index & 31);
+        return -1;
+    }
+    if (!callback)
         return 0;
     model = gt4_rygar_lit_model(set, index);
     if (!model)
@@ -180,8 +190,12 @@ int gt4_rygar_scene_model(const void *set, int index, const void *callback)
 }
 int gt4_rygar_scene_lit(int model, int shape)
 {
-    int numbers[8], i;
-    const int n = D_0084AF58 ? gt4_rygar_lit_pictures(model, shape, numbers, 8) : 0;
+    int numbers[8], i, n;
+    if (model < 0) {
+        g_shapes[(shape >> 5) & 2047] |= 1u << (shape & 31);
+        return 0;
+    }
+    n = D_0084AF58 ? gt4_rygar_lit_pictures(model, shape, numbers, 8) : 0;
     if (!n)
         return 0;
     mark(7, g_lit);
@@ -257,7 +271,7 @@ void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t)
         F(smoke, 0x40) = gt4_rygar_env_day();
     }
     mark(1, g_id);
-    g_laters = 0, g_open = 1;
+    g_laters = 0, g_open = 1, drawn_none();
 }
 /* The sky is drawn with what is painted on it, the course isn't: whatever is another colour later has come before it */
 void gt4_rygar_scene_sky(int mirror)
@@ -275,7 +289,7 @@ void gt4_rygar_scene_course(int mirror)
 void gt4_rygar_scene_end(void)
 {
     if (g_id)
-        mark(2, g_id), flames();
+        gt4_rygar_env_drawn(g_id, g_shapes, g_models, 2048), mark(2, g_id), flames();
 }
 /* The mirror (RacePS2Base__render_back_mirror): its projection as it is drawn with, its rectangle, and its view on top */
 static float g_projection[16] __attribute__((aligned(16)));
@@ -286,11 +300,11 @@ void gt4_rygar_mirror_begin(void *race, const float *rect)
     func_004A7550(view);
     g_mirror = g_id ? gt4_rygar_env_begin(-1, view, g_projection, depths(), rect, 0, own_night(race)) : 0;
     if (g_mirror)
-        cars(race, 0), g_laters = 0, g_open = 1;
+        cars(race, 0), g_laters = 0, g_open = 1, drawn_none();
 }
 void gt4_rygar_mirror_end(void)
 {
     if (g_mirror)
-        mark(3, g_mirror), flames();
+        gt4_rygar_env_drawn(g_mirror, g_shapes, g_models, 2048), mark(3, g_mirror), flames();
     g_mirror = 0;
 }

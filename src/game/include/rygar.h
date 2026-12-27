@@ -99,7 +99,7 @@ void gt4_rygar_scene_sky(int mirror); /* the sky is drawn, nothing of the course
 void gt4_rygar_scene_course(int mirror); /* the course is drawn, nothing that stands on it yet */
 void gt4_rygar_scene_end(void);
 /* A model is drawn (_ModelSet2___render): a number for gt4_rygar_scene_lit if it is a car's with lamps and there is a night to shine in,
- * else 0. Around each of its shapes: 1 before it, then if that said so 0 behind it */
+ * or -1 if it is the course's, else 0. Before each of its shapes gt4_rygar_scene_lit; if that says so gt4_rygar_scene_unlit behind it */
 int gt4_rygar_scene_model(const void *set, int index, const void *callback);
 int gt4_rygar_scene_lit(int model, int shape);
 void gt4_rygar_scene_unlit(void);
@@ -115,6 +115,9 @@ void gt4_rygar_mirror_end(void);
 int gt4_rygar_env_begin(int screen, const float *view, const float *projection, float depths, const float *rect, float volume, float own);
 void gt4_rygar_env_car(int i, const float *matrix, const void *lamps);
 void gt4_rygar_env_flame(const float *matrix, const float *place, float strength, float warm); /* a flame at a place of the car's: 0 to 1.4; warm 1: orange, 0: blue */
+/* what of the course's models has been drawn into the picture, a bit for each of its shapes and for each of its models */
+void gt4_rygar_env_drawn(int picture, const unsigned *shapes, const unsigned *models, int words);
+const void *gt4_rygar_course_models(void); /* the course's in memory (src/hal/rygar/weather.cpp), after: */
 int gt4_rygar_course_paint(void *scene, int away); /* 1: they are away; the shadows GT4 has painted on the course (src/hal/rygar/weather.cpp) */
 float gt4_rygar_env_sunlight(void); /* 1, less while a cloud passes before the sun */
 int gt4_rygar_env_sun(float *to); /* towards the picture's sun, a unit vector, and its height and way in degrees (func_00398438); 0: none */
