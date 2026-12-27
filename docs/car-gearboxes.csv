@@ -130,7 +130,7 @@ rs200_84,Ford RS200 `84,1984,5,H,"Manual, clutch pedal + H-pattern",model,
 rs200_rally_85,Ford RS200 Rally Car `85,1985,5,H,"Manual, clutch pedal + H-pattern",model,
 svt_f150_lightning_03,Ford SVT F-150 Lightning `03,2003,4,A,Automatic,model,
 taurus_sho_98,Ford Taurus SHO `98,1998,4,A,Automatic,model,
-vertigo_race_04,Gillet Vertigo Race Car `04,2004,6,?,Not found,open,road car 5-speed manual; race car not found
+vertigo_race_04,Gillet Vertigo Race Car `04,2004,6,Q,Sequential lever,inferred,race Vertigos have a six-speed sequential transaxle; not confirmed for the 2004 car
 _1300_coupe_9s_70,Honda 1300 Coupe 9 S `70,1970,4,H,"Manual, clutch pedal + H-pattern",model,
 accord_coupe_exv6_6_03,Honda ACCORD Coupe EX `03,2003,6,H,"Manual, clutch pedal + H-pattern",model,
 accord_coupe_us_88,Honda ACCORD Coupe `88,1988,4,A,Automatic,model,4 gears on disc = the automatic; 5-speed manual also sold
@@ -218,7 +218,7 @@ today_g_85,Honda TODAY G `85,1985,4,H,"Manual, clutch pedal + H-pattern",model,
 z_act_70,Honda Z ACT `70,1970,4,H,"Manual, clutch pedal + H-pattern",model,
 accent_wrc_01,Hyundai Accent Rally Car `01,2001,6,Q,Sequential lever,car,6-speed sequential (juwra)
 clix_concept_01,Hyundai Clix `01,2001,6,Q,Sequential lever,car,6-speed sequential
-hcd6_concept_01,Hyundai HCD6 `01,2001,6,?,Not found,open,no reliable source
+hcd6_concept_01,Hyundai HCD6 `01,2001,6,H,"Manual, clutch pedal + H-pattern",car,six-speed manual
 tiburon_gt_v6_01,Hyundai Tiburon GT `01,2001,6,H,"Manual, clutch pedal + H-pattern",model,
 e_type_coupe_61,Jaguar E-Type Coupe `61,1961,4,H,"Manual, clutch pedal + H-pattern",model,
 s_type_r_02,Jaguar S-Type R `02,2002,6,A,Automatic,model,
@@ -260,7 +260,7 @@ mazda6_sport_23z_03,Mazda Mazda6 5-door `03,2003,5,H,"Manual, clutch pedal + H-p
 mazda6_tmv_01,Mazda Mazda6 Concept `01,2001,4,A,Automatic,inferred,4 gears on disc
 mazda6_tmv_n1_01,Mazda Mazda6 Touring Car `02,2002,6,F,Invented by Polyphony,-,
 mazda_323f_r_93,Mazda Mazda 323F `93,1993,5,H,"Manual, clutch pedal + H-pattern",model,
-mazda_suv_concept_05,Mazda MX-Crossport `05,2005,6,?,Not found,open,no reliable source
+mazda_suv_concept_05,Mazda MX-Crossport `05,2005,6,H,"Manual, clutch pedal + H-pattern",inferred,no source found: a design study. GT4's six gears fit a manual
 mazdaspeed_6_05,Mazda Mazdaspeed 6 `05,2005,6,H,"Manual, clutch pedal + H-pattern",model,
 miata_1600_nra_04,"Mazda MX-5 Miata 1600 NR-A (NB, J) `04",2004,5,H,"Manual, clutch pedal + H-pattern",model,
 miata_1800_rs_04,"Mazda MX-5 Miata 1800 RS (NB, J) `04",2004,6,H,"Manual, clutch pedal + H-pattern",model,
@@ -300,7 +300,7 @@ rx8_tmv_01,Mazda RX-8 Concept (Type-II) `01,2001,6,H,"Manual, clutch pedal + H-p
 rx8_typee_03,Mazda RX-8 Type E (J) `03,2003,4,A,Automatic,model,
 rx8_types_03,Mazda RX-8 Type S (J) `03,2003,6,H,"Manual, clutch pedal + H-pattern",model,
 _190e_evo2_91,Mercedes-Benz 190 E 2.5 - 16 Evolution II `91,1991,5,H,"Manual, clutch pedal + H-pattern",inferred,
-_190e_evo2_dtm_92,AMG Mercedes 190 E 2.5 - 16 Evolution II Touring Car `92,1992,6,?,Not found,open,no reliable source
+_190e_evo2_dtm_92,AMG Mercedes 190 E 2.5 - 16 Evolution II Touring Car `92,1992,6,H,"Manual, clutch pedal + H-pattern",inferred,straight-cut six-speed; its shift pattern is not documented. The sequential came to the DTM later
 _300sl_coupe_54,Mercedes-Benz 300 SL Coupe `54,1954,4,H,"Manual, clutch pedal + H-pattern",model,
 a160_98,Mercedes-Benz A 160 Avantgarde `98,1998,5,H,"Manual, clutch pedal + H-pattern",model,
 cl600_00,Mercedes-Benz CL 600 `00,2000,5,A,Automatic,model,
@@ -488,7 +488,7 @@ stream_z_04,Nissan OPTION Stream Z `04,2004,6,H,"Manual, clutch pedal + H-patter
 xanavi_gtr_01,Nissan XANAVI HIROTO GT-R (JGTC) `01,2001,6,Q,Sequential lever,model,
 xanavi_nismo_gtr_03,Nissan XANAVI NISMO GT-R (JGTC) `03,2003,6,Q,Sequential lever,inferred,same class as cars confirmed sequential; not confirmed for this car
 opel_astra_race_00,Opel Astra Touring Car (Opel Team Phoenix) `00,2000,6,Q,Sequential lever,model,
-opel_calibra_race_94,Opel Calibra Touring Car `94,1994,6,?,Not found,open,no reliable source
+opel_calibra_race_94,Opel Calibra Touring Car `94,1994,6,Q,Sequential lever,inferred,six-speed sequential; later cars shifted from the wheel
 opel_corsa_comf_14_3dr_01,Opel Corsa Comfort 1.4 `01,2001,5,H,"Manual, clutch pedal + H-pattern",model,
 opel_speedster_00,Opel Speedster `00,2000,5,H,"Manual, clutch pedal + H-pattern",model,
 opel_speedster_turbo_00,Opel Speedster Turbo `00,2000,5,H,"Manual, clutch pedal + H-pattern",model,
@@ -565,7 +565,7 @@ altoworks_rsz_97,Suzuki ALTO WORKS RS-Z `97,1997,5,H,"Manual, clutch pedal + H-p
 altoworks_sport_ltd_97,Suzuki ALTO WORKS SUZUKI SPORT LIMITED `97,1997,5,H,"Manual, clutch pedal + H-pattern",model,
 cappuccino_91,Suzuki Cappuccino (EA11R) `91,1991,5,H,"Manual, clutch pedal + H-pattern",model,
 cappuccino_95,Suzuki Cappuccino (EA21R) `95,1995,5,H,"Manual, clutch pedal + H-pattern",model,
-concept_s2_03,Suzuki CONCEPT-S2 `03,2003,6,?,Not found,open,no reliable source
+concept_s2_03,Suzuki CONCEPT-S2 `03,2003,6,P,Paddles / no clutch pedal,car,six-speed semi-automatic
 escudo_pikespeak_98,Suzuki ESCUDO Dirt Trial Car `98,1998,6,Q,Sequential lever,car,6-speed sequential
 gsx_r_4_tmv_01,Suzuki GSX-R/4 `01,2001,6,Q,Sequential lever,model,
 kei_works_4wd_02,Suzuki Kei WORKS `02,2002,5,H,"Manual, clutch pedal + H-pattern",model,
@@ -608,7 +608,7 @@ mrs_autobacs_00,Toyota SUPERAUTOBACS APEX MR-S (JGTC) `00,2000,6,Q,Sequential le
 mtr_gmv_04,Toyota Motor Triathlon Race Car `04,2004,1,O,Special (no normal gearbox),-,
 prius_g_02,Toyota PRIUS G (J) `02,2002,1,O,Special (no normal gearbox),-,
 prius_g_touring_03,Toyota PRIUS G Touring Selection (J) `03,2003,1,O,Special (no normal gearbox),-,
-rsc_tmv_01,Toyota RSC `01,2001,5,?,Not found,open,no reliable source
+rsc_tmv_01,Toyota RSC `01,2001,5,Q,Sequential lever,car,high-mounted sequential shifter
 rsc_tmv_lm_01,Toyota RSC Rally Raid Car `02,2002,6,F,Invented by Polyphony,-,
 runx_z_aero_tourer_02,Toyota COROLLA RUNX Z AEROTOURER `02,2002,6,H,"Manual, clutch pedal + H-pattern",model,
 sera_92,Toyota SERA `92,1992,5,H,"Manual, clutch pedal + H-pattern",model,
@@ -721,3 +721,26 @@ falcon_xr8_race_00,2000 Ford Falcon XR8,2000,6,H,"Manual, clutch pedal + H-patte
 chaparral_2d_race_67,Chaparral 2D Race Car `67,1967,3,P,Paddles / no clutch pedal,car,"torque converter, gears chosen by hand, no clutch pedal"
 chaparral_2j_race_70,Chaparral 2J Race Car `70,1970,3,P,Paddles / no clutch pedal,car,"torque converter, gears chosen by hand, no clutch pedal"
 spirra_46_v8_04,Proto Motors SPIRRA 4.6 V8 `04,2004,6,H,"Manual, clutch pedal + H-pattern",model,
+vauxhall_calibra_race_94,Vauxhall Calibra Touring Car `94,1994,6,Q,Sequential lever,inferred,"hidden on the disc, in the game with Z-tune; as opel_calibra_race_94"
+vauxhall_corsa_comf_14_3dr_01,Vauxhall Corsa Comfort 1.4 `01,2001,5,H,"Manual, clutch pedal + H-pattern",model,"hidden on the disc, in the game with Z-tune; as opel_corsa_comf_14_3dr_01"
+vauxhall_tigra_16i_99,Vauxhall Tigra 1.6i `99,1999,5,H,"Manual, clutch pedal + H-pattern",model,"hidden on the disc, in the game with Z-tune; as opel_tigra_16i_99"
+vauxhall_vectra_32v6_jp_03,Vauxhall Vectra 3.2 V6 `03,2003,5,A,Automatic,model,"hidden on the disc, in the game with Z-tune; as opel_vectra_32v6_jp_03"
+vauxhall_vx220_00,Vauxhall VX220 `00,2000,5,H,"Manual, clutch pedal + H-pattern",model,"hidden on the disc, in the game with Z-tune; as opel_speedster_00"
+vauxhall_vx220_turbo_00,Vauxhall VX220 Turbo `00,2000,5,H,"Manual, clutch pedal + H-pattern",model,"hidden on the disc, in the game with Z-tune; as opel_speedster_turbo_00"
+altezza_rs200_98,Toyota ALTEZZA RS200 `98,1998,6,H,"Manual, clutch pedal + H-pattern",model,"hidden on the disc, in the game with Z-tune; as lexus_is200_rs200_98"
+altezza_as200_98,Toyota ALTEZZA AS200 `98,1998,4,A,Automatic,model,"hidden on the disc, in the game with Z-tune; GT4's four gears are the automatic's"
+altezza_gita_as300_01,Toyota ALTEZZA Gita AS300 `01,2001,5,A,Automatic,model,"hidden on the disc, in the game with Z-tune"
+esso_supra_01,Toyota ESSO Ultraflo Supra (JGTC) `01,2001,6,Q,Sequential lever,inferred,"hidden on the disc, in the game with Z-tune; as castrol_supra_01"
+gt_one_race_99,"Toyota GT-ONE Race Car (TS020, ESSO) `99",1999,6,Q,Sequential lever,model,"hidden on the disc, in the game with Z-tune; as gt_one_race_exxon_99"
+coupe_27_v6_01,Hyundai Coupe FX `01,2001,6,H,"Manual, clutch pedal + H-pattern",model,"hidden on the disc, in the game with Z-tune; as tiburon_gt_v6_01"
+mini_cooper_13i_98,Mini Cooper 1.3i `98,1998,4,H,"Manual, clutch pedal + H-pattern",model,"hidden on the disc, in the game with Z-tune"
+_206_wrc_99,Peugeot 206 Rally Car `99,1999,6,Q,Sequential lever,inferred,Spec II; as _206_wrc_exxon_99
+_905b_evo1_92,Peugeot 905 Race Car `92,1992,6,Q,Sequential lever,model,Spec II; as _905b_evo1_exxon_92
+click_r_04,Hyundai Click-R `04,2004,5,H,"Manual, clutch pedal + H-pattern",inferred,Spec II; a race car made from a manual road car; not confirmed for this car
+fpv_gt_no_stripe_04,FPV GT `04,2004,5,H,"Manual, clutch pedal + H-pattern",model,Spec II; as fpv_gt_04
+lexus_is200_gt1_race_04,Lexus IS200 GT-1 Race Car `04,2004,6,Q,Sequential lever,car,Spec II; six-speed sequential
+mx5_gms_05,Mazda MX-5 `05,2005,6,H,"Manual, clutch pedal + H-pattern",model,Spec II
+primera_20te_90,Nissan PRIMERA 2.0Te `90,1990,5,H,"Manual, clutch pedal + H-pattern",model,Spec II
+tascani_ccs_03,Hyundai Tuscani CCS `03,2003,6,H,"Manual, clutch pedal + H-pattern",model,Spec II
+tiburon_turbulence_99,Hyundai Tiburon Turbulence `99,1999,5,H,"Manual, clutch pedal + H-pattern",model,Spec II
+vauxhall_astra_race_00,Vauxhall Astra Touring Car `00,2000,6,Q,Sequential lever,model,Spec II; as opel_astra_race_00

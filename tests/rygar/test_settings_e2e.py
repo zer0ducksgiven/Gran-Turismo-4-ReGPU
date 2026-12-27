@@ -105,14 +105,13 @@ class TestSettings(Options):
         self.assertEqual(self.file()["rygar"], "true")
         self.tile("Rygar options", "RegpuRygarMore")
         self.choose(1, 2)  # Disqualification: 6 g -> 8 g
-        self.choose(6, 1)  # Real gearboxes, cars: three -> all
-        self.choose(8, 1)  # Restart button: L3 -> R3
+        self.choose(6, -1)  # Real gearboxes, wear: On -> Off
+        self.choose(7, 1)  # Restart button: L3 -> R3
         s.screenshot("options")
         self.ok()
         now = self.file()
         self.assertEqual((now["rygar_dq_g"], now["rygar_restart_button"]), ("8", "r3"))
-        self.assertEqual(now["rygar_gearbox_cars"], "all")
-        self.assertNotIn("rygar_gearbox_wear", now, "a row left alone is not written")
+        self.assertEqual(now["rygar_gearbox_wear"], "off")
         self.assertNotIn("rygar_payout", now, "a row left alone is not written")
         self.tile("Rygar options", "RegpuRygarMore")  # they show what was chosen
         self.assertIn("8 g", [t["words"].strip() for t in s.ui()["words"]])

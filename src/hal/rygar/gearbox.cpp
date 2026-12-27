@@ -3,12 +3,13 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <cstring>
 #include <iterator>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include "hal/game_abi.h"
+#include "hal/mod_cars.h"
 #include "hal/modules.h"
 #include "hal/rygar/features.h"
 #include "hal/rygar/gearbox_data.h"
@@ -17,23 +18,25 @@
 
 using namespace hal;
 
-// bit 0: on; bit 1: every car, else the trial's three; bit 2: what is mistreated wears out
+// bit 0: on; bit 1: what is mistreated wears out
 extern "C" int GT4_GAME_ABI gt4_gearbox_option(void)
 {
     if (!ModuleFeatureOn(rygar::kId, "gearbox"))
         return 0;
-    return 1 | (ModuleOptionValue(rygar::kId, "gearbox_cars") > 0 ? 2 : 0) | (ModuleOptionValue(rygar::kId, "gearbox_wear") > 0 ? 4 : 0);
+    return 1 | (ModuleOptionValue(rygar::kId, "gearbox_wear") > 0 ? 2 : 0);
 }
 
-// gearbox.h's GBX_ of a car: -1 for one not in the trial (all: every car is in it)
-extern "C" int GT4_GAME_ABI gt4_gearbox_of(const char* label, int all)
+// gearbox.h's GBX_ of a car; a mod's car has its donor's. -1: no telling, the car is all GT4's
+extern "C" int GT4_GAME_ABI gt4_gearbox_of(const char* label)
 {
-    static constexpr const char* kTrial[] = { "s2000_a_99", "mclaren_f1_gtr_long_97", "m3_csl_03" };
-    if (!label || (!all && std::none_of(std::begin(kTrial), std::end(kTrial), [&](const char* car) { return !strcmp(car, label); })))
-        return -1;
-    const auto end = std::end(rygar::kGearboxes);
-    const auto at = std::lower_bound(std::begin(rygar::kGearboxes), end, label, [](const rygar::CarGearbox& c, const char* l) { return strcmp(c.car, l) < 0; });
-    return at != end && !strcmp(at->car, label) ? int(at->gearbox) : 0;
+    const auto listed = [](const std::string& car) {
+        const auto end = std::end(rygar::kGearboxes);
+        const auto at = std::lower_bound(std::begin(rygar::kGearboxes), end, car, [](const rygar::CarGearbox& c, const std::string& l) { return c.car < l; });
+        return at != end && at->car == car ? int(at->gearbox) : -1;
+    };
+    const std::string car = label ? label : "";
+    const int own = listed(car);
+    return own >= 0 ? own : listed(mods::DonorOf(car));
 }
 
 // Its sound, pulled by the mix's thread

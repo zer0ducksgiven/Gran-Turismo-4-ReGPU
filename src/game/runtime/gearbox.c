@@ -27,7 +27,7 @@ typedef long long s64;
 
 extern int gt4port_phys_div, gt4port_phys_tick, gt4port_phys_last; /* func_0034DB30 */
 extern int gt4_gearbox_option(void);                  /* src/hal/rygar/gearbox.cpp */
-extern int gt4_gearbox_of(const char *label, int all);
+extern int gt4_gearbox_of(const char *label);
 extern int gt4_wheel_rig(int *clutch, int *lever);    /* src/host/wheel.cpp: 1 a clutch pedal, 2 an H-shifter are set up; the pedal 0..255 */
 extern void gt4_gearbox_noise(int grind, int teeth, int starter, int crank, int left, int right); /* gearbox.cpp */
 extern const char *gt4_rygar_say(const char *key);
@@ -44,7 +44,7 @@ extern const char *func_00443E60(void *database, s64 id);
 extern void *D_006235A8;
 
 typedef struct {
-    int kind;     /* GBX_ of the car's label: 0 as GT4 has it, -1 not in the trial */
+    int kind;     /* GBX_ of the car's label: 0 as GT4 has it, -1 a car nobody knows */
     int on;       /* this frame's packet has our bytes */
     int running;  /* the box below is the car's */
     float pedal, was;
@@ -87,7 +87,7 @@ void gt4_gearbox_car(char *conductor, int i, const char *spec)
     g_box[i].kind = -1;
     if ((option & 1) && i == 0) {
         const char *label = func_00443E60(&D_006235A8, *(const s64 *)spec);
-        g_box[i].kind = gt4_gearbox_of(label, option & 2);
+        g_box[i].kind = gt4_gearbox_of(label);
         if (g_box[i].kind >= 0) gt4_dbg("gearbox: the player's car %s, kind %d", label ? label : "?", g_box[i].kind);
     }
 }
@@ -149,7 +149,7 @@ int gt4_gearbox_controls(char *car, unsigned char *extra, int count)
     if (lever != g_say.leverWas && lever && b->kind != GBX_H && b->running)
         say(b->kind == GBX_SEQ ? "gearbox.seq" : "gearbox.paddles", b->kind == GBX_SEQ ? "gearbox.seq.under" : "gearbox.paddles.under", 150);
     g_say.leverWas = lever;
-    extra[6] = (unsigned char)(0xC0 | b->kind << 4 | (gt4_gearbox_option() & 4 ? 8 : 0));
+    extra[6] = (unsigned char)(0xC0 | b->kind << 4 | (gt4_gearbox_option() & 2 ? 8 : 0));
     extra[7] = (unsigned char)(b->kind == GBX_H ? lever & 15 : 0);
     extra[8] = (unsigned char)(b->kind == GBX_PADDLE ? 0 : clutch < 0 ? 0 : clutch > 255 ? 255 : clutch);
     return 9;

@@ -27,16 +27,18 @@ a step below N; with paddles it is GT4's reverse button.
 - **Heat.** A slipping clutch heats up: from 200 degrees a warning, from 300 it carries less and less, over 500 it burns.
 - **Wear** (`rygar_gearbox_wear`, on): ground gears lose their synchroniser and, in the end, the gear; a burnt clutch slips; an
   engine turned past its red line by a shift into too low a gear loses power. It lasts until the race ends or the car has been in the pits.
-- **Which cars** (`rygar_gearbox_cars`): `three`, the trial: Honda S2000 '99 (H-pattern), McLaren F1 GTR '97 (sequential), BMW M3 CSL '03
-  (paddles); or `all`.
 
 ## Which car has what
 
-[car-gearboxes.csv](car-gearboxes.csv) has all 722 with how sure each is. `tools/gearbox_table.py` makes `src/hal/rygar/gearbox_data.h`
+[car-gearboxes.csv](car-gearboxes.csv) has 745 with how sure each is: the disc's 722, the 13 it hides (Z-tune) and 10 that only Spec II has. `tools/gearbox_table.py` makes `src/hal/rygar/gearbox_data.h`
 from it (`--check` tells whether it is up to date). What was decided where the real car leaves it open:
 
 - Sold with a manual and an automatic: the one GT4's number of gears belongs to.
 - Race cars GT4's makers thought up: sequential.
+- Not found out for certain: what cars of its kind have, and the list says so (`inferred`). The Mazda MX-Crossport '05, a design study
+  nobody wrote about the gearbox of, is a manual, which its six gears fit.
+- **A mod's car** ([MODS.md](MODS.md)) has its donor's, and so has the stand-in for one whose mod is gone.
+- A car in no list and with no donor stays GT4's altogether: the lever presses GT4's shifts, and nothing is said.
 - An upgraded gearbox doesn't change the kind; only its ratios are GT4's new ones.
 - CVT, hybrid and electric drivetrains stay GT4's whatever the list says (`plain`, `src/game/runtime/gearbox.c`).
 
@@ -83,7 +85,7 @@ and the driver's left foot follows the player's.
 | | |
 |---|---|
 | `tests/rygar/run_gearbox.sh` | The model and the sounds without the game: launches, stalls, every shift, heat, wear, every physics rate, a driver who does anything at all |
-| `tests/rygar/test_gearbox_e2e.py` | Driven in the running race: the three kinds, sound, replays from memory and card, the feature gone since, a ghost, and that everybody else's car is GT4's |
+| `tests/rygar/test_gearbox_e2e.py` | Driven in the running race: the three kinds, which car has which, sound, replays from memory and card, the feature gone since, a ghost, and that everybody else's car is GT4's |
 | `tests/launcher/page.mjs`, `Settings.cs` | The wheel's setup with clutch, seven gears and reverse; the switch |
 
 `set_wheel` with `rig=true` gives the test's driver a clutch and an H-shifter ([AUTOMATED-TESTING.md](AUTOMATED-TESTING.md)).

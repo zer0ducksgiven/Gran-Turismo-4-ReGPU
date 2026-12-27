@@ -28,7 +28,7 @@ import phys_trace  # noqa: E402  (tools/)
 H, SEQUENTIAL, PADDLES = 1, 2, 3  # src/game/include/gearbox.h
 UP, DOWN = 1 << 29, 1 << 28  # the wheel's paddles
 NEUTRAL, REVERSE = -1, 0
-S2000, MCLAREN, CSL = "s2000_a_99", "mclaren_f1_gtr_long_97", "m3_csl_03"  # the trial's three
+S2000, MCLAREN, CSL = "s2000_a_99", "mclaren_f1_gtr_long_97", "m3_csl_03"  # one of each
 ON, OFF = ("rygar = true", "rygar_on = gearbox"), ("rygar = true",)
 QUIET = ("start_type = standing", "rygar_off = weather,qualifying,disqualification,penalties,ai")
 
@@ -413,6 +413,34 @@ class TestPaddles(Live):
         self.assertEqual(d.box["gear"], 2, "it doesn't take that")
 
 
+class TestCars(unittest.TestCase):
+    """Which gearbox a car has: the disc's own, those the disc hides, and a mod's, which has its donor's."""
+    CARS = {"n360_67": H, "coupe_27_v6_01": H, "esso_supra_01": SEQUENTIAL, "altezza_as200_98": None, "prius_g_02": None}
+    MODDED = {"test_stick_26": (S2000, H), "test_race_26": (MCLAREN, SEQUENTIAL), "test_smg_26": (CSL, PADDLES), "test_auto_26": ("db9_03", None)}
+
+    def test_cars(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cars = Path(folder) / "mods/Test Cars/cars"
+            cars.mkdir(parents=True)
+            for label, (donor, _) in self.MODDED.items():
+                (cars / f"{label}.ini").write_text(f"[car]\nlabel = {label}\nname = {label}\ndonor = {donor}\n")
+            wanted = {**self.CARS, **{label: kind for label, (_, kind) in self.MODDED.items()}}
+            with alone(S2000, env={"GT4_MODS_DIR": gt4_auto.to_wine_path(cars.parents[1])}) as g:
+                still(g, 1)
+                for label, kind in wanted.items():
+                    with self.subTest(car=label):
+                        g.clear_inputs()
+                        g.resume()
+                        g.launch_race(course="testcourse", car=label, race="am_sunday_0001", grid_cars=1, start_type="standing", skip_countdown=True, wait=True)
+                        still(g, 1)
+                        d = Driver(g)
+                        d.run(3, clutch=1, lever=0)
+                        d.run(5, lever=2)
+                        self.assertEqual(d.car.get("gearbox", {}).get("kind"), kind)
+                        if kind is None:
+                            self.assertEqual(d.says, "gearbox.auto")
+
+
 def traced(folder, name, ini, car=S2000, hz=360, **hands):
     """Twelve seconds of a race flat out with GT4's own automatic: every car's memory after each step. (The hands don't move:
     a change comes a step sooner in one run than in the other.)"""
@@ -498,7 +526,7 @@ class TestSound(unittest.TestCase):
 class Kept(unittest.TestCase):
     """What a race with a real gearbox leaves: its replay."""
     FEATURES = "rygar_off = weather,qualifying,penalties,ai,tips"
-    INI = ("rygar = true", "rygar_on = gearbox", "rygar_gearbox_cars = all", FEATURES, "start_type = standing")
+    INI = ("rygar = true", "rygar_on = gearbox", FEATURES, "start_type = standing")
 
     def start(self, name, variant, ini, card=True, **more):
         s = Career.start(name, variant, ini=ini, card=card, autodrive=False, hz=360, **more)
@@ -631,7 +659,7 @@ class TestReplayMods(TestReplay):
     """The same with everything that touches a race: Z-tune, Spec II's image, an installed mod, the weather, modern drivers. Then
     with the mods there but the gearbox off, and with all of them gone."""
     variant = "ztune_specii" if gtmode.specii_image() else "ztune"
-    INI = ("rygar = true", "rygar_on = gearbox", "rygar_gearbox_cars = all", "rygar_off = qualifying,penalties", "start_type = standing", "ai_drivers = modern")
+    INI = ("rygar = true", "rygar_on = gearbox", "rygar_off = qualifying,penalties", "start_type = standing", "ai_drivers = modern")
 
     def setUp(self):
         folder = Path(tempfile.mkdtemp(prefix="gt4-gear-"))
@@ -651,7 +679,7 @@ class TestReplayMods(TestReplay):
 
 class TestGhost(circuit.Pages):
     """The ghost of a trial driven with the clutch and the lever goes where its driver went, its engine turning as theirs did."""
-    ini, autodrive, hz = ("rygar = true", "rygar_on = gearbox", "rygar_gearbox_cars = all"), False, 360
+    ini, autodrive, hz = ("rygar = true", "rygar_on = gearbox"), False, 360
     records, base = "", staticmethod(circuit.saved)
     FRAMES = 300
 

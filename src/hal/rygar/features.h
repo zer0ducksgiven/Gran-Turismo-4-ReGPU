@@ -28,7 +28,6 @@ inline constexpr ModuleOption kOptions[] = {
     { "weather_odds", "weather", "How often", "The odds of rain, snow and fog, from never to twice as often.", "x", 0, 2, 0.1, 1 },
     { "weather_quality", "weather", "Quality", "Beams, reflections and drops drawn. Changes only the picture.", "", 0, 2, 1, 1, "low|medium|high" },
     { "night_light", "weather", "Night brightness", "How bright the night is. Changes only the picture.", "x", 1, 3, 0.1, 1 },
-    { "gearbox_cars", "gearbox", "Cars", "A trial: the Honda S2000 '99 (H-shifter), McLaren F1 GTR '97 (sequential) and BMW M3 CSL '03 (paddles), or every car.", "", 0, 1, 1, 0, "three|all" },
     { "gearbox_wear", "gearbox", "Wear", "Ground gears, a burnt clutch and an over-revved engine stay so until the race ends.", "", 0, 1, 1, 1, "off|on" },
     { "restart_button", "circuit", "Restart button", "Hold it for half a second in a trial to start again. L3 is the left stick's click; a wheel's is set on the Wheel tab.", "", 0, 3, 1, 0, "l3|r3|d-pad down|select" },
     { "restart_key", "circuit", "Restart key", "The same on the keyboard.", "", 0, 5, 1, 0, "backspace|t|g|x|f|z" },
