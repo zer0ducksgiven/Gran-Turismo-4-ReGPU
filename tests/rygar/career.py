@@ -84,7 +84,7 @@ class Career(gtmode.GTModeSession):
         raise AssertionError(f"no {n} laps in {timeout:.0f} s: {st['cars'][0]}")
 
     def logged(self, what="rygar"):
-        return [line for line in self.game_log() if what in line]
+        return common.matching_logs(self.game_log(), what)
 
 
 def gone_wrong(test):

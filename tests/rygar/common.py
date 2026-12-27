@@ -1,6 +1,7 @@
 """What Rygar Edition's live tests share: a race of an event with the mod on, driven through tools/gt4_auto.py."""
 import math
 import os
+import re
 import signal
 import sys
 from pathlib import Path
@@ -47,8 +48,16 @@ def still(g, cars=2):
     return st
 
 
+def matching_logs(lines, what):
+    # Settings like rygar=0 and payout=1.5 say nothing about gameplay.
+    # Only explicit diagnostics queries should see these records.
+    diagnostics = what.startswith("diagnostics: ")
+    return [line for line in lines if what in line and
+            bool(re.match(r"^(?:\[ *[\d.]+\] )?diagnostics: ", line)) == diagnostics]
+
+
 def logged(g, what="rygar"):
-    return [str(l) for l in g.get_logs(2000) if what in str(l)]
+    return matching_logs(g.get_logs(2000), what)
 
 
 class Track:
