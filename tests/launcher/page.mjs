@@ -352,8 +352,28 @@ try {
   await js(`wmBindings.steer = []; await wmSave(); go("drive/wheel/1")`); await js(`go("drive/wheel/2")`)
   await js(`wz.id = null`); await wheel({ a: { 0: 16384 } })
   same(await js(`return [wz.id, Math.round(parseFloat($("wz-rim").style.transform.slice(7)))]`), [G29.id, 225], "a wheel found after the page was opened")
-  await js(`go("drive/wheel/3")`); await wheel(); await wheel(); await wheel({ a: { 1: -30000 } }); await wait(900); await wheel(); await wheel({ a: { 5: -30000 } }); await wait(300)
-  same(await js(`return [$("wz-ask").textContent, test.bindings.throttle, test.bindings.brake]`), ["Your pedals are ready", ["046d_c24f/a1"], ["046d_c24f/a5"]], "the pedals")
+  await js(`go("drive/wheel/3")`); await wheel(); await wheel(); await wheel({ a: { 1: -30000 } }); await wait(900); await wheel(); await wheel({ a: { 5: -30000 } }); await wait(900)
+  same(await js(`return [$("wz-ask").textContent, test.bindings.throttle, test.bindings.brake]`), ["Press the clutch all the way down", ["046d_c24f/a1"], ["046d_c24f/a5"]], "two pedals")
+  await wheel(); await wheel({ a: { 2: -30000 } }); await wait(300)
+  same(await js(`return [$("wz-ask").textContent, test.bindings.clutch, Math.round(parseFloat($("wz-clutch").style.height))]`), ["Your pedals are ready", ["046d_c24f/a2"], 96], "and the clutch")
+  await shot("pedals")
+  // the lever: every gate it has, then reverse; one with six forward gears hasn't got a seventh
+  const press = (text) => js(`[...$("s-drive").querySelectorAll("button")].find((b) => b.textContent.startsWith(${JSON.stringify(text)})).click()`)
+  const gate = async (b) => { await wheel({ b }); await wait(560); await wheel() }
+  await js(`go("drive/wheel/4")`); await wheel(); await press("H-shifter")
+  for (let i = 0; i < 6; i++) await gate(12 + i)
+  same(await js(`return $("wz-ask").textContent`), "Put the lever into 7th gear", "seven gears are asked for")
+  await shot("shifter")
+  await press("No 7th gear"); await wheel()
+  same(await js(`return $("wz-ask").textContent`), "Put the lever into reverse", "then reverse")
+  await gate(18)
+  same(await js(`return [$("wz-ask").textContent, ["gear1", "gear5", "gear6", "gear7", "gearr"].map((k) => test.bindings[k])]`), ["Your gears are ready", [["046d_c24f/b12"], ["046d_c24f/b16"], ["046d_c24f/b17"], [], ["046d_c24f/b18"]]], "six gears and reverse")
+  same(await js(`return $("wz-rows").textContent.includes("✓ Gears 1 to 6 and reverse")`), true, "what is set is said")
+  await press("H-shifter")
+  for (let i = 0; i < 8; i++) await gate(12 + i)
+  same(await js(`return [$("wz-ask").textContent, test.bindings.gear7, test.bindings.gearr]`), ["Your gears are ready", ["046d_c24f/b18"], ["046d_c24f/b19"]], "seven gears and reverse")
+  await js(`go("drive/wheel/3")`); await wheel(); await js(`wz.phase = 2; listen()`); await press("No clutch pedal"); await wait(60)
+  same(await js(`return [$("wz-ask").textContent, test.bindings.clutch]`), ["Your pedals are ready", []], "no clutch pedal")
   // separate pedals on one USB box pressed gradually over several frames (as a foot does): gas never binds brake too
   const SIMLAB = { id: "30b70001", name: "Sim-Lab XP1 Pedals", vid: 0x30b7, pid: 0x0001, wheel: false, forceFeedback: false, axes: [0, 1, 2], buttons: 0, hats: 0 }
   const sim = (a0 = -32768, a1 = -32768, r0 = -32768, r1 = -32768) => js(`tell("wheel", ${JSON.stringify({
@@ -370,7 +390,7 @@ try {
   same(await js(`return [wz.phase, test.bindings.brake || []]`), [1, []], "moving the gas pedal further still does not bind brake")
   await sim(-32768, -32768); await sim(-32768, -20000); await sim(-32768, 32767); await wait(100)
   same(await js(`return [$("wz-ask").textContent, test.bindings.throttle, test.bindings.brake]`),
-    ["Your pedals are ready", ["30b70001/a0"], ["30b70001/a1"]], "brake then binds to its own axis")
+    ["Press the clutch all the way down", ["30b70001/a0"], ["30b70001/a1"]], "brake then binds to its own axis")
   await sim(32767, -32768)
   same(await js(`return [$("wz-throttle").style.height, $("wz-brake").style.height]`), ["100%", "0%"], "gas moves only the throttle bar")
   await sim(-32768, 32767)
@@ -480,6 +500,7 @@ try {
   same(await js(`return [$("side-title").textContent, seen($("card-convert")), test.calls.includes("saves.useSpecII")]`), ["Mcd001", true, false], "the Spec II card is still there, and picking it starts nothing in a Spec II that isn't installed")
   await js(`$("card-convert").click()`); await wait(200); await js(`$("convert-disc").click()`); await wait(150)
   same(await js(`return [layer(), place]`), [null, "ztune/specii"], "its disc is chosen on Z-tune's page")
+  await send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false }); await js(`change({ rygar: true }); go("ztune/rygar", true)`); await wait(150); await shot("rygar"); await js(`change({ rygar: false })`)
   // nobody has to scroll
   await send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
   same(await js(`change({ rygar: true }); const long = []; for (const e of document.querySelectorAll("#panels > [data-at]")) { const p = e.dataset.at; if (p === "options/controls/bindings" || !groupsOf(p).includes(e)) continue; go(p, true); await new Promise((r) => setTimeout(r, 40)); for (const b of $("panels").querySelectorAll(".range-field > span b")) { const i = b.closest(".range-field").querySelector("input"); if (!seen(i)) continue; const x = b.getBoundingClientRect(), y = i.getBoundingClientRect(); if (x.left < y.left - 2 || x.right > y.right + 2 || Math.abs(x.top + x.height / 2 - y.top - y.height / 2) > 3) long.push([p, i.id || i.dataset.option, "its figure is elsewhere"]) }; if (canScroll($("panels"))) long.push([p, $("panels").scrollHeight, $("panels").clientHeight]) } change({ rygar: false }); go("ztune", true); return long`), [], "a page that has to be scrolled, or a slider's figure that isn't on it")

@@ -598,8 +598,13 @@ static void Paddles()
     c.Run(1);
     CHECK(!c.g.stalled);
     NEAR(c.v, 0, 0.2); // no creeping
-    c.in.throttle = 1;
-    RANGE((c.To(20, 10), c.t), 2, 6);
+    c.in.throttle = 0.5f;
+    c.Run(0.6);
+    CHECK(c.v > 0.2f); // it doesn't wait for the engine to be up
+    c.brake = 9000, c.in.throttle = 0;
+    c.Run(1.5);
+    c.brake = 0, c.in.throttle = 1;
+    RANGE((c.To(20, 10), c.t), 2, 8);
     CHECK(c.g.gear == 1 && c.g.locked);
     // up: a quarter of a second at most, the engine down to the next gear's speed
     c.Rolling(2, 0.9f * c.s.redline / c.s.ratio[2] * c.radius, 1);
@@ -622,6 +627,18 @@ static void Paddles()
     c.brake = 9000;
     c.Run(12);
     CHECK(c.g.gear == 1 && !c.g.stalled && c.v < 0.1f);
+    // however hard it is braked, to locked wheels, and wherever in its automatic changes it stops, the clutch opens in time
+    for (float force = 2000; force <= 30000; force += 1000)
+        for (float idle : {600.0f, 800.0f, 1000.0f})
+            for (int gear = 2; gear <= 5; gear++)
+            {
+                Car b(GBX_PADDLE);
+                b.in.pedal = 0, b.s.idle = idle * kRpm;
+                b.Rolling(gear, 15, 0);
+                b.brake = force;
+                b.Run(3 + 15 * 1369 / force);
+                CHECK(b.g.gear == 1 && !(b.events & GBX_EV_STALL) && b.rpm() > 0.9f * idle);
+            }
     // no neutral or reverse below first
     c.brake = 0;
     c.in.shift = -1;

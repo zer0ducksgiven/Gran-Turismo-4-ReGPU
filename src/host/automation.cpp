@@ -40,6 +40,7 @@
 #pragma comment(lib, "ws2_32.lib")
 
 extern "C" int GT4_GAME_ABI gt4_rygar_state(int what); // src/game/runtime/rygar_race.c
+extern "C" const char* GT4_GAME_ABI gt4_gearbox_says(int* gear); // src/game/runtime/gearbox.c
 extern "C" int GT4_GAME_ABI gt4_ai_state(int what); // src/game/runtime/ai_driver.c
 extern "C" int GT4_GAME_ABI gt4_ai_contact_state(int i, int what);
 extern "C" int GT4_GAME_ABI gt4_ai_line_state(int i, int what);
@@ -633,6 +634,9 @@ Value BuildRaceStateJson()
         Value r = Value::Object(); // Rygar Edition's race (src/game/runtime/rygar_race.c)
         for (int i = 0; i < 8; i++)
             r.Set(names[i], Value::Int(gt4_rygar_state(i)));
+        int gear = 0;
+        r.Set("gearbox_says", Value::Str(gt4_gearbox_says(&gear)));
+        r.Set("gear_shown", Value::Str(std::string(1, char(gear))));
         res.Set("rygar", r);
         static const char* const weather[] = { "on", "kind", "seed", "ms", "minute", "rain", "wet", "snow", "white", "fog", "clouds", "grip_wet", "grip_snow", "road_triangles", "lamps", "where", "splash", "wet_noise", "on_snow", "snow_noise" };
         Value w = Value::Object(); // its weather (src/game/runtime/rygar_weather.c), in thousandths, the grip in ten thousandths

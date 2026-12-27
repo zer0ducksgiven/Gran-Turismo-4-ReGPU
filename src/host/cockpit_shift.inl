@@ -6,7 +6,7 @@
 // The change of gear
 struct Shift
 {
-    int gear = -1;              // where the lever is, or is being put
+    int gear = -2;              // where the lever is, or is being put; -1 out of gear
     float from[2] = {}, to[2] = {}; // across and forward in the gate, -1 to 1, before and after
     float pull = 0;             // a sequential one: back for the next gear up (-1), forward for the one down
     float t = 1;                // how far the lever is from the one to the other
@@ -39,13 +39,18 @@ constexpr float kReach = 0.24f, kThrow = 0.17f, kLinger = 0.05f, kBack = 0.36f; 
 static void GateOf(int gear, float (&at)[2])
 {
     const int n = std::clamp(gear, 0, 6);
+    if (gear < 0) // (out of gear)
+    {
+        at[0] = at[1] = 0;
+        return;
+    }
     at[0] = n == 0 ? -1.0f : float((n - 1) / 2 - 1), at[1] = n == 0 || n % 2 ? 1.0f : -1.0f;
 }
 // Once a picture. driver: he is there to be seen (else the lever moves by itself). free: the hand for it may leave the wheel
 static void StepShift(bool driver, bool free, float dt)
 {
     Shift& s = g_shift;
-    if (s.car != g_cabin.get() || s.gear < 0)
+    if (s.car != g_cabin.get() || s.gear < -1)
     {
         s = {}, s.car = g_cabin.get(), s.gear = g_gear;
         GateOf(s.gear, s.to), std::copy(s.to, s.to + 2, s.from);
@@ -106,8 +111,13 @@ static void StepPedals(bool racing, float dt)
     const bool clutch = g_cabin->pedals.clutch, still = racing && std::fabs(g_speed) < 3.0f && g_throttle < 0.25f;
     // the clutch goes down as the hand nears the lever, and comes up as it leaves; a sequential box needs it only on the way down
     const bool change = s.can && (g_gear != s.gear || s.t < 1) && !(g_cabin->sequential && (g_gear > s.gear || (s.t < 1 && !s.down)));
-    f.left.To(clutch && (change || still || f.pedal[0].at > 0.15f) ? 1.0f : 0.0f, change ? 26.0f : 11.0f, dt);
-    f.pedal[0].To(clutch && (still || (change && f.left.at > 0.6f)) ? 1.0f : 0.0f, change ? 30.0f : 14.0f, dt);
+    if (clutch && racing && g_clutch >= 0) // the player's own foot (Rygar Edition's real gearboxes)
+        f.left.To(g_clutch > 0.02f ? 1.0f : 0.0f, 30.0f, dt), f.pedal[0].To(g_clutch, 40.0f, dt);
+    else
+    {
+        f.left.To(clutch && (change || still || f.pedal[0].at > 0.15f) ? 1.0f : 0.0f, change ? 26.0f : 11.0f, dt);
+        f.pedal[0].To(clutch && (still || (change && f.left.at > 0.6f)) ? 1.0f : 0.0f, change ? 30.0f : 14.0f, dt);
+    }
     f.pedal[1].To(racing ? g_brake : 0.0f, 20.0f, dt);
     f.pedal[2].To(racing ? g_throttle : 0.0f, 22.0f, dt);
     // the right foot goes over to the brake, and back when it is let go

@@ -82,7 +82,6 @@ typedef struct {
     int queue;      /* pulls that came during a shift */
     int lever;      /* the lever at the last tick */
     int kept;       /* the gear GT4 handed the car over in stays until the driver moves the lever or presses the clutch */
-    int cut;        /* the throttle is the car's, not the driver's, now */
     unsigned events;
 } gt4_gbx;
 
@@ -100,7 +99,7 @@ typedef struct {
 #define GBX_FADE 300.0f
 #define GBX_BURN 500.0f
 #define GBX_AIR 60.0f
-#define GBX_STALL 0.4f        /* of idle */
+#define GBX_STALL 0.5f        /* of idle */
 
 static inline float gbx_abs(float x) { return x < 0 ? -x : x; }
 static inline float gbx_clamp(float x, float a, float b) { return x < a ? a : x > b ? b : x; }
@@ -187,23 +186,22 @@ static inline void gbx_wear(float *w, float by)
 
 /* the clutch the car works by itself: at a standstill open, pulling away it holds the engine at a speed the throttle asks for
    until the car has caught up, then closed */
-static inline void gbx_auto_clutch(gt4_gbx *g, const gt4_gbx_spec *s, const gt4_gbx_in *in)
+static inline float gbx_auto_bite(const gt4_gbx *g, const gt4_gbx_spec *s, const gt4_gbx_in *in)
 {
     const float shaft = g->gear >= 0 ? gbx_target(s, g->gear, in->out) : 0;
     const float hold = s->idle * 1.05f + in->throttle * gbx_clamp(0.42f * s->redline - s->idle, 0, 1e6f);
-    float bite;
-    if (g->gear < 0)
-        bite = 1;
-    else if (shaft > hold * 0.95f || (g->locked && shaft > s->idle * 1.1f))
-        bite = 1;
-    else if (in->throttle < 0.02f)
-        bite = 0;
-    else
-        bite = gbx_clamp((g->omega - hold) / (0.12f * s->redline), 0, 1);
-    { /* its actuator: full travel in an eighth of a second; it opens as fast as it must */
-        const float up = in->dt * 8;
-        g->bite = bite > g->bite + up ? g->bite + up : bite;
+    if (g->gear < 0 || shaft > hold * 0.95f || (g->locked && shaft > s->idle * 1.1f)) return 1;
+    if (in->throttle < 0.02f) return 0;
+    { /* on the way to that speed it already lets some through: the car moves off as the engine picks up */
+        const float early = 0.2f * in->throttle * gbx_clamp((g->omega - s->idle * 1.05f) / (hold - s->idle * 1.05f + 1), 0, 1);
+        return gbx_clamp(early + (g->omega - hold) / (0.12f * s->redline), g->omega > hold ? 0 : early, 1);
     }
+}
+static inline void gbx_auto_clutch(gt4_gbx *g, const gt4_gbx_spec *s, const gt4_gbx_in *in)
+{
+    /* its actuator: full travel in an eighth of a second; it opens as fast as it must */
+    const float bite = gbx_auto_bite(g, s, in), up = in->dt * 8;
+    g->bite = bite > g->bite + up ? g->bite + up : bite;
 }
 
 /* where the sequential lever or the paddles go from here: R N 1 2 .. (paddles: R and N aren't on them) */
@@ -244,8 +242,11 @@ static inline float gbx_shifting(gt4_gbx *g, const gt4_gbx_spec *s, const gt4_gb
     const int blip = down && to > 0 && (paddles || !in->pedal);
     g->tShift += in->dt;
     if (!g->phase) return throttle;
-    g->cut = 1;
-    if (paddles) g->bite = g->phase == 1 ? gbx_clamp(1 - g->tShift / cut, 0, g->bite) : g->phase == 2 ? 0 : gbx_clamp((g->tShift - swap) / (done - swap), 0, 1);
+    if (paddles) {
+        /* (closing, it minds a car that is all but stopped: changing down to a standstill the engine doesn't stall) */
+        const float most = g->phase == 3 ? gbx_auto_bite(g, s, in) : g->bite;
+        g->bite = g->phase == 2 ? 0 : gbx_clamp(g->phase == 1 ? 1 - g->tShift / cut : (g->tShift - swap) / (done - swap), 0, most);
+    }
     if (g->phase == 1) {
         if (g->tShift < cut) return blip && paddles ? throttle : 0;
         gbx_out_of_gear(g, s, in->out);
@@ -288,7 +289,7 @@ static inline void gt4_gbx_moved(gt4_gbx *g, const gt4_gbx_spec *s, float out)
 static inline float gt4_gbx_controls(gt4_gbx *g, const gt4_gbx_spec *s, const gt4_gbx_in *in)
 {
     float throttle = in->throttle;
-    g->cut = 0, g->grind = 0;
+    g->grind = 0;
     gt4_gbx_moved(g, s, in->out);
     if (s->type == GBX_H) {
         const int to = gbx_of_lever(s, in->lever);
@@ -341,10 +342,10 @@ static inline float gbx_engine(const gt4_gbx *g, const gt4_gbx_spec *s, const gt
         return r;
     }
     if (omega < 0.7f * s->idle && g->tFired > 0.6f) { /* fewer and fewer of its strokes burn */
-        const float f = gbx_clamp((omega / s->idle - 0.2f) * 2, 0, 1);
+        const float f = gbx_clamp((omega / s->idle - 0.3f) * 2.5f, 0, 1);
         t = (t + l->friction) * f - l->friction;
     }
-    if (!g->cut || t > -l->friction) { /* idle control: up to 15 % of what it has at that speed, over its friction */
+    { /* idle control: up to 15 % of what it has at that speed, over its friction */
         const float up = l->friction + 0.15f * l->pull;
         const float open = gbx_clamp(l->friction / (up > 1 ? up : 1) + (s->idle - omega) / (0.12f * s->idle), 0, 1);
         const float idle = -l->friction + open * up;
@@ -491,9 +492,9 @@ static inline void gt4_gbx_solve(gt4_gbx *g, const gt4_gbx_spec *s, const gt4_gb
     gbx_warm(g, s, work, in->dt);
 
 rev:
-    { /* turned past what it can take: a shift into too low a gear */
+    { /* turned past what it can take: a shift into too low a gear (by itself it only swings about its limiter) */
         const float over = g->omega / s->redline - 1.06f;
-        if (over > 0) {
+        if (over > 0 && g->passed < 0) {
             g->events |= GBX_EV_OVERREV;
             if (s->wear) gbx_wear(&g->engineWear, over * 3 * in->dt);
         }

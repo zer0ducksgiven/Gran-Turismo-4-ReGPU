@@ -56,7 +56,8 @@ struct Scale // as the race's own panel marks the car's dials
 } g_scale;
 float g_rpm = 0, g_speed = 0, g_steer = 0, g_boost = 0;
 float g_along = 0, g_aside = 0; // how the car speeds up and is pushed sideways, as the race has it (a cup's water)
-int g_gear = 0;
+int g_gear = 0;                    // 0 reverse, -1 none (Rygar Edition's real gearboxes)
+float g_clutch = -1;               // the driver's own clutch pedal, with those; -1: GT4 works it
 float g_throttle = 0, g_brake = 0; // the pedals', 0 to 1
 bool g_between = false;            // between two gears
 std::atomic<ULONGLONG> g_ownAt{ 0 }, g_valuesAt{ 0 }, g_carAt{ 0 };
@@ -230,7 +231,7 @@ void MakeMeshes()
     Mesh cap;
     cap.Turned({ { 0, 0.045f }, { 0.09f, 0.04f }, { 0.12f, 0.02f }, { 0.125f, 0 } }, 24);
     Keep(kCap, cap);
-    for (int k = 0; k < kCells; k++) // the gear: R, 1, 2 ... (its picture's cells)
+    for (int k = 0; k < kCells; k++) // the gear: R, 1, 2 ... N (its picture's cells)
     {
         Mesh m;
         m.Quad(-0.5f * kCellW / kCellH, -0.5f, 0.5f * kCellW / kCellH, 0.5f, float(k) / kCells, 1, float(k + 1) / kCells, 0);
@@ -447,7 +448,8 @@ void MakePictures(const Scale& s)
         std::fill(g.c.begin(), g.c.end(), 0.028f);
         for (int k = 0; k < 10; k++)
             g.Text(k ? std::to_string(k) : "R", (float(k) + 0.5f) * kCellW, kCellH * 0.5f, kCellH * 0.85f, kWhite);
-        g_picture[1] = g.Out(0xDA5B0A2D6EA20000ull * kMixed);
+        g.Text("N", (float(kCells) - 0.5f) * kCellW, kCellH * 0.5f, kCellH * 0.85f, kWhite);
+        g_picture[1] = g.Out(0xDA5B0A2D6EA20001ull * kMixed);
     }
     g_pictured = s;
     Log("cockpit dashboard: dials to %d rpm (red from %d) and %d %s, drawn in %llu ms", s.revs, s.red, s.speed, s.miles ? "mph" : "km/h", GetTickCount64() - t0);
@@ -1059,9 +1061,9 @@ void Parts(std::vector<Part>& out, const float eyeNow[3], float light, bool& tur
         };
         hand(-1, g_rpm / float(g_scale.RevTop()));
         hand(1, std::fabs(g_speed) / float(g_scale.SpeedTop()));
-        if (g_gear >= 0 && g_gear < 10)
+        if (g_gear >= -1 && g_gear < 10)
         {
-            Part& g = part(kGear + g_gear, fx, fy, fz, face + fy * (0.31f * high) + fz * (0.004f * high), 0.24f * high);
+            Part& g = part(kGear + (g_gear < 0 ? kCells - 1 : g_gear), fx, fy, fz, face + fy * (0.31f * high) + fz * (0.004f * high), 0.24f * high);
             g.picture = 1, g.own = glow;
         }
     }
@@ -1141,6 +1143,7 @@ extern "C" void GT4_GAME_ABI gt4_dash_values(const float* v)
     cabin::SetBoostKit(int(v[11]));
     const auto pedal = [](float q) { return std::isfinite(q) ? std::clamp(q, 0.0f, 1.0f) : 0.0f; };
     g_throttle = pedal(v[12]), g_brake = pedal(v[13]), g_between = v[14] != 0;
+    g_clutch = v[15] < 0 ? -1.0f : pedal(v[15]);
     g_valuesAt = GetTickCount64();
 }
 // a test's: GT4_KIT_PART = <table><row, four figures>, hexadecimal: a turbo kit of GT4's (e....) or a supercharger (1c....), put on the player's car before the race is made

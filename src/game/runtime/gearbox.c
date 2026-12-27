@@ -57,7 +57,7 @@ typedef struct {
     gt4_gbx_in in;
 } Box;
 static Box g_box[GT4_GRID_MAX];
-static struct { const char *text, *under; int frames; int leverWas, live; } g_say;
+static struct { const char *text, *under; int frames; int leverWas, live, shown, gear; } g_say;
 
 static Box *box_of(const char *car)
 {
@@ -93,14 +93,15 @@ void gt4_gearbox_car(char *conductor, int i, const char *spec)
 
 static void say(const char *text, const char *under, int frames)
 {
-    if (g_say.text == text && g_say.frames > 0) return;
     g_say.text = text, g_say.under = under, g_say.frames = frames;
 }
 
 /* what the race display shows under its own messages: 1, text and under filled in */
 int gt4_gearbox_message(const char *car, const char **text, const char **under)
 {
-    if (!g_say.frames || !g_say.text || U8(car, 0x544) != 0) return 0;
+    if (U8(car, 0x544) != 0) return 0;
+    g_say.shown = g_say.frames > 0 && g_say.text;
+    if (!g_say.shown) return 0;
     *text = gt4_rygar_say(g_say.text), *under = g_say.under ? gt4_rygar_say(g_say.under) : "";
     return 1;
 }
@@ -308,7 +309,9 @@ void gt4_gearbox_displays(const char *car) { g_shown = U8(car, 0x544); }
 int gt4_gearbox_shown(int gear)
 {
     const Box *b = g_shown < GT4_GRID_MAX ? &g_box[g_shown] : 0;
-    return b && b->on && b->running && b->g.gear < 0 && !b->g.phase ? 30 : gear;
+    if (b && b->on && b->running && b->g.gear < 0 && !b->g.phase) gear = 30;
+    if (!g_shown) g_say.gear = gear;
+    return gear;
 }
 
 /* for the tests, the overlay of the automation and the cockpit: 0 when GT4 has the car */
@@ -320,5 +323,11 @@ int gt4_gearbox_state(int car, float out[12])
     out[4] = b->g.passed, out[5] = b->g.face, out[6] = (float)b->g.stalled, out[7] = b->g.grind;
     out[8] = b->g.clutchWear, out[9] = b->g.engineWear, out[10] = (float)b->g.locked, out[11] = b->pedal;
     return b->type;
+}
+/* and what the race display has of it: the message's name or "", the gear as it writes it */
+const char *gt4_gearbox_says(int *gear)
+{
+    *gear = '0' + g_say.gear;
+    return g_say.shown ? g_say.text : "";
 }
 typedef char gt4_gearbox_kept[sizeof(Box) <= 640 ? 1 : -1]; /* (func_0035AB08.cpp's room for it) */
