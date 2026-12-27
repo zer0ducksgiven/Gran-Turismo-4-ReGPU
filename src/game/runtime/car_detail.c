@@ -143,7 +143,8 @@ const float *gt4_crew_carried(const char *figure)
 {
     int i;
     for (i = 0; i < 64; i++)
-        if (solved[i].carried && (figure == solved[i].model + 0x5E0 || figure == solved[i].model + 0xE20))
+        if (solved[i].carried && (figure == solved[i].model + 0x5E0 || figure == solved[i].model + 0xE20) &&
+            solved[i].car == *(void **)(solved[i].model + 4)) /* (not one left from another race, when it was another car's) */
             return solved[i].place[figure != solved[i].model + 0x5E0];
     return 0;
 }

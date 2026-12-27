@@ -3345,20 +3345,16 @@ extern "C" float GT4_GAME_ABI gt4_race_free_t(void)
         static int64_t last = 0;
         double up = double(two ? std::min(g_freeStepMax, last) : g_freeStepMax);
         // (max_fps between the step's rate and twice it: only some steps have a second picture, the late one, at 90 every other.
-        // The latest but one of the last dozen: else that picture's race stood at its step's end, 4 ms short, and the next
-        // one made it up)
-        static int64_t steps[12] = {};
-        static unsigned at12 = 0;
-        steps[at12++ % 12] = g_freeStepMax;
+        // The third latest of the last 16, so not a hitch's or two's: else that picture's race stood at its step's end, 4 ms
+        // short, and the next one made it up)
+        static int64_t steps[16] = {};
+        static unsigned at16 = 0;
+        steps[at16++ & 15] = g_freeStepMax;
         if (two && FreeCapPeriod() && FreeCapFirstOn())
         {
-            int64_t most1 = 0, most2 = 0;
-            for (const int64_t x : steps)
-                if (x > most1)
-                    most2 = most1, most1 = x;
-                else if (x > most2)
-                    most2 = x;
-            up = double(most2);
+            int64_t late[3] = {};
+            std::partial_sort_copy(std::begin(steps), std::end(steps), late, late + 3, std::greater<>());
+            up = double(late[2]);
         }
         g_freePeak = up > g_freePeak ? up : g_freePeak + (std::min(double(g_freeStepMax), g_freePeak) - g_freePeak) * 0.02;
         last = g_freeStepMax;

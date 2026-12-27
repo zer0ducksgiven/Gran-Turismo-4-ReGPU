@@ -535,7 +535,7 @@ extern "C" int GT4_GAME_ABI gt4_weigh(unsigned ctx, unsigned data, int points, i
     using namespace hal;
     static const int mode = getenv("GT4_WEIGH") ? atoi(getenv("GT4_WEIGH")) : 2; // (tests: 0 the game's own, 1 without the copies)
     static const bool check = getenv("GT4_WEIGH_CHECK") != nullptr;
-    const auto at = [](uint32_t a) { return reinterpret_cast<uint8_t*>(uintptr_t(a)); };
+    const auto at = [](uint32_t a) { return Ptr(a); };
     uint32_t to, word;
     uint32_t palette;
     memcpy(&to, at(ctx + 504), 4), memcpy(&word, at(ctx + 64), 4), memcpy(&palette, at(ctx + 3124), 4);
@@ -609,8 +609,8 @@ extern "C" void GT4_GAME_ABI gt4_weigh_check(unsigned ctx)
         return;
     static uint64_t blocks = 0, off = 0;
     uint32_t end;
-    memcpy(&end, reinterpret_cast<void*>(uintptr_t(ctx + 504)), 4);
-    const uint8_t* const is = reinterpret_cast<uint8_t*>(uintptr_t(g_weighAt));
+    memcpy(&end, Ptr(ctx + 504), 4);
+    const uint8_t* const is = Ptr(g_weighAt);
     if ((end - g_weighAt != g_weighScratch.size() || memcmp(is, g_weighScratch.data(), g_weighScratch.size())) && off++ < 10)
     {
         size_t k = 0;
