@@ -5,6 +5,7 @@
 
 // Exercise production native::TryShape eye-plane fallback and vsn depth-bias / limit invariants.
 void Log(const char*, ...) {}
+bool SeatViewShown() { return false; } // (the cockpit view: not shown)
 
 namespace hal
 {
