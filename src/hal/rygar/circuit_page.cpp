@@ -223,7 +223,7 @@ const char kHallOpen[] = R"~(
     rygarShow(context);
     rygarCursor(context);
     rygarTip = main::menu::MUtility::GetFormatString("@rygar", "tip|circuit");
-    if (rygarTip != "") { delayOpenConfirmDialog(context, rygarTip); }
+    if (rygarTip != "") { rygarDelayTip(context, RygarCircuitRoot, rygarTip); }
 )~";
 const char kHallShow[] = R"~(
     RygarCircuitRoot::Count.text = CIRCUIT("hall|count");

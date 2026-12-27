@@ -4,14 +4,19 @@
   python3 tests/rygar/test_settings_e2e.py -v [Class…]      (tests/rygar/side_by_side.sh runs the classes two at once)
 """
 import re
+import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from career import Career, gone_wrong, gt4_auto, gtmode  # noqa: E402
 from common import Track, run  # noqa: E402
 from test_career_e2e import Game  # noqa: E402
+
+SAMPLE_MOD = gtmode.ROOT / "docs" / "sample-mod" / "Longer Sundays"
 
 
 class Options(Game):
@@ -152,6 +157,10 @@ class TestTips(Game):
     """Each tip comes once, on a page; the penalty's and the night's after the race."""
     env = {"GT4_RYGAR_TIPS": "1", "GT4_RYGAR_TIME": "5"}
 
+    def kept_text(self):
+        path = self.s.inst.work_dir / "memcard" / "rygar.ini"
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
+
     def tip_now(self, words, picture):
         s = self.s
         ui = s.wait_page("ConfirmDialog", timeout=15)
@@ -247,15 +256,135 @@ class TestTipsAfter(TestTips):
         s.press("cross", settle=1.0)
         self.out()
         self.tip_now("You had a time penalty", "tip_penalty")
+        s.look(1.0)
+        self.assertIn("penalty=", self.kept_text())
         s.back_to_map()
         s.move_focus_to("BeginnerHall")
         s.press("cross", settle=1.0)
         self.tip_now("with the lights on", "tip_night")
+        s.look(1.0)
+        self.assertIn("night=", self.kept_text())
         s.back_to_map()
         s.open_map_icon("BeginnerHall", "EventHallRoot")
         s.look(1.0)
         self.assertEqual(s.page(s.ui()), "EventHallRoot")
         self.assertEqual(len(s.logged("rygar: tip")), 3)
+
+
+class TestTipsSaved(TestTips):
+    """Confirming a tip modal saves the game right away, so dismissed tips do not reappear in the next session, and the
+    saved card still loads cleanly once Rygar Edition is turned off."""
+    test_once_each = None
+
+    def test_persists_across_sessions(self):
+        s = self.s
+        money = s.credits()
+
+        s.move_focus_to("RygarCircuit")
+        s.press("cross", settle=1.0)
+        self.tip_now("Win a cup in every sector", "tip_saved_circuit")
+        s.look(1.0)
+        self.assertEqual(s.focus(s.ui()), "Card0")
+        self.assertIn("circuit=", self.kept_text(), "circuit tip should be saved on OK")
+        s.back_to_map()
+
+        s.move_focus_to("UsedCarUSA")
+        s.press("cross", settle=1.0)
+        self.tip_now("All used cars are on this one page", "tip_saved_dealer")
+        s.look(1.0)
+        self.assertEqual(s.focus(s.ui()), "Card0")
+        self.assertIn("dealer=", self.kept_text(), "dealer tip should be saved on OK")
+        s.back_to_map()
+
+        s.open_map_icon("BeginnerHall", "EventHallRoot")
+        s.press("cross", settle=1.0)
+        s.wait_page("EventInfoDialog", focus="OK")
+        s.press("cross", settle=1.0)
+        self.tip_now("Your best lap sets your place", "tip_saved_qualifying")
+        s.wait_page("EventCourseRoot", focus="CourseItem")
+        s.look(1.0)
+        self.assertIn("qualifying=", self.kept_text(), "qualifying tip should be saved on OK")
+
+        # Quit directly from EventCourseRoot without returning to the map or racing.
+        card_dir = Path(tempfile.mkdtemp(prefix="gt4_rygar_tips_card."))
+        self.addCleanup(shutil.rmtree, card_dir, True)
+        s.save_card(card_dir)
+        s.close(False)
+
+        # Next session on the same card: none of the dismissed tips reappear.
+        self.s = s = Career.start(type(self).__name__ + "_again", self.variant, ini=self.ini, card=card_dir, env=self.env)
+        s.boot_to_map()
+        self.assertEqual(s.credits(), money)
+        s.open_map_icon("RygarCircuit", "RygarCircuitRoot")
+        s.look(0.8)
+        self.assertEqual(s.page(s.ui()), "RygarCircuitRoot")
+        s.back_to_map()
+        s.open_map_icon("UsedCarUSA", "UsedCarRoot")
+        s.look(0.8)
+        self.assertEqual(s.page(s.ui()), "UsedCarRoot")
+        s.back_to_map()
+        s.open_map_icon("BeginnerHall", "EventHallRoot")
+        s.press("cross", settle=1.0)
+        s.wait_page("EventInfoDialog", focus="OK")
+        s.press("cross", settle=1.0)
+        s.wait_page("EventCourseRoot", focus="CourseItem")
+        self.assertEqual(s.logged("rygar: tip"), [])
+        s.close(False)
+
+        # Mods gone: the same card boots cleanly to GT Mode with Rygar Edition, Z-tune and any installed mods off.
+        self.s = s = Career.start(type(self).__name__ + "_nomods", "original", ini=("rygar = false",), card=card_dir,
+                                  env={"GT4_RYGAR_TIPS": "1"})
+        s.boot_to_map()
+        self.assertEqual(s.credits(), money)
+        self.assertFalse([w for w in s.ui()["widgets"] if w.get("text") == "RygarCircuit"], "RygarCircuit icon must be gone")
+        s.open_map_icon("UsedCarUSA", "UsedCarRoot")
+        s.look(0.8)
+        self.assertEqual(s.page(s.ui()), "UsedCarRoot")
+        self.assertFalse(s.words("CountryLabel"), "unified dealer must be gone")
+        self.assertEqual(s.logged("rygar: tip"), [])
+
+
+class TestTipsNoMods(TestTips):
+    """GT4 as it was (vspec off, rygar off, no mods): no Rygar modals, no rygar.ini written."""
+    variant, ini = "original", ("rygar = false",)
+    test_once_each = None
+
+    def test_no_mods(self):
+        s = self.s
+        self.assertFalse([w for w in s.ui()["widgets"] if w.get("text") == "RygarCircuit"])
+        s.open_map_icon("UsedCarUSA", "UsedCarRoot")
+        s.look(0.8)
+        self.assertEqual(s.page(s.ui()), "UsedCarRoot")
+        self.assertFalse(s.words("CountryLabel"))
+        s.back_to_map()
+        s.open_map_icon("BeginnerHall", "EventHallRoot")
+        s.press("cross", settle=1.0)
+        s.wait_page("EventInfoDialog", focus="OK")
+        s.press("cross", settle=1.0)
+        s.wait_page("EventCourseRoot", focus="CourseItem")
+        self.assertEqual(self.kept_text(), "")
+        self.assertEqual(s.logged("rygar: tip"), [])
+
+
+@unittest.skipUnless(gtmode.specii_image(), "no Spec II image: set GT4_SPECII_IMAGE")
+class TestTipsSavedSpecII(TestTipsSaved):
+    """Same persistence check with the Spec II image enabled alongside Z-tune and Rygar Edition."""
+    variant = "ztune_specii"
+
+    def setUp(self):
+        self.env = {**TestTipsSaved.env, "GT4_SPECII_IMAGE": gtmode.specii_image()}
+        super().setUp()
+
+
+class TestTipsSavedWithMod(TestTipsSaved):
+    """Same persistence check with an installed mod (Longer Sundays) alongside Z-tune and Rygar Edition."""
+
+    def setUp(self):
+        self.mods_dir = Path(tempfile.mkdtemp(prefix="gt4_rygar_tips_mod."))
+        self.addCleanup(shutil.rmtree, self.mods_dir, True)
+        shutil.copytree(SAMPLE_MOD, self.mods_dir / "Longer Sundays")
+        self.env = {**TestTipsSaved.env, "GT4_MODS_DIR": gt4_auto.to_wine_path(self.mods_dir)}
+        super().setUp()
 
 
 if __name__ == "__main__":
