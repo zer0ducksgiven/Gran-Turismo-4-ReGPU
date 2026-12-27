@@ -87,6 +87,7 @@ function of a native address (a crash in `gt4.log`).
 | `tests/rygar` | Rygar Edition, live and its rules alone |
 | `tests/ai` | The computer's drivers, live and their thinking alone |
 | `tests/pad` | The latch that keeps a press until the game has read it |
+| `tests/tables` | The game's reader of its car and event tables, on every table of the disc |
 | `tests/automation` | The automation server and its client |
 | `tests/renderer`, `tests/shadercompiler` | Small C++ programs over parts of the renderer |
 | `tests/hw`, `tests/vumath`, `tests/lowram` | The PS2's arithmetic and tables against reference models |

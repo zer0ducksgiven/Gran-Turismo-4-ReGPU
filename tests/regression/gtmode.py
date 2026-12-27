@@ -248,10 +248,11 @@ class GTModeSession:
 
     # ----------------------------------------------------------------------------------------- GT Mode
 
-    def boot_to_map(self, timeout: float = 150.0) -> None:
+    def boot_to_map(self, timeout: float = 150.0, title: bool = False) -> None:
         """From the start of the game to GT Mode's map: past the intro and the title screen and, on a card
-        without GT4's game data, through creating it (the dialogs and the driver's name)."""
-        self.log("boot to the GT Mode map")
+        without GT4's game data, through creating it (the dialogs and the driver's name).
+        title: only to the title screen, which a card that has been in GT Mode goes past."""
+        self.log("boot to the title screen" if title else "boot to the GT Mode map")
         deadline = time.monotonic() + timeout
         typed_name = False
         while time.monotonic() < deadline:
@@ -263,6 +264,8 @@ class GTModeSession:
                 return
             if page in ("MovieRoot", "LoadRoot") and f == "MovieRoot":
                 self.press("cross")
+            elif f in TITLE_ITEMS and title:
+                return
             elif f in TITLE_ITEMS:
                 # Act at once: left alone, the title screen starts its demo race.
                 if f != "GTmode":
