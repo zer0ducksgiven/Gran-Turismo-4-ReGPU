@@ -56,6 +56,16 @@ bool EnsureShapeIndirect(ID3D12GraphicsCommandList* list)
 // before the picture's own work reads them (driver.inl's smoother drivers: their legs are new each picture); UploadMeshes sends them
 std::vector<native::MeshUpload> g_meshUps;
 std::vector<uint8_t> g_meshUpData;
+// Which of the mesh ring's 64 KB blocks were written when (the uploads' count then): what was learnt of a mesh holds until its
+// blocks are written again
+static uint32_t g_meshWrites = 1, g_meshBlock[(native::kMeshRing >> 16) + 1];
+static uint32_t MeshWritten(uint32_t at, uint32_t bytes)
+{
+    uint32_t last = 0;
+    for (uint32_t b = at >> 16, end = std::min((at + std::max(bytes, 1u) - 1) >> 16, uint32_t(std::size(g_meshBlock)) - 1); b <= end; b++)
+        last = std::max(last, g_meshBlock[b]);
+    return last;
+}
 void PullMeshes()
 {
     static std::vector<native::MeshUpload> ups;
@@ -66,8 +76,11 @@ void PullMeshes()
     if (!g_meshMirror)
         g_meshMirror = static_cast<uint8_t*>(VirtualAlloc(nullptr, native::kMeshRing, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     const uint32_t base = uint32_t(g_meshUpData.size());
+    g_meshWrites++;
     for (native::MeshUpload u : ups)
     {
+        for (uint32_t b = u.at >> 16, end = std::min((u.at + std::max(u.bytes, 1u) - 1) >> 16, uint32_t(std::size(g_meshBlock)) - 1); b <= end; b++)
+            g_meshBlock[b] = g_meshWrites;
         if (g_meshMirror)
             memcpy(g_meshMirror + u.at, data.data() + u.from, u.bytes);
         u.from += base, g_meshUps.push_back(u);

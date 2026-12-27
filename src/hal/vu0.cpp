@@ -186,9 +186,102 @@ Vu1 g_vu0 = [] {
 
 Vu1& Vu0() { return g_vu0; }
 
+// The two programs GT4 weights a driver figure's points with, run once a point, tens of thousands of times a picture with a grid
+// of open cars: 0x2E8 (from 0x308: its inputs already floats) a point and its normal, 0x460 (0x478) a point alone, each over four
+// bones' matrices (vf8..vf23) by vf1's weights. The same operations in the same order as the translated ones (vu0_gen.cpp), kept in
+// registers: the same bits. GT4_VU0_CHECK=1 runs both and tells where they differ
+namespace
+{
+bool Vu0Weigh(Vu1& v, uint32_t pc)
+{
+    if (pc != 0x2E8 && pc != 0x308 && pc != 0x460 && pc != 0x478)
+        return false;
+    const bool normal = pc < 0x460, ints = pc == 0x2E8 || pc == 0x460;
+    const auto ld = [&](int r) { return VuIn4(v.vf[r]); };
+    const auto cvt = [&](int r) { return _mm_cvtepi32_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v.vf[r].i))); };
+    const auto mul = [](__m128 a, __m128 b) { return VuF4(_mm_mul_ps(a, b)); };
+    const auto mad = [](__m128 acc, __m128 a, __m128 b) { return VuF4(_mm_add_ps(acc, _mm_mul_ps(a, b))); };
+#define GT4_LANE(r, n) _mm_shuffle_ps(r, r, _MM_SHUFFLE(n, n, n, n))
+    __m128 v1, v2, v3 = _mm_setzero_ps(), v5, v6, v7, acc;
+    if (ints)
+    {
+        v.i = VuBits(0x3C010204u);
+        v1 = mul(cvt(1), _mm_set1_ps(VuIn(v.i)));
+        v2 = VuF4(cvt(2));
+        if (normal)
+            v3 = VuF4(cvt(3));
+    }
+    else
+    {
+        v1 = ld(1), v2 = ld(2);
+        if (normal)
+            v3 = ld(3);
+    }
+    const __m128 w0 = GT4_LANE(v1, 0), w1 = GT4_LANE(v1, 1), w2 = GT4_LANE(v1, 2), w3 = GT4_LANE(v1, 3), v4 = ld(4), scale = GT4_LANE(v4, 0);
+    const __m128 m8 = ld(8), m9 = ld(9), m10 = ld(10), m12 = ld(12), m13 = ld(13), m14 = ld(14), m16 = ld(16), m17 = ld(17), m18 = ld(18), m20 = ld(20), m21 = ld(21), m22 = ld(22);
+    if (normal)
+    {
+        v5 = mul(v3, w0), v6 = mul(v3, w1), v7 = mul(v3, w2), v3 = mul(v3, w3);
+        acc = mul(m8, GT4_LANE(v5, 0)), acc = mad(acc, m9, GT4_LANE(v5, 1)), acc = mad(acc, m10, GT4_LANE(v5, 2));
+        acc = mad(acc, m12, GT4_LANE(v6, 0)), acc = mad(acc, m13, GT4_LANE(v6, 1)), acc = mad(acc, m14, GT4_LANE(v6, 2));
+        acc = mad(acc, m16, GT4_LANE(v7, 0)), acc = mad(acc, m17, GT4_LANE(v7, 1)), acc = mad(acc, m18, GT4_LANE(v7, 2));
+        acc = mad(acc, m20, GT4_LANE(v3, 0)), acc = mad(acc, m21, GT4_LANE(v3, 1)), v3 = mad(acc, m22, GT4_LANE(v3, 2));
+        v2 = mul(v2, scale);
+        v7 = mul(v3, v3);
+        v7 = _mm_move_ss(v7, VuF4(_mm_add_ps(v7, GT4_LANE(v7, 1))));
+        v7 = _mm_move_ss(v7, VuF4(_mm_add_ps(v7, GT4_LANE(v7, 2))));
+        const float a = VuIn(v.vf[0].f[3]), b = std::sqrt(std::fabs(VuIn(_mm_cvtss_f32(v7))));
+        v.q = v.qNew = VuF(b != 0.0f ? a / b : std::copysign(3.40282347e38f, a));
+    }
+    else
+        v2 = mul(v2, scale), v7 = _mm_setzero_ps();
+    // (a bone's share of the point: in the second program's own registers, which are left as each leaves them)
+    const __m128 p0 = mul(v2, w0), p1 = mul(v2, w1), p2 = mul(v2, w2), p3 = mul(v2, w3);
+    acc = mul(m8, GT4_LANE(p0, 0)), acc = mad(acc, m9, GT4_LANE(p0, 1)), acc = mad(acc, m10, GT4_LANE(p0, 2)), acc = mad(acc, ld(11), w0);
+    acc = mad(acc, m12, GT4_LANE(p1, 0)), acc = mad(acc, m13, GT4_LANE(p1, 1)), acc = mad(acc, m14, GT4_LANE(p1, 2)), acc = mad(acc, ld(15), w1);
+    acc = mad(acc, m16, GT4_LANE(p2, 0)), acc = mad(acc, m17, GT4_LANE(p2, 1)), acc = mad(acc, m18, GT4_LANE(p2, 2)), acc = mad(acc, ld(19), w2);
+    acc = mad(acc, m20, GT4_LANE(p3, 0)), acc = mad(acc, m21, GT4_LANE(p3, 1)), acc = mad(acc, m22, GT4_LANE(p3, 2));
+    const __m128 point = mad(acc, ld(23), w3);
+    const auto st = [&](int r, __m128 x) { _mm_storeu_ps(v.vf[r].f, x); };
+    if (ints)
+        st(1, v1);
+    st(2, point), _mm_storeu_ps(v.acc.f, acc);
+    if (normal)
+        st(3, mul(v3, _mm_set1_ps(v.q))), st(5, p1), st(6, p2), st(7, v7);
+    else
+        st(5, p0), st(6, p1), st(7, p2);
+#undef GT4_LANE
+    v.bk = -1;
+    return true;
+}
+}
+
 void Vu0CallMs(uint32_t pc)
 {
     Vu1& v = g_vu0;
+    static const bool check = getenv("GT4_VU0_CHECK") != nullptr;
+    if (!check && Vu0Weigh(v, pc & (kVu0Size - 1)))
+        return;
+    if (check && (pc == 0x2E8 || pc == 0x308 || pc == 0x460 || pc == 0x478))
+    {
+        const Vu1 before = v;
+        Vu0Weigh(v, pc);
+        const Vu1 fast = v;
+        v = before;
+        v.mem = Ptr(kVu0Data);
+        VuRebase(v);
+        Vu0Exec(v, pc);
+        v.q = v.qNew;
+        static uint64_t calls = 0, off = 0;
+        const bool same = memcmp(v.vf, fast.vf, sizeof v.vf) == 0 && memcmp(&v.acc, &fast.acc, 16) == 0 && memcmp(&v.i, &fast.i, 4) == 0 && (pc >= 0x460 || memcmp(&v.q, &fast.q, 4) == 0);
+        if (!same && off++ < 10)
+            for (int r = 0; r < 32; r++)
+                if (memcmp(&v.vf[r], &fast.vf[r], 16))
+                    Log("vu0 check: %X vf%d %08X %08X %08X %08X not %08X %08X %08X %08X", pc, r, fast.vf[r].i[0], fast.vf[r].i[1], fast.vf[r].i[2], fast.vf[r].i[3], v.vf[r].i[0], v.vf[r].i[1], v.vf[r].i[2], v.vf[r].i[3]);
+        if (++calls % 4000000 == 0)
+            Log("vu0 check: %llu calls, %llu differ", (unsigned long long)calls, (unsigned long long)off);
+        return;
+    }
     v.mem = Ptr(kVu0Data);
     VuRebase(v);
     Vu0Exec(v, pc & (kVu0Size - 1));

@@ -108,6 +108,7 @@ void SetBoostKit(int kit);
 // "hide" names that are its model's alone (-1: none known); and that model's cabin, read on a thread of its own when first asked
 // for (null till then). A few are kept.
 int ModelOf(uint64_t texture, uint32_t triangles, uint32_t points);
+bool ModelPicture(uint64_t texture); // some piece of a cabin's model has this picture
 std::shared_ptr<const Cabin> Model(int model);
 // The cars that are always raced open ("open = always"), whoever drives them: each its roof's triangles and what of its back is
 // pressed flat

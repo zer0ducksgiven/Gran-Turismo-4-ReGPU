@@ -584,6 +584,22 @@ static int Visible(const u8 *points, u32 n)
     return any ? 2 : 1;
 }
 
+/* Port: whether a box of the current matrix's space, lo to hi, lies outside the picture for sure: all of it past one of its
+ * sides, or behind the eye */
+int gt4_box_hidden(const float *lo, const float *hi)
+{
+    int past[5] = { 1, 1, 1, 1, 1 }, i;
+    model_49E3E0();
+    for (i = 0; i < 8; i++)
+    {
+        const float p[3] = { i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2] };
+        float v[4];
+        ToScreen(v, (const u8 *)p);
+        past[0] &= v[0] > v[3], past[1] &= -v[0] > v[3], past[2] &= v[1] > v[3], past[3] &= -v[1] > v[3], past[4] &= v[3] < 0.0f;
+    }
+    return past[0] | past[1] | past[2] | past[3] | past[4];
+}
+
 /* a gcc 2.96 virtual call: table entries are { short delta; short pad; function } */
 static int VCallI(u8 *obj, int slot, int arg)
 {

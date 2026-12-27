@@ -382,6 +382,12 @@ static bool EyeOf(const native::ShapeDraw& s, double eye[3]) // (in the shape's 
         eye[i] = -(s.k[3][0] * bd[i] + s.k[3][1] * da[i] + s.k[3][3] * ab[i]) / det;
     return true;
 }
+// The eye is further than this from the shape's middle, in the shape's units, for sure (the middle's w is at most that far times the
+// w column's length): most of a picture's pieces are, and need no EyeOf
+static bool EyeFar(const native::ShapeDraw& s, float units)
+{
+    return s.k[3][3] * s.k[3][3] > units * units * 1.01f * (s.k[0][3] * s.k[0][3] + s.k[1][3] * s.k[1][3] + s.k[2][3] * s.k[2][3]);
+}
 const hal::GsFrame* g_insideFor = nullptr; // the frame InsideCar has just looked at (CockpitDash)
 struct InsideTrim { size_t prim; std::vector<std::pair<uint32_t, uint32_t>> runs; }; // (its first index and how many, each)
 uint32_t g_insideLever = UINT32_MAX; // the shape of the car's gear lever that the 3D dashboard's own takes its movement from
@@ -597,7 +603,7 @@ void InsideCar(const hal::GsFrame& f)
         {
             const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
             double eye[3];
-            if (sd.pre < 1 || sd.pre > 3 || !EyeOf(sd, eye) || !(std::fabs(eye[0]) < 1.2 * 4096 && eye[1] > 0 && eye[1] < 2.5 * 4096 && std::fabs(eye[2]) < 3.0 * 4096))
+            if (sd.pre < 1 || sd.pre > 3 || EyeFar(sd, 4.1f * 4096) || !EyeOf(sd, eye) || !(std::fabs(eye[0]) < 1.2 * 4096 && eye[1] > 0 && eye[1] < 2.5 * 4096 && std::fabs(eye[2]) < 3.0 * 4096))
                 continue;
             const auto at = std::find_if(places.begin(), places.end(), [&](const Place& p) { return std::fabs(p.eye[0] - eye[0]) + std::fabs(p.eye[1] - eye[1]) + std::fabs(p.eye[2] - eye[2]) < 0.02 * 4096; });
             if (at != places.end())
@@ -647,12 +653,13 @@ void InsideCar(const hal::GsFrame& f)
     // (some cars' pieces are drawn between with the car turned half round: the same eye, x and z the other way)
     std::vector<uint8_t> turned(f.prims.size(), 0);
     g_insideRun.clear();
+    const float reach = (std::fabs(g_insideEye[0]) + std::fabs(g_insideEye[1]) + std::fabs(g_insideEye[2]) + 0.5f) * g_insideUnit;
     for (size_t k = 0; k < f.prims.size(); k++)
         if (Gt4Shape(f, f.prims[k]))
         {
             const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
             double eye[3];
-            if (sd.pre < 1 || sd.pre > 3 || sd.light == 7 || !EyeOf(sd, eye))
+            if (sd.pre < 1 || sd.pre > 3 || sd.light == 7 || EyeFar(sd, reach) || !EyeOf(sd, eye))
                 continue;
             const double x = eye[0] / g_insideUnit, y = eye[1] / g_insideUnit - g_insideEye[1], z = eye[2] / g_insideUnit;
             const bool same = std::fabs(x - g_insideEye[0]) + std::fabs(z - g_insideEye[2]) < 0.02, turn = std::fabs(x + g_insideEye[0]) + std::fabs(z + g_insideEye[2]) < 0.02;
@@ -671,7 +678,7 @@ void InsideCar(const hal::GsFrame& f)
             const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
             double eye[3];
             const double unit = sd.pre >= 1 && sd.pre <= 3 ? 4096.0 : 1.0;
-            if (!EyeOf(sd, eye) || std::fabs(eye[0]) + std::fabs(eye[1]) + std::fabs(eye[2]) > 1.2 * unit)
+            if (EyeFar(sd, float(1.25 * unit)) || !EyeOf(sd, eye) || std::fabs(eye[0]) + std::fabs(eye[1]) + std::fabs(eye[2]) > 1.2 * unit)
                 continue;
             float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
             for (uint32_t v = 0; v < sd.verts; v++)

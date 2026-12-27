@@ -818,6 +818,14 @@ static std::shared_ptr<const Cabin> WithGauge(const std::shared_ptr<const Cabin>
     return c;
 }
 
+bool ModelPicture(uint64_t texture)
+{
+    std::lock_guard lock(g_lock);
+    if (!g_looked)
+        g_looked = true, LookThrough();
+    return texture && std::any_of(g_notes.begin(), g_notes.end(), [&](const Note& n) { return std::any_of(n.hidden.begin(), n.hidden.end(), [&](const Cabin::Hidden& h) { return h.texture == texture; }); });
+}
+
 int ModelOf(uint64_t texture, uint32_t triangles, uint32_t points)
 {
     static std::unordered_map<uint64_t, int> by; // (texture, triangles, points) mixed: the note's index
