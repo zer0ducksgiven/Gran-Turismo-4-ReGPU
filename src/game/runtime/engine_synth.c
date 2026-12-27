@@ -12,6 +12,34 @@ extern void gt4_engine_set(const unsigned *entries, const float *v);
 extern const char *func_00443E60(void *database, long long id); /* a car's label */
 extern char D_006235A8[];
 
+/* The stages of the parts on a car's set-up, as the tuning shop knows them: -1 none, 0 as sold (a race car's too) */
+extern int func_00446820(void *setup); /* exhaust */
+extern int func_004466E0(void *setup); /* turbo kit */
+extern int func_004466A0(void *setup); /* NA tune */
+extern int func_004468A0(void *setup); /* supercharger */
+extern int func_00446660(void *setup); /* computer */
+extern int func_004465A0(void *setup); /* port polish */
+extern int func_004465E0(void *setup); /* balancing */
+
+/* ... as one number, hal::EngineParts' (src/hal/engine_tune.h). Looked up when the parts change: each is a row of a table. */
+static int engine_parts(char *setup)
+{
+    static const u8 at[7] = { 26, 22, 21, 33, 20, 17, 18 }; /* where each part's id is */
+    static long long ids[7];
+    static int stages = -1;
+    const long long *q = (const long long *)setup;
+    int i, n, change = stages < 0;
+    for (i = 0; i < 7; i++)
+        if (ids[i] != q[at[i]]) ids[i] = q[at[i]], change = 1;
+    if (!change) return stages;
+    stages = (n = func_00446820(setup)) > 0 ? n > 9 ? 9 : n : 0;
+    stages += 10 * ((n = func_004466E0(setup)) > 0 ? n > 9 ? 9 : n : 0);
+    stages += 100 * ((n = func_004466A0(setup)) > 0 ? n > 9 ? 9 : n : 0);
+    stages += 1000 * (ids[3] != -1 && func_004468A0(setup) >= 0);
+    stages += 10000 * ((func_00446660(setup) > 0) + (func_004465A0(setup) > 0) + (func_004465E0(setup) > 0));
+    return stages;
+}
+
 static char *g_engine_car; /* whose sound is being worked out (func_003B6B78, then func_00392640) */
 void gt4_engine_car(char *car) { g_engine_car = car; }
 
@@ -23,7 +51,7 @@ void gt4_engine_voices(char *first, char *second, char *exhaust)
     const u8 *data;
     unsigned entries[3];
     long long id;
-    float v[6];
+    float v[7];
     g_engine_car = 0;
     if (!car || !gt4_engine_on() || !(source = *(char **)(car + 0x2894)))
         return;
@@ -38,5 +66,6 @@ void gt4_engine_voices(char *first, char *second, char *exhaust)
     data = *(const u8 **)(source + 0x10);
     v[0] = F(source, 0x738), v[1] = F(source, 0x598), v[2] = (float)*(const u8 *)(source + 0x624), v[3] = (float)engine;
     v[4] = (float)*(const u16 *)(data + 0x202), v[5] = (float)*(const u16 *)(data + 0x200);
+    v[6] = (float)engine_parts(car + 0x20);
     gt4_engine_set(entries, v);
 }
