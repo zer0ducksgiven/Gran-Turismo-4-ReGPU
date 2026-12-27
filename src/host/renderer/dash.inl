@@ -1016,7 +1016,8 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
     static std::vector<dash::Part> parts;
     bool turned = false;
     dash::Parts(parts, g_insideEye, g_insideBright, turned);
-    if (static const bool plain = getenv("GT4_INSIDE_TRIM") && !atoi(getenv("GT4_INSIDE_TRIM")); plain || !dash::Lining(g_insideLining)) // (tests: 0 leaves the printed pillars black)
+    bool liningPainted = false;
+    if (static const bool plain = getenv("GT4_INSIDE_TRIM") && !atoi(getenv("GT4_INSIDE_TRIM")); plain || !dash::Lining(g_insideLining, liningPainted)) // (tests: 0 leaves the printed pillars black)
         g_insideLining[0] = g_insideLining[1] = g_insideLining[2] = 0;
     if (parts.empty())
         return;
@@ -1104,6 +1105,8 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
             eased[c] += (to[c] - eased[c]) * by;
         seen = now;
         std::copy(eased, eased + 3, bodyPaint), bodyShine = eased[3];
+        for (int c = 0; c < 3 && liningPainted; c++)
+            g_insideLining[c] *= bodyPaint[c];
     }
     const hal::GsPrim reflection = reflects != SIZE_MAX ? f.prims[reflects] : hal::GsPrim{};
     const native::ShapeDraw reflectionShape = reflects != SIZE_MAX ? f.shapes[reflection.shapeIndex] : native::ShapeDraw{};

@@ -53,7 +53,7 @@ bool CabinEye(float at[3]);
 // this car, or the eye is too near the wheel. turned: that space is the car's turned half round
 void Parts(std::vector<Part>& out, const float eye[3], float light, bool& turned);
 // the lining's colour in the light of the last Parts, as its key light has it (1: the brightest); false: none
-bool Lining(float out[3]);
+bool Lining(float out[3], bool& painted);
 bool LooksTurned(const float eye[3]); // whether the eye, as the pieces give it, is that of the car turned half round
 // The cabin's parts for the views from outside (renderer/dash.inl OutsideCabins): as Parts' own, but none that moves by a piece
 // of GT4's (an open car's wheel and lever: GT4 draws its own there)

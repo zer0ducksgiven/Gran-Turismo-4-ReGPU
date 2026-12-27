@@ -750,9 +750,10 @@ bool LooksTurned(const float eye[3])
     std::lock_guard lock(g_lock);
     return SeatViewShown() && g_car.known && Turned(eye);
 }
-static float g_lining[4] = {}; // the lining as the last Parts lit it (Lining), 1 once it is known
-bool Lining(float out[3])
+static float g_lining[4] = {}; // the lining as the last Parts lit it (Lining), 1 once it is known, 2 in the body's paint
+bool Lining(float out[3], bool& painted)
 {
+    painted = g_lining[3] > 1;
     std::copy_n(g_lining, 3, out);
     return g_lining[3] > 0;
 }
@@ -893,7 +894,7 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
                 LiningMean(from, mean);
                 for (int c = 0; c < 3; c++)
                     g_lining[c] = 150 * most * live.tone * from.color[c] * mean[c] / 255; // (as the shader has a lit colour)
-                g_lining[3] = 1;
+                g_lining[3] = live.body ? 2.0f : 1.0f;
             }
             for (int c = 0; c < 3; c++)
                 p.dark[c] = 30 * most * live.tone * from.color[c], p.key[c] = 150 * most * live.tone * from.color[c], p.fill[c] = 62 * most * live.tone * from.color[c], p.shine[c] = 9 * most * live.shine;

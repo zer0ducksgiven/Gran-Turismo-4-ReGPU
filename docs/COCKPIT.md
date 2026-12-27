@@ -331,6 +331,10 @@ The car the eye is in is known by its shapes' own matrices: the eye, taken back 
 
 - **The windscreen's posts.** Where GT4 only prints a black edge on the glass, a cabin has it lined in its own trim.
   `GT4_INSIDE_TRIM=0` leaves those black.
+  In a racing interior that trim is the car's own paint, as the pillars are. What lies low and far ahead, such as a bonnet's vent,
+  keeps its black.
+- **A racing interior's sills.** The painted door skin and the feet of the painted pillars are moved down under the dark sill when
+  the interior is loaded (`TuckUnderSills`): they came through it in shreds. Open cars keep theirs as they are.
 
 `GT4_INSIDE_PLAIN=1` draws it as GT4 does; `GT4_INSIDE_LOG=1` logs the shapes; `GT4_MOUNT=21` starts a race in it.
 

@@ -437,6 +437,69 @@ void Recolour(ownwheel::Model& m, size_t piece, Live& live, int colour, std::map
     p.picture = at->second;
     std::fill(p.color, p.color + 3, 1.0f);
 }
+// A closed car's racing door skin comes up through the sill over it here and there, bright metal in the black: its top edge goes
+// a little lower wherever there is a sill (5 cm at a time along the car, each side). The painted pillars stood on the sill with
+// ragged feet: they go down into it, less and less towards its front end, where the windscreen's frame goes on without it
+void TuckUnderSills(ownwheel::Model& m)
+{
+    constexpr float step = 0.05f, down = 0.032f, band = 0.10f;
+    constexpr int many = 160; // (4 m to the front, 4 m to the back)
+    std::vector<float> sill(2 * many, -9.0f), top(2 * many, -9.0f), strip(2 * many, -9.0f), inner(2 * many, 9.0f);
+    float front[2] = { 9, 9 }; // (strip, inner, front: the sill's own piece, its top, its inner edge and where it begins)
+    const auto named = [](const std::string& material, const char* names) {
+        std::string n = material.substr(0, material.find('~'));
+        while (!n.empty() && isdigit((unsigned char)n.back()))
+            n.pop_back();
+        return std::string(names).find(" " + n + " ") != std::string::npos;
+    };
+    const auto place = [&](float z) { return std::clamp(int(std::floor(z / step)) + many / 2, 0, many - 1); };
+    for (const ownwheel::Piece& p : m.pieces)
+    {
+        const bool skin = named(p.material, " doorskin ");
+        if (!skin && !named(p.material, " plastic dark leather grain shell "))
+            continue;
+        for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+        {
+            const float *q[3] = { p.vertices[p.indices[t]].p, p.vertices[p.indices[t + 1]].p, p.vertices[p.indices[t + 2]].p };
+            if (!skin && std::min({ std::fabs(q[0][0]), std::fabs(q[1][0]), std::fabs(q[2][0]) }) < 0.5f)
+                continue;
+            const float high = std::max({ q[0][1], q[1][1], q[2][1] });
+            const float from = std::min({ q[0][2], q[1][2], q[2][2] }), to = std::max({ q[0][2], q[1][2], q[2][2] });
+            const bool rail = !skin && to - from >= 0.05f && named(p.material, " plastic ");
+            const int side = q[0][0] > 0;
+            if (rail)
+                front[side] = std::min(front[side], from);
+            for (int k = place(from), last = place(to); k <= last; k++)
+            {
+                const size_t at = size_t(side * many + k);
+                float& of = (skin ? top : sill)[at];
+                of = std::max(of, high);
+                if (rail)
+                    strip[at] = std::max(strip[at], high), inner[at] = std::min({ inner[at], std::fabs(q[0][0]), std::fabs(q[1][0]), std::fabs(q[2][0]) });
+            }
+        }
+    }
+    for (ownwheel::Piece& p : m.pieces)
+        if (named(p.material, " doorskin "))
+            for (auto& v : p.vertices)
+            {
+                const int side = (v.p[0] > 0) * many, k = place(v.p[2]);
+                bool under = false; // (or just ahead of where it begins)
+                for (int a = std::max(k - 1, 0); a < std::min(k + 8, many) && !under; a++)
+                    under = top[size_t(side + a)] > -9 && sill[size_t(side + a)] > top[size_t(side + a)] - 0.05f;
+                const float in = v.p[1] - (top[size_t(side + k)] - band);
+                if (under && in > 0)
+                    v.p[1] -= down * std::min(in / (band * 0.6f), 1.0f);
+            }
+        else if (named(p.material, " lining "))
+            for (auto& v : p.vertices)
+            {
+                const size_t side = v.p[0] > 0, at = side * many + size_t(place(v.p[2]));
+                const float above = strip[at] + 0.07f - v.p[1], behind = v.p[2] - front[side];
+                if (strip[at] > -9 && above > 0 && behind > 0 && std::fabs(v.p[0]) > std::max(inner[at] - 0.02f, 0.5f))
+                    v.p[1] -= 0.05f * std::min(above / 0.04f, 1.0f) * std::min(behind / 0.12f, 1.0f);
+            }
+}
 // The cabin's model with what is chosen: the racing one with one of each option, or the street one with some of the racing one's
 // pieces in place of its own
 void Fitted(Cabin& c, const Note* racing, const fit::Fit& f)
@@ -457,6 +520,8 @@ void Fitted(Cabin& c, const Note* racing, const fit::Fit& f)
         const mods::Bytes b = race || wheel || cage >= kHalfCage || seats || lever == kSequential ? FileOf(racing->model) : mods::Bytes();
         if (!b.empty() && ownwheel::FromGlb(b, racing->name, other, error))
         {
+            if (race && racing->hidden.empty()) // (an open car's is the door's own top)
+                TuckUnderSills(other);
             const auto fits = [&](const std::string& t) {
                 return t.empty() ? race : t[0] == 'w' ? atoi(t.c_str() + 1) == wheel : t == "c1" ? cage >= kHalfCage : t == "c2" ? cage == kFullCage : t == "s1" ? seats != kOwnSeats :
                     t == "p1" ? seats == kTwoSeats : t == "b1" ? seats != kOwnSeats && cage < kHalfCage : t == "l1" ? lever == kSequential : t == "l2" ? race && lever == kPattern : false;

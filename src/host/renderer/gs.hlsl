@@ -1011,7 +1011,7 @@ PO ps(P i) {
     }
     if (i.mp.w > 15.5 && body < 0.5 && i.k0.x > 0.0) {
         // The pillars GT4 has in black among the windows (cut out, or printed on the glass; a car with a cabin of ours): lined as the cabin is,
-        // in its light. Not what lies flat ahead of the windscreen, the wipers, nor what is well outside, a mirror or a wing
+        // in its light. Not what lies flat ahead of the windscreen, the wipers, nor low and far ahead, a bonnet's vent, nor what is well outside, a mirror or a wing
         const float3 from = i.mp.xyz - i.k1.xyz;
         const float most = max(c.r, max(c.g, c.b)), dark = smoothstep(0.15, 0.11, most) * smoothstep(0.045, 0.03, most - min(c.r, min(c.g, c.b))); // (black to a neutral dark grey)
         float3 n = normalize(i.k1.w > 0.5 && dot(i.mn.xyz, i.mn.xyz) > 0.01 ? i.mn.xyz : cross(ddx(i.mp.xyz), ddy(i.mp.xyz)) + 1e-12);
@@ -1019,7 +1019,7 @@ PO ps(P i) {
         n.xz *= i.k2.x;
         const float solid = i.k2.w > 0.5 ? smoothstep(0.30, 0.55, liveryAlpha) : 1.0;
         const float at = from.z * i.k2.x, side = max(smoothstep(0.22, 0.38, abs(n.x)), smoothstep(0.50, 0.55, abs(i.mp.x)) * smoothstep(0.60, 0.45, abs(n.y))) * smoothstep(-1.45, -1.30, at); // (a wiper does not face sideways)
-        const float is = solid * dark * max(side, smoothstep(-0.45, -0.25, at)) * smoothstep(0.97, 0.90, abs(n.y)) * smoothstep(1.9, 1.7, at) * smoothstep(0.86, 0.82, abs(i.mp.x));
+        const float is = solid * dark * max(side, smoothstep(-0.45, -0.25, at)) * smoothstep(0.97, 0.90, abs(n.y)) * smoothstep(1.9, 1.7, at) * smoothstep(0.86, 0.82, abs(i.mp.x)) * max(smoothstep(-0.16, -0.08, from.y), smoothstep(-1.0, -0.8, at));
         c.rgb = lerp(c.rgb, saturate(i.k0.xyz * (0.28 + saturate(dot(n, float3(0.18, 0.80, -0.57))) + 0.413 * saturate(dot(n, float3(-0.25, 0.35, 0.90))))), is);
     }
     if (body > 0.5) {
