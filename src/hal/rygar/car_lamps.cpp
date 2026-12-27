@@ -59,7 +59,8 @@ extern "C" int GT4_GAME_ABI gt4_rygar_lit_model(const void* set, int index)
         size_t pictures = 0;
         for (const auto& [shape, numbers] : m.lit)
             pictures += numbers.size();
-        Log("rygar: a car's lamps: model %d at %08X, %u shapes, %zu of them with %zu pictures of lit lamps", index, program, count, m.lit.size(), pictures);
+        if (!m.lit.empty())
+            Log("rygar: a car's lamps: model %d at %08X, %u shapes, %zu of them with %zu pictures of lit lamps", index, program, count, m.lit.size(), pictures);
     }
     return m.lit.empty() ? 0 : it->second + 1;
 }

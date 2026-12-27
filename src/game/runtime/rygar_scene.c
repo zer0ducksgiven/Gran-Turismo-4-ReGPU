@@ -260,6 +260,7 @@ void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t)
     func_004A7550(projection);
     RaceEntryCar__update(0);
     g_id = gt4_rygar_env_begin(screen, view, projection, depths(), 0, volume(), own_night(race));
+    gt4_rygar_lamps_place(light((char *)race));
     g_unpainted = gt4_rygar_course_paint(light((char *)race), g_id != 0);
     sun(light((char *)race), g_id != 0);
     if (!g_id)

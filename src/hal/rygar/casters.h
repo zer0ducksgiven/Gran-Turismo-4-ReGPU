@@ -212,8 +212,8 @@ struct Corner
 };
 }
 
-// file: the course's
-inline Casters MakeCasters(std::span<const uint8_t> file)
+// file: the course's. without: pictures (Pictures::Check) that something else stands for (lamp_models.h): their leaves throw no shadow
+inline Casters MakeCasters(std::span<const uint8_t> file, std::span<const uint32_t> without = {})
 {
     using namespace casters;
     Casters c;
@@ -258,7 +258,7 @@ inline Casters MakeCasters(std::span<const uint8_t> file)
                 if (at == numbers.end())
                 {
                     std::array<uint8_t, size_t(Casters::kSide) * Casters::kSide> picture;
-                    const bool good = c.pictureCount < 1024 && pictures.Alpha(s.set, p.texture, picture.data());
+                    const bool good = c.pictureCount < 1024 && pictures.Alpha(s.set, p.texture, picture.data()) && (without.empty() || std::find(without.begin(), without.end(), pictures.Check(s.set, p.texture)) == without.end());
                     at = numbers.emplace(key, good ? c.pictureCount++ : ~0u).first;
                     if (good)
                         c.pictures.insert(c.pictures.end(), picture.begin(), picture.end());

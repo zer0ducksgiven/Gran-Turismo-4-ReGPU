@@ -127,6 +127,10 @@ int gt4_rygar_env_lit(float metres);
 int gt4_rygar_lit_model(const void *set, int index);
 int gt4_rygar_lit_pictures(int model, int shape, int *numbers, int room);
 float gt4_rygar_env_day(void);                                                                  /* gt4_rygar_scene_day's */
+/* the host's (src/hal/rygar/lamp_models.cpp): the lamps of a course that are pictures become models. A scene on a course is set up; and
+ * before each picture of it, with its light */
+void gt4_rygar_lamps_course(const char *name);
+void gt4_rygar_lamps_place(const void *scene);
 /* the host's (src/hal/rygar/weather.cpp) */
 void gt4_rygar_weather_seed(const char *label, int year, int month, int day, RygarWeatherSeed *to); /* category RW_NONE: this event has none */
 void gt4_rygar_weather_log(const char *label, const RygarWeatherSeed *seed, const RygarWeatherPlan *plan);

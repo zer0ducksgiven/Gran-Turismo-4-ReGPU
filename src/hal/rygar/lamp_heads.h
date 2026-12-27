@@ -26,6 +26,7 @@ struct LampPicture
     float u, v, u1 = 0, v1 = 0;
     float wide = .47f, high = .47f; // half the glass's width and height on the picture, which is round, or
     bool square = false;
+    bool lamp = true; // else a thing that the author's list has lights on, and that does not shine
 };
 inline constexpr LampPicture kLampPictures[] = {
     // a lens that has a picture for itself
@@ -44,8 +45,8 @@ inline constexpr LampPicture kLampPictures[] = {
     { 0x541757C2u, .14f, .17f, 0, 0, .05f, .1f }, { 0x541757C2u, .38f, .17f, 0, 0, .05f, .1f }, { 0x541757C2u, .65f, .17f, 0, 0, .05f, .1f }, { 0x541757C2u, .9f, .17f, 0, 0, .05f, .1f }, { 0x541757C2u, .14f, .52f, 0, 0, .05f, .1f }, { 0x541757C2u, .38f, .52f, 0, 0, .05f, .1f }, { 0x541757C2u, .65f, .52f, 0, 0, .05f, .1f }, { 0x541757C2u, .9f, .52f, 0, 0, .05f, .1f },
     { 0xAF14580Au, .095f, .2f, 0, 0, .035f, .12f }, { 0xAF14580Au, .2f, .2f, 0, 0, .035f, .12f }, { 0xAF14580Au, .28f, .2f, 0, 0, .035f, .12f }, { 0xAF14580Au, .385f, .2f, 0, 0, .035f, .12f }, { 0xAF14580Au, .595f, .2f, 0, 0, .035f, .12f }, { 0xAF14580Au, .7f, .2f, 0, 0, .035f, .12f }, { 0xAF14580Au, .78f, .2f, 0, 0, .035f, .12f }, { 0xAF14580Au, .885f, .2f, 0, 0, .035f, .12f },
     { 0xAF14580Au, .095f, .7f, 0, 0, .035f, .12f }, { 0xAF14580Au, .2f, .7f, 0, 0, .035f, .12f }, { 0xAF14580Au, .28f, .7f, 0, 0, .035f, .12f }, { 0xAF14580Au, .385f, .7f, 0, 0, .035f, .12f }, { 0xAF14580Au, .595f, .7f, 0, 0, .035f, .12f }, { 0xAF14580Au, .7f, .7f, 0, 0, .035f, .12f }, { 0xAF14580Au, .78f, .7f, 0, 0, .035f, .12f }, { 0xAF14580Au, .885f, .7f, 0, 0, .035f, .12f },
-    { 0x3C70529Fu, .3f, .2f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .5f, .2f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .72f, .2f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .3f, .45f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .5f, .45f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .72f, .45f, 0, 0, .07f, .07f },
-    { 0x3C70529Fu, .3f, .7f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .5f, .7f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .72f, .7f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .3f, .87f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .5f, .87f, 0, 0, .07f, .07f }, { 0x3C70529Fu, .72f, .87f, 0, 0, .07f, .07f },
+    { 0x3C70529Fu, .205f, .165f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .438f, .165f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .645f, .165f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .205f, .375f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .438f, .375f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .645f, .375f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .205f, .53f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .438f, .53f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .645f, .53f, 0, 0, .045f, .05f },
+    { 0x3C70529Fu, .205f, .68f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .438f, .68f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .645f, .68f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .205f, .845f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .438f, .845f, 0, 0, .045f, .05f }, { 0x3C70529Fu, .645f, .845f, 0, 0, .045f, .05f },
     { 0x251D6359u, .25f, .13f, 0, 0, .17f, .11f }, { 0x251D6359u, .72f, .13f, 0, 0, .17f, .11f }, { 0x251D6359u, .25f, .6f, 0, 0, .17f, .11f }, { 0x251D6359u, .72f, .6f, 0, 0, .17f, .11f }, { 0x517B4E6Bu, .25f, .13f, 0, 0, .17f, .11f }, { 0x517B4E6Bu, .72f, .13f, 0, 0, .17f, .11f }, { 0x517B4E6Bu, .25f, .6f, 0, 0, .17f, .11f }, { 0x517B4E6Bu, .72f, .6f, 0, 0, .17f, .11f },
     { 0xEA7B8E41u, .25f, .13f, 0, 0, .17f, .11f }, { 0xEA7B8E41u, .72f, .13f, 0, 0, .17f, .11f }, { 0xEA7B8E41u, .25f, .6f, 0, 0, .17f, .11f }, { 0xEA7B8E41u, .72f, .6f, 0, 0, .17f, .11f },
     // heads and glasses that are a body: tsukuba's and the old fisco's street lamps, seattle's globes, paris_tarmac's lanterns, infineon's floodlights, kashiwa's, seattle's and Monaco's street lamps
@@ -60,11 +61,14 @@ inline constexpr LampPicture kLampPictures[] = {
     { 0xAC18EBC3u, .105f, .85f, 0, 0, .1f, .15f }, { 0xAC18EBC3u, .9f, .85f, 0, 0, .1f, .15f }, { 0x3EB01BBAu, .6f, .15f, 0, 0, .1f, .15f }, { 0x85C7141Du, .5f, .35f, 0, 0, .48f, .36f },
     { 0x94F3EBC3u, .105f, .85f, 0, 0, .1f, .15f }, { 0x94F3EBC3u, .9f, .85f, 0, 0, .1f, .15f }, { 0xFD9100BAu, .6f, .15f, 0, 0, .1f, .15f }, { 0x1C32731Du, .5f, .35f, 0, 0, .48f, .36f }, // (the same the other way round)
     { 0x40ECF043u, .5f, .16f, 0, 0, .36f, .09f },
+    // the loudspeakers on Suzuka's fence
+    { 0x99373D84u, .5f, .5f, 0, 0, 0, 0, false, false },
 };
 struct LampHead
 {
     roofs::Point at, face; // face: the way its glass looks or the opposite one, length 1; 0: every way (a globe)
     uint32_t glass = 0, panes = 0; // in CourseLights::glass (in what Heads gives: in its own)
+    bool lamp = true;              // (LampPicture's)
 };
 // A triangle that a lamp's glass is on
 struct LampPane
@@ -102,6 +106,7 @@ struct Found // what is one lamp: its corners' box, the sum of its triangles' no
     Point low{ 1e9f, 1e9f, 1e9f }, high{ -1e9f, -1e9f, -1e9f }, normal{};
     int n = 0;
     bool card = false; // cut out of a flat picture: seen from both sides, whichever way it stands
+    bool lamp = true;
     void Add(const Point& p)
     {
         low = { std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z) }, high = { std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z) };
@@ -111,7 +116,7 @@ struct Found // what is one lamp: its corners' box, the sum of its triangles' no
     {
         const float l = Length(normal);
         const bool flat = l > n * .5f && !card;
-        return { { (low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2 }, flat ? Point{ normal.x / l, normal.y / l, normal.z / l } : Point{} };
+        return { { (low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2 }, flat ? Point{ normal.x / l, normal.y / l, normal.z / l } : Point{}, 0, 0, lamp };
     }
 };
 // Which of n things hang together: each one's first
@@ -207,7 +212,7 @@ inline std::vector<LampHead> Heads(std::span<const uint8_t> models, std::vector<
             h.glass = uint32_t(glass->size()), h.panes = uint32_t(own.size()), glass->insert(glass->end(), own.begin(), own.end());
         out.push_back(h);
     };
-    std::vector<std::tuple<Point, Point, bool>> spots; // where a lamp's point is drawn, and the way it looks there
+    std::vector<std::tuple<Point, Point, bool, bool>> spots; // where a lamp's point is drawn, and the way it looks there; Found's card and lamp
     for (const LampPicture& l : kLampPictures)
     {
         std::vector<const Piece*> own;
@@ -240,7 +245,7 @@ inline std::vector<LampHead> Heads(std::span<const uint8_t> models, std::vector<
                 {
                     const float p = ((b.v - c.v) * (u - c.u) + (c.u - b.u) * (v - c.v)) / turn, q = ((c.v - a.v) * (u - c.u) + (a.u - c.u) * (v - c.v)) / turn, r = 1 - p - q;
                     if (std::min({ p, q, r }) >= -1e-3f)
-                        spots.push_back({ { a.p.x * p + b.p.x * q + c.p.x * r, a.p.y * p + b.p.y * q + c.p.y * r, a.p.z * p + b.p.z * q + c.p.z * r }, t.normal, t.card });
+                        spots.push_back({ { a.p.x * p + b.p.x * q + c.p.x * r, a.p.y * p + b.p.y * q + c.p.y * r, a.p.z * p + b.p.z * q + c.p.z * r }, t.normal, t.card, l.lamp });
                 }
         }
         // a body: the triangles that share a corner
@@ -273,7 +278,7 @@ inline std::vector<LampHead> Heads(std::span<const uint8_t> models, std::vector<
     for (size_t i = 0; i < spots.size(); i++)
     {
         Found& f = found[close.Of(i)];
-        f.Add(std::get<0>(spots[i])), f.Turn(std::get<1>(spots[i])), f.card |= std::get<2>(spots[i]);
+        f.Add(std::get<0>(spots[i])), f.Turn(std::get<1>(spots[i])), f.card |= std::get<2>(spots[i]), f.lamp &= std::get<3>(spots[i]);
     }
     // each pane is the lamp's whose middle it has
     std::vector<LampHead> lamp;
@@ -314,6 +319,8 @@ inline CourseLights MakeCourseLights(std::span<const uint8_t> file, uint32_t cou
     const std::vector<LampHead> heads = Heads(models, &glass);
     for (LampHead h : heads)
     {
+        if (!h.lamp)
+            continue;
         size_t which = own.size();
         float best = 1e9f, side = 0;
         for (size_t i = 0; i < out.lights.size(); i++)

@@ -20,6 +20,7 @@
 #include "hal/low_memory.h"
 #include "hal/modules.h"
 #include "hal/rygar/features.h"
+#include "hal/rygar/lamp_models.h"
 #include "hal/rygar/scope.h"
 #include "hal/rygar/storm_sound.h"
 #include "hal/spu2.h"
@@ -170,6 +171,8 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
         return nullptr;
     uint32_t mesh = rygar::RoadMeshHash(m.triangles, m.triangleCount);
     mesh = rygar::RoadMeshHash(m.checkpoints, m.checkpointCount * 10 / 3) ^ mesh * 31;
+    const rygar::LampModels* const bodies = rygar::LampsWithBody();
+    mesh = mesh * 2 + (bodies != nullptr);
     static uint32_t held = 0;
     static std::shared_ptr<rygar::CourseGround> ground;
     if (!ground || held != mesh)
@@ -199,8 +202,10 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
         const auto from = std::chrono::steady_clock::now();
         const auto file = hal::DiscVolumeFile(("crs/" + std::string(course ? course : "")).c_str());
         ground->roofs = rygar::MakeRoofMap(file, low);
-        ground->casters = rygar::MakeCasters(file);
+        ground->casters = rygar::MakeCasters(file, bodies ? rygar::LampPicturesGone() : std::vector<uint32_t>());
         ground->lights = rygar::MakeCourseLights(file, ground->places.course);
+        if (bodies)
+            rygar::GlassOf(*bodies, ground->lights);
         int covered = 0;
         for (rygar::RoadPlace& p : ground->places.places)
             if (ground->roofs.Under(p.x, p.y, p.z))

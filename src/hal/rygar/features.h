@@ -10,6 +10,7 @@ namespace hal::rygar
 inline constexpr const char* kId = "rygar";
 inline constexpr ModuleFeature kFeatures[] = {
     { "weather", "Time and weather", "Dynamic time and weather", "Day turns to night and the weather changes as you race: rain, storms, snow, fog and grip. Needs the native renderer.", "start" },
+    { "lamps_3d", "Time and weather", "3D track lamps", "Suzuka's and Capri's street lamps and Autumn Ring's floodlights, flat pictures on the disc, get a real shape.", "race" },
     { "qualifying", "Race weekend", "Qualifying", "A session alone on the track sets the grid. Without a time you start last.", "race" },
     { "start_types", "Race weekend", "Cup start types", "Beginner cups stand on the grid; open cars and wagons roll off at 30 km/h.", "race" },
     { "penalties", "Rules", "Penalties", "Time lost for contact, walls, cones and leaving the track with all four wheels.", "race" },
