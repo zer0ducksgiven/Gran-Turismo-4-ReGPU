@@ -57,8 +57,9 @@ void SetAmbience(bool (*pull)(int16_t* out, uint32_t frames));
 // Sound effects of the port's own: in with the game's, at its volume and through its reverb
 void SetShots(void (*pull)(int16_t* out, uint32_t frames));
 // One car's engine, by the voices it is on (a bit each, core 0's and core 1's; none: 0): they are left out of the mix and handed
-// to swap, n frames of each side, which leaves there what is played in their place. For a quarter of a second after each call.
+// to swap, n frames of each side, which leaves there what is played in their place. KeepEngine: for the next quarter of a second.
 void SetEngineVoices(uint32_t core0, uint32_t core1);
+void KeepEngine();
 void SetEngine(void (*swap)(int32_t* l, int32_t* r, uint32_t n));
 void SetPageSounds(void (*pull)(int16_t* out, uint32_t frames)); // the same, for a menu page's (the Auction's)
 

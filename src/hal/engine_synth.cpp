@@ -15,9 +15,12 @@
 #define FIRING_ORDER_NO_APP
 #include "../../third_party/firing-order/firing-order.cpp"
 
+#include <bit>
 #include <thread>
 
+#include "hal/engine_synth.h"
 #include "hal/game_abi.h"
+#include "hal/memory.h"
 #include "hal/spu2.h"
 #include "hal/vspec_engines.h"
 #include "host/log.h"
@@ -29,15 +32,24 @@ namespace
 struct Match
 {
     int engine;
+    float litres; // 0: as Firing Order has it
+    bool blown;   // false: its turbo is taken off
     const char* codes; // with a | between
 };
 constexpr Match kMatches[] = {
-    { 1, "L48|L46|DZ 302|Chevrolet 327|LS6|LT1|LT4|L98|426 Hemi|440 Magnum|440 Six Pack|Chrysler 440 RB|390 FE|427 FE|289 HiPo K-code|302 Windsor|Pontiac 389" },
-    { 8, "RB26DETT|RB-X GT2|2JZ-GTE" },
-    { 11, "EJ20|EJ207|EJ208|EJ20G|EJ20K|EJ20R|EJ20Y|EJ22G" },
-    { 12, "13B-REW|13B-T|13B-MSP" },
-    { 24, "R26B" },
-    { 26, "VQ35DE" },
+    { 1, 0, true, "L48|L46|DZ 302|Chevrolet 327|LS6|LT1|LT4|L98|426 Hemi|440 Magnum|440 Six Pack|Chrysler 440 RB|390 FE|427 FE|289 HiPo K-code|302 Windsor|Pontiac 389" },
+    { 8, 2.0f, true, "RB20DET|RB20DET-R" },
+    { 8, 2.5f, true, "RB25DET|1JZ-GTE" },
+    { 8, 2.6f, true, "RB26DETT|RB-X GT2" },
+    { 8, 3.0f, true, "2JZ-GTE|7M-GTEU" },
+    { 8, 2.0f, false, "S20|G7" },
+    { 8, 2.5f, false, "RB25DE|L24" },
+    { 8, 3.0f, false, "2JZ-GE|L28E" },
+    { 11, 0, true, "EJ20|EJ207|EJ208|EJ20G|EJ20K|EJ20R|EJ20Y|EJ22G" },
+    { 12, 0, true, "13B-REW|13B-T|13B-MSP" },
+    { 24, 0, true, "R26B" },
+    { 26, 0, true, "VQ35DE" },
+    { 26, 3.0f, true, "VQ30DD" },
 };
 
 bool Has(std::string_view list, std::string_view word, char between)
@@ -51,13 +63,13 @@ bool Has(std::string_view list, std::string_view word, char between)
     }
     return false;
 }
-int EngineFor(std::string_view car)
+int EngineFor(std::string_view car) // its place in kMatches, from 1; 0: none
 {
     for (const CarEngine& e : kEngines)
         if (Has(e.cars, car, ' '))
             for (const Match& m : kMatches)
                 if (Has(m.codes, e.code, '|'))
-                    return m.engine;
+                    return int(&m - kMatches) + 1;
     return 0;
 }
 
@@ -66,10 +78,33 @@ struct Car
 {
     float rpm = 0, throttle = 0;
     int gear = 0, engine = 0, idle = 0, top = 0;
+    double at = 0; // when, s
 };
 std::mutex g_m;
-Car g_car;
+constexpr int kPast = 8;
+Car g_past[kPast]; // the last ones, the newest first
 std::atomic<int64_t> g_told{ 0 }; // when, ms
+
+double Seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+// The car at a time: between the two frames about it, or a little on from the last. Frames come unevenly; the revs do not.
+Car At(double t)
+{
+    std::lock_guard lock(g_m);
+    Car c = g_past[0];
+    int k = 1;
+    while (k < kPast - 1 && g_past[k].at > t)
+        k++;
+    const Car &to = g_past[k - 1], &from = g_past[k];
+    const double gap = to.at - from.at;
+    if (gap > 0.0005 && gap < 0.1 && from.engine == to.engine)
+    {
+        const float f = float(std::clamp((t - from.at) / gap, 0.0, 1.0 + 0.012 / gap));
+        c.rpm = std::max(0.0f, from.rpm + (to.rpm - from.rpm) * f);
+        c.throttle = std::clamp(from.throttle + (to.throttle - from.throttle) * std::min(f, 1.0f), 0.0f, 1.0f);
+    }
+    return c;
+}
 
 int64_t Now()
 {
@@ -78,23 +113,27 @@ int64_t Now()
 bool Live() { return Now() - g_told.load() < 250; }
 
 // The sound ready to be played
-constexpr uint32_t kRing = 8192, kAhead = 1440, kBlock = 240; // frames; 30 ms ahead
+constexpr uint32_t kRing = 8192, kBlock = 240; // frames
+std::atomic<uint32_t> g_ahead{ 1440 }; // how much is kept ready: 30 ms, and 10 more each time it was not enough, up to 80
 float g_ring[kRing * 2];
 std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
 std::atomic<bool> g_ready{ false }; // it is this car's
+std::atomic<uint32_t> g_entries[3]{};
 std::atomic<int> g_slow{ 0 };       // the slowest block, us
 std::atomic<float> g_raw{ 0 };      // the highest peak out of Firing Order: from 0.6 on its own stage squashes
 
 void Work()
 {
     SetThreadDescription(GetCurrentThread(), L"gt4 engine sound");
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     flushDenormals();
     const std::vector<EngineSpec> specs = makeEngines();
     std::unique_ptr<Engine> engine;
     std::unique_ptr<Studio> studio;
     Car made;
     int gear = 0;
+    double clock = 0; // the time the next block is of
+    constexpr double kBehind = 0.018; // (one frame, so that there is one on each side)
     for (;;)
     {
         if (!Live())
@@ -103,25 +142,29 @@ void Work()
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             continue;
         }
-        Car car;
-        {
-            std::lock_guard lock(g_m);
-            car = g_car;
-        }
+        const double due = Seconds() - kBehind;
+        if (std::abs(clock - due) > 0.06)
+            clock = due;
+        Car car = At(clock);
         if (!engine || car.engine != made.engine || car.idle != made.idle || car.top != made.top)
         {
             g_ready = false;
             const int64_t t0 = Now();
-            EngineSpec spec = specs.at(size_t(car.engine) - 1);
+            const Match& match = kMatches[car.engine - 1];
+            EngineSpec spec = specs.at(size_t(match.engine) - 1);
+            if (match.litres > 0)
+                spec.litres = match.litres;
+            if (!match.blown)
+                spec.blown = Blown::None, spec.boostBar = 0, spec.bov = Valve::None;
             spec.idle = car.idle, spec.redline = car.top;
             engine = std::make_unique<Engine>(spec);
             engine->warmStart();
             studio = std::make_unique<Studio>();
             studio->volume = 0.04, studio->levelControl = 0; // (clean, and as loud as the engine is: the level is made below)
-            made = car, gear = car.gear;
-            Log("engine synth: %s, idle %d, top %d rpm, made in %d ms", spec.name.c_str(), car.idle, car.top, int(Now() - t0));
+            made = car, gear = car.gear, clock = Seconds() - kBehind;
+            Log("engine synth: %s, %.1f l%s, idle %d, top %d rpm, made in %d ms", spec.name.c_str(), spec.litres, match.blown ? "" : " without its turbo", car.idle, car.top, int(Now() - t0));
         }
-        if (g_wrote.load() - g_read.load() >= kAhead)
+        if (g_wrote.load() - g_read.load() >= g_ahead)
         {
             g_ready = true;
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -129,7 +172,9 @@ void Work()
         }
         if (car.gear != gear)
             gear = car.gear, engine->click();
-        engine->hold(car.rpm, car.throttle, false, true, 1.0 / 60);
+        // (blocks are made in pairs as the sound card asks: each has its own time, and that keeps with the real one slowly)
+        clock += double(kBlock) / 48000 + (due - clock) * 0.02;
+        engine->hold(car.rpm, car.throttle, false, true, double(kBlock) / 48000);
         float out[kBlock * 2];
         const auto t0 = std::chrono::steady_clock::now();
         studio->render(*engine, out, int(kBlock));
@@ -164,7 +209,7 @@ struct Heard
 void Pull(int32_t* l, int32_t* r, uint32_t n)
 {
     static Heard refL, refR, simL, simR;
-    static float refPow = 0, simPow = 0, sideL = 1, sideR = 1, gainL = 0, gainR = 0, blend = 0;
+    static float refPow = 0, simPow = 0, sideL = 1, sideR = 1, gainL = 0, gainR = 0, blend = 0, guard = 1;
     static int late = 0, held = 0;
     static const bool log = getenv("GT4_ENGINE_LOG") != nullptr;
     static uint32_t frames = 0;
@@ -208,11 +253,17 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     const float level = simPow > 1 ? std::min(1.12f * std::sqrt(refPow / simPow), 60.0f) : 0; // (1.12: simPow rises faster than it falls, so it reads 1 dB high)
     float wantL = level * sideL, wantR = level * sideR;
     const float most = std::max(wantL, wantR) * peak;
-    if (most > kCeiling)
-        wantL *= kCeiling / most, wantR *= kCeiling / most, held++;
+    guard += ease(0.4f) * (1 - guard); // (down at once, back slowly: no flutter)
+    if (most * guard > kCeiling)
+        guard = kCeiling / most, held++;
+    wantL *= guard, wantR *= guard;
     const float to = ok ? 1.0f : 0.0f, step = ok ? 1 / (0.15f * 48000) : 1 / (0.004f * 48000);
-    if (!ok && blend > 0)
-        late++;
+    if (!ok && blend >= 1 && g_ready && refPow > 100)
+    {
+        const uint32_t ahead = std::min(g_ahead + 480, 3840u);
+        if (late++, ahead != g_ahead)
+            g_ahead = ahead, Log("engine synth: not ready in time (%u of %u frames): keeping %u ready", have, n, ahead);
+    }
     for (uint32_t i = 0; i < n; i++)
     {
         const float t = float(i + 1) * inv, a = float(l[i]), b = float(r[i]);
@@ -263,19 +314,23 @@ extern "C" int GT4_GAME_ABI gt4_engine_any_driver()
     static const bool any = getenv("GT4_ENGINE_ANY") != nullptr;
     return any;
 }
-// Firing Order's engine for a car, 0: none is like it
+// The engine for a car (its place in kMatches), 0: none is like it
 extern "C" int GT4_GAME_ABI gt4_engine_for(const char* car)
 {
     const int engine = car ? EngineFor(car) : 0;
     Log("engine synth: %s: %s", car ? car : "?", engine ? "simulated" : "GT4's own sound");
     return engine;
 }
-// Once a frame: the hardware voices the car's engine is on, and what the engine is doing
-extern "C" void GT4_GAME_ABI gt4_engine_set(unsigned voices0, unsigned voices1, const float* v)
+// Once a frame: the three entries of GT4's sound pool the car's engine plays on (game addresses), and what the engine is doing
+extern "C" void GT4_GAME_ABI gt4_engine_set(const unsigned* entries, const float* v)
 {
+    for (int i = 0; i < 3; i++)
+        g_entries[i] = entries[i];
     {
         std::lock_guard lock(g_m);
-        g_car = { v[0], std::clamp(v[1], 0.0f, 1.0f), int(v[2]), int(v[3]), int(v[4]), int(v[5]) };
+        for (int i = kPast - 1; i > 0; i--)
+            g_past[i] = g_past[i - 1];
+        g_past[0] = { v[0], std::clamp(v[1], 0.0f, 1.0f), int(v[2]), int(v[3]), int(v[4]), int(v[5]), Seconds() };
     }
     g_told = Now();
     static std::once_flag once;
@@ -283,5 +338,46 @@ extern "C" void GT4_GAME_ABI gt4_engine_set(unsigned voices0, unsigned voices1, 
         std::thread(Work).detach();
         hal::spu2::SetEngine(Pull);
     });
-    hal::spu2::SetEngineVoices(voices0, voices1);
+    hal::spu2::KeepEngine();
+}
+
+// An entry has two voices, for the change from one loop to the next as the revs move. A voice is SDDRV's record of a hardware
+// one (+0x18: its number, 0 to 47; +0x10: the entry it plays for). GT4 picks them just before it writes the registers, so this
+// is the time to look: a frame early, a new loop's start would be heard. An old loop is let go and dies away: still the
+// engine's, until its voice starts another note.
+static uint32_t Word(uint32_t address)
+{
+    uint32_t v;
+    memcpy(&v, hal::Ptr(address), 4);
+    return v;
+}
+void hal::EngineVoicesStep(const uint32_t notes[2])
+{
+    static uint32_t mine[2];
+    static int ends = 0, starts = 0, writes = 0;
+    if (!Live())
+    {
+        if (mine[0] | mine[1])
+            mine[0] = mine[1] = 0, spu2::SetEngineVoices(0, 0);
+        return;
+    }
+    uint32_t now[2]{};
+    for (const auto& e : g_entries)
+        if (const uint32_t entry = e)
+            for (uint32_t i = 0; i < 2; i++)
+                if (const uint32_t voice = Word(entry + i * 0x18))
+                {
+                    const int n = int16_t(Word(voice + 0x18));
+                    if (n >= 0 && n < 48 && Word(voice + 0x10) == entry)
+                        now[n / 24] |= 1u << (n % 24);
+                }
+    for (int c = 0; c < 2; c++)
+    {
+        const uint32_t tail = mine[c] & ~now[c] & ~notes[c];
+        starts += std::popcount(now[c] & ~mine[c]), ends += std::popcount(mine[c] & ~now[c]);
+        mine[c] = now[c] | tail;
+    }
+    spu2::SetEngineVoices(mine[0], mine[1]);
+    if (getenv("GT4_ENGINE_LOG") && ++writes % 600 == 0)
+        Log("engine synth: loops begun %d, let go %d in 600 writes", starts, ends), starts = ends = 0;
 }

@@ -958,7 +958,12 @@ void hal::spu2::SetEngine(void (*swap)(int32_t*, int32_t*, uint32_t))
 void hal::spu2::SetEngineVoices(uint32_t core0, uint32_t core1)
 {
     std::lock_guard lock(g_mutex);
-    g_engineVoices[0] = core0, g_engineVoices[1] = core1, g_engineFor = 12000;
+    g_engineVoices[0] = core0, g_engineVoices[1] = core1;
+}
+void hal::spu2::KeepEngine()
+{
+    std::lock_guard lock(g_mutex);
+    g_engineFor = 12000;
 }
 void hal::spu2::SetPageSounds(void (*pull)(int16_t* out, uint32_t frames))
 {
