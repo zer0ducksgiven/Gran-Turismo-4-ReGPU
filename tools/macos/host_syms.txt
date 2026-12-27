@@ -80,6 +80,7 @@ gt4_engine_any_driver
 gt4_engine_bang
 gt4_engine_for
 gt4_engine_heard
+gt4_engine_ms
 gt4_engine_on
 gt4_engine_set
 gt4_envflag

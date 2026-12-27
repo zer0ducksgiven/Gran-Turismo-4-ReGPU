@@ -281,6 +281,15 @@ void Work()
             extras.Bang(float(size) / 1000), g_bangs++;
         {
             g_gas = car.throttle, g_pops += extras.pops, g_blows += extras.blows;
+            static int64_t told = Now(); // (so that a player's log says what was to be heard)
+            static int pops = 0, blows = 0;
+            pops += extras.pops, blows += extras.blows;
+            if (Now() - told > 20000)
+            {
+                if (pops + blows)
+                    Log("engine synth: %d bangs and crackles, %d blow-offs since the last time", pops, blows);
+                told = Now(), pops = blows = 0;
+            }
             extras.pops = extras.blows = 0;
         }
         // (blocks are made in pairs as the sound card asks: each has its own time, and that keeps with the real one slowly)
@@ -461,6 +470,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
 extern "C" int GT4_GAME_ABI gt4_engine_heard() { return g_ready && Live(); }
 extern "C" void GT4_GAME_ABI gt4_engine_bang(int size) { g_bang = std::max(g_bang.load(), std::clamp(size, 0, 1500)); }
 
+extern "C" unsigned GT4_GAME_ABI gt4_engine_ms() { return unsigned(Now()); }
 extern "C" int GT4_GAME_ABI gt4_engine_on()
 {
     static const bool forced = getenv("GT4_ENGINE_SYNTH") != nullptr;

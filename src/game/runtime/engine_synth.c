@@ -63,6 +63,15 @@ void gt4_engine_voices(char *first, char *second, char *exhaust)
         return;
     if (gt4_engine_any_driver() ? *(const u8 *)(source + 0x544) != 0 : *(const u8 *)(source + 0x56A) != 0)
         return; /* (not the player's) */
+    { /* A time trial's or a free run's ghost counts as the player's too: the first car in the race is the one */
+        static unsigned step;
+        static int car_no, seen;
+        extern unsigned gt4_engine_ms(void); /* src/hal/engine_synth.cpp */
+        const int no = *(const u8 *)(source + 0x544);
+        const unsigned now = gt4_engine_ms();
+        if (seen && now - step < 500 && no > car_no) return;
+        seen = 1, step = now, car_no = no;
+    }
     id = *(const long long *)(car + 0x20); /* (its set-up in use, which starts with its row) */
     if (id != last)
         last = id, engine = gt4_engine_for(func_00443E60(D_006235A8, id));
