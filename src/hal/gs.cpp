@@ -3275,10 +3275,38 @@ void hal::RacePicShown(uint64_t n, int64_t presented, int64_t done)
     g_shownN.store(n, std::memory_order_release);
     EeWake(); // (the GPU has one less: gt4_race_free_wait)
 }
+// max_fps: a step's first picture keeps the cap's places too (the later ones waited for theirs in gt4_race_free_wait). It began
+// as soon as its step was done, up to a place early, and the next one waited the longer: a race capped at 144 was shown 3 to 11
+// ms apart. Not at a cap near the step's own rate, nor so long that the step's time runs out. GT4_FREE_FIRST=0: as before.
+static bool FreeCapFirstOn()
+{
+    static const bool on = !getenv("GT4_FREE_FIRST") || atoi(getenv("GT4_FREE_FIRST")) != 0;
+    return on;
+}
+static void FreeCapFirst(int64_t vb)
+{
+    const int64_t period = FreeCapPeriod(), from = SteadyNs();
+    if (!FreeCapFirstOn() || !period || period >= 16000000 || from >= g_freeCapNext)
+        return;
+    const int64_t until = std::min({ g_freeCapNext, from + period, vb + 16683350 - 2000000 - int64_t(g_freeCost + 2.0 * g_freeDev) });
+    int64_t now = from;
+    while (now < until)
+    {
+        hal::KernelPoll(); // (VIF1's lists stop for this thread to answer: kernel.cpp gt4_irq_take)
+        if (hal::EeWaitOn())
+            hal::EeWait(until, 2000000);
+        else
+            YieldProcessor(), SwitchToThread();
+        now = SteadyNs();
+    }
+    if (g_freeStepAt)
+        g_freeStepAt += now - from; // (what a step takes: not this)
+}
 extern "C" float GT4_GAME_ABI gt4_race_free_t(void)
 {
-    const int64_t now = SteadyNs();
     const int64_t vb = std::chrono::duration_cast<std::chrono::nanoseconds>(hal::LastVblankTime().time_since_epoch()).count();
+    FreeCapFirst(vb);
+    const int64_t now = SteadyNs();
     if (g_freeStart && now - g_freeStart < 20000000)
         g_freeLead += (double(now - g_freeStart) - g_freeLead) * 0.1;
     g_freeStart = now;
@@ -3315,7 +3343,23 @@ extern "C" float GT4_GAME_ABI gt4_race_free_t(void)
         // part of a second, pictures standing still at the start of each step meanwhile. GT4_FREE_PEAK=0: at once)
         static const bool two = !getenv("GT4_FREE_PEAK") || atoi(getenv("GT4_FREE_PEAK")) != 0;
         static int64_t last = 0;
-        const double up = double(two ? std::min(g_freeStepMax, last) : g_freeStepMax);
+        double up = double(two ? std::min(g_freeStepMax, last) : g_freeStepMax);
+        // (max_fps between the step's rate and twice it: only some steps have a second picture, the late one, at 90 every other.
+        // The latest but one of the last dozen: else that picture's race stood at its step's end, 4 ms short, and the next
+        // one made it up)
+        static int64_t steps[12] = {};
+        static unsigned at12 = 0;
+        steps[at12++ % 12] = g_freeStepMax;
+        if (two && FreeCapPeriod() && FreeCapFirstOn())
+        {
+            int64_t most1 = 0, most2 = 0;
+            for (const int64_t x : steps)
+                if (x > most1)
+                    most2 = most1, most1 = x;
+                else if (x > most2)
+                    most2 = x;
+            up = double(most2);
+        }
         g_freePeak = up > g_freePeak ? up : g_freePeak + (std::min(double(g_freeStepMax), g_freePeak) - g_freePeak) * 0.02;
         last = g_freeStepMax;
         g_freePeakVb = vb, g_freeStepMax = 0;
