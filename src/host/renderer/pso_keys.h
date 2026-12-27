@@ -86,6 +86,16 @@ inline uint32_t PlainOf(uint32_t key)
     return kinds ? kinds | (key >> 24 & 1) << 5 | (key >> 27 & 1) << 6 | (key >> 28 & 1) << 7 : 0;
 }
 
+// The plain pixel shader of a shape with shaders of its own (OwnShaders), as Compile takes it; empty: the full one does it
+inline std::string OwnPlainEntry(uint32_t key)
+{
+    const uint32_t kinds = key >> kPlainShift & 31;
+    if (!OwnShaders(key) || !(kinds & 1) || kinds > 7)
+        return {};
+    return std::string("ps:PLAIN") + (kinds & 2 ? ",FILTERED" : "") + (kinds & 4 ? ",REPEATED" : "") +
+        (SunShaders(key) ? ",NATIVE,SUNNY" : ",NATIVE,LIVERY") + (key & kSharpBit ? ",SHARP" : "") + (key & kNoTestBit ? ",NOTEST" : "");
+}
+
 // The pipelines to make at boot for the draws those keys were seen in (any version's, kKnownPsos and the cache file's), as a
 // game with these ways draws them
 inline std::set<uint32_t> PsoKeysFor(const std::vector<uint32_t>& seen, const PsoWays& ways)

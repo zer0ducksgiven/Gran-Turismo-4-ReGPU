@@ -1446,7 +1446,23 @@ bool Init()
     for (const uint32_t key : wanted)
         if (const uint32_t v = PlainOf(key); v && std::find(plains.begin(), plains.end(), v) == plains.end())
             plains.push_back(v), programs.emplace_back(PlainEntry(v), "ps_5_0");
+    for (const uint32_t key : wanted) // (a livery's and a cabin's too: else each of PrecompilePsos' threads makes the same one, a second each)
+        if (const std::string own = OwnPlainEntry(key); !own.empty() &&
+            std::none_of(programs.begin(), programs.end(), [&](const auto& p) { return p.first == own; }))
+            programs.emplace_back(own, "ps_5_0");
     const int kCodes = int(programs.size());
+    // (the longest first, or the last of them is waited for alone)
+    std::vector<int> order(kCodes);
+    for (int i = 0; i < kCodes; i++)
+        order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+        const auto slow = [&](int i) {
+            const std::string& p = programs[i].first;
+            const bool pixel = p.compare(0, 2, "ps") == 0;
+            return !pixel ? 0 : (p.find("SUNNY") != p.npos ? 3 : p.find("LIVERY") != p.npos ? 2 : 0) + (p.find("PLAIN") == p.npos ? 2 : 0);
+        };
+        return slow(a) > slow(b);
+    });
     std::vector<ComPtr<ID3DBlob>> codes(kCodes);
     BootScreen boot;
     boot.total = uint32_t(kCodes + wanted.size());
@@ -1468,8 +1484,11 @@ bool Init()
             std::vector<std::thread> threads;
             for (unsigned t = std::clamp(std::thread::hardware_concurrency(), 4u, 16u); t; t--)
                 threads.emplace_back([&] {
-                    for (int i; (i = next++) < kCodes;)
+                    for (int n; (n = next++) < kCodes;)
+                    {
+                        const int i = order[n];
                         codes[i] = Compile(programs[i].first.c_str(), programs[i].second), left--;
+                    }
                 });
             while (left)
             {
@@ -2514,9 +2533,8 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
                 std::lock_guard lock(g_sc.m);
                 have = own[v] != nullptr;
             }
-            if (const uint32_t kind = v & 31; !have && (kind == 1 || kind == 3 || kind == 5 || kind == 7)) // (else the full shader does)
+            if (const std::string entry = have ? std::string() : OwnPlainEntry(key); !entry.empty()) // (else the full shader does)
             {
-                const std::string entry = std::string("ps:PLAIN") + (v & 2 ? ",FILTERED" : "") + (v & 4 ? ",REPEATED" : "") + (sunny ? ",NATIVE,SUNNY" : ",NATIVE,LIVERY") + (v & 128 ? ",SHARP" : "") + (v & 64 ? ",NOTEST" : "");
                 ComPtr<ID3DBlob> code = Compile(entry.c_str(), "ps_5_0");
                 std::lock_guard lock(g_sc.m);
                 own[v] = code;

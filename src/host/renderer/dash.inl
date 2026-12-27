@@ -92,7 +92,7 @@ static uint8_t CabinPicture(const std::shared_ptr<const cabin::Cabin>& c, const 
         r |= 2;
     return r;
 }
-constexpr float kCabinsReach = 60.0f; // metres: further off no cabin is drawn, only a roof may be gone
+constexpr float kCabinsReach = 60.0f; // metres: further off (or than cabins_others, set by hand) no cabin is drawn, only a roof may be gone
 
 static void OutsideCabins(hal::GsFrame& f)
 {
@@ -135,7 +135,8 @@ static void OutsideCabins(hal::GsFrame& f)
         hashes[n] = known(f.textures[n] ? f.textures[n]->hash : 0);
     const auto none = known(0);
     const bool lampsToo = c && !c->open;
-    static std::vector<uint32_t> near_; // GT4's pieces within kCabinsReach
+    const float nearReach = std::max(kCabinsReach, GetSettings().cabinsOthers);
+    static std::vector<uint32_t> near_; // GT4's pieces within it
     near_.clear();
     // (the car a matrix is: those found, by a few of its numbers)
     static std::vector<int16_t> byMatrix;
@@ -154,7 +155,7 @@ static void OutsideCabins(hal::GsFrame& f)
         if (!Gt4Shape(f, p))
             continue;
         const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
-        const bool close = sd.k[3][3] < kCabinsReach;
+        const bool close = sd.k[3][3] < nearReach;
         if (close)
             near_.push_back(uint32_t(k));
         const auto [t, whose] = p.tex >= 0 && size_t(p.tex) < hashes.size() ? hashes[size_t(p.tex)] : none;
