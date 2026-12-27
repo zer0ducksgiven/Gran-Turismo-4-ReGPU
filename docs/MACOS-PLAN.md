@@ -621,7 +621,7 @@ every 5 s; GT4_MAC_JIT_AT=ms: a fixed set point.
 - The first pass in a PASSTIME log also holds the wait for the previous picture: leave it out.
 
 ## The wheels' blur in its own pictures (2026-12-23)
-- `OwnWheels` (passes.inl), `WheelPicture`/`WheelBegin` (gs_renderer.cpp); `GT4_OWN_WHEELS` (on for the Mac only),
+- `OwnWheels` (passes.inl), `WheelPicture`/`WheelBegin` (gs_renderer.cpp); `GT4_OWN_WHEELS` (on everywhere since 2026-12-27),
   `GT4_WHEELS_FIRST=0` leaves it where GT4 draws it.
 - GT4 (func_00453BB0) blurs the player's wheels in one 64 x 192 buffer that reads itself: 11 passes and ~33 copies a wheel, in
   the middle of the scene, each over the buffer's whole target (2816 x 2748 where a bigger picture had been drawn there).
@@ -638,7 +638,7 @@ every 5 s; GT4_MAC_JIT_AT=ms: a fixed set point.
 - **Where the time went.** GT4 draws the showroom car four times, each a fraction of a pixel aside, and averages them: 18 to 19 ms
   a picture on the M1 at native scale (16.7 is needed). By leaving parts out: the car's own draws 5.8 ms (samples 2 to 4), the
   background copies 4.3, the averaging 2.3, the shadows 1.4.
-- **CarBox** (`passes.inl`, `GT4_CAR_BOX`, on for the Mac only): from the second sample on, the background and the averaging are
+- **CarBox** (`passes.inl`, `GT4_CAR_BOX`, on everywhere since 2026-12-27): from the second sample on, the background and the averaging are
   drawn only where the car and its shadow are. Elsewhere the four samples are equal, and so is their average. 19.8 -> 16.0 ms;
   capped, 51-54 -> 60 fps, with 0-1 gaps over 25 ms in 5 s instead of 6-12. Drawn both ways in one picture at four angles:
   every pixel of both buffers equal, alpha too.
