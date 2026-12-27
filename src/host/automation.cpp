@@ -111,6 +111,10 @@ struct WheelState
     int gear = -1; // -1 = neutral/none
     uint32_t buttons = 0;
     uint8_t hat = 0xFF;
+    // a clutch pedal and an H-shifter (gt4_wheel_rig)
+    bool rig = false;
+    float clutch = 0.0f;
+    int lever = 0; // 0 out of gear, 1.., -1 reverse
 };
 WheelState g_wheel;
 
@@ -493,6 +497,15 @@ Value CarStateToJson(const Gt4AutoCarState& c, const CarAutoSlot* slot, bool com
     o.Set("auto_mode", Value::Int(c.auto_mode));
     o.Set("car_countdown", Value::Int(c.car_countdown));
     o.Set("shift_state", Value::Int(c.shift_state));
+    if (c.gearbox)
+    {
+        static constexpr const char* kNames[] = { "gear", "rpm", "shaft", "bite", "torque", "heat", "stalled", "grind", "clutch_wear", "engine_wear", "locked", "pedal" };
+        Value g = Value::Object();
+        g.Set("kind", Value::Int(c.gearbox));
+        for (int i = 0; i < 12; i++)
+            g.Set(kNames[i], Value::Num(c.real[i]));
+        o.Set("gearbox", std::move(g));
+    }
     o.Set("tcs_state", Value::Int(c.tcs_state));
     Value pos = Value::Array(); pos.Push(Value::Num(c.pos[0])); pos.Push(Value::Num(c.pos[1])); pos.Push(Value::Num(c.pos[2]));
     o.Set("pos", std::move(pos));
@@ -902,6 +915,9 @@ Value HandleCommand(const Value& req)
         if (req.Has("gear")) g_wheel.gear = int(req.GetInt("gear", -1));
         if (req.Has("buttons")) g_wheel.buttons = uint32_t(req.GetInt("buttons", 0));
         if (req.Has("hat")) g_wheel.hat = uint8_t(req.GetInt("hat", 0xFF));
+        if (req.Has("rig")) g_wheel.rig = req.GetBool("rig", false);
+        if (req.Has("clutch")) g_wheel.clutch = std::clamp(float(req.GetNum("clutch", 0.0)), 0.0f, 1.0f);
+        if (req.Has("lever")) g_wheel.lever = int(req.GetInt("lever", 0));
         return Ok();
     }
 
@@ -921,6 +937,7 @@ Value HandleCommand(const Value& req)
             std::lock_guard lk(g_wheel.m);
             g_wheel.active = false; g_wheel.steer = g_wheel.throttle = g_wheel.brake = g_wheel.handbrake = 0.0f;
             g_wheel.gear = -1; g_wheel.buttons = 0; g_wheel.hat = 0xFF;
+            g_wheel.clutch = 0.0f, g_wheel.lever = 0;
         }
         {
             std::lock_guard lk(g_carCtl.m);
@@ -2091,6 +2108,15 @@ bool AutomationWheelOverride(float& steer, float& throttle, float& brake, float&
     gear = g_wheel.gear;
     buttons = g_wheel.buttons;
     hat = g_wheel.hat;
+    return true;
+}
+
+bool AutomationWheelRig(bool& rig, float& clutch, int& lever)
+{
+    if (!AutomationActive()) return false;
+    std::lock_guard lk(g_wheel.m);
+    if (!g_wheel.active) return false;
+    rig = g_wheel.rig, clutch = g_wheel.clutch, lever = g_wheel.lever;
     return true;
 }
 

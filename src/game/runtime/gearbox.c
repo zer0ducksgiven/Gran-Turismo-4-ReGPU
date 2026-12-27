@@ -1,0 +1,324 @@
+/* Rygar Edition's real gearboxes in a race (docs/GEARBOX.md): between GT4's car and src/game/include/gearbox.h.
+
+   A frame: func_00349FD0 asks gt4_gearbox_controls for what the player does with the pedal and the lever, and puts it into the
+   car's control packet, behind what GT4 keeps there. The packet is what a replay is made of, and a time trial's ghost: from
+   there on the race, its replay and the ghost read the same three bytes (gt4_gearbox_packet), and a packet without them (the
+   option off, any other car, an older replay) leaves the car to GT4, bit for bit.
+   A physics tick: func_003535B0 calls gt4_gearbox_begin_tick and gt4_gearbox_end_tick around GT4's drivetrain,
+   func_0036D818 gt4_gearbox_torque once it knows the load on the axle.
+
+   Offsets: car + 0x104 is GT4's block of the car's state ("sub" below, +0x440..), car + 0x10 the car's data, + 0x234 its
+   gearbox. */
+#include "../include/gearbox.h"
+#include "../include/grid_ext.h"
+
+typedef unsigned char u8;
+typedef signed char s8;
+typedef long long s64;
+
+#define F(p, o) (*(float *)((char *)(p) + (o)))
+#define U8(p, o) (*(u8 *)((char *)(p) + (o)))
+#define S8(p, o) (*(s8 *)((char *)(p) + (o)))
+#define S16(p, o) (*(short *)((char *)(p) + (o)))
+#define U16(p, o) (*(unsigned short *)((char *)(p) + (o)))
+#define U32(p, o) (*(unsigned *)((char *)(p) + (o)))
+#define P(p, o) (*(char **)((char *)(p) + (o)))
+#define RPM 0.10471976f
+
+extern int gt4port_phys_div, gt4port_phys_tick, gt4port_phys_last; /* func_0034DB30 */
+extern int gt4_gearbox_option(void);                  /* src/hal/rygar/gearbox.cpp */
+extern int gt4_gearbox_of(const char *label, int all);
+extern int gt4_wheel_rig(int *clutch, int *lever);    /* src/host/wheel.cpp: 1 a clutch pedal, 2 an H-shifter are set up; the pedal 0..255 */
+extern const char *gt4_rygar_say(const char *key);
+extern void gt4_dbg(const char *, ...);
+extern float func_00350DA0(char *car);                /* the driven axle's speed */
+extern void func_00350F48(char *car);                 /* +0x4FA from +0x4FC, not below idle */
+extern float func_003554A0(char *car, float throttle);
+extern float func_00356E58(float x, short rpm);
+extern void func_0035A5F8(char *car, int which, s8 dir);
+extern int func_003C0E78(void *race);                 /* a network race */
+extern float func_0034E9A0(const void *curve, void *tuning, float omega); /* the engine's pull at a speed */
+extern char DynamicsConductorBattle2P__vtable[];
+extern const char *func_00443E60(void *database, s64 id);
+extern void *D_006235A8;
+
+typedef struct {
+    int kind;     /* GBX_ of the car's label: 0 as GT4 has it, -1 not in the trial */
+    int on;       /* this frame's packet has our bytes */
+    int running;  /* the box below is the car's */
+    float pedal, was;
+    int lever, shift, count, reverse, wear, type;
+    int mode;     /* GT4's transmission mode, put back when the car is GT4's again */
+    float torque; /* GT4's engine, this tick */
+    unsigned heard;
+    int seen;     /* the lever's place is known: from here a move is a move */
+    gt4_gbx_spec s;
+    gt4_gbx g;
+    gt4_gbx_in in;
+} Box;
+static Box g_box[GT4_GRID_MAX];
+static struct { const char *text, *under; int frames; int leverWas, live; } g_say;
+
+static Box *box_of(const char *car)
+{
+    const int i = U8(car, 0x544);
+    return i < GT4_GRID_MAX ? &g_box[i] : 0;
+}
+
+/* a race, or a replay of one, starts (gt4port_phys_reset) */
+void gt4_gearbox_reset(void)
+{
+    int i;
+    for (i = 0; i < GT4_GRID_MAX; i++) {
+        const int kind = g_box[i].kind; /* (the cars may be made before this or after) */
+        __builtin_memset(&g_box[i], 0, sizeof g_box[i]);
+        g_box[i].kind = kind;
+    }
+    __builtin_memset(&g_say, 0, sizeof g_say);
+}
+
+/* the race's cars are made (DynamicsConductor__initialize): which gearbox car i has */
+void gt4_gearbox_car(char *conductor, int i, const char *spec)
+{
+    const int option = gt4_gearbox_option();
+    if (i < 0 || i >= GT4_GRID_MAX) return;
+    (void)conductor;
+    g_box[i].kind = -1;
+    if ((option & 1) && i == 0) {
+        const char *label = func_00443E60(&D_006235A8, *(const s64 *)spec);
+        g_box[i].kind = gt4_gearbox_of(label, option & 2);
+        if (g_box[i].kind >= 0) gt4_dbg("gearbox: the player's car %s, kind %d", label ? label : "?", g_box[i].kind);
+    }
+}
+
+static void say(const char *text, const char *under, int frames)
+{
+    if (g_say.text == text && g_say.frames > 0) return;
+    g_say.text = text, g_say.under = under, g_say.frames = frames;
+}
+
+/* what the race display shows under its own messages: 1, text and under filled in */
+int gt4_gearbox_message(const char *car, const char **text, const char **under)
+{
+    if (!g_say.frames || !g_say.text || U8(car, 0x544) != 0) return 0;
+    *text = gt4_rygar_say(g_say.text), *under = g_say.under ? gt4_rygar_say(g_say.under) : "";
+    return 1;
+}
+
+/* who drives the car now: the player, on the road, alone at this computer */
+static int driven(const char *car)
+{
+    const char *race = P(P(car, 4), 0), *course = P(race, 0x84);
+    if (U8(car, 0x544) != 0 || S8(car, 0x56A) != 0 || U8(car, 0x56B) != 0 || U16(car, 0x5BE) != 0) return 0;
+    if (course && U32(course, 0xCC8) >= 2) return 0; /* a replay */
+    return !func_003C0E78((void *)race) && P(P(car, 4), 0x10140) != DynamicsConductorBattle2P__vtable;
+}
+/* only GT4's plain gearboxes: no CVT, hybrid or electric car */
+static int plain(const char *car)
+{
+    const char *data = P(car, 0x10);
+    return U8(data, 0x246) == 0 && U8(data, 0x234) != 7 && U8(data, 0x32) != 2 && U8(data, 0x32) != 4 && U8(data, 0x32) != 3
+        && U8(data, 0x236) >= 1 && U8(data, 0x236) < GT4_GBX_RATIOS && F(data, 0x240) > 0;
+}
+
+/* 1: the lever isn't to press GT4's shifts for this car (func_0043CF90) */
+int gt4_gearbox_takes_lever(void)
+{
+    int clutch, lever;
+    if (g_box[0].kind < 0 || !(gt4_gearbox_option() & 1) || !g_say.live) return 0;
+    return gt4_wheel_rig(&clutch, &lever) == 3;
+}
+
+/* the control packet's bytes 0x16..0x18: what the player does with the clutch and the lever; how many bytes there are now */
+int gt4_gearbox_controls(char *car, unsigned char *extra, int count)
+{
+    Box *b = box_of(car);
+    int clutch = 0, lever = 0;
+    if (!b || U8(car, 0x544) != 0) return count;
+    g_say.live = 0;
+    if (b->kind < 0 || !driven(car) || gt4_wheel_rig(&clutch, &lever) != 3) return count;
+    g_say.live = 1;
+    if (g_say.frames > 0) g_say.frames--;
+    if (b->kind == GBX_OFF || !plain(car)) { /* driven as GT4 has it, but not with the lever */
+        if (lever != g_say.leverWas && lever && b->seen) say("gearbox.auto", "gearbox.auto.under", 150);
+        g_say.leverWas = lever, b->seen = 1;
+        return count;
+    }
+    if (lever != g_say.leverWas && lever && b->kind != GBX_H && b->running)
+        say(b->kind == GBX_SEQ ? "gearbox.seq" : "gearbox.paddles", b->kind == GBX_SEQ ? "gearbox.seq.under" : "gearbox.paddles.under", 150);
+    g_say.leverWas = lever;
+    extra[6] = (unsigned char)(0xC0 | b->kind << 4 | (gt4_gearbox_option() & 4 ? 8 : 0));
+    extra[7] = (unsigned char)(b->kind == GBX_H ? lever & 15 : 0);
+    extra[8] = (unsigned char)(b->kind == GBX_PADDLE ? 0 : clutch < 0 ? 0 : clutch > 255 ? 255 : clutch);
+    return 9;
+}
+
+/* the frame's packet, of a race, a replay or a ghost */
+void gt4_gearbox_packet(char *car, unsigned char *pkt)
+{
+    Box *b = box_of(car);
+    const int ours = pkt[3] >= 9 && (pkt[0x16] & 0xC0) == 0xC0 && (pkt[0x16] >> 4 & 3) != 0;
+    const int count = (s8)pkt[2];
+    if (!b) return;
+    if (!ours || !plain(car)) {
+        if (b->on) { /* GT4's again (the finish, the pits): in the gear it is in */
+            U8(car, 0x546) = (u8)b->mode;
+            U8(car, 0x626) = 2;
+            b->on = b->running = 0;
+        }
+        return;
+    }
+    if (!b->on) b->mode = U8(car, 0x546), b->on = 1, b->was = pkt[0x18] / 255.0f;
+    else b->was = b->pedal;
+    b->pedal = pkt[0x18] / 255.0f;
+    b->lever = pkt[0x17] & 15;
+    b->type = pkt[0x16] >> 4 & 3, b->wear = pkt[0x16] >> 3 & 1;
+    b->shift = count > 0 && b->count <= 0 ? 1 : count < 0 && b->count >= 0 ? -1 : 0;
+    b->count = count;
+    b->reverse = *(short *)(pkt + 0xC) != 0;
+    U8(car, 0x546) = 4; /* a manual, whatever the player chose: the pedals are the pedals */
+    if (b->type == GBX_H) {
+        if (b->shift && g_say.live && U8(car, 0x544) == 0) say("gearbox.h", "gearbox.h.under", 150);
+        b->shift = 0, pkt[2] = 0;
+    }
+}
+
+static void spec_of(Box *b, const char *car)
+{
+    const char *data = P(car, 0x10), *box = data + 0x234;
+    int i;
+    b->s.type = b->type, b->s.wear = b->wear;
+    b->s.gears = U8(box, 2);
+    for (i = 0; i <= b->s.gears && i < GT4_GBX_RATIOS; i++) b->s.ratio[i] = F(box, 0x40 + i * 4);
+    b->s.je = F(box, 0xC);
+    b->s.idle = U16(data, 0x202) * RPM, b->s.redline = U16(data, 0x200) * RPM;
+    { /* the clutch goes with the engine: one that is tuned has a stronger one */
+        float most = 0;
+        for (i = 0; i <= 32; i++) {
+            const float w = b->s.idle + (b->s.redline - b->s.idle) * (float)i / 32, pull = func_0034E9A0(data + 0x134, (void *)(car + 0x6DC), w);
+            if (pull > most) most = pull;
+        }
+        b->s.lock = gt4_gbx_lock(most, b->s.je, b->s.redline);
+    }
+}
+
+int gt4_gearbox_running(const char *car)
+{
+    const Box *b = box_of(car);
+    return b && b->on;
+}
+
+/* before GT4's drivetrain: the pedals and the lever, and the engine's torque for them */
+int gt4_gearbox_begin_tick(char *car)
+{
+    Box *b = box_of(car);
+    const char *data = P(car, 0x10);
+    const float out = func_00350DA0(car);
+    float throttle;
+    if (!b || !b->on) return 0;
+    if (!b->running) {
+        const int moving = U8(car, 0x5C0) == 0 && out * F(data, 0x278) > 8; /* (already in a gear and past a crawl) */
+        const int gear = moving ? U8(car, 0x624) : b->type == GBX_PADDLE ? 1 : GBX_N;
+        spec_of(b, car);
+        gt4_gbx_begin(&b->g, &b->s, gear, F(car, 0x600), out, b->lever);
+        b->running = 1;
+        gt4_dbg("gearbox: car %d: type %d, %d gears, idle %d, red line %d, engine %d g m2, clutch %d Nm, in %d", U8(car, 0x544), b->type, b->s.gears,
+                U16(data, 0x202), U16(data, 0x200), (int)(b->s.je * 1000), (int)b->s.lock, gear);
+    }
+    b->in.clutch = b->was + (b->pedal - b->was) * (float)(gt4port_phys_tick + 1) / (float)(gt4port_phys_div < 1 ? 1 : gt4port_phys_div);
+    b->in.throttle = F(car, 0x598);
+    b->in.out = out;
+    b->in.dt = F(car, 0x54C);
+    b->in.lever = b->lever;
+    b->in.shift = gt4port_phys_tick == 0 ? b->shift : 0;
+    b->in.reverse = b->reverse;
+    b->in.pedal = b->type != GBX_PADDLE;
+    throttle = gt4_gbx_controls(&b->g, &b->s, &b->in);
+    F(car, 0x600) = b->g.omega;
+    func_00350F48(car); /* (GT4's engine isn't asked below its idle) */
+    b->torque = func_003554A0(car, throttle);
+    if (U8(data, 0x247) == 4) b->torque += func_00356E58(throttle, S16(car, 0x5FE));
+    if (b->g.gear >= 0) U8(car, 0x624) = (u8)b->g.gear;
+    U8(car, 0x626) = b->g.gear >= 0 && (b->g.locked || b->g.bite > 0) ? 1 : 0;
+    F(car, 0x618) = U8(car, 0x626) ? 1.0f : 0.0f;
+    return 1;
+}
+
+/* in it, with the load on the driven axle: the torque onto it, and the engine's inertia with it */
+float gt4_gearbox_torque(char *car, float load, float inertia, float *with)
+{
+    Box *b = box_of(car);
+    gt4_gbx_load l;
+    gt4_gbx_out o;
+    l.torque = b->torque, l.pull = F(car, 0x5EC), l.friction = F(car, 0x5F0);
+    l.load = load, l.inertia = inertia > 0.01f ? inertia : 0.01f;
+    l.held = U8(car, 0x5C0) != 0;
+    gt4_gbx_solve(&b->g, &b->s, &b->in, &l, &o);
+    *with = o.inertia;
+    return b->g.gear >= 0 ? o.torque * b->s.ratio[b->g.gear] : 0;
+}
+
+/* after it: what the rest of GT4 reads (the rev counter, the sound, the driver's hands) */
+void gt4_gearbox_end_tick(char *car)
+{
+    Box *b = box_of(car);
+    const float out = func_00350DA0(car);
+    int rpm;
+    gt4_gbx_moved(&b->g, &b->s, out);
+    if (b->g.gear >= 0) U8(car, 0x624) = (u8)b->g.gear;
+    U8(car, 0x626) = b->g.gear >= 0 && (b->g.locked || b->g.bite > 0) ? 1 : 0;
+    F(car, 0x600) = b->g.omega;
+    rpm = (int)(b->g.omega / RPM);
+    S16(car, 0x5FE) = (short)(rpm > 32000 ? 32000 : rpm);
+    F(car, 0x610) = F(car, 0x614) = b->g.omega;
+    func_0035A5F8(car, 0, b->g.phase ? (s8)b->g.way : 0);
+    b->heard |= b->g.events;
+    b->g.events = 0;
+    if (gt4port_phys_last && U8(car, 0x544) == 0 && g_say.live) {
+        const unsigned e = b->heard;
+        b->heard = 0;
+        if (e & GBX_EV_STALL) say("gearbox.stall", b->type == GBX_PADDLE ? 0 : "gearbox.stall.under", 240);
+        else if (e & GBX_EV_START) g_say.frames = 0;
+        else if (e & GBX_EV_BROKEN) say("gearbox.broken", "gearbox.broken.under", 180);
+        else if (e & GBX_EV_BURNT) say("gearbox.burnt", "gearbox.burnt.under", 180);
+        else if (e & GBX_EV_HOT) say("gearbox.hot", "gearbox.hot.under", 180);
+    }
+}
+
+/* a time trial's ghost starts each lap from what the car was at the line (func_0035AB08) */
+unsigned gt4_gearbox_keep(const char *car, void *to)
+{
+    const Box *b = car ? box_of(car) : 0;
+    if (to && b) __builtin_memcpy(to, b, sizeof *b);
+    return sizeof(Box);
+}
+void gt4_gearbox_give(char *car, const void *from)
+{
+    Box *b = box_of(car);
+    const int kind = b ? b->kind : 0;
+    if (!b) return;
+    if (from) __builtin_memcpy(b, from, sizeof *b);
+    else __builtin_memset(b, 0, sizeof *b);
+    b->kind = kind;
+}
+
+/* the gear the race display writes: 30 is its "N" (it adds the gear to '0') */
+static int g_shown;
+void gt4_gearbox_displays(const char *car) { g_shown = U8(car, 0x544); }
+int gt4_gearbox_shown(int gear)
+{
+    const Box *b = g_shown < GT4_GRID_MAX ? &g_box[g_shown] : 0;
+    return b && b->on && b->running && b->g.gear < 0 && !b->g.phase ? 30 : gear;
+}
+
+/* for the tests, the overlay of the automation and the cockpit: 0 when GT4 has the car */
+int gt4_gearbox_state(int car, float out[12])
+{
+    const Box *b = car >= 0 && car < GT4_GRID_MAX ? &g_box[car] : 0;
+    if (!b || !b->on || !b->running) return 0;
+    out[0] = (float)b->g.gear, out[1] = b->g.omega / RPM, out[2] = b->g.shaft / RPM, out[3] = b->g.bite;
+    out[4] = b->g.passed, out[5] = b->g.face, out[6] = (float)b->g.stalled, out[7] = b->g.grind;
+    out[8] = b->g.clutchWear, out[9] = b->g.engineWear, out[10] = (float)b->g.locked, out[11] = b->pedal;
+    return b->type;
+}
+typedef char gt4_gearbox_kept[sizeof(Box) <= 640 ? 1 : -1]; /* (func_0035AB08.cpp's room for it) */

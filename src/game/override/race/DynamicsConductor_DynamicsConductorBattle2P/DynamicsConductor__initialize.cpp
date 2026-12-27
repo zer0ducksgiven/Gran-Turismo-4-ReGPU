@@ -194,6 +194,7 @@ extern "C" int gt4_course_cannot_roll(void);
 extern char DynamicsConductorBattle2P__vtable[];
 extern char DynamicsConductorMission__vtable[];
 extern "C" void gt4_damage_begin(int replay, int mayFull);
+extern "C" void gt4_gearbox_car(void *conductor, int i, const char *spec); /* runtime/gearbox.c */
 static void gt4_choose_damage(Conductor *self) {
     char *base = *(char **)((char *)self->owner + 0x84); /* RaceBase */
     gt4_damage_begin(base && *(unsigned *)(base + 0xCC8) >= 2,
@@ -357,6 +358,7 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
                 st->x10D1 = 1;
         }
         func_00385410(spec, car->x9A0);
+        gt4_gearbox_car(self, i, spec); /* GT4 port: Rygar Edition */
         func_0035DCF0(car);
         func_00343ED0(car);
         func_00344040(car);

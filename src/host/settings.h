@@ -140,7 +140,7 @@ struct Settings
     // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other
     // rygar_<option>: one of its numbers, in moduleValues by its whole key ("rygar_penalty_s")
     bool rygar = false;
-    std::string rygarOff;
+    std::string rygarOff, rygarOn; // (rygar_on: those that are off as shipped, switched on)
     std::map<std::string, std::string> moduleValues;
     // random_prizes, random_tracks (with vspec): the events' prize cars and tracks dealt out again, by random_seed: any
     // text, large and small letters alike. The same seed always gives the same cars and tracks (hal::VspecSeed)

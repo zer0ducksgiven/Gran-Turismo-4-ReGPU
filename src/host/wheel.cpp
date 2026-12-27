@@ -59,14 +59,14 @@ constexpr int kMaxEffects = 32;
 // ---- what can be bound (the names wheel_bindings.ini and the launcher use)
 enum Target
 {
-    tSteer, tSteerLeft, tSteerRight, tThrottle, tBrake, tHandbrake,
+    tSteer, tSteerLeft, tSteerRight, tThrottle, tBrake, tClutch, tHandbrake,
     tGear1, tGear2, tGear3, tGear4, tGear5, tGear6, tGear7, tGearR,
     tCross, tSquare, tCircle, tTriangle, tStart, tSelect, tL1, tR1, tL2, tR2, tL3, tR3, tShiftDown, tShiftUp,
     tUp, tDown, tLeft, tRight,
     tCount
 };
 const char* const kTargetNames[tCount] = {
-    "steer", "steerleft", "steerright", "throttle", "brake", "handbrake",
+    "steer", "steerleft", "steerright", "throttle", "brake", "clutch", "handbrake",
     "gear1", "gear2", "gear3", "gear4", "gear5", "gear6", "gear7", "gearr",
     "cross", "square", "circle", "triangle", "start", "select", "l1", "r1", "l2", "r2", "l3", "r3", "shiftdown", "shiftup",
     "up", "down", "left", "right",
@@ -898,8 +898,8 @@ void TraceInput(const WheelInput& in)
     if (!Trace())
         return;
     if (first || in.buttons != last.buttons || in.hat != last.hat || in.gear != last.gear || (in.handbrake >= 0.5f) != (last.handbrake >= 0.5f) ||
-        in.throttle / 16384 != last.throttle / 16384 || in.brake / 16384 != last.brake / 16384)
-        Log("wheel: buttons %08X hat %u gear %d handbrake %.2f steer %d throttle %u brake %u", in.buttons, in.hat, in.gear, in.handbrake, in.steer, in.throttle, in.brake);
+        in.throttle / 16384 != last.throttle / 16384 || in.brake / 16384 != last.brake / 16384 || in.clutch / 16384 != last.clutch / 16384)
+        Log("wheel: buttons %08X hat %u gear %d handbrake %.2f steer %d throttle %u brake %u clutch %u", in.buttons, in.hat, in.gear, in.handbrake, in.steer, in.throttle, in.brake, in.clutch);
     last = in, first = false;
 }
 
@@ -929,7 +929,7 @@ void Poll()
     };
     in.throttle = pedal(tThrottle, g.throttle);
     in.brake = pedal(tBrake, g.brake);
-    in.clutch = w ? uint16_t(Pedal(*w, g.clutch) * 65535.0f + 0.5f) : 0;
+    in.clutch = pedal(tClutch, g.clutch);
     Buttons(in);
     TraceInput(in);
     {
@@ -1091,6 +1091,33 @@ extern "C" int GT4_GAME_ABI gt4_wheel_shift(void)
     return id;
 }
 
+// Rygar Edition's real gearboxes (src/game/runtime/gearbox.c): bit 0, a clutch pedal is set up (bound, or named in gt4.ini:
+// the usual slider alone doesn't say that there is one); bit 1, an H-shifter (two of its gates or more). The pedal 0..255, the
+// lever 0 out of gear, 1..7, 15 reverse
+extern "C" int GT4_GAME_ABI gt4_wheel_rig(int* clutch, int* lever)
+{
+    float pedal = 0;
+    int gear = 0;
+    bool rig = false;
+    if (host::AutomationWheelRig(rig, pedal, gear))
+    {
+        *clutch = int(std::clamp(pedal, 0.0f, 1.0f) * 255.0f + 0.5f), *lever = gear < 0 ? 15 : gear;
+        return rig ? 3 : 0;
+    }
+    *clutch = *lever = 0;
+    if (!g.present)
+        return 0;
+    static const int has = [] {
+        int gates = 0;
+        for (int t = tGear1; t <= tGear7; t++)
+            gates += !g.bound[t].empty();
+        return (!g.bound[tClutch].empty() || !GetSettings().wheel.clutch.empty() ? 1 : 0) | (gates >= 2 ? 2 : 0);
+    }();
+    std::lock_guard<std::mutex> l(g.lock);
+    *clutch = (g.latest.clutch + 128) / 257, *lever = g.latest.gear < 0 ? 15 : g.latest.gear;
+    return has;
+}
+
 bool WheelPresent()
 {
     if (host::AutomationWheelPresent())
@@ -1139,6 +1166,7 @@ bool WheelRead(WheelInput& in)
         keys.steer = int16_t(std::lround(std::clamp(f.steer + ks, -1.0f, 1.0f) * 32767.0f));
         keys.throttle = uint16_t(std::clamp(std::max(f.throttle, Bound(tThrottle)), 0.0f, 1.0f) * 65535.0f);
         keys.brake = uint16_t(std::clamp(std::max(f.brake, Bound(tBrake)), 0.0f, 1.0f) * 65535.0f);
+        keys.clutch = uint16_t(std::clamp(Bound(tClutch), 0.0f, 1.0f) * 65535.0f);
         TraceInput(keys);
         g.latest = keys;
         g.pressed.Note(keys.buttons, PressClock());

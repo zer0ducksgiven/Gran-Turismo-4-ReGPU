@@ -274,6 +274,7 @@ int gt4_rygar_display(void *display, void *message, void *car)
         func_0057DA20(g.under, "%s", gt4_rygar_say(kReason[g.reason]));
     return 0;
 }
+void gt4_rygar_under_is(const char *line) { func_0057DA20(g.under, "%s", line); }
 const char *gt4_rygar_under(void *message) { return message == g.message && g.under[0] ? g.under : 0; }
 
 /* The rules a race was driven with, in its replay's header behind the port's own tags (func_0034DB30.cpp:

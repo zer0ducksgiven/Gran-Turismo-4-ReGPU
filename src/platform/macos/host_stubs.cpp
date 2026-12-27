@@ -103,6 +103,7 @@ int WheelPull(const wchar_t*) { return 1; }
 extern "C" void GT4_GAME_ABI gt4_wheel_gear_shown(int) {}
 extern "C" int GT4_GAME_ABI gt4_wheel_handbrake(void) { return 0; }
 extern "C" int GT4_GAME_ABI gt4_wheel_shift(void) { return 0; }
+extern "C" int GT4_GAME_ABI gt4_wheel_rig(int* clutch, int* lever) { *clutch = *lever = 0; return 0; }
 
 // ---- VR (xr.cpp, OpenXR on D3D12) ----
 void XrStart() {}

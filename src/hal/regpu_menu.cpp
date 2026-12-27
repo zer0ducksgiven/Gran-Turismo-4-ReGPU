@@ -97,7 +97,7 @@ Page RygarSwitches()
     for (const hal::ModuleFeature& f : hal::rygar::kFeatures)
     {
         const bool race = !strcmp(f.when, "race");
-        p.rows.push_back({ f.name, race ? f.about : Keep(HelpLine(f.about, kFromStart)), "rygar_off", [&f] { return double(hal::ModuleChosen(f.key)); },
+        p.rows.push_back({ f.name, race ? f.about : Keep(HelpLine(f.about, kFromStart)), f.normal ? "rygar_off" : "rygar_on", [&f] { return double(hal::ModuleChosen(f.key)); },
             [&f](double v) { hal::ModuleChoose(f.key, v != 0); }, kOnOff, race ? FromNext : nullptr });
     }
     return p;
@@ -613,10 +613,10 @@ extern "C" void GT4_GAME_ABI gt4_regpu_apply(int p, const int* index, int n)
             row->set(c.value);
         else
             (!strcmp(row->key, "vspec") ? g_vspecOn : strcmp(row->key, "grid_cars") ? g_scale : g_grid) = c.value;
-        if (!strncmp(row->key, "rygar_", 6) && strcmp(row->key, "rygar_off"))
+        if (!strncmp(row->key, "rygar_", 6) && strcmp(row->key, "rygar_off") && strcmp(row->key, "rygar_on"))
             hal::ModuleOptionChoose(row->key + 6, c.ini);
         std::erase_if(want, [&](const auto& w) { return w.first == row->key; });
-        want.emplace_back(row->key, strcmp(row->key, "rygar_off") ? c.ini : S().rygarOff);
+        want.emplace_back(row->key, !strcmp(row->key, "rygar_off") ? S().rygarOff : !strcmp(row->key, "rygar_on") ? S().rygarOn : std::string(c.ini));
         Event("option", "%s = %s%s", row->key, want.back().second.c_str(), row->set ? "" : " (from the next start)");
     }
     if (want.empty())
