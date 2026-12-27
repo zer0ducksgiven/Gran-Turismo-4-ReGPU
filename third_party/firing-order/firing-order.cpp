@@ -356,6 +356,16 @@ public:
     }
     void release()                  { holdRpm = false; }                 // back to finding its own speed
     void click(double strength = 9) { clunk = strength; }                // the sound of a gear going in
+    // GT4 ReGPU: a bang in the exhaust now, for a flash of the game's. Size 0.2: a pop, 1: a loud one, with a few after it.
+    void bang(double size) {
+        for (auto& b : banks) {
+            const double unit = Vd * 1.2;
+            b.popAmp = size * 1.6 * unit * 55000; b.popEnv = b.popTail = 1; b.popRise = 0; b.popTau = 0.0012 + 0.0024 * size;
+            b.fuel += unit * 2.5 * size; heat = std::max(heat, 0.25);
+        }
+    }
+    std::vector<float>* blowerTo = nullptr;
+    bool blowing() const { return bovT > 0; }                          // GT4 ReGPU: the blow-off valve or the flutter is heard
     void setFiring(int cylinder, bool on) { cyls.at(cylinder).fires = on; }   // off = misfires, still pumps air; from 0, as in spec.cyl
 
     enum class Shift { Ok, AtEnd, TooFast };
@@ -480,7 +490,8 @@ public:
         for (int i = 0; i < 2; ++i) hissDelta[i] *= 1 + 1.5 * breath;
         hush += ((overrun && !plain ? 0.3 : 1) - hush) * DT * (thrLP > 0.05 ? 30 : 2);       // an engine coasting with the gas shut is quiet
         exL *= hush * gEx * spec.exLevel; exR *= hush * gEx * spec.exLevel;
-        in = in * gIn * spec.inLevel + blowerSound();
+        in = in * gIn * spec.inLevel;
+        if (blowerTo) blowerTo->push_back(float(blowerSound())); else in += blowerSound();      // GT4 ReGPU: apart when asked for
         if (spec.propeller) { double p = propSound(); exL += p; exR += p; }
         // Switched off and stopped: leftover pressure waves and the wind of a rolling car fade out.
         still = clampd(still + DT * (ignition || omega > 1 ? 10 : -1), 0, 1);

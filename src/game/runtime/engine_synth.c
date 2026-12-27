@@ -43,6 +43,12 @@ static int engine_parts(char *setup)
 static char *g_engine_car; /* whose sound is being worked out (func_003B6B78, then func_00392640) */
 void gt4_engine_car(char *car) { g_engine_car = car; }
 
+/* Is the car whose sound is being worked out the one with the simulated engine, and is that heard? Its bangs and turbo are the
+ * engine's own then, and GT4's (and Z-tune's bangs) are left out. */
+static char *g_simulated;
+int gt4_engine_heard(void);  /* src/hal/engine_synth.cpp */
+int gt4_engine_simulated(void) { return g_engine_car && g_engine_car == g_simulated && gt4_engine_heard(); }
+
 void gt4_engine_voices(char *first, char *second, char *exhaust)
 {
     static long long last = -1;
@@ -60,8 +66,11 @@ void gt4_engine_voices(char *first, char *second, char *exhaust)
     id = *(const long long *)(car + 0x20); /* (its set-up in use, which starts with its row) */
     if (id != last)
         last = id, engine = gt4_engine_for(func_00443E60(D_006235A8, id));
-    if (!engine)
+    if (!engine) {
+        if (g_simulated == car) g_simulated = 0;
         return;
+    }
+    g_simulated = car;
     entries[0] = (unsigned)(long)first, entries[1] = (unsigned)(long)second, entries[2] = (unsigned)(long)exhaust;
     data = *(const u8 **)(source + 0x10);
     v[0] = F(source, 0x738), v[1] = F(source, 0x598), v[2] = (float)*(const u8 *)(source + 0x624), v[3] = (float)engine;

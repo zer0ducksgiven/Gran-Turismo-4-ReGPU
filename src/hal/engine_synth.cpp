@@ -22,6 +22,7 @@
 #include <thread>
 
 #include "hal/engine_synth.h"
+#include "hal/engine_extras.h"
 #include "hal/engine_shape.h"
 #include "hal/engine_tune.h"
 #include "hal/game_abi.h"
@@ -121,11 +122,15 @@ bool Live() { return Now() - g_told.load() < 250; }
 constexpr uint32_t kRing = 8192, kBlock = 240; // frames
 std::atomic<uint32_t> g_ahead{ 1440 }; // how much is kept ready: 30 ms, and 10 more each time it was not enough, up to 80
 float g_ring[kRing * 2];
+float g_extra[kRing]; // the bangs and the turbo (engine_extras.h), 1: as loud as the engine under power
 std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
 std::atomic<bool> g_ready{ false }; // it is this car's
 std::atomic<uint32_t> g_entries[3]{};
 std::atomic<float> g_louder{ 1 }; // than GT4's own, by its parts
 std::atomic<bool> g_tuned{ false };
+std::atomic<float> g_gas{ 0 };    // the throttle, of the sound being made
+std::atomic<int> g_bang{ 0 };     // a bang asked for by a flash, its size in thousandths
+std::atomic<int> g_bangs{ 0 }, g_pops{ 0 }, g_blows{ 0 }; // (counted for the log)
 std::atomic<int> g_slow{ 0 };       // the slowest block, us
 std::atomic<float> g_raw{ 0 };      // the highest peak out of Firing Order: from 0.6 on its own stage squashes
 
@@ -188,6 +193,8 @@ void Work()
     hal::Shaping shape{};
     hal::ShapeTone tone;
     EngineSpec plain; // before the lab
+    hal::Extras extras;
+    std::vector<float> blower;
     std::future<hal::MadeEngine> next;
     Car made;
     int gear = 0;
@@ -237,6 +244,8 @@ void Work()
             else
                 louder = hal::TuneEngine(spec, parts);
             g_louder = std::pow(10.0f, louder / 20), g_tuned = lab.on || louder > 0;
+            const float crackles = float(spec.crackle);
+            spec.crackle = 0, extras.Set(spec, crackles); // (the crackles are theirs)
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             made = car, gear = car.gear, clock = Seconds() - kBehind;
@@ -254,6 +263,8 @@ void Work()
                     EngineSpec spec = plain;
                     hal::ShapeEngine(spec, now);
                     restOn = !lab.sheet.follow, restLouder = restOn ? hal::TuneEngine(spec, rest) : 0;
+                    const float crackles = float(spec.crackle);
+                    spec.crackle = 0, extras.Set(spec, crackles);
                     next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
                 }
                 tone.Set(now), g_louder = std::pow(10.0f, (now[hal::kVolume] + restLouder) / 20);
@@ -268,17 +279,29 @@ void Work()
         }
         if (car.gear != gear)
             gear = car.gear, engine->click();
+        if (const int size = g_bang.exchange(0))
+            extras.Bang(float(size) / 1000), g_bangs++;
+        {
+            static bool was = false;
+            if (engine->blowing() && !was)
+                g_blows++;
+            was = engine->blowing(), g_gas = car.throttle, g_pops += extras.pops, extras.pops = 0;
+        }
         // (blocks are made in pairs as the sound card asks: each has its own time, and that keeps with the real one slowly)
         clock += double(kBlock) / 48000 + (due - clock) * 0.02;
         engine->hold(car.rpm, car.throttle, false, true, double(kBlock) / 48000);
         float out[kBlock * 2];
         const auto t0 = std::chrono::steady_clock::now();
+        blower.clear(), engine->blowerTo = &blower;
         studio->render(*engine, out, int(kBlock));
+        float extra[kBlock];
+        // (0.2: a blow-off or a flutter in full is about as loud as the engine)
+        extras.Run(hal::Frames(blower, int(kBlock)), 1 / 0.2f, car.throttle, car.top > 0 ? car.rpm / float(car.top) : 0, extra, int(kBlock));
         if (next.valid() && next.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {
             hal::MadeEngine m = next.get(); // the lab's new one, faded in over this block
             float in[kBlock * 2];
-            m.engine->hold(car.rpm, car.throttle, false, true, double(kBlock) / 48000);
+            m.engine->hold(car.rpm, car.throttle, false, true, double(kBlock) / 48000), m.engine->blowerTo = &blower;
             m.studio->render(*m.engine, in, int(kBlock));
             for (uint32_t i = 0; i < kBlock * 2; i++)
                 out[i] += (in[i] - out[i]) * float(i / 2) / float(kBlock);
@@ -298,6 +321,8 @@ void Work()
         const uint32_t at = g_wrote.load();
         for (uint32_t i = 0; i < kBlock * 2; i++)
             g_ring[(at * 2 + i) & (kRing * 2 - 1)] = out[i] * 32768;
+        for (uint32_t i = 0; i < kBlock; i++)
+            g_extra[(at + i) & (kRing - 1)] = extra[i];
         g_wrote = at + kBlock;
     }
 }
@@ -362,6 +387,12 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         sideL += ease(0.05f) * (std::sqrt(2 * pl / (pl + pr)) - sideL), sideR += ease(0.05f) * (std::sqrt(2 * pr / (pl + pr)) - sideR);
     constexpr float kCeiling = 20000; // (-4 dB: the tyres, the wind and the other cars go on top)
     const float level = simPow > 1 ? std::min(1.12f * g_louder * std::sqrt(refPow / simPow), 60.0f) : 0; // (1.12: simPow rises faster than it falls, so it reads 1 dB high)
+    // The bangs and the turbo keep to the engine's loudness under power, which GT4's falls from by 10 to 20 dB off the throttle.
+    // (Not when GT4's is silent: a pause, or a car far off.)
+    static float powerRef = 0, extraGain = 0;
+    if (g_gas > 0.3f && refPow > 100)
+        powerRef += ease(refPow > powerRef ? 0.15f : 0.6f) * (refPow - powerRef);
+    const float wantExtra = std::sqrt(powerRef) * 0.7f * g_louder * std::min(1.0f, 40 * std::sqrt(refPow / (powerRef + 1)));
     float wantL = level * sideL, wantR = level * sideR;
     const float most = std::max(wantL, wantR) * peak;
     // A tuned engine's sharpest pulses, a few samples each, stand far over the rest: turned down for them it would be quieter
@@ -392,7 +423,11 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         const float t = float(i + 1) * inv, a = float(l[i]), b = float(r[i]);
         blend = blend < to ? std::min(to, blend + step) : std::max(to, blend - step);
         const float x = i < have ? round(sample(i, 0) * (gainL + (wantL - gainL) * t)) : 0, y = i < have ? round(sample(i, 1) * (gainR + (wantR - gainR) * t)) : 0;
-        const float u = a + (x - a) * blend, v = b + (y - b) * blend;
+        float e = i < have ? g_extra[(read + i) & (kRing - 1)] * (extraGain + (wantExtra - extraGain) * t) : 0;
+        if (std::abs(e) > 7000) // (a bang's crack)
+            e = std::copysign(7000 + 9000 * std::tanh((std::abs(e) - 7000) / 9000), e);
+        const auto fit = [](float s) { return std::abs(s) > 20000 ? std::copysign(20000 + 9000 * std::tanh((std::abs(s) - 20000) / 9000), s) : s; };
+        const float u = a + (fit(x + e * sideL) - a) * blend, v = b + (fit(y + e * sideR) - b) * blend;
         if (log)
         {
             const float ku = outL.Run(u), kv = outR.Run(v);
@@ -410,7 +445,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
                 WriteFile(dump, hold.data(), DWORD(hold.size() * 2), &done, nullptr), hold.clear();
         }
     }
-    gainL = wantL, gainR = wantR;
+    gainL = wantL, gainR = wantR, extraGain = wantExtra;
     g_read = read + std::min(have, n);
     if (log)
     {
@@ -418,13 +453,17 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         if (frames >= 48000)
         {
             const auto db = [&](double sum) { return 10 * std::log10(sum / frames / (32768.0 * 32768.0) + 1e-12); };
-            Log("engine synth: GT4's %.1f dB peak %.2f, played %.1f dB peak %.2f, turned down %d, late %d, slowest block %d us of 5000, raw peak %.2f, rounded %.2f%%", db(sumRef), peakRef / 32768,
-                db(sumOut), peakOut / 32768, held, late, g_slow.exchange(0), g_raw.exchange(0), rounded * 50.0 / frames);
+            Log("engine synth: GT4's %.1f dB peak %.2f, played %.1f dB peak %.2f, turned down %d, late %d, slowest block %d us of 5000, raw peak %.2f, rounded %.2f%%, bangs %d, pops %d, blow-offs %d", db(sumRef), peakRef / 32768,
+                db(sumOut), peakOut / 32768, held, late, g_slow.exchange(0), g_raw.exchange(0), rounded * 50.0 / frames, g_bangs.exchange(0), g_pops.exchange(0), g_blows.exchange(0));
             frames = 0, sumRef = sumOut = 0, peakRef = peakOut = 0, held = late = rounded = 0;
         }
     }
 }
 }
+
+// Is it heard in place of GT4's now?
+extern "C" int GT4_GAME_ABI gt4_engine_heard() { return g_ready && Live(); }
+extern "C" void GT4_GAME_ABI gt4_engine_bang(int size) { g_bang = std::max(g_bang.load(), std::clamp(size, 0, 1500)); }
 
 extern "C" int GT4_GAME_ABI gt4_engine_on()
 {

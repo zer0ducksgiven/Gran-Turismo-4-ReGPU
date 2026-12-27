@@ -1,2 +1,2 @@
-https://github.com/Meenic/firing-order at 2f74473, unchanged. A physically based engine sound simulator by Meenic (MIT).
-Used by src/hal/engine_synth.cpp.
+https://github.com/Meenic/firing-order at 2f74473. A physically based engine sound simulator by Meenic (MIT).
+Used by src/hal/engine_synth.cpp and tools/engine-lab. Changed only by three small things added to Engine, marked "GT4 ReGPU": bang(), blowing() and blowerTo.
