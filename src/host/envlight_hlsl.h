@@ -634,7 +634,9 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out 
                 // (how far away it seems: through a long lens it is no bigger than the lens shows it)
                 const float seems = along / max(1, abs(fx) / 1.75);
                 const float near = saturate(1 - seems / 420), edge = saturate(1.2 - r2 / (GLOW * GLOW) * 1.2);
-                glow += s.colour * (facing * near * edge * (.55 * exp(-r2 / (size * size + seems * seems * 1.6e-6)) + haze * .0016 / (.02 + r2 * 1.5 + seems * seems * 1e-5)));
+                // (what shines of a car nearby is its lamp's own shape: gs.cpp, LampsAgain. From afar that is no more than a dot)
+                const float dot_ = s.kind > .5 ? lerp(.07, .55, smoothstep(12, 60, seems)) : .55;
+                glow += s.colour * (facing * near * edge * (dot_ * exp(-r2 / (size * size + seems * seems * 1.6e-6)) + haze * .0016 / (.02 + r2 * 1.5 + seems * seems * 1e-5)));
             }
         }
     }

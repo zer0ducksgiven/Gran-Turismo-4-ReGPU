@@ -98,6 +98,11 @@ void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t);
 void gt4_rygar_scene_sky(int mirror); /* the sky is drawn, nothing of the course yet */
 void gt4_rygar_scene_course(int mirror); /* the course is drawn, nothing that stands on it yet */
 void gt4_rygar_scene_end(void);
+/* A model is drawn (_ModelSet2___render): a number for gt4_rygar_scene_lit if it is a car's with lamps and there is a night to shine in,
+ * else 0. Around each of its shapes: 1 before it, then if that said so 0 behind it */
+int gt4_rygar_scene_model(const void *set, int index, const void *callback);
+int gt4_rygar_scene_lit(int model, int shape);
+void gt4_rygar_scene_unlit(void);
 /* An exhaust's flames shine of themselves: with a night or weather over the picture they are drawn after it. 1: kept for then */
 int gt4_rygar_scene_later(void *model, void *emitter, void *flame, float t);
 float gt4_rygar_scene_shine(void *race); /* how much of the painted shine on its road is left, 1: all */
@@ -113,6 +118,11 @@ void gt4_rygar_env_flame(const float *matrix, const float *place, float strength
 int gt4_rygar_course_paint(void *scene, int away); /* 1: they are away; the shadows GT4 has painted on the course (src/hal/rygar/weather.cpp) */
 float gt4_rygar_env_sunlight(void); /* 1, less while a cloud passes before the sun */
 int gt4_rygar_env_sun(float *to); /* towards the picture's sun, a unit vector, and its height and way in degrees (func_00398438); 0: none */
+/* how much of its light a lamp that is lit has lost to the night in the picture so many metres away, 0 to 255, 128: all */
+int gt4_rygar_env_lit(float metres);
+/* the host's (src/hal/rygar/car_lamps.cpp): a model of a car (ModelSet2) in memory, 0: it has no lit lamps; a shape's pictures of them */
+int gt4_rygar_lit_model(const void *set, int index);
+int gt4_rygar_lit_pictures(int model, int shape, int *numbers, int room);
 float gt4_rygar_env_day(void);                                                                  /* gt4_rygar_scene_day's */
 /* the host's (src/hal/rygar/weather.cpp) */
 void gt4_rygar_weather_seed(const char *label, int year, int month, int day, RygarWeatherSeed *to); /* category RW_NONE: this event has none */

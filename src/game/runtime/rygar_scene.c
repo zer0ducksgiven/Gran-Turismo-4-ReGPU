@@ -160,6 +160,39 @@ void gt4_wide_mark(void)
         mark(6, id);
 }
 
+/* A car's lamps shine: what is painted on them, lit, gets as dark as all else in the night that is laid over the picture. The GS's
+ * back thread (src/hal/gs.cpp, LampShape) is told which they are, by the TEX0 of their pictures, and how much of their light is missing;
+ * it draws them again when the night is over the world */
+extern char *D_0084AF58; /* the bound set's pictures, 40 bytes each */
+static int g_lit;        /* how much */
+int gt4_rygar_scene_model(const void *set, int index, const void *callback)
+{
+    float m[16] __attribute__((aligned(16)));
+    int model;
+    if (!g_open || !callback)
+        return 0;
+    model = gt4_rygar_lit_model(set, index);
+    if (!model)
+        return 0;
+    func_004A7550(m);
+    g_lit = gt4_rygar_env_lit(__builtin_sqrtf(m[12] * m[12] + m[13] * m[13] + m[14] * m[14]));
+    return g_lit > 0 ? model : 0;
+}
+int gt4_rygar_scene_lit(int model, int shape)
+{
+    int numbers[8], i;
+    const int n = D_0084AF58 ? gt4_rygar_lit_pictures(model, shape, numbers, 8) : 0;
+    if (!n)
+        return 0;
+    mark(7, g_lit);
+    for (i = 0; i < n; i++) {
+        const u64 tex0 = *(const u64 *)(D_0084AF58 + (numbers[i] - 1) * 40);
+        mark(8, (int)(tex0 & 0x3FFF) | (int)(tex0 >> 37 & 0x3FFF) << 14);
+    }
+    return 1;
+}
+void gt4_rygar_scene_unlit(void) { mark(7, 0); }
+
 /* Whether a car is there in the picture: GT4 draws it (RacePS2Base::isRenderCar: in the menus before and after a race the
  * cameras show none), or it is the one the camera rides in, which isn't drawn then but lights the road */
 static int shown(char *race, char *cam, char *car, float t)

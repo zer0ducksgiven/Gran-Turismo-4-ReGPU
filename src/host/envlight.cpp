@@ -165,6 +165,13 @@ float WarmOf(const RygarWeatherPlan& p)
     return p.way >= 4 ? rygar_weather_warm_at(p.now.minute, hal::rygar::kSunRise, hal::rygar::kSunSet) : rygar_weather_warm(p.now.minute);
 }
 
+// How thick the air is where the camera is, a metre of it
+float HazeOf(const Picture& p)
+{
+    const RygarWeatherRow& now = p.shown.plan.now;
+    return now.fog * now.fog * .030f + (p.rain * .0014f + p.snow * .0045f + std::max(p.rain, p.snow) * .0004f) * (1 - p.shelter * .7f);
+}
+
 struct Eye // of each screen
 {
     double when = 0;
@@ -345,6 +352,14 @@ extern "C" float GT4_GAME_ABI gt4_rygar_env_day()
 }
 
 // How much of the sun's light the clouds that pass before it let through (the weather's own amount of them: rygar_weather_sun)
+// How much of its light a lamp that is lit has lost to it so many metres away: 0 to 255, 128 all
+extern "C" int GT4_GAME_ABI gt4_rygar_env_lit(float metres)
+{
+    if (!g_now)
+        return 0;
+    const float gone = 1 - gt4_rygar_env_day();
+    return gone > .03f ? int(std::clamp(gone * 128 * std::exp(-HazeOf(*g_now) * metres), 0.0f, 255.0f)) : 0;
+}
 extern "C" float GT4_GAME_ABI gt4_rygar_env_sunlight() { return g_now ? 1 - g_now->cloudy : 1; }
 
 // Where its sun stands: x, y, z towards it, and in GT4's degrees (func_00398438). 0: no picture of ours
@@ -1199,7 +1214,7 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     c.night = n, c.warm = warm, c.moonOn = moon;
     c.skyTint = Vec{ 1, 1, 1 } * (p.light * p.light);
     const float falls = std::max(p.rain, p.snow);
-    c.fog = now.fog * now.fog * .030f + (p.rain * .0014f + p.snow * .0045f + falls * .0004f) * (1 - p.shelter * .7f);
+    c.fog = HazeOf(p);
     c.fogColour = Mix(Times(Vec{ .150f, .162f, .180f }, Mix({ 1, 1, 1 }, { 1, .74f, .55f }, warm)) * (1 - grey * .45f), (Vec{ .00095f, .00110f, .00145f } + Vec{ .0011f, .0014f, .0019f } * moon) * (p.light * p.light), n);
     c.clouds = now.clouds, c.rain = p.rain, c.snow = p.snow, c.stars = n;
     c.wet = now.wet, c.white = now.cover, c.wetMode = float(now.ground_mode), c.rainLevel = rygar_weather_rain_level(p.rain);
