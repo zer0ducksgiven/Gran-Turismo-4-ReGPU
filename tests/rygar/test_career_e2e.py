@@ -390,6 +390,7 @@ class TestReplayAfterDemoAndSave(Game):
     ini = ("rygar = true", "rygar_off = qualifying", "driving_aids = off", "damage_driving = true")
     env = {"GT4_RYGAR_START": "1", "GT4_RYGAR_SEED": "7", "GT4_RYGAR_TIME": "3", "GT4_RYGAR_SKY": "3"}
     hz, autodrive = 360, False
+    damage = "acts on driving"
 
     def watch(self, mode, until=10 ** 9):
         return TestReplay.watch(self, mode, until)
@@ -400,7 +401,8 @@ class TestReplayAfterDemoAndSave(Game):
         away = [(k, i, a, b) for k in both for i, (a, b) in enumerate(zip(driven[k][0], shown[k][0]))
                 if a[0] != b[0] or abs(a[1] - b[1]) > 0.05 or abs(a[2] - b[2]) > 0.05]
         self.assertFalse(away[:3], away[:3])
-        self.assertEqual([driven[k][1] for k in both], [shown[k][1] for k in both])
+        apart = [(k, driven[k][1], shown[k][1]) for k in both if driven[k][1] != shown[k][1]]
+        self.assertLess(len(apart), 2, apart)  # (one look can fall between the clock's step and the penalty's)
 
     def test_after_demo_and_saved_replay(self):
         import shutil
@@ -429,7 +431,7 @@ class TestReplayAfterDemoAndSave(Game):
                 print("no race yet:", s.page(s.ui()), s.focus(s.ui()), flush=True)
         s.c.wait_for_race(timeout=10, min_cars=6)
         self.assertTrue(s.logged("rolling start in two files"))
-        self.assertTrue(s.logged("damage: acts on driving"))
+        self.assertTrue(s.logged("damage: " + self.damage))
         s.c.set_speed(4)
         s.c.set_input(buttons=["cross"])
         while not s.c.get_race_state()["cars"][0]["lap"]:
@@ -498,7 +500,8 @@ class TestReplayAfterDemoAndSave(Game):
             s.press("right", settle=1.5)
             s.press("cross", settle=0.3)
             reloaded = self.watch(2, max(driven) - 1000)
-            self.assertTrue(s.logged("damage: acts on driving (a replay, as its race)"), (label, s.logged("damage:")))
+            as_raced = self.damage if label == "mods" or self.damage == "acts on driving" else "off"  # (what is only seen goes with the mods)
+            self.assertTrue(s.logged(f"damage: {as_raced} (a replay, as its race)"), (label, s.logged("damage:")))
             self.assertTrue(s.logged("rolling start in two files"), (label, s.logged("rygar")))
             self.assertTrue(s.logged("physics: replay at 360 Hz"), (label, s.logged("physics:")))
             if label == "mods":
