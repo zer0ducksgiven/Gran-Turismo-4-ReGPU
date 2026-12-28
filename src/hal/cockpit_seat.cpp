@@ -185,8 +185,12 @@ SeatSettings Now()
 {
     std::lock_guard lock(g_lock);
     SeatSettings s = g_all;
-    if (float turn, tilt; fit::TourView(turn, tilt)) // (tests)
+    if (float turn, tilt, fov; fit::TourView(turn, tilt, fov)) // (tests)
+    {
         s.turn += turn, s.tilt += tilt;
+        if (fov > 0)
+            return s.turn = turn, s.tilt = tilt, s.fov = fov - BaseFov(), s;
+    }
     if (g_cars.empty())
         return s;
     if (const auto car = g_cars.find(CarKey()); car != g_cars.end())
@@ -870,7 +874,7 @@ extern "C" void GT4_GAME_ABI gt4_seat_tilt(float* m, int mount)
         std::lock_guard lock(g_lock);
         framed = FramedTilt();
     }
-    const double a = double(s0.tilt + framed + head.pitch) * kPi / 180, turn = double((back ? 0 : s0.turn) + head.yaw) * kPi / 180;
+    const double a = double(s0.tilt + (fit::Aimed() ? 0.0f : framed) + head.pitch) * kPi / 180, turn = double((back ? 0 : s0.turn) + head.yaw) * kPi / 180;
     double lean = double(head.roll) * kPi / 180;
     const double level = std::clamp(double(GetSettings().cockpitLevel), 0.0, 100.0) / 100;
     if (a == 0 && turn == 0 && lean == 0 && level == 0)
