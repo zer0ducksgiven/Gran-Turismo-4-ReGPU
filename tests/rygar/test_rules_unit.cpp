@@ -1384,6 +1384,9 @@ static void Heads()
     at({ lamp(.672f, .452f, -1.983f), lamp(.293f, .443f, -2.111f), lamp(.381f, .278f, -2.103f) }, .672f, .452f); // the Delta S4's extra ones
     at({ lamp(.505f, .47f, -2.002f), lamp(.131f, .437f, -2.077f), lamp(.77f, .85f, -.698f), lamp(.32f, .289f, -2.078f) }, .505f, .47f); // the 240RS has one at each mirror
     CHECK(hal::rygar::HeadLamps({}).empty());
+    // the dirt on them: less light bit by bit, and from some point on no less
+    CHECK(hal::rygar::ThroughDirt(0) == 1 && hal::rygar::ThroughDirt(-1) == 1 && std::fabs(hal::rygar::ThroughDirt(.3f) - .65f) < 1e-5f);
+    CHECK(std::fabs(hal::rygar::ThroughDirt(.6f) - hal::rygar::kBeamLeast) < 1e-6f && hal::rygar::ThroughDirt(.8f) == hal::rygar::ThroughDirt(.6f));
     SAME(hal::rygar::HeadLamps({ lamp(-.5f, .5f, -2) }).size(), 1);
 }
 

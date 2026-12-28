@@ -246,7 +246,7 @@ static void cars(char *race, float t)
         func_004A5400(0, 0, 0, 0);
         {
             const char *e = P(model, 8) + 0x50; /* the model's lamps (RaceCarModel__virtual_35) */
-            gt4_rygar_env_car(i, m, (const void *)(*(int (**)(void *))(e + 4))(model + *(const short *)e));
+            gt4_rygar_env_car(i, m, (const void *)(*(int (**)(void *))(e + 4))(model + *(const short *)e), gt4_rygar_weather_dirt(i));
         }
         flame_light(model, m, t);
     }
