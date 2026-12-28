@@ -135,6 +135,15 @@ float4 Texel(int2 tc) {
 #endif
 #endif
 }
+#ifdef LIVERY
+// How solid a point of a cut-out picture is (the cockpit's window frames): its alpha, or whether that passes the test. Read
+// plainly: Texel in the loops that ask for it took the compiler ten seconds
+float CutAlpha(int2 p, int2 turn, int4 cut, bool glass, float aref) {
+    p = clamp(p & turn, cut.xz, cut.yw);
+    const float a = tex.Load(int3(p, 0)).a;
+    return glass ? a : step(aref, floor(a * 128.0 + 0.5));
+}
+#endif
 // One GS texel of a render target bound whole: CLAMP within TW x TH, read at the GS pixel's first
 // target sample (m3.xy target samples per GS pixel)
 // A target texel's alpha from its alpha bytes (abi, m6.z 2) where the target holds 1.0 (0x80 and up):
@@ -205,6 +214,37 @@ float4 Packed(float2 uv) {
     t.a = min(t.a * (255.0 / 128.0), 1.0);
     return t;
 }
+#ifdef SHARP
+// The part of the picture this pixel's strip shows (native/shape_decode.h, StripBox), an axis at a time
+static uint g_box;
+void StripPart(uint box, inout float from, inout float to) {
+    if (box == 0u) return; // more than a tile: it repeats
+    static const float kTile[4] = { 2.0, -1.0, 1.0, 0.0 };
+    const float tile = kTile[box >> 14];
+    from = max(from, tile + float(box & 127u) / 128.0), to = min(to, tile + float(((box >> 7) & 127u) + 1u) / 128.0);
+}
+// A far pixel takes in many texels, and at a strip's edge half of them lie past it, in whatever the picture has there: the
+// white line at the other end of Suzuka's asphalt, the next graffito on the Nordschleife's sheet. The GS reads a texel
+// or two there and shows none of it. So the footprint is cut to the strip's own part, and to what CLAMP holds (from, to).
+float4 SharpGrad(float2 uv, float2 gx, float2 gy, float2 from, float2 to) {
+    StripPart(g_box & 0xFFFFu, from.x, to.x);
+    StripPart(g_box >> 16, from.y, to.y);
+    // (uv may lie outside: a line's strip runs on past its picture, and CLAMP shows the picture's last texel there)
+    const float2 size = m1.xy, reach = 0.5 * (abs(gx) + abs(gy));
+    const float2 a = clamp(uv - reach, from, to), b = clamp(uv + reach, from, to);
+    const bool2 cut = uv - reach < from || uv + reach > to;
+    const float2 k = cut ? (b - a) / max(2.0 * reach, 1e-9) : 1.0;
+    gx *= k, gy *= k;
+    // What the narrower footprint still reads around it: the filter's own samples are a texel of their level wide (at least
+    // one of the picture's), and a long footprint has no more than 16 of them. (No more: a fence's top rail is the first
+    // rows of its picture.)
+    const float2 tx = gx * size, ty = gy * size;
+    const float major = sqrt(max(dot(tx, tx), dot(ty, ty)));
+    const float texel = max(abs(tx.x * ty.y - tx.y * ty.x) / max(major, 1e-6), major / 16.0);
+    const float2 pad = min(max(0.6 * texel, 0.5) / size, (to - from) * 0.5);
+    return tex.SampleGrad(sampA, clamp(cut ? (a + b) * 0.5 : uv, from + pad, to - pad), gx, gy);
+}
+#endif
 float4 Sampled(float2 uv, float q) {
 #ifdef FILTERED
     const bool bilinear = true;
@@ -294,13 +334,16 @@ float4 Sampled(float2 uv, float q) {
     const uint wms = uint(m3.z) & 3u, wmt = uint(m3.z) >> 2; // (1: the whole texture, 2: MIN to MAX)
     const float2 lo = float2(wms == 0u ? -1e9 : (wms == 2u ? m4.x + 0.5 : 0.5) / size.x, wmt == 0u ? -1e9 : (wmt == 2u ? m4.z + 0.5 : 0.5) / size.y);
     const float2 hi = float2(wms == 0u ? 1e9 : (wms == 2u ? m4.y + 0.5 : size.x - 0.5) / size.x, wmt == 0u ? 1e9 : (wmt == 2u ? m4.w + 0.5 : size.y - 0.5) / size.y);
+    const float2 from = float2(wms == 0u ? -1e6 : lo.x - 0.5 / size.x, wmt == 0u ? -1e6 : lo.y - 0.5 / size.y);
+    const float2 to = float2(wms == 0u ? 1e6 : hi.x + 0.5 / size.x, wmt == 0u ? 1e6 : hi.y + 0.5 / size.y);
+    const float2 whole = uv;
     uv = clamp(uv, lo, hi);
 #else
-    const float2 lo = -1e9, hi = 1e9;
+    const float2 whole = uv, lo = -1e9, hi = 1e9, from = -1e6, to = 1e6;
 #endif
     const float texels = max(dot(gx * size, gx * size), dot(gy * size, gy * size)); // across a pixel, squared
     if (texels > 0.5)
-        return tex.SampleGrad(sampA, uv, gx, gy);
+        return SharpGrad(whole, gx, gy, from, to);
     const float2 at = uv * size, c = floor(at - 0.5) + 0.5, f = at - c;
     const float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
     const float2 w12 = w1 + w2, p0 = max((c - 1.0) / size, lo), p3 = min((c + 2.0) / size, hi), p12 = clamp((c + w2 / w12) / size, lo, hi);
@@ -308,7 +351,7 @@ float4 Sampled(float2 uv, float q) {
                tex.SampleLevel(sampW, p12, 0) * w12.x * w12.y + tex.SampleLevel(sampW, float2(p3.x, p12.y), 0) * w3.x * w12.y +
                tex.SampleLevel(sampW, float2(p12.x, p3.y), 0) * w12.x * w3.y;
     s = saturate(s / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y));
-    return lerp(s, tex.SampleGrad(sampA, uv, gx, gy), smoothstep(0.25, 0.5, texels));
+    return lerp(s, SharpGrad(whole, gx, gy, from, to), smoothstep(0.25, 0.5, texels));
 #else
     if (!bilinear)
         return Texel(int2(floor(uv * size + 1.0 / 64.0))); // GS UVs are exact fixed point: a texel edge must not round down
@@ -322,8 +365,28 @@ float4 Sampled(float2 uv, float q) {
 }
 
 struct V { float4 p : POSITION; float4 c : COLOR; float4 t : TEXCOORD; float f : FOG; };
-struct P { float4 p : SV_Position; noperspective float4 c : COLOR; float4 t : TEXCOORD; noperspective float f : FOG; };
-P vs(V i) { P o; o.p = float4(i.p.x * scale.x - 1.0, 1.0 - i.p.y * scale.y, i.p.z, 1.0); o.c = i.c; o.t = i.t; o.f = i.f; return o; }
+struct P { float4 p : SV_Position; noperspective float4 c : COLOR; float4 t : TEXCOORD; noperspective float f : FOG;
+#ifdef NATIVE
+    nointerpolation uint box : TEXCOORD8;
+#endif
+#ifdef LIVERY
+    float4 mp : TEXCOORD1; // a car body's point from its box's middle (metres), w 1: the livery's decals go on it (livery.h)
+    float4 mn : TEXCOORD2; // the surface's direction, model space; w how lit it is against its first light's full (the livery's colours lit so), -1 not known
+    nointerpolation float4 k0 : TEXCOORD3; // half the box's size (metres), w the livery's number
+    nointerpolation float4 k1 : TEXCOORD4; // sk[28] and sk[29]: the eye's place, the light's direction
+    nointerpolation float4 k2 : TEXCOORD5;
+#endif
+#ifdef SUNNY
+    float4 sm : TEXCOORD1; // the cabin's part in the sun (cabin_sun.inl): its place in the sun's map, how squarely the sun meets it
+    nointerpolation float4 sc : TEXCOORD2; // its colour in the sun; w where the map is in the meshes' buffer
+    float3 dp : TEXCOORD3; // the point in the part's own space (metres), and the surface's direction, as long as it is open to the light
+    float3 dn : TEXCOORD4;
+    nointerpolation float4 de : TEXCOORD5; // the eye there; w what it is made of (cockpit_cabin.h Live::Stuff)
+    nointerpolation float4 dk : TEXCOORD6; // the way to the windscreen's light, as long as it is bright outside; w how glossy
+    nointerpolation float3 ds : TEXCOORD7; // the way to the sun
+#endif
+};
+P vs(V i) { P o = (P)0; o.p = float4(i.p.x * scale.x - 1.0, 1.0 - i.p.y * scale.y, i.p.z, 1.0); o.c = i.c; o.t = i.t; o.f = i.f; return o; }
 struct PO { float4 c : SV_Target0; float a : SV_Target1; };
 
 #ifdef NATIVE
@@ -336,7 +399,9 @@ ByteAddressBuffer meshes : register(t8);
 ByteAddressBuffer shapeK : register(t9);
 static float4 sk[26];
 #else
-cbuffer S2 : register(b2) { float4 sk[26]; };
+// (the livery's, handed on to its pixel shader as they are (a root parameter more cost every shape 3 %): 26, 27 a car body's box and livery (livery.h), 28 the eye's place from
+// the box's middle (metres), w 1: the vertices have normals; 29 towards the main light, w 1: known)
+cbuffer S2 : register(b2) { float4 sk[32]; };
 #endif
 #define SH_OUT(n) out float n
 #define SH_K(i, j) sk[(i) < 4 ? (i) : (i) - 1][j]
@@ -346,6 +411,261 @@ cbuffer S2 : register(b2) { float4 sk[26]; };
 #define SH_IBITS(f) asuint(int(f))
 #include "native/shape_math.inl"
 struct NV { P v; float2 cd : SV_ClipDistance0; };
+#ifdef LIVERY
+// (LIVERY: a car body's shapes with a livery on it alone, kLiveryBit; carried by every shape of the picture it took a
+// fifth of the frame rate, whether a car had a livery or not)
+// The livery (livery.h): its table at the end of the mesh ring, then a 2048 x 2048 RGBA atlas
+static const uint kLivery = 64u << 20;
+float4 LiveryPaintTexel(uint at, int2 p) {
+    const uint v = meshes.Load(at + (uint(p.y) * 512u + uint(p.x)) * 4u);
+    return float4(v & 255u, (v >> 8) & 255u, (v >> 16) & 255u, v >> 24) / 255.0;
+}
+float4 LiveryTexel(int2 at) {
+    const uint v = meshes.Load(kLivery + 4096u + (uint(at.y) * 2048u + uint(at.x)) * 4u);
+    return float4(v & 255u, (v >> 8) & 255u, (v >> 16) & 255u, v >> 24) / 255.0;
+}
+// Metallic paint (how much of it: 0 solid, 1 heavy flake): aluminium flakes lying about flat in the colour. They throw the
+// light back the way they face: bright where the surface looks at you or halfway to the light, dark towards its edges,
+// and each flake, a little tilted, flashes by itself. Set by ps for the pixel: the surface's, the eye's and the light's
+// directions and the point (metres), all in the car's own space
+static float3 g_mN, g_mV, g_mL, g_mP;
+static float g_mPixel;
+float3 LiveryHash(int3 c) {
+    uint3 h = uint3(c) * uint3(73856093u, 19349663u, 83492791u);
+    uint n = h.x ^ h.y ^ h.z;
+    n = (n ^ (n >> 13)) * 1274126177u; const uint a = n ^ (n >> 16);
+    n = a * 2246822519u; const uint b = n ^ (n >> 15);
+    n = b * 3266489917u; const uint d = n ^ (n >> 14);
+    return float3(a & 65535u, b & 65535u, d & 65535u) / 65535.0;
+}
+float LiveryFlakes(float3 H, float size) {
+    const float3 at = g_mP / size;
+    const int3 cell = int3(floor(at));
+    const float3 r = LiveryHash(cell), r2 = LiveryHash(cell + 7919);
+    const float3 n = normalize(g_mN + (r - 0.5) * 1.1);
+    // (a flake in its cell, off its middle, round)
+    const float spot = 1.0 - smoothstep(0.3, 0.62, length(frac(at) - 0.5 - (r2 - 0.5) * 0.3));
+    return spot * (pow(saturate(dot(n, H)), 48.0) * 1.1 + pow(saturate(dot(n, g_mV)), 60.0) * 0.35);
+}
+float3 LiveryMetal(float3 rgb, float shade, float metal) {
+    if (metal < 0.004) return saturate(rgb * shade);
+    const float3 H = normalize(g_mL + g_mV + 1e-5);
+    const float nv = abs(dot(g_mN, g_mV)), nh = saturate(dot(g_mN, H)), nl = smoothstep(-0.1, 0.25, dot(g_mN, g_mL));
+    // (the sky from above, whichever way the light is)
+    const float sheen = 0.38 + 0.42 * nv * nv + 0.3 * saturate(g_mN.y) + nl * (0.55 * pow(nh, 6.0) + 0.75 * pow(nh, 28.0));
+    // (flakes no smaller than a pixel: further off, fewer and larger ones, fainter; two sizes blended as it changes)
+    const float level = log2(max(g_mPixel * 1.1 / 0.0012, 1.0)), l0 = floor(level);
+    float two = 0.0;
+    [loop] for (int f = 0; f < 2; f++) two += LiveryFlakes(H, 0.0012 * exp2(l0 + float(f))) * (f ? level - l0 : 1.0 - level + l0); // (loops, here and over the faces: written out they took the compiler ten seconds)
+    const float sparkle = two * exp2(-0.3 * level) * (0.25 + 0.75 * nl);
+    const float3 flash = lerp(rgb / max(max(rgb.r, max(rgb.g, rgb.b)), 0.05), 1.0, 0.25);
+    float3 m = rgb * shade * sheen + flash * shade * (sparkle * 1.25 * metal + 0.10 * nl * pow(nh, 40.0));
+    // (a light colour, silver above all, is seen by its shades: kept from going white)
+    m *= lerp(1.0, 0.66, dot(rgb, float3(0.299, 0.587, 0.114))), m /= 1.0 + 0.3 * m * m;
+    return saturate(lerp(rgb * shade, m, saturate(metal * 1.6)));
+}
+// (GT4's reflection over it: in the paint's colour, as its flakes throw it back)
+float3 LiverySheen(float3 rgb, float metal) { return lerp(1.0, rgb / max(max(rgb.r, max(rgb.g, rgb.b)), 0.05) * 1.15, 0.6 * saturate(metal * 1.6)); }
+float LiveryMetalTexel(uint at, int2 p) {
+    const uint i = at + uint(p.y) * 512u + uint(p.x);
+    return float((meshes.Load(i & ~3u) >> ((i & 3u) * 8u)) & 255u) / 255.0;
+}
+// The livery's paint (the editor's brush and spray can): for each kind of surface (paint, lights and trim, glass) a
+// 512 x 512 picture for each face of the body's box, in slot s after the atlas; each face's where the surface faces it,
+// blended where two meet. Its colour goes on c, how much of it covers there on cover, its gloss on gloss
+void LiveryPaint(float3 mp, float4 mh, float3 nrm, uint surf, uint s, float shade, float paintGloss, bool metallic, float keep, inout float3 c, inout float cover, inout float gloss, inout float3 sheen) {
+    const uint base = kLivery + 4096u + 2048u * 2048u * 4u + (s * 15u + surf * 5u) * 512u * 512u * 4u;
+    [loop] for (uint face = 0; face < 5; face++) {
+        const uint axis = face < 2u ? 0u : face == 2u ? 1u : 2u;
+        const float sign = face == 0u || face == 4u ? -1.0 : 1.0;
+        const float along = axis == 0u ? mp.x : axis == 1u ? mp.y : mp.z;
+        const float facing = abs(axis == 0u ? nrm.x : axis == 1u ? nrm.y : nrm.z);
+        // (the top: whatever its height, a bumper's upper edge too; every surface has a face it is turned to enough)
+        if ((axis != 1u && along * sign < 0.0) || facing < 0.3) continue;
+        const float2 uv = axis == 0u ? mp.zy / mh.zy : axis == 1u ? mp.xz / mh.xz : mp.xy / mh.xy;
+        const float2 px = clamp((float2(uv.x, -uv.y) * 0.5 + 0.5) * 512.0 - 0.5, 0.0, 511.0);
+        const int2 i0 = int2(floor(px)), i1 = min(i0 + 1, 511);
+        const float2 w = px - float2(i0);
+        const uint at = base + face * 512u * 512u * 4u;
+        const float4 t = lerp(lerp(LiveryPaintTexel(at, i0), LiveryPaintTexel(at, int2(i1.x, i0.y)), w.x),
+                              lerp(LiveryPaintTexel(at, int2(i0.x, i1.y)), LiveryPaintTexel(at, i1), w.x), w.y);
+        const float a = t.a * smoothstep(0.3, 0.55, facing) * keep;
+        float metal = 0.0;
+        if (metallic && a > 0.0) { // (how metallic it is: a byte a point, after all the paint)
+            const uint mt = kLivery + 4096u + 2048u * 2048u * 4u + 60u * 512u * 512u * 4u + (s * 15u + surf * 5u + face) * 512u * 512u;
+            metal = lerp(lerp(LiveryMetalTexel(mt, i0), LiveryMetalTexel(mt, int2(i1.x, i0.y)), w.x),
+                         lerp(LiveryMetalTexel(mt, int2(i0.x, i1.y)), LiveryMetalTexel(mt, i1), w.x), w.y);
+        }
+        c = lerp(c, LiveryMetal(t.rgb, shade, metal), a);
+        sheen = lerp(sheen, LiverySheen(t.rgb, metal), a);
+        cover = max(cover, a), gloss = lerp(gloss, paintGloss, a);
+    }
+}
+// The cars' scratches (scratches.h): how worn a face is at a point of it (u -1..1 along it, h metres up), x; y who did it
+float2 ScratchWorn(uint car, uint face, float u, float h) {
+    const uint base = kLivery + 4096u + 2048u * 2048u * 4u + 60u * 512u * 512u * 5u + 512u + ((car * 4u + face) * 1024u) * 4u;
+    const float2 at = float2(clamp((u * 0.5 + 0.5) * 64.0 - 0.5, 0.0, 63.0), clamp(h / 0.08 - 0.5, 0.0, 15.0));
+    const uint2 a = uint2(at), b = min(a + 1u, uint2(63u, 15u));
+    const float2 w = at - float2(a);
+    const uint c00 = meshes.Load(base + (a.y * 64u + a.x) * 4u), c10 = meshes.Load(base + (a.y * 64u + b.x) * 4u),
+               c01 = meshes.Load(base + (b.y * 64u + a.x) * 4u), c11 = meshes.Load(base + (b.y * 64u + b.x) * 4u);
+    const float4 worn = float4(c00 & 255u, c10 & 255u, c01 & 255u, c11 & 255u) / 255.0;
+    return float2(lerp(lerp(worn.x, worn.y, w.x), lerp(worn.z, worn.w, w.x), w.y), float((max(max(c00, c10), max(c01, c11)) >> 8) & 255u));
+}
+float ScratchNoise(float2 p, int seed) {
+    const float2 b = floor(p), f = p - b, u = f * f * (3.0 - 2.0 * f);
+    const int2 i = int2(b);
+    return lerp(lerp(LiveryHash(int3(i, seed)).x, LiveryHash(int3(i + int2(1, 0), seed)).x, u.x),
+                lerp(LiveryHash(int3(i + int2(0, 1), seed)).x, LiveryHash(int3(i + int2(1, 1), seed)).x, u.x), u.y);
+}
+// The scratches at a point of a worn face: x the fine ones and y the gouges, how much of each covers the pixel (0..1);
+// z the rubbed haze between them. Lines along the face, each of its own height, length and width; what is thinner than a pixel is as faint
+float3 ScratchLines(float a, float h, float worn, int seed) {
+    const float px = max(g_mPixel, 0.0004);
+    h += 0.010 * (ScratchNoise(float2(a * 1.7, 0.5), seed) - 0.5) + 0.004 * a; // (not dead level)
+    // (worn in patches: some of it took more than the rest)
+    const float spots = ScratchNoise(float2(a * 2.3, h * 16.0), seed + 11) * 0.65 + ScratchNoise(float2(a * 9.0, h * 60.0), seed + 13) * 0.35;
+    const float much = saturate(pow(worn, 0.75) * (0.45 + 1.1 * spots));
+    float2 cover = 0.0;
+    [loop] for (int k = 0; k < 3; k++) {
+        const float pitch = k == 0 ? 0.0042 : k == 1 ? 0.013 : 0.041, len = k == 0 ? 0.16 : k == 1 ? 0.42 : 0.80;
+        const float y = h / pitch;
+        const int row = int(floor(y));
+        const float3 r = LiveryHash(int3(row, k, seed));
+        const float s = a / (len * (0.6 + 0.8 * r.y)) + r.x * 37.0;
+        const float3 q = LiveryHash(int3(row, int(floor(s)), seed + 31 * (k + 1)));
+        const float t = frac(s), wide = pitch * (k == 2 ? 0.06 + 0.16 * q.y : 0.14 + 0.24 * q.y);
+        const float on = smoothstep(0.0, 0.25, much * (k == 2 ? 0.75 : 0.95) - q.x) * smoothstep(0.0, 0.12, t) * smoothstep(1.0, 0.55, t);
+        const float d = abs(frac(y) - (0.3 + 0.4 * q.z)) * pitch, line1 = saturate((wide * 0.5 - d) / px + 0.5) * pow(min(wide / px, 1.0), 0.6); // (a glint shows further off than its width would)
+        // (further off, where a pixel holds several lines: their mean)
+        const float mean = smoothstep(0.5, 1.5, px / pitch), c = lerp(line1 * on, much * 0.8 * wide / pitch, mean);
+        if (k == 2) cover.y = c; else cover.x = 1.0 - (1.0 - cover.x) * (1.0 - c);
+    }
+    // (the haze in streaks too)
+    const float streaks = ScratchNoise(float2(a * 3.1, h * 140.0), seed + 17) * 0.6 + ScratchNoise(float2(a * 1.3, h * 45.0), seed + 19) * 0.4;
+    return float3(cover, much * smoothstep(0.05, 0.6, much) * smoothstep(0.15, 0.75, streaks) * 1.3);
+}
+void Scratches(float3 mp, float4 mh, float3 nrm, uint surf, uint car, float shade, float keep, inout float3 c, inout float cover, inout float gloss, inout float3 sheen) {
+    if (surf > 1u) return; // (paint, and lights and trim: there the faint ones alone)
+    // (as LiveryApply has it, x is + on the car's left in the world; the collisions' is + on its right)
+    mp.x = -mp.x;
+    const float h = mp.y + mh.y, upright = smoothstep(0.3, 0.6, length(nrm.xz));
+    if (upright <= 0.0) return;
+    // (each height's lines start and stop at a place of their own, over some 40 cm)
+    const float ragged = (ScratchNoise(float2(h * 38.0, 3.5), int(car) + 5) * 0.65 + ScratchNoise(float2(h * 170.0, 8.5), int(car) + 6) * 0.35 - 0.5) * 0.6;
+    // A face's scratches run on round the corner onto the next, fading over some 60 cm: a bumper's corner turns from the one
+    // to the other, and they would stop dead where its panel faces the other way. (in: how far in from the side, from the end)
+    const float2 in2 = max(mh.xz - abs(mp.xz), 0.0);
+    // (by the place alone, not by how the panel is turned: that jumps from one flat of a bumper to the next)
+    const float2 on = 1.0 - smoothstep(0.0, 1.0, saturate((in2 - in2.yx - 0.05 + ragged * 0.5) / 0.6));
+    const float side = upright * on.x, end = upright * on.y;
+    const float2 s = side > 0.0 ? ScratchWorn(car, mp.x < 0.0 ? 0u : 1u, (mp.z + ragged) / mh.z, h) * float2(side, 1.0) : 0.0;
+    const float2 e = end > 0.0 ? ScratchWorn(car, mp.z < 0.0 ? 2u : 3u, (mp.x + ragged * 0.6) / mh.x, h) * float2(end, 1.0) : 0.0;
+    const float2 worn = s.x >= e.x ? s : e;
+    if (worn.x < 0.01) return;
+    // (one way along for both, side and end: the same lines go round)
+    const float along = mp.z + clamp(mp.z * 2.0, -1.0, 1.0) * in2.x;
+    const float3 l = ScratchLines(along, h, worn.x, int(car) * 97) * keep * (surf == 1u ? 0.6 : 1.0);
+    // the other car's paint rubbed on, or a wall's dust
+    const uint by = uint(worn.y + 0.5);
+    const float3 other = by > 0u ? asfloat(meshes.Load3(kLivery + 4096u + 2048u * 2048u * 4u + 60u * 512u * 512u * 5u + (by - 1u) * 16u)) : float3(0.42, 0.41, 0.39);
+    const float haze = saturate(l.z) * (by > 0u ? 0.45 : 0.36);
+    c = lerp(c, saturate(other * shade * (by > 0u ? 1.5 : 1.0)), haze);
+    // fine ones whiten the lacquer; gouges are down to the primer and the metal
+    c = lerp(c, saturate(float3(0.80, 0.80, 0.79) * shade), l.x * 0.85);
+    c = lerp(c, saturate(float3(0.66, 0.67, 0.68) * shade * 1.3), l.y * 0.95);
+    const float all = 1.0 - (1.0 - haze) * (1.0 - l.x * 0.85) * (1.0 - l.y);
+    cover = max(cover, all), gloss *= 1.0 - 0.75 * saturate(l.z * 0.7 + l.x + l.y), sheen = lerp(sheen, 1.0, all);
+}
+// The livery on a car body's shape of kind cls (0 paint, 1 lights and trim, 2 glass, 3 GT4's reflection layer: the
+// paint's livery, for its gloss alone): its paint, then its decals over it
+void LiveryApply(float3 mp, float4 mh, uint cls, uint scratched, float3 vc, float lit, float tex, float shine, inout float3 c, out float cover, out float gloss, out float3 sheen) {
+    cover = 0.0, gloss = 1.0, sheen = 1.0;
+    const uint n = min(meshes.Load(kLivery), 51u);
+    const float livery = floor(mh.w + 0.001), paintLum = mh.w - livery; // (the body's livery; its paint's own brightness, 0 unknown)
+    const uint surf = cls == 3u ? 0u : cls; // (4: a badge)
+    mp.xz = -mp.xz; // (GT4's cars face -z, their left at +x: x made + on the right, z + at the front)
+    // the surface's direction (the plane of this pixel's 2x2 quad): a decal only where the surface faces its side
+    const float3 nrm = normalize(cross(ddx(mp), ddy(mp)) + 1e-12);
+    // How lit the surface is here, for the decal's and paint's own colour. On the paint: its brightness as drawn over its
+    // own (its texture's: GT4's light, shading and the scene's darkness all in it, as a white decal there would be lit).
+    // Elsewhere, and where the paint's is not known: GT4's lighting, the vertex colour's brightness (the texture times it
+    // twice over: half is as the texture is)
+    // (lit: GT4's lighting against its first light's full, from the shape's lighting constants; the most trusted, where
+    // the shape is lit by them.) GT4's textures are made darker than the colours they show, its lighting taking them up
+    // 1.4 to 2 times; a picture's colours are full: they are brought down as a texture's would be (kTexture: a red stripe on
+    // a silver bumper in the garage came out at 202 of 255 where the light the bumper shows gives 150-180, and white
+    // decals stood out from any GT4 white)
+    static const float kTexture = 0.62;
+    const float3 kLum = float3(0.299, 0.587, 0.114);
+    // GT4's shadows drawn into its textures stay as they are: nothing on black (the inside of a wheel arch, behind a grille),
+    // and on the paint less where its texture is much darker than the paint's own (panel gaps, seams, a bumper's slots)
+    // (a near-black paint's own shades lie that low too: the limits come down with it, and its texture shades less)
+    const bool painted = surf == 0u && paintLum > 0.002 && shine < 1.5;
+    const float dark = painted ? 1.0 - smoothstep(0.08, 0.25, paintLum) : 0.0;
+    // (black paint, a stripe or lettering or a black bonnet, is not a shadow: GT4's reflection runs over it, by the texture's
+    // alpha (shine: 0.4 up); its drawn-in shadows are matte (0 to 0.25). The livery covers it, and takes no shade from its black)
+    const float black = painted ? smoothstep(0.3, 0.38, shine) : 0.0;
+    const float keep = surf == 2u || cls == 3u || shine > 1.5 ? 1.0 : max(black, smoothstep(min(0.02 - 0.015 * dark, painted ? 0.15 * paintLum : 1.0), min(0.05 - 0.035 * dark, painted ? 0.6 * paintLum : 1.0), tex) * (painted ? smoothstep(0.3 - 0.2 * dark, 0.6 - 0.35 * dark, tex / paintLum) : 1.0));
+    // ... and what is drawn a little darker or lighter into the paint's texture (a recess, a fold, the lower bumper) shades
+    // the livery as it does the paint
+    const float baked = painted ? lerp(clamp(tex / paintLum, 0.0, 1.2), 1.0, max(0.7 * dark, black * (1.0 - smoothstep(0.15, 0.35, tex / paintLum)))) : 1.0;
+    const float light = lit >= 0.0 ? lit * kTexture * baked
+                      : painted ? max(c.r, max(c.g, c.b)) / paintLum * (kTexture / 0.85)
+                      : dot(vc, kLum) * (255.0 / 128.0) * (kTexture / 0.85);
+    // (ever slower the stronger the light, to 1 at most: a limit made a brightly lit front one flat colour)
+    const float shade = max(light / sqrt(1.0 + light * light), 0.02);
+    for (uint k = 0; k < n; k++) {
+        const uint at = kLivery + 16u + k * 80u;
+        const float4 e0 = asfloat(meshes.Load4(at)), e1 = asfloat(meshes.Load4(at + 16u)), e2 = asfloat(meshes.Load4(at + 32u)),
+                     e3 = asfloat(meshes.Load4(at + 48u)), e4 = asfloat(meshes.Load4(at + 64u));
+        if (abs(e3.z - livery) > 0.5) continue; // (another car's livery)
+        if (uint(e0.x) == 5u) { // its paint (the decals after it go over it; on badges the paint's, when it is to go over them: e1.y)
+            if (surf != 4u || e1.y > 0.5)
+                LiveryPaint(mp, mh, nrm, surf == 4u ? 0u : surf, uint(e2.x), shade, e1.x, e1.z > 0.5, keep, c, cover, gloss, sheen);
+            continue;
+        }
+        // (e4.x: 1 on glass too, 2 on lights and trim too, 4 on badges too)
+        const uint on = uint(e4.x + 0.5);
+        if ((surf == 1u && !(on & 2u)) || (surf == 2u && !(on & 1u)) || (surf == 4u && !(on & 4u))) continue;
+        const uint axis = uint(e0.x);
+        const float along = axis == 0u ? mp.x : axis == 1u ? mp.y : mp.z;
+        const float facing = abs(axis == 0u ? nrm.x : axis == 1u ? nrm.y : nrm.z);
+        float side = e0.y;
+        if (e0.z > 0.5) side = along >= 0.0 ? 1.0 : -1.0; // mirrored onto the other side
+        if ((axis != 1u && along * side < 0.0) || facing < 0.35) continue; // (the top: whatever its height)
+        // (u, v) on that face in metres: sides along the car and up; top across and along; ends across and up. The
+        // picture's middle at e1.xy of the face (-1..1), half its size e1.zw, turned by e3.xy (cos, sin)
+        const float2 p = axis == 0u ? mp.zy : axis == 1u ? mp.xz : mp.xy;
+        const float2 half = axis == 0u ? mh.zy : axis == 1u ? mh.xz : mh.xy;
+        const float2 d = p - e1.xy * half;
+        const float2 r = float2(d.x * e3.x + d.y * e3.y, -d.x * e3.y + d.y * e3.x);
+        float2 f = r / (2.0 * e1.zw) + 0.5;
+        if (any(f < 0.0) || any(f > 1.0)) continue;
+        f.y = 1.0 - f.y; // (picture rows go down)
+        // the picture the right way round from outside: on the right side the front is to the viewer's left, and on the
+        // back the car's left is
+        if ((axis == 0u && side > 0.0) || (axis == 2u && side < 0.0)) f.x = 1.0 - f.x;
+        // bilinear, in the picture's rectangle of the atlas
+        const float2 px = e2.xy + clamp(f * e2.zw - 0.5, 0.0, e2.zw - 1.0);
+        const int2 i0 = int2(floor(px));
+        const float2 w = px - float2(i0);
+        const int2 i1 = min(i0 + 1, int2(e2.xy + e2.zw - 1.0));
+        const float4 t = lerp(lerp(LiveryTexel(i0), LiveryTexel(int2(i1.x, i0.y)), w.x), lerp(LiveryTexel(int2(i0.x, i1.y)), LiveryTexel(i1), w.x), w.y);
+        const float a = t.a * e0.w * smoothstep(0.35, 0.5, facing) * keep;
+        c = lerp(c, LiveryMetal(t.rgb, shade, e4.z), a);
+        cover = max(cover, a), gloss = lerp(gloss, e4.y, a), sheen = lerp(sheen, LiverySheen(t.rgb, e4.z), a);
+        // the decal being edited: its frame drawn (editor, livery.cpp)
+        if (e3.w > 0.5) {
+            const float2 edge = min(f, 1.0 - f) * 2.0 * e1.zw; // metres from the frame
+            if (min(edge.x, edge.y) < 0.012) c = float3(1.0, 0.85, 0.1), cover = 1.0;
+        }
+    }
+    // (bare metal is as light as the place it is in: how lit it is above is against GT4's light there, which a shadow dims)
+    const float there = dot(vc, kLum) * (255.0 / 128.0) * (kTexture / 0.85) * 1.6;
+    if (scratched > 0u) Scratches(mp, mh, nrm, surf, scratched - 1u, min(shade, max(there / sqrt(1.0 + there * there), 0.02)), keep, c, cover, gloss, sheen);
+}
+#endif
 #ifdef INSTANCED
 NV vsn(uint vid : SV_VertexID, uint slot : SHAPEID) {
     const uint id = vid;
@@ -375,7 +695,7 @@ NV vsn(uint vid : SV_VertexID) {
         pre = SH_PRE_NONE;
     }
     float X, Y, Z, W, S, T, R, G, B, A;
-    ShShape(pre, (flags >> 8) & 255u, p.x, p.y, p.z, t.x, t.y, t.z, c.x, c.y, c.z, c.w, X, Y, Z, W, S, T, R, G, B, A);
+    ShShape(pre, (flags >> 8) & 63u, p.x, p.y, p.z, t.x, t.y, t.z, c.x, c.y, c.z, c.w, X, Y, Z, W, S, T, R, G, B, A);
     // Keep clip tests in VU space. The GS gets FTOI4 X/Y, integer
     // XYZF depth and perspective-correct STQ. Behind the eye, keep the
     // homogeneous position finite so the hardware can clip crossing edges.
@@ -392,11 +712,139 @@ NV vsn(uint vid : SV_VertexID) {
     }
     o.v.p = float4((h.xy + sk[25].xy * W) * sk[25].zw + float2(-W, W), h.z * sk[23].w, W);
     o.v.c = float4(saturate(floor(float3(R, G, B)) / 255.0), clamp(trunc(A), 0.0, 255.0) / 128.0);
+    if (flags >> 31) { // the inner side of the bodywork, from the cockpit: painted ahead of the windscreen's foot, black about the cabin and behind (the tail lights would show inside out)
+#if defined(MERGED) || defined(INSTANCED)
+        const float4 b0 = asfloat(shapeK.Load4(slot * 512u + 416u)), b1 = asfloat(shapeK.Load4(slot * 512u + 432u));
+#else
+        const float4 b0 = sk[26], b1 = sk[27];
+#endif
+        const float3 at = (pre == SH_PRE_NONE ? asfloat(p) : float3(asint(p))) * b0.w;
+        o.v.c.rgb *= saturate((at.z * sign(b1.x) - b0.z) * 8.0) * saturate((b0.y - at.y) * 12.0);
+        if (abs(at.x) > b0.x && abs(at.y - b1.y) < b1.w && abs(at.z - b1.z) < b1.w) // (the door mirrors' shells: no triangle with a corner here)
+            o.v.p = asfloat(0x7fc00000u | (flags & 1u));
+        if (abs(b1.x) > 1.5 && at.y > b0.y) // (a window's frame only painted on a piece, cut out by its picture: ragged from in here)
+            o.v.p = asfloat(0x7fc00000u | (flags & 1u));
+        o.v.p.z *= 0.965; // (some 3 cm further off at a metre: where they and the cabin are all but in one place, the cabin is seen)
+    }
     o.v.t = float4(S * sk[5].x, T * sk[5].y, W, float((flags >> 25) & 1u));
+    o.v.box = (flags >> 14) & 1u ? t.z : 0u;
     o.v.f = !((flags >> 17) & 1u) ? -1.0 : W <= 0.0 ? 1.0 : saturate(floor(min(W, sk[4].z) / W * sk[4].x + sk[4].y) / 255.0);
     o.cd = (flags >> 16) & 1u ? float2(W - Z, W + Z) : float2(1.0, 1.0);
+#ifdef LIVERY
+    const float3 pos = pre == SH_PRE_NONE ? asfloat(p) : float3(asint(p));
+    // a car body's piece (flag 26, BakeShape): its point from the body's middle (sk[26], w the livery), half the box (sk[27])
+    // (sk[27].w: metres to the unit: about 1 / 4096 for a race's whole-number vertices, 1 for the menus' models)
+    // (w: 1 + what the shape is: 1 paint, 2 lights and trim, 3 glass, 4 GT4's reflection layer, 5 a badge)
+    o.v.mp = (flags >> 26) & 1u ? float4((pos - sk[26].xyz) * sk[27].w, 1.0 + float((flags >> 27) & 7u)) : float4((pos - sk[26].xyz) * sk[27].w, 0.0);
+    o.v.mp.w += 16.0 * float((flags >> 30) & 1u); // (the car the eye is in)
+    // (GT4's lighting: the ambient and each light's colour, the material's in them, times how much the surface faces
+    // it. Over the first light's colour: how lit it is, whatever the paint's colour, 1 facing that light fully)
+    const uint lk = (flags >> 8) & 63u;
+    const float keyLum = dot(sk[11].xyz, float3(0.299, 0.587, 0.114));
+    o.v.k0 = float4(sk[27].xyz * sk[27].w, sk[26].w), o.v.k1 = sk[28], o.v.k2 = sk[29];
+    o.v.mn.xyz = sk[28].w > 0.5 ? (pre == SH_PRE_INT_NORMAL ? float3(asint(c.xyz)) / 127.0 : asfloat(c.xyz)) : float3(0.0, 0.0, 0.0);
+    o.v.mn.w = ((lk >= SH_LIGHT_SPEC4 && lk <= SH_LIGHT_DIFFUSE) || (lk >= SH_LIGHT_FULL4 && lk <= SH_LIGHT_FULL16)) && keyLum > 1.0
+           ? dot(float3(R, G, B), float3(0.299, 0.587, 0.114)) / keyLum : -1.0;
+#endif
+#ifdef SUNNY
+    // (its points are ours: metres and normals as they are; a little off the surface, against the map's grain)
+    {
+        const float3 n = asfloat(c.xyz), away = sk[28].xyz, sun = dot(away, away) > 1e-12 ? -normalize(away) : float3(0.0, 1.0, 0.0);
+        const float l = max(length(n), 1e-5);
+        const float4 q = float4(asfloat(p) + n / l * 0.006, 1.0);
+        // (its soft shadows' share, the normal's length, counts for less in the sun)
+        o.v.sm = float4(dot(sk[26], q), dot(sk[27], q), dot(sk[28], q), dot(n, sun) / l * lerp(1.0, min(l, 1.0), 0.5));
+        o.v.sc = sk[29];
+        o.v.dp = asfloat(p), o.v.dn = n, o.v.de = sk[30], o.v.dk = sk[31], o.v.ds = sun;
+        if (dot(sk[29].xyz, 1.0) <= 0.0) o.v.sm.w = 0.0; // (no sun: no map either)
+    }
+#endif
     return o;
 }
+#ifdef SUNNY
+// How much of the sun gets to a place in its map (cabin_sun.inl): 5 x 5 points of it, soft at the edges
+float SunIn(float3 s, uint at) {
+    const float2 px = s.xy * 1024.0 - 0.5;
+    if (any(px < 3.0) || any(px > 1020.0)) return 1.0;
+    const int2 b = int2(floor(px)) - 1;
+    const float2 f = frac(px);
+    const float z = s.z - 0.0012;
+    float sum = 0.0;
+    [unroll] for (int y = 0; y < 4; y++) {
+        const float4 d = asfloat(meshes.Load4(at + uint((b.y + y) * 1024 + b.x) * 4u));
+        const float4 lit = step(z, d);
+        const float row = dot(lit, float4(1.0 - f.x, 1.0, 1.0, f.x));
+        sum += row * (y == 0 ? 1.0 - f.y : y == 3 ? f.y : 1.0);
+    }
+    return sum / 9.0;
+}
+// What a cabin's surfaces are made of, up close (cockpit_detail): the grain of leather and plastic, a cloth's weave, a carpet's
+// pile, by the point in the part's own space, so sharp at any size. Each gives how its relief leans (in the plane, per
+// unit) and how dark its hollows are; what is finer than a pixel fades out before it can shimmer
+float2 StuffHash2(float2 c) {
+    uint2 q = uint2(int2(c)) * uint2(1597334673u, 3812015801u);
+    uint n = (q.x ^ q.y) * 1597334673u;
+    return float2(n >> 16, n & 65535u) / 65535.0;
+}
+float StuffNoise(float2 p) {
+    const float2 b = floor(p), f = p - b, u = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(StuffHash2(b).x, StuffHash2(b + float2(1, 0)).x, u.x), lerp(StuffHash2(b + float2(0, 1)).x, StuffHash2(b + float2(1, 1)).x, u.x), u.y);
+}
+// (cells: xy the way from the nearest one's middle, z how near the next one's edge is, w the cell's own number)
+float4 StuffCells(float2 p, float loose) {
+    const float2 b = floor(p);
+    float2 best = 0.0;
+    float d1 = 9.0, d2 = 9.0, id = 0.0;
+    [unroll] for (int y = -1; y <= 1; y++) [unroll] for (int x = -1; x <= 1; x++) {
+        const float2 c = b + float2(x, y), h = StuffHash2(c), v = p - (c + 0.5 + (h - 0.5) * loose);
+        const float d = dot(v, v);
+        if (d < d1) d2 = d1, d1 = d, best = v, id = h.x;
+        else d2 = min(d2, d);
+    }
+    return float4(best, sqrt(d2) - sqrt(d1), id);
+}
+// xy: the lean, z: how light
+float3 StuffAt(uint kind, float2 p, float pixel) {
+    if (kind == 1u) { // leather: pebbles, some larger, with creases between
+        const float2 q = p / 0.0015 + (StuffNoise(p / 0.006) - 0.5) * 1.1;
+        const float4 c = StuffCells(q, 0.95);
+        const float crease = smoothstep(0.34, 0.0, c.z) * (0.45 + 0.55 * StuffNoise(p / 0.0042));
+        const float k = saturate(1.4 - pixel / 0.0007);
+        return float3(c.xy * (0.30 + 0.60 * crease) * k, 1.0 - 0.17 * crease * k + (StuffNoise(p / 0.045) - 0.5) * 0.10);
+    }
+    if (kind == 2u) { // woven cloth: a thread over, a thread under
+        const float2 q = p / 0.0014, b = floor(q), f = q - b - 0.5;
+        const bool over = (int(b.x) + int(b.y)) & 1;
+        const float k = saturate(1.4 - pixel / 0.0006);
+        const float2 lean = over ? float2(f.x * 1.5, f.y * 0.5) : float2(f.x * 0.5, f.y * 1.5);
+        const float edge = over ? abs(f.x) : abs(f.y);
+        const float thread = StuffHash2(over ? float2(b.x, 7.0) : float2(9.0, b.y)).x;
+        return float3(lean * 0.7 * k, 1.0 + (0.07 - 0.36 * edge * edge * 2.0) * k + (thread - 0.5) * 0.12 * k + (StuffNoise(p / 0.05) - 0.5) * 0.07);
+    }
+    if (kind == 3u) { // moulded plastic: a fine even pebble
+        const float4 c = StuffCells(p / 0.0016, 0.75);
+        const float k = saturate(1.35 - pixel / 0.0007);
+        return float3(c.xy * 0.62 * k, 1.0 - 0.15 * smoothstep(0.28, 0.0, c.z) * k + (StuffNoise(p / 0.06) - 0.5) * 0.06);
+    }
+    if (kind == 4u) { // carpet: tufts leaning all ways
+        const float4 c = StuffCells(p / 0.0030, 0.95);
+        const float k = saturate(1.35 - pixel / 0.0013);
+        const float a = c.w * 6.2832;
+        return float3((c.xy * 0.8 + float2(cos(a), sin(a)) * 0.38) * k, 1.0 + ((c.w - 0.5) * 0.42 - 0.40 * smoothstep(0.32, 0.0, c.z)) * k + (StuffNoise(p / 0.035) - 0.5) * 0.16);
+    }
+    if (kind == 6u) { // suede: a short nap, brushed this way and that
+        const float k = saturate(1.35 - pixel / 0.0008);
+        const float a = StuffNoise(p / 0.0011), b = StuffNoise(p / 0.0011 + 37.0);
+        return float3((float2(a, b) - 0.5) * 0.7 * k, 1.0 + (a - 0.5) * 0.18 * k + (StuffNoise(p / 0.016) - 0.5) * 0.18);
+    }
+    if (kind == 7u) { // a roof's lining: a flat fine knit
+        const float2 q = p / 0.0015, f = q - floor(q) - 0.5;
+        const float k = saturate(1.35 - pixel / 0.0007);
+        return float3(f * 0.45 * k, 1.0 + (0.05 - 0.30 * dot(f, f)) * k + (StuffNoise(p / 0.03) - 0.5) * 0.05);
+    }
+    return float3(0.0, 0.0, 1.0);
+}
+#endif
 #endif
 
 // SV_Target1: the alpha byte as the GS writes it (Target::ab), beside the target's own alpha (0x80 = 1.0 at most)
@@ -480,6 +928,54 @@ PO ps(P i) {
 #ifdef NATIVE
     const float gsq = 1.0 / i.t.z; // (S, T, w, each in perspective)
 #endif
+#ifdef SUNNY
+    float3 sheen = 0.0; // (what is reflected: over the picture's colours, below)
+    [branch] if (i.de.w > 0.5) {
+        const uint kind = uint(i.de.w + 0.5);
+        const float open = clamp(length(i.dn), 0.05, 1.1);
+        const float3 n = i.dn / max(length(i.dn), 1e-5), to = i.de.xyz - i.dp, v = normalize(to);
+        const float bright = length(i.dk.xyz);
+        const float3 key = i.dk.xyz / max(bright, 1e-4);
+        float3 m = n;
+        if (kind < 8u) {
+            // (from the two sides it faces most, each as it would lie flat there)
+            const float pixel = max(length(ddx(i.dp)), length(ddy(i.dp)));
+            float3 w = pow(abs(n), 6.0);
+            w /= w.x + w.y + w.z;
+            w = saturate(w * 1.25 - 0.125), w /= w.x + w.y + w.z;
+            float3 lean = 0.0;
+            float tone = 0.0;
+            [branch] if (w.x > 0.0) { const float3 a = StuffAt(kind, i.dp.zy, pixel); lean += float3(0.0, a.y, a.x) * w.x, tone += a.z * w.x; }
+            [branch] if (w.y > 0.0) { const float3 a = StuffAt(kind, i.dp.xz, pixel); lean += float3(a.x, 0.0, a.y) * w.y, tone += a.z * w.y; }
+            [branch] if (w.z > 0.0) { const float3 a = StuffAt(kind, i.dp.xy, pixel); lean += float3(a.xy, 0.0) * w.z, tone += a.z * w.z; }
+            lean -= n * dot(n, lean);
+            m = normalize(n + lean * 0.55);
+            i.c.rgb *= tone * (1.0 + 0.55 * (dot(m, key) - dot(n, key)));
+            i.sm.w = i.sm.w > 0.0 ? max(i.sm.w + (dot(m, i.ds) - dot(n, i.ds)) * 0.8, 0.0) * tone : 0.0;
+        }
+        // the light of the windscreen and the windows in it: more of it the flatter it is looked along
+        const float gloss = i.dk.w, facing = saturate(dot(m, v)), fresnel = pow(1.0 - facing, 5.0);
+        const float3 r = reflect(-v, m);
+        const float sky = dot(r, key);
+        if (kind >= 9u) { // (metal: what it reflects is most of what it shows)
+            const float seen = lerp(0.42, 1.55, smoothstep(-0.35, 0.75, sky)) + 0.8 * smoothstep(0.86, 0.97, sky);
+            i.c.rgb *= lerp(1.0, seen, saturate(gloss * 0.12)) ;
+        } else {
+            const float wide = kind == 8u ? smoothstep(0.55, 0.92, sky) : smoothstep(-0.1, 1.0, sky) * 0.55;
+            sheen = float3(0.92, 0.97, 1.0) * (bright * open * open * gloss * wide * (0.0075 + 0.05 * fresnel));
+        }
+        [branch] if (i.sm.w > 0.004 && gloss > 0.3) {
+            const float nh = saturate(dot(m, normalize(i.ds + v)));
+            const float tight = kind >= 8u ? 120.0 : 14.0 + 6.0 * gloss;
+            sheen += i.sc.rgb * (SunIn(i.sm.xyz, asuint(i.sc.w)) * pow(nh, tight) * gloss * (kind >= 8u ? 0.14 : 0.035));
+        }
+    }
+    [branch] if (i.sm.w > 0.004) {
+        const float3 lit = i.c.rgb + i.sc.rgb * (i.sm.w * SunIn(i.sm.xyz, asuint(i.sc.w)));
+        const float most = max(lit.r, max(lit.g, lit.b)); // (the brightest: rounded off, its colour kept)
+        i.c.rgb = most > 0.45 ? lit * ((0.45 + 0.43 * (1.0 - exp((0.45 - most) / 0.43))) / most) : lit;
+    }
+#endif
     // TEST.DATE (m6.w: 1 + DATM): only pixels whose alpha bit 7 is DATM are drawn. The target holds
     // alpha 0x80 as 1.0 and nothing above it, so bit 7 is set exactly where it is 1.0.
     if (IS_DATE) {
@@ -495,6 +991,11 @@ PO ps(P i) {
     c.rgb = stepped;
     float ga = c.a * 128.0; // alpha in GS units (0x80 = 1.0), for the alpha test
     float af = c.a;
+#ifdef LIVERY
+    float liveryAlpha = 1.0; // (and how solid)
+    float insideCut = -1.0; // (the car the eye is in: how solid the picture is about here, -1 as GT4 has it)
+    float liveryTex = 1.0; // (the texture's brightness here, for the livery: its baked shadows and gaps; 1 untextured)
+#endif
     if (i.t.w > 0.5) {
         g_page = uint(i.t.w + 0.5) - 1u;
 #ifdef NATIVE
@@ -518,8 +1019,60 @@ PO ps(P i) {
             if (m3.x > 1.5 || m7.y > 0.5) uv += duvx * dh.x;
             uv += duvy * dh.y;
         }
+#ifdef SHARP
+        g_box = i.box;
+#endif
         float4 t = Sampled(uv, gsq);
         if (mode.w > 0.5) t.a = mode.w - 1.0;
+#ifdef LIVERY
+        // The car the eye is in: its window frames, mirrors and wheel are cut out of small pictures whose points are solid
+        // or clear, nothing between: steps as large as a finger from the driver's seat. How solid it is about this point,
+        // seen a little out of focus, and cut where that is half: a smooth edge
+        const bool glass = i.mp.w > 15.5 && i.mp.w < 16.5 && i.k2.w > 0.5; // (a frame drawn with its tinted glass, blended: out of focus alone)
+        if (i.mp.w > 15.5 && (glass || (pad.x > 4.5 && pad.x < 6.5)) && m6.z > -0.5 && !IS_TARGET) {
+            const float aref = pad.y + (pad.x > 5.5 ? 1.0 : 0.0); // (at least this much: GT4's test is "more than")
+            const uint wms = uint(m3.z) & 3, wmt = uint(m3.z) >> 2;
+            const int4 cut = int4(wms == 2 ? int2(m4.xy) : int2(0, m1.x - 1.0), wmt == 2 ? int2(m4.zw) : int2(0, m1.y - 1.0)); // (CLAMP's: the places read stay in it)
+            const int2 turn = int2(wms == 0 ? int(m1.x) - 1 : -1, wmt == 0 ? int(m1.y) - 1 : -1);
+            const float2 at = uv * m1.xy - 0.5, base = floor(at), w = at - base;
+            float sum = 0.0, all = 0.0;
+            [loop] for (int n = 0; n < 36; n++) {
+                const int2 o = int2(n % 6, n / 6) - 2;
+                const float2 d = float2(o) - w;
+                const float g = exp(-dot(d, d) / (2.0 * 1.25 * 1.25)), ta = CutAlpha(int2(base) + o, turn, cut, glass, aref);
+                sum += g * ta, all += g;
+            }
+            // Near an edge: a slope of one point in ten is a wave of steps ten points long, more than that evens out. The edge's
+            // way from a wider look, then how solid it is along it, ten points to each side
+            [branch] if (sum > 0.002 * all && sum < 0.998 * all) {
+                float2 grad = 0.0;
+                [loop] for (int m = 0; m < 100; m++) {
+                    const int2 o = int2(m % 10, m / 10) - 4;
+                    const float2 d = float2(o) - w;
+                    const float near_ = saturate(1.0 - dot(d, d) / 20.25); // (none left at the window's rim: cut off there, it jumped from point to point)
+                    grad += d * (near_ * near_ * CutAlpha(int2(base) + o, turn, cut, glass, aref));
+                }
+                const float strong = length(grad);
+                [branch] if (strong > 5.0) { // (a straight edge's is about 14; a corner's or a thin bar's less: those stay as they are)
+                    const float2 along = float2(-grad.y, grad.x) / strong;
+                    float line_ = 0.0, weights = 0.0;
+                    [loop] for (int k = 0; k < 84; k++) { // (21 places, the four points about each)
+                        const float far_ = float(k / 4 - 10);
+                        const float2 p = at + along * far_, pb = floor(p), pw = p - pb;
+                        const int2 o = int2(k & 1, (k >> 1) & 1);
+                        const float g = exp(-far_ * far_ / (2.0 * 5.0 * 5.0)) * (o.x ? pw.x : 1.0 - pw.x) * (o.y ? pw.y : 1.0 - pw.y);
+                        line_ += g * CutAlpha(int2(pb) + o, turn, cut, glass, aref), weights += g;
+                    }
+                    sum = lerp(sum / all, line_ / weights, smoothstep(5.0, 10.0, strong)) * all;
+                }
+            }
+            if (glass) t.a = sum / all, t.a *= lerp(0.25, 1.0, smoothstep(0.80, 0.97, t.a)); // (GT4 tints it against looking in: nearly clear from inside)
+            else insideCut = sum / all;
+            if (!glass && insideCut < 0.999) t.rgb *= saturate(t.a); // (what lies under the clear part is a marker colour)
+        }
+        liveryAlpha = t.a;
+        liveryTex = max(t.r, max(t.g, t.b)); // (its strongest colour: a red or blue logo is not a shadow, GT4's are dark in all three)
+#endif
         // GS texture functions (TEX0.TFX), alpha from the texture only with TEX0.TCC (mode.y)
         float3 rgb; float a;
         // colours: vertex 0x80 is 0.5 here, so x2 makes it 1.0; alphas (texture and vertex) are
@@ -541,6 +1094,66 @@ PO ps(P i) {
         af = mode.y > 0.5 ? a : c.a;
         c = float4(saturate(rgb), mode.y > 0.5 ? saturate(a) : c.a);
     }
+#ifdef SUNNY
+    c.rgb = saturate(c.rgb + min(sheen, 0.5));
+#endif
+#ifdef LIVERY
+    // the livery's decals (livery.h): projected from the sides, top or ends of the car body's box onto its paint
+    const float body = i.mp.w > 15.5 ? i.mp.w - 16.0 : i.mp.w;
+    if (i.mp.w > 15.5 && body < 0.5 && i.k0.w >= 0.0) {
+        // the cabin (GT4_CABIN_LIGHT=1): GT4 draws it black, to be seen through glass from outside. A little of the daylight in it, from
+        // above and ahead, so that a dashboard, a door and a pillar have a shape
+        const float3 to = normalize(i.k1.xyz - i.mp.xyz);
+        float3 n = normalize(i.k1.w > 0.5 && dot(i.mn.xyz, i.mn.xyz) > 0.01 ? i.mn.xyz : cross(ddx(i.mp.xyz), ddy(i.mp.xyz)) + 1e-12);
+        if (dot(n, to) < 0.0) n = -n;
+        const float day = 0.15 + 0.85 * i.k0.w;
+        const float lit = 0.020 + 0.055 * saturate(n.y) * saturate(0.4 - i.mp.z * i.k2.x * 0.6) + 0.018 * saturate(-n.z * i.k2.x) + 0.016 * abs(n.x);
+        c.rgb += max(lit * day - max(c.r, max(c.g, c.b)), 0.0) * saturate(c.a) * float3(0.97, 1.0, 1.04); // (what has a colour of its own keeps it)
+    }
+    if (i.mp.w > 15.5 && body < 0.5 && i.k0.x > 0.0) {
+        // The pillars GT4 has in black among the windows (cut out, or printed on the glass; a car with a cabin of ours): lined as the cabin is,
+        // in its light. Not what lies flat ahead of the windscreen, the wipers, nor low and far ahead, a bonnet's vent, nor what is well outside, a mirror or a wing
+        const float3 from = i.mp.xyz - i.k1.xyz;
+        const float most = max(c.r, max(c.g, c.b)), dark = smoothstep(0.15, 0.11, most) * smoothstep(0.045, 0.03, most - min(c.r, min(c.g, c.b))); // (black to a neutral dark grey)
+        float3 n = normalize(i.k1.w > 0.5 && dot(i.mn.xyz, i.mn.xyz) > 0.01 ? i.mn.xyz : cross(ddx(i.mp.xyz), ddy(i.mp.xyz)) + 1e-12);
+        if (dot(n, from) > 0.0) n = -n;
+        n.xz *= i.k2.x;
+        const float solid = i.k2.w > 0.5 ? smoothstep(0.30, 0.55, liveryAlpha) : 1.0;
+        const float at = from.z * i.k2.x, side = max(smoothstep(0.22, 0.38, abs(n.x)), smoothstep(0.50, 0.55, abs(i.mp.x)) * smoothstep(0.60, 0.45, abs(n.y))) * smoothstep(-1.45, -1.30, at); // (a wiper does not face sideways)
+        const float is = solid * dark * max(side, smoothstep(-0.45, -0.25, at)) * smoothstep(0.97, 0.90, abs(n.y)) * smoothstep(1.9, 1.7, at) * smoothstep(0.86, 0.82, abs(i.mp.x)) * max(smoothstep(-0.16, -0.08, from.y), smoothstep(-1.0, -0.8, at));
+        c.rgb = lerp(c.rgb, saturate(i.k0.xyz * (0.28 + saturate(dot(n, float3(0.18, 0.80, -0.57))) + 0.413 * saturate(dot(n, float3(-0.25, 0.35, 0.90))))), is);
+    }
+    if (body > 0.5) {
+        uint cls = uint(body + 0.5) - 1u;
+        // (shine: the texture's alpha, how much of GT4's reflection runs over it; 2 a sticker's sheet, whose alpha is its shape)
+        float shine = cls == 0u ? liveryAlpha : 0.0;
+        if (cls == 5u) cls = liveryAlpha > 0.98 ? 0u : 2u; // (a body part drawn with the windows: paint where it is solid)
+        else if (cls == 6u) cls = 0u, shine = 2.0;         // (a sticker on the paint: the livery goes over it)
+        else if (cls == 7u) cls = 0u;                      // (paint whose black is something else's: it stays)
+        float3 lc = c.rgb, sheen;
+        float cover, gloss;
+        // (metallic paint: the directions; without the mesh's normal, the triangle's own)
+        const float3 dx = ddx(i.mp.xyz), dy = ddy(i.mp.xyz);
+        g_mP = i.mp.xyz, g_mPixel = max(length(dx), length(dy));
+        g_mV = normalize(i.k1.xyz - i.mp.xyz);
+        const bool normals = i.k1.w > 0.5 && dot(i.mn.xyz, i.mn.xyz) > 0.01;
+        g_mN = normalize(normals ? i.mn.xyz : cross(dx, dy) + 1e-12);
+        if (!normals && dot(g_mN, g_mV) < 0.0) g_mN = -g_mN;
+        const float scratched = floor(i.k2.w * 0.5 + 0.01); // (0 none, 1 + whose: scratches.h)
+        g_mL = i.k2.w - 2.0 * scratched > 0.5 ? i.k2.xyz : float3(0.0, 1.0, 0.0);
+        LiveryApply(i.mp.xyz, i.k0, cls, uint(scratched + 0.5), i.c.rgb, i.mn.w, liveryTex, shine, lc, cover, gloss, sheen);
+        if (cls == 3u)
+            // GT4's reflection layer: less of it over matte vinyl and paint, and not in the colour of the paint under them
+            // (GT4 tints some cars' reflections: teal ones turned orange paint yellow)
+            c.rgb = lerp(c.rgb, dot(c.rgb, float3(0.299, 0.587, 0.114)) * sheen, cover) * gloss;
+        else {
+            c.rgb = lc;
+            if (cls == 2u) c.a = max(c.a, cover); // (a sticker on glass is not see-through)
+        }
+        if (meshes.Load(kLivery + 4u) != 0u) // GT4_LIVERY_CLASSES=1: what each shape is taken for, tinted (badges magenta)
+            c.rgb = lerp(c.rgb, cls == 0u ? float3(0.1, 0.9, 0.1) : cls == 1u ? float3(0.9, 0.1, 0.1) : cls == 2u ? float3(0.1, 0.3, 1.0) : cls == 4u ? float3(1.0, 0.1, 1.0) : float3(1.0, 0.9, 0.1), 0.6);
+    }
+#endif
     // fog (PRIM.FGE), on the GS's bytes: ((C - FOGCOL) * F >> 8) + FOGCOL, FOGCOL in m7.z
     if (i.f >= 0.0) {
         const uint fc = uint(m7.z);
@@ -589,6 +1202,9 @@ PO ps(P i) {
     else if (pad.x < 5.5) ok = a8 >= pad.y;
     else if (pad.x < 6.5) ok = a8 > pad.y;
     else                  ok = a8 != pad.y;
+#ifdef LIVERY
+    if (insideCut >= 0.0) ok = insideCut >= 0.57; // (over half: a tint drawn as a chequerboard, the Lupos, is glass)
+#endif
 #ifndef NOTEST // (known to pass: without the discard the GPU drops hidden pixels, and writes depth, before shading)
     if (ok == (mode.z > 0.5)) discard;
 #endif

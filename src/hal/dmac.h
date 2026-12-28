@@ -16,6 +16,9 @@ void DmacNudge();
 bool DmacLazyFlush(); // GT4_LAZY_FLUSH (dmac.cpp) // the DMA thread, asleep in DmacIdle, looks again now (GT4_DMA_NUDGE)
 bool DmacPath3Held(); // VIF1 entered/left an interrupt stall (PATH3 arbitration)
 void DmacComplete(int channel); // STR off, D_STAT CIS, the game's handlers: for channels other modules drive (IPU)
+// Packets the host has made, for the game's display lists: the address that a chain's tag names them by (0: no room). They stay for good.
+// data and size: whole quadwords
+uint32_t DmacHostBlock(const void* data, uint32_t size);
 uint32_t DmacStatus();             // D_STAT (src/hal/ipu.cpp traps the DMAC control page)
 void DmacStatusRaise(uint32_t bits); // sets D_STAT interrupt status bits
 void RaiseDmac(int channel); // src/hal/kernel.cpp: runs the game's DMAC handlers for the channel

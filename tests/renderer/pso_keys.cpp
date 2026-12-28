@@ -20,6 +20,12 @@ constexpr uint32_t kPlainRaces[] = { // Route 5 and New York dry, Tsukuba wet, S
     0x830FA168, 0x830FE000, 0x830FE144, 0x834FA158, 0x834FE144, 0x83CC2000, 0x83CFA958, 0x8B006000,
     0x830FA164, 0x004F9158, // (a replay; clarity off)
 };
+constexpr uint32_t kCockpitRaces[] = { // from the driver's seat: Tsukuba, Deep Forest and Route 5
+    0x000FD000, 0x8107A000, 0x8107A144, 0x8107A148, 0x8107A158, 0x8107E000, 0x8107E144, 0x810FA000, 0x810FA144, 0x810FE000, 0x810FE144,
+    0x814FA158, 0x814FE000, 0x8503E000, 0x8507E000, 0x850BE000, 0x850FE000, 0x89006000, 0x8D006000, 0xA303A144, 0xA303E144,
+    0xA3042000, 0xA307A144, 0xA307A158, 0xA307E000, 0xA307E144, 0xA30BA144, 0xA30BE144, 0xA30C2000, 0xA30FA144, 0xA30FA158,
+    0xA30FE000, 0xA30FE144, 0xA707E000, 0xA70FE000, 0xAF006000,
+};
 constexpr uint32_t kSharpMsaaRaces[] = { // Seattle with msaa and sharp_textures, and Route 5 with Rygar Edition
     0x931B9348, 0x931BA144, 0x931BA148, 0x931BE144, 0x931C2000, 0x931FA144, 0x931FE000, 0x931FE144, 0xC303A144, 0xC303A148,
     0xC303E144, 0xC3042000, 0xC3079148, 0xC307A144, 0xC307A158, 0xC307A958, 0xC307E000, 0xC307E144, 0xC30BA144, 0xC30BE144,
@@ -35,6 +41,8 @@ int main()
     const std::set<uint32_t> plain = PsoKeysFor(known, ways);
     for (const uint32_t k : kPlainRaces)
         Check(plain.count(k), "drawn, not made at boot", k);
+    for (const uint32_t k : kCockpitRaces)
+        Check(plain.count(k), "drawn from the cockpit, not made at boot", k);
     ways.sharp = ways.msaa = true;
     const std::set<uint32_t> all = PsoKeysFor(known, ways);
     for (const uint32_t k : kPlainRaces)
@@ -61,7 +69,7 @@ int main()
     // The switches that draw the old way get the old pipelines
     ways.instanced = false, ways.merge = 0;
     for (const uint32_t k : PsoKeysFor(known, ways))
-        Check(!(k & kInstancedBit), "instanced with GT4_SHAPE_INDIRECT=0", k);
+        Check(!(k & kInstancedBit) || OwnShaders(k), "instanced with GT4_SHAPE_INDIRECT=0", k);
     for (const uint32_t k : { 0x0B0B9348u, 0x030FE144u, 0x0303E144u })
         Check(PsoKeysFor(known, ways).count(k), "missing with GT4_SHAPE_INDIRECT=0 and GT4_PS_MERGE=0", k);
     return bad ? 1 : 0;

@@ -7,9 +7,11 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -230,7 +232,7 @@ uint64_t Hash(const Bytes& b, uint64_t h)
 Bytes Plain(const std::string& s) { return Bytes(s.begin(), s.end()); }
 uint64_t Hashed(std::initializer_list<const Bytes*> parts)
 {
-    uint64_t h = Hash(Plain("made models 12"), 14695981039346656037ull); // another number when the conversion changes
+    uint64_t h = Hash(Plain("made models 23"), 14695981039346656037ull); // another number when the conversion changes
     for (const Bytes* p : parts) h = Hash(*p, h);
     return h;
 }
@@ -239,7 +241,10 @@ struct Made // a car's or a rim's files
 {
     Bytes lod, menu, pat;
     std::string error;
+    std::vector<FullPicture> full;
 };
+std::mutex g_pictureLock;
+std::vector<std::filesystem::path> g_pictureDirs; // PictureDirs
 // (Windows' own calls: a C++ stream ends in the game's fclose, which leaves the file empty)
 bool WriteAll(const std::filesystem::path& file, std::initializer_list<std::pair<const void*, uint32_t>> parts)
 {
@@ -260,6 +265,10 @@ Made Kept(const std::filesystem::path& cache, uint64_t key, const std::function<
     snprintf(name, sizeof name, "%016llx.bin", (unsigned long long)key);
     const std::filesystem::path file = cache / name;
     Made m;
+    // (its pictures in a folder beside it, there before the file is)
+    std::filesystem::path pictures = cache / name;
+    pictures.replace_extension(".pictures");
+    struct Told { const std::filesystem::path& dir; ~Told() { std::error_code ec; if (std::filesystem::is_directory(dir, ec)) { std::lock_guard g(g_pictureLock); g_pictureDirs.push_back(dir); } } } told{ pictures };
     if (const auto b = cache.empty() ? std::nullopt : gt3r::read_host_file(Utf8(file)); b && b->size() > 12)
     {
         uint32_t n[3];
@@ -275,6 +284,10 @@ Made Kept(const std::filesystem::path& cache, uint64_t key, const std::function<
     if (!m.error.empty() || cache.empty()) return m;
     std::error_code ec;
     std::filesystem::create_directories(cache, ec);
+    if (!m.full.empty()) std::filesystem::create_directories(pictures, ec);
+    for (const FullPicture& f : m.full)
+        if (!WriteAll(pictures / (f.name + ".png"), { { f.file.data(), uint32_t(f.file.size()) } })) Log("mods: a picture could not be kept for the renderer");
+    m.full.clear();
     const uint32_t n[3] = { uint32_t(m.lod.size()), uint32_t(m.menu.size()), uint32_t(m.pat.size()) };
     const bool good = WriteAll(file, { { n, 12 }, { m.lod.data(), n[0] }, { m.menu.data(), n[1] }, { m.pat.data(), n[2] } }); // (one cut short doesn't have the size its start says)
     if (!good) Log("mods: a made model could not be kept for the next start");
@@ -289,7 +302,7 @@ Made MakeRim(const Rim& r, const Bytes& discRace, const Bytes& discMenu, const B
         Model model;
         if (!ReadGlb(file, model, m.error)) return Bytes{};
         Reshape(model, r);
-        return MakeWheel(disc, model, m.error);
+        return MakeWheel(disc, model, m.error, &m.full);
     };
     m.lod = one(race, discRace);
     if (m.error.empty()) m.menu = one(menu, discMenu);
@@ -324,6 +337,7 @@ Made MakeBody(const gt4r::db::ModCarDef& d, Made donor, const Bytes& rimRace, co
     return Kept(cache, Hashed({ &donor.lod, &donor.menu, &*race, &*menu, &ini }), [&] {
         Made m;
         BodyOptions o;
+        o.full = &m.full;
         o.roomy = roomy, o.most = roomy ? 0x200000 : 0x96000;
         o.lift = (d.ride_height_mm.value_or(0) + d.model_lower_mm) * 0.001f;
         for (const auto& [name, rgb] : d.paints)
@@ -333,17 +347,20 @@ Made MakeBody(const gt4r::db::ModCarDef& d, Made donor, const Bytes& rimRace, co
         }
         for (const auto& s : d.materials) o.materials.push_back({ gt3r::to_lower(s.name), s.ambient, s.diffuse, s.specular, s.emission, s.shininess, s.reflection });
         o.head = Lamps(d.lamps, 0), o.tail = Lamps(d.lamps, 1), o.brake = Lamps(d.lamps, 2);
+        o.seat = d.seat, o.wheel = d.steering_wheel, o.wheelRadius = d.steering_wheel_mm.value_or(0) * 0.0005f;
+        o.size[0] = d.width_mm.value_or(0) * 0.001f, o.size[1] = d.height_mm.value_or(0) * 0.001f, o.size[2] = d.length_mm.value_or(0) * 0.001f;
+        if (roomy && d.model_race_pictures > 0) o.side = uint32_t(std::clamp(d.model_race_pictures, 64, 512));
         Model model;
-        if (!ReadGlb(*race, model, m.error)) return m;
+        if (!ReadGlb(*race, model, m.error, d.parts)) return m;
         m.lod = MakeCar(donor.lod, model, o, m.pat, m.error);
         if (!m.error.empty()) return m;
         if (menuFile != raceFile)
         {
             model = {};
-            if (!ReadGlb(*menu, model, m.error)) return m;
+            if (!ReadGlb(*menu, model, m.error, d.parts)) return m;
         }
         Bytes inside;
-        o.menu = true, o.most = roomy ? 0x280000 : 0xB4000;
+        o.menu = true, o.side = 0, o.most = roomy ? 0x280000 : 0xB4000;
         m.menu = MakeCar(donor.menu, model, o, inside, m.error);
         return m;
     });
@@ -595,8 +612,9 @@ private:
                 if (!m.error.empty()) // its donor's body then, under the name its rows have
                 {
                     Log("mods: car %s: its own model can't be used: %s. It has %s's body", label.c_str(), m.error.c_str(), disc.c_str());
-                    m.lod = read("car/lod/" + disc), m.menu = read("car/menu/" + disc), m.pat = read("car/lod/" + disc + ".pat");
+                    m.lod = read(RaceFile(disc)), m.menu = read("car/menu/" + disc), m.pat = read(RaceFile(disc) + ".pat");
                 }
+                if (RaceFile(disc) != "car/lod/" + disc) out["car/open/" + code] = m.lod, out["car/open/" + code + ".pat"] = m.pat;
                 out["car/lod/" + code] = std::move(m.lod), out["car/menu/" + code] = std::move(m.menu), out["car/lod/" + code + ".pat"] = std::move(m.pat);
             }
         };
@@ -620,11 +638,15 @@ private:
                 }
             }
             finish(atOnce - 1);
-            Made donor{ read("car/lod/" + disc), read("car/menu/" + disc), read("car/lod/" + disc + ".pat"), {} };
+            // (an open car's race file, with its roof down and its seats, is in a folder of its own, and the race reads that one)
+            const std::string race = RaceFile(disc);
+            Made donor{ read(race), read("car/menu/" + disc), read(race + ".pat"), {} };
             jobs.emplace_back(label, std::async(std::launch::async, [this, d, donor = std::move(donor), rimRace, rimMenu] { return MakeBody(d, donor, rimRace, rimMenu, cache); }));
         }
         finish(0);
     }
+
+    std::string RaceFile(const std::string& disc) { return (read("car/open/" + disc).empty() ? "car/lod/" : "car/open/") + disc; }
 
     static uint32_t RimRow(const std::string& label) { return gt4r::db::mod_row_id(label, "WHEEL", 0); }
     void Tables(SpecDb& db)
@@ -767,6 +789,26 @@ private:
         for (const auto& [folder, ending] : { std::pair{ "projects/gtmode/US/", ".gpb" }, { "projects/arcade/US/", ".gpb" }, { "piece/tuner_screen/", ".strb" }, { "piece/tuneshop_left/", ".img" } })
             if (Bytes b = read(std::string(folder) + like + ending); !b.empty()) out[std::string(folder) + m.key + ending] = std::move(b);
         const std::string root = m.folder();
+        // the two pictures across its dealer page (they fade into each other), in the places of the other maker's
+        if (const auto it = out.find("piece/tuner_screen/" + m.key + ".strb"); it != out.end() && !m.banner.empty())
+        {
+            const Image first = Picture(root + m.banner), second = m.banner2.empty() ? first : Picture(root + m.banner2);
+            Bytes& page = it->second;
+            uint32_t n = 0;
+            for (size_t at = 0; at + 0x80 < page.size(); at += 16)
+            {
+                uint32_t size, dims;
+                memcpy(&size, &page[at + 12], 4), memcpy(&dims, &page[at + 0x60], 4);
+                if (memcmp(&page[at], "Tex1", 4) || at + size > page.size()) continue;
+                const Image& own = n++ ? second : first;
+                Bytes made = own.empty() || dims != (182u << 16 | 640u) ? Bytes{} : MakePicture(own, 640, 182, 256);
+                if (made.size() > size && std::all_of(made.begin() + size, made.end(), [](uint8_t v) { return !v; })) // (only its padding is longer)
+                    made.resize(size), memcpy(&made[12], &size, 4);
+                if (!made.empty() && made.size() <= size) std::copy(made.begin(), made.end(), page.begin() + at);
+                else Log("mods: maker %s: its page's picture %u is another maker's (%zu, %u bytes)", m.key.c_str(), n, made.size(), size);
+                at += size - 16;
+            }
+        }
         Image logo = m.logo.empty() ? Image{} : Picture(root + m.logo), icon = m.icon.empty() ? logo : Picture(root + m.icon);
         if (logo.empty()) logo = Words(m.name, 378, 135);
         if (icon.empty()) icon = Words(m.name, 128, 64);
@@ -839,6 +881,12 @@ ModInfo mods::ReadModInfo(const std::filesystem::path& folder)
     return info;
 }
 
+std::vector<std::filesystem::path> mods::PictureDirs()
+{
+    std::lock_guard g(g_pictureLock);
+    return g_pictureDirs;
+}
+
 std::map<std::string, Bytes> mods::BuildCars(const std::filesystem::path& dir, const Reader& read, const std::filesystem::path& cache)
 {
     std::vector<TextFile> files;
@@ -879,7 +927,7 @@ std::map<std::string, Bytes> mods::BuildCars(const std::filesystem::path& dir, c
     {
         bytes += f.size();
         for (int menu = 0; menu < 2; menu++)
-            if (path.rfind(menu ? "car/menu/" : "car/lod/", 0) == 0 && !path.ends_with(".pat")) g_room[menu] = std::max(g_room[menu], int((f.size() + 0xFFF) & ~size_t(0xFFF)));
+            if ((path.rfind(menu ? "car/menu/" : "car/lod/", 0) == 0 || (!menu && path.rfind("car/open/", 0) == 0)) && !path.ends_with(".pat")) g_room[menu] = std::max(g_room[menu], int((f.size() + 0xFFF) & ~size_t(0xFFF)));
     }
     Log("mods: %zu files made for them (%zu KB) in %llu ms", b.out.size(), bytes / 1024, GetTickCount64() - started);
     return std::move(b.out);
@@ -887,6 +935,29 @@ std::map<std::string, Bytes> mods::BuildCars(const std::filesystem::path& dir, c
 
 // how big a car's file may be, in a race (0) or the menus (1): the size of the places the game keeps them in
 extern "C" int GT4_GAME_ABI gt4_car_room(int menu) { return g_room[menu != 0]; }
+
+// how far a car's pop-up headlamps are up, 0 to 1 (src/game/runtime/model_render.c): they take kRaise seconds to follow
+// its lights. A car not seen for a while, or for the first time, has them where they belong. (car: its model's address)
+extern "C" float GT4_GAME_ABI gt4_popup_open(int car, int on)
+{
+    using Clock = std::chrono::steady_clock;
+    struct State { Clock::time_point seen; float open; };
+    constexpr float kRaise = 0.7f, kForget = 1.0f;
+    static std::mutex lock;
+    static std::map<int, State> states;
+    const auto now = Clock::now();
+    static const bool cycle = getenv("GT4_POPUP_TEST") != nullptr; // (to see them move: two seconds up, two down)
+    if (cycle) on = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count() / 2 & 1;
+    const float to = on ? 1.0f : 0.0f;
+    std::lock_guard g(lock);
+    const auto [it, fresh] = states.try_emplace(car, State{ now, to });
+    State& s = it->second;
+    const float passed = std::chrono::duration<float>(now - s.seen).count();
+    s.seen = now;
+    if (fresh || passed > kForget) s.open = to;
+    else s.open = to > s.open ? std::min(to, s.open + passed / kRaise) : std::max(to, s.open - passed / kRaise);
+    return s.open * s.open * (3 - 2 * s.open);
+}
 
 // ---- the game's side (src/game/override/race/unit_004271E8, ui/mProject/func_00229D40.cpp)
 // the program's list of makers (0) or tuners (1) with the mods' at its end, or null: no more than the disc's

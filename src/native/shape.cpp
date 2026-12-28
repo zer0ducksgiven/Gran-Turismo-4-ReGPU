@@ -1,3 +1,4 @@
+#include "hal/cockpit_seat.h"
 #include "native/shape.h"
 #include "native/mesh_window.h"
 
@@ -100,6 +101,17 @@ struct MeshHash
 const bool g_foldCull = !getenv("GT4_SHAPE_CULL") || atoi(getenv("GT4_SHAPE_CULL")) != 0;
 }
 bool FoldedCull() { return g_foldCull; }
+void FoldCull(ShapeDraw& s)
+{
+    if (!s.whole)
+        return;
+    const uint32_t base = (s.mesh + (((s.pre >= 4 ? s.verts * 2u : s.verts) * kVertexBytes + 15) & ~15u)) / 2;
+    if (s.cull == 2)
+        s.index += s.whole;
+    else if (s.cull == 0)
+        s.index = base + s.whole * 2 + (s.index - base) * 2, s.indices *= 2;
+    s.cull = 1, s.whole = 0;
+}
 namespace
 {
 
@@ -154,7 +166,7 @@ const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
             }
         }
     }
-    const uint32_t stripTag = 0x100u | (c.pre ? 0x200u : 0u) | (c.pre >= 4 ? 0x400u : 0u);
+    const uint32_t stripTag = 0x100u | (c.pre ? 0x200u : 0u) | (c.pre >= 4 ? 0x400u : 0u) | (HoldsSt(c) ? 0x800u : 0u);
     for (uint32_t n = 0; n < c.strips; n++)
         h.h0.Add(_mm_cvtsi32_si128(int(c.strip[n] | stripTag)));
     uint64_t hash[2];
@@ -213,6 +225,27 @@ const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
         memcpy(&w, d + n * 40 + 36, 4);
         a0 = (std::min)(a0, (std::min)(w, 255u)), a1 = (std::max)(a1, (std::min)(w, 255u));
     }
+    if (HoldsSt(c))
+        for (uint32_t n = 0, first = 0; n < c.strips; first += c.strip[n++])
+        {
+            float from[2] = { 1e30f, 1e30f }, to[2] = { -1e30f, -1e30f };
+            for (uint32_t v = first; v < first + c.strip[n]; v++)
+                for (int axis = 0; axis < 2; axis++)
+                {
+                    float at;
+                    memcpy(&at, d + v * 40 + 12 + axis * 4, 4);
+                    if (c.pre) // (whole numbers, 4096 to a tile: shape_math.inl)
+                    {
+                        int32_t whole;
+                        memcpy(&whole, &at, 4);
+                        at = float(whole) * (1.0f / 4096.0f);
+                    }
+                    from[axis] = (std::min)(from[axis], at), to[axis] = (std::max)(to[axis], at);
+                }
+            const uint32_t box = StripBox(from, to);
+            for (uint32_t v = first; v < first + c.strip[n]; v++)
+                memcpy(d + v * 40 + 20, &box, 4);
+        }
     m.alpha[0] = uint8_t(a0), m.alpha[1] = uint8_t(a1);
     // every triangle turned as its strip's first
     uint16_t* x = reinterpret_cast<uint16_t*>(d + vb);
@@ -379,6 +412,11 @@ bool On()
     return mode && g_allowed.load(std::memory_order_relaxed) && (mode != 2 || (int(hal::GameSeconds()) & 1));
 }
 
+static bool CarUnits(const ShapeCall& c)
+{
+    return c.k[0][3] * c.k[0][3] + c.k[1][3] * c.k[1][3] + c.k[2][3] * c.k[2][3] < 0.0008f * 0.0008f;
+}
+
 bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
 {
     static thread_local ShapeCall c;
@@ -424,7 +462,11 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
     // push fog below 0, matching the pixel shader's fog-off sentinel and
     // flashing bright patches on the road). Fall back on every profile
     // before emitting any registers or GIF commands.
-    if (visible && behind && c.clips && (prim & 32))
+    // (not a car's or its driver's in the cockpit view: the own car is all around the eye, and the renderer hides, lights
+    // and mirrors its pieces as shapes, livery.inl InsideCar, dash.inl OwnCarAside. A car's units are told by their size, the
+    // matrix's w in metres: 1/4096 m or a little more, the courses' 1/500. The courses' have a pre and at times a light too:
+    // with those let through, a patch of sky went black for a picture now and then)
+    if (visible && behind && c.clips && (prim & 32) && !(SeatViewShown() && CarUnits(c)))
         return g_n.left++, false;
     // The low sun's shine on the road is first drawn into a 64 x 64 picture, then stretched over the whole
     // screen. With some of its shapes clipped by VU1 (above: cut corners truncated to 1/16 pixel) and their
@@ -457,15 +499,9 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
         // triangles that stay: 1 clockwise on the screen, 2 the others)
         if (c.cull)
             s.cull = uint8_t((c.k[4][0] * c.k[4][1] > 0.0f) == (c.cull == 1) ? 1 : 2);
-        if (g_foldCull)
-        {
-            if (s.cull == 2)
-                s.index += m.indices;
-            else if (s.cull == 0)
-                s.index += m.indices * 2, s.indices = m.indices * 2;
-            s.cull = 1;
-        }
+        s.whole = g_foldCull ? m.indices : 0; // (FoldCull, later)
         s.prim = prim, s.verts = uint16_t(c.verts), s.alphaMin = uint8_t(AlphaMin(c, m));
+        s.boxed = HoldsSt(c);
         hal::GifShape(s);
     }
     else

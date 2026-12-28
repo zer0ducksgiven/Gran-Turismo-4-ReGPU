@@ -23,7 +23,9 @@ struct Model {
 };
 struct Geo { char data[0x20]; };
 extern "C" void CarGeometry__structor_0(void *, int, int) throw();
-extern "C" void RaceCarModel__virtual_29(Model *self, int p, int q, float t) {
+extern "C" int gt4_crew_later(char *model, int p, int q, float t); /* port: as the figure is drawn (runtime/car_detail.c) */
+extern "C" void gt4_crew_posture(char *model, int p, int q, float t) {
+    Model *self = (Model *)model;
     Geo a; Geo b;
     if (self->flag0) {
         CarGeometry__structor_0(&a, self->owner, 0);
@@ -42,4 +44,7 @@ extern "C" void RaceCarModel__virtual_29(Model *self, int p, int q, float t) {
             }
         }
     }
+}
+extern "C" void RaceCarModel__virtual_29(Model *self, int p, int q, float t) {
+    if (self->flag0 && !gt4_crew_later((char *)self, p, q, t)) gt4_crew_posture((char *)self, p, q, t);
 }

@@ -17,7 +17,7 @@ import struct
 import sys
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -87,8 +87,9 @@ class GTModeSession:
         self.info_dialog_widgets: set = set()
 
     @classmethod
-    def launch(cls, name: str, variant: str, memcard: Optional[Path] = None, mods: Optional[Path] = None, **kw: Any) -> "GTModeSession":
-        """mods: a folder of mods to play with (the game keeps mods_known beside it)."""
+    def launch(cls, name: str, variant: str, memcard: Optional[Path] = None, mods: Optional[Path] = None, ini: Sequence[str] = (),
+               **kw: Any) -> "GTModeSession":
+        """mods: a folder of mods to play with (the game keeps mods_known beside it). ini: more lines of gt4.ini."""
         inst = gt4_auto.GT4Instance.launch(
             hidden=True,
             speed=SPEED,          # a scenario takes a minute, not ten
@@ -96,7 +97,7 @@ class GTModeSession:
             autodrive=True,       # GT4_AUTODRIVE: the B-spec driver drives the player's car in races
             clock_seed=4,
             memcard_template=memcard,
-            ini_extra=variant_ini(variant),
+            ini_extra=[*variant_ini(variant), *ini],
             # The game reads GT4_SPECII_IMAGE too (src/main.cpp): only the Spec II variant may see it.
             extra_env={"GT4_SPECII_IMAGE": None, **({"GT4_MODS_DIR": gt4_auto.to_wine_path(mods)} if mods else {})},
             keep_dir=True,        # removed in close() unless the scenario failed
@@ -247,10 +248,11 @@ class GTModeSession:
 
     # ----------------------------------------------------------------------------------------- GT Mode
 
-    def boot_to_map(self, timeout: float = 150.0) -> None:
+    def boot_to_map(self, timeout: float = 150.0, title: bool = False) -> None:
         """From the start of the game to GT Mode's map: past the intro and the title screen and, on a card
-        without GT4's game data, through creating it (the dialogs and the driver's name)."""
-        self.log("boot to the GT Mode map")
+        without GT4's game data, through creating it (the dialogs and the driver's name).
+        title: only to the title screen, which a card that has been in GT Mode goes past."""
+        self.log("boot to the title screen" if title else "boot to the GT Mode map")
         deadline = time.monotonic() + timeout
         typed_name = False
         while time.monotonic() < deadline:
@@ -259,9 +261,12 @@ class GTModeSession:
             if self.on_map(ui):
                 self.log("on the GT Mode map")
                 self.screenshot("map")
+                self.look(1.0)  # (it is on screen a moment before it listens)
                 return
             if page in ("MovieRoot", "LoadRoot") and f == "MovieRoot":
                 self.press("cross")
+            elif f in TITLE_ITEMS and title:
+                return
             elif f in TITLE_ITEMS:
                 # Act at once: left alone, the title screen starts its demo race.
                 if f != "GTmode":

@@ -39,6 +39,7 @@ extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<a
 #include "hal/kernel.h"
 #include "hal/memory.h"
 #include "host/automation.h"
+#include "host/cockpit_dash.h"
 #include "host/log.h"
 
 #include <tlhelp32.h>
@@ -598,6 +599,8 @@ extern "C" int GT4_GAME_ABI gt4_damage_param_host(int which)
         return scale;
     return which == 2 ? steer : which ? radius : depth;
 }
+// The room inside the player's car's cabin (dash::RoomPart), which its dents stay out of
+extern "C" int GT4_GAME_ABI gt4_damage_room_host(int which) { return dash::RoomPart(which); }
 extern "C" unsigned GT4_GAME_ABI gt4_damage_vsync_host(void) { return unsigned(hal::VsyncCount()); }
 
 // Extended Grid's lap multiplier for career races (gt4_career_laps), in hundredths: gt4.ini lap_multiplier or the
@@ -676,7 +679,10 @@ extern "C" int GT4_GAME_ABI gt4_driving_aids(void) { return RaceOption("GT4_DRIV
 extern "C" int GT4_GAME_ABI gt4_car_detail_host(void)
 {
     static const int forced = [] { const char* e = getenv("GT4_CAR_DETAIL"); return e ? int(ParseCarDetail(e)) : -1; }();
-    return forced >= 0 ? forced : int(GetSettings().carDetail);
+    const int set = forced >= 0 ? forced : int(GetSettings().carDetail);
+    // auto: every car's full model in a race of GT4's size (it costs next to nothing), high in the bigger fields, which max
+    // makes half as fast
+    return set == 4 ? (gt4_grid_cars_host() <= 8 ? 3 : 1) : set;
 }
 
 // Debug switches for game code (overrides have no getenv): nonzero when the variable is set to

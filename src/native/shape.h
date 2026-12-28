@@ -40,6 +40,8 @@ struct alignas(16) ShapeDraw
     float mix = 0; // blend factor for the paired sets of vertices
     uint16_t verts = 0;
     uint8_t alphaMin = 0, pad = 0; // no vertex's alpha is under this (0x80 = 1.0)
+    uint32_t whole : 24 = 0; // its mesh's indices, until FoldCull; 0: nothing to fold
+    uint32_t boxed : 8 = 0;  // its vertices hold the part of the picture their strip shows (StripBox), for sharp textures
 };
 static_assert(sizeof(ShapeDraw) == 432);
 
@@ -49,6 +51,8 @@ constexpr uint32_t kVertexBytes = 40; // position xyz, texture xyz, colour xyzw 
 bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry);
 // Every shape's culling is in its indices: all draw with culling 1 (shape.cpp, GT4_SHAPE_CULL)
 bool FoldedCull();
+// The renderer's, once it has looked at the shapes' triangles: a shape's culling into its indices (part of a mesh's too)
+void FoldCull(ShapeDraw& s);
 // The renderer's word on whether shapes may come at all (screen-space lighting and frame interpolation
 // still want triangles)
 void Allow(bool on);

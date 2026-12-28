@@ -20,6 +20,9 @@ using Reader = std::function<Bytes(const std::string&)>; // a file of GT4.VOL, u
 // The game's data has to be in its memory (its lists of makers are read).
 std::map<std::string, Bytes> BuildCars(const std::filesystem::path& dir, const Reader& read, const std::filesystem::path& cache);
 
+// The folders with the full-size pictures of the cars and rims BuildCars made or found kept (texpack.h)
+std::vector<std::filesystem::path> PictureDirs();
+
 // A mod's mod.ini: its priority (the higher one's file is used; 0 without one), and whether it is for this disc
 struct ModInfo
 {

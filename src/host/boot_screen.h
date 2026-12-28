@@ -41,6 +41,11 @@ void ChaseChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t
 // row of buttons (rows 38 apart from 74 down, 31 high, at scale 1: debug_panel.cpp finds clicks by the same numbers)
 void DebugPanelCompose(float scale, const char* status, const char* note, const char (*labels)[32], int n, int flash, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
 void ChasePageCompose(float scale, const ChasePageRow* rows, int n, int selected, bool active, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
+// the cockpit view's seat's, and its chip (hal/cockpit_seat.h)
+void SeatChipCompose(float scale, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
+void SeatPageCompose(float scale, const ChasePageRow* rows, int n, int selected, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
 // the triple screen layout's page (hal/triple.h), as the chase camera's
 void VrHudPageCompose(float scale, const ChasePageRow* rows, int n, int selected, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
 void TriplePageCompose(float scale, const ChasePageRow* rows, int n, int selected, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);
+// the livery editor's page (host/livery.h), as the chase camera's
+void LiveryPageCompose(float scale, const ChasePageRow* rows, int n, int selected, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba);

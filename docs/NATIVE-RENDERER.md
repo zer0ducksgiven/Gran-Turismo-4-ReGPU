@@ -188,6 +188,17 @@ Native shapes' textures get mipmaps (`FillMips`: weighted by alpha, a cut-out's 
 paint's alpha is its reflection and must not be. Costs nothing measurable. Flat art and render targets keep the GS's filter.
 A placed texture's size depends on its mipmaps: `PlacedTexture2D`'s size lookup has them in its key (textures overlapped without).
 
+A course's road is strips that each show one part of a picture, with their edge on it: half of Suzuka's road is U 0 to 1 of the
+asphalt, the road's middle at 0 and its white edge line at .97. The GS reads a texel or two at a time and never sees past the
+edge. A far pixel of the sharp filter takes in dozens of texels, and at the strip's edge half of them lie past it: repeated,
+that is the picture's other end, and a thin white line ran down the middle of the road (Suzuka, Grand Valley, Laguna Seca,
+Capri, Motegi East) from the distance where the mipmaps start. On a sheet of several pictures it is the next one.
+So each vertex carries the part of the picture its strip shows (`StripBox`, native/shape_decode.h: U and V, in 128ths of a tile, in
+the texture slot's third word, which GT4's own coordinates leave unused), and `SharpGrad` cuts a pixel's footprint to that part and
+to what CLAMP holds. Both ends of the footprint are clamped, not its middle: Trial Mountain's edge line runs on past its picture,
+where CLAMP shows only the last texel. A strip over more than one tile on an axis repeats there and isn't cut. Normals,
+two sets that mix, and lights that make their own coordinates (`HoldsSt`) are left as they are, and so are a texture pack's pictures.
+
 ## Speed, third round
 
 - `Bound`: the draw loop sets only what differs from the last run; shapes' constants baked on the workers; the mesh's place in them.

@@ -491,8 +491,9 @@ bool InsertText(std::string& d, const char* function, const char* known, size_t 
 // a module's start in the project's own code: where it is, and where its first line goes
 size_t ModuleAt(const std::string& d, const Function& root, std::initializer_list<const char*> path)
 {
-    std::string p = Path(path, 0);
-    p.resize(p.size() - 4); // (no slot)
+    std::string p = path.size() == 1 ? Word(1) + Text(*path.begin()) : Path(path, 0);
+    if (path.size() != 1)
+        p.resize(p.size() - 4); // (no slot)
     size_t at = 0;
     while (at < root.list.size() && !(root.list[at].op == kModuleDefine && !d.compare(root.list[at].operands, p.size(), p)))
         at++;

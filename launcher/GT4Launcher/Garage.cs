@@ -21,8 +21,46 @@ public static class Garage
     static string Dir => Path.Combine(Cache, "garage");
     /// <summary>The run's argument, which the game itself doesn't know: a run that is no game of the player's (Game.Running).</summary>
     public const string Mark = "--garage";
+    /// <summary>What the game leaves beside gt4pc.exe when the graphics driver hung or was reset (src/host/presenter.cpp, MarkHang).</summary>
+    public const string HangMark = "gt4_gpu_hang";
     const int Version = 1; // of what is kept: another one makes it anew
     const int W = 2560, H = 1440;
+
+    /// <summary>How long ago the graphics driver was reset under the game; null: not that anybody knows.</summary>
+    internal static TimeSpan? SinceHang(string gameDir, DateTime utcNow)
+    {
+        try
+        {
+            var mark = new FileInfo(Path.Combine(gameDir, HangMark));
+            return mark.Exists && utcNow - mark.LastWriteTimeUtc is var age && age >= TimeSpan.Zero ? age : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+    /// <summary>A run started while the driver is being reset, or just after, can stand still for good. So then: a wait first (the
+    /// reset takes about 5 s), and a limit for the way to GT4's Home page, which is there in 5 s as a rule. No limit at any other
+    /// time: a slow PC's first start may take a minute.</summary>
+    internal static (TimeSpan Wait, TimeSpan Limit) AfterHang(TimeSpan? since) =>
+        since is not { } ago || ago > TimeSpan.FromMinutes(5) ? (TimeSpan.Zero, Timeout.InfiniteTimeSpan) :
+        (ago < TimeSpan.FromSeconds(6) ? TimeSpan.FromSeconds(6) - ago : TimeSpan.Zero, TimeSpan.FromSeconds(20));
+
+    /// <summary>With a limit: the start is tried a second time, with three times as long, when it fails or takes longer. ended clears up after the first.</summary>
+    internal static async Task<T> Start<T>(Func<CancellationToken, Task<T>> start, Action<Exception> ended, TimeSpan limit, CancellationToken stop)
+    {
+        if (limit == Timeout.InfiniteTimeSpan) return await start(stop);
+        for (int go = 1; ; go++)
+        {
+            using var own = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            var most = go == 1 ? limit : limit * 3;
+            own.CancelAfter(most);
+            try { return await start(own.Token); }
+            catch (Exception e) when (!stop.IsCancellationRequested)
+            {
+                if (e is OperationCanceledException) e = new TimeoutException($"GT4 wasn't at its Home page within {most.TotalSeconds:0} s.");
+                if (go == 2) throw e;
+                ended(e);
+            }
+        }
+    }
 
     public sealed record Kept(int Version, string Stamp, DateTime Made, Dictionary<string, string> Words);
 
@@ -119,7 +157,7 @@ public static class Garage
         var disc = GameSettings.Load().Disc;
         if (!File.Exists(Paths.Exe) || !File.Exists(disc) || Game.Running) return false;
         if (Platform.Linux && ShaderCompiler.Problem(Paths.Exe) is not null) return false;
-        var stop = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+        var stop = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         Task run;
         lock (Gate)
         {
@@ -179,29 +217,48 @@ public static class Garage
                 env["GT4_GARAGE_KEEP_FULL"] = full;
 
             LauncherLog.Note($"garage: {(fresh ? "an empty one" : card)}");
-            tell?.Invoke("Opening your garage");
-            game = Process.Start(Game.Command(Paths.Exe, ["--boot", Platform.WinePath(disc), Mark], env))
-                ?? throw new InvalidOperationException("The game didn't start.");
-
-            // Wait for gt4pc.exe to write garage.png + garage.json and exit.
-            while (!game.HasExited)
+            var (wait, limit) = AfterHang(SinceHang(Paths.GameDir, DateTime.UtcNow));
+            if (wait > TimeSpan.Zero)
             {
-                if (File.Exists(outJson) && File.Exists(outPng))
-                {
-                    // Give the process a short moment to finish TerminateProcess(0) cleanly before cleanup.
-                    using var settle = CancellationTokenSource.CreateLinkedTokenSource(stop);
-                    settle.CancelAfter(500);
-                    try { await game.WaitForExitAsync(settle.Token); } catch (OperationCanceledException) when (!stop.IsCancellationRequested) { }
-                    break;
-                }
-                await Task.Delay(30, stop);
+                LauncherLog.Note($"garage: the graphics driver was reset, {wait.TotalSeconds:0.0} s for it to come back");
+                tell?.Invoke("Waiting for the graphics driver");
+                await Task.Delay(wait, stop);
             }
+            void End()
+            {
+                try { if (game is { HasExited: false }) game.Kill(true); } catch { }
+                Game.EndStray(Mark);
+                game?.Dispose();
+                game = null;
+            }
+            var words = await Start(async own =>
+            {
+                tell?.Invoke("Opening your garage");
+                File.Delete(outPng);
+                File.Delete(outJson);
+                game = Process.Start(Game.Command(Paths.Exe, ["--boot", Platform.WinePath(disc), Mark], env))
+                    ?? throw new InvalidOperationException("The game didn't start.");
 
-            if (!File.Exists(outPng) || !File.Exists(outJson))
-                throw new InvalidOperationException($"The garage snapshot didn't finish (exit {(game.HasExited ? game.ExitCode.ToString() : "running")}).");
+                // Wait for gt4pc.exe to write garage.png + garage.json and exit.
+                while (!game.HasExited)
+                {
+                    if (File.Exists(outJson) && File.Exists(outPng))
+                    {
+                        // Give the process a short moment to finish TerminateProcess(0) cleanly before cleanup.
+                        using var settle = CancellationTokenSource.CreateLinkedTokenSource(own);
+                        settle.CancelAfter(500);
+                        try { await game.WaitForExitAsync(settle.Token); } catch (OperationCanceledException) when (!own.IsCancellationRequested) { }
+                        break;
+                    }
+                    await Task.Delay(30, own);
+                }
 
-            var words = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(outJson))
-                ?? new Dictionary<string, string>();
+                if (!File.Exists(outPng) || !File.Exists(outJson))
+                    throw new InvalidOperationException($"The garage snapshot didn't finish (exit {(game.HasExited ? game.ExitCode.ToString() : "running")}).");
+
+                return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(outJson))
+                    ?? new Dictionary<string, string>();
+            }, e => { LauncherLog.Note($"garage: started again ({e.GetType().Name}: {e.Message})"); End(); }, limit, stop);
             Directory.CreateDirectory(Dir);
             File.Move(outPng, Path.Combine(Dir, name + ".png"), true);
             File.WriteAllText(Path.Combine(Dir, name + ".json"), JsonSerializer.Serialize(new Kept(Version, stamp, DateTime.Now, words)));

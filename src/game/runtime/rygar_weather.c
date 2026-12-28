@@ -120,6 +120,7 @@ void gt4_rygar_weather_scene(void *conductor, const char *label, int mode, int o
         w.racing = mode < 4;
     }
     w.on = w.race.category != RW_NONE;
+    gt4_rygar_lamps_course(func_004472A0(P(P(conductor, 0), 0x70)));
     if (w.on)
     {
         plan_of(&w.race);

@@ -77,15 +77,32 @@ function wmHatDirs(v) {
   return (a >= 292.5 || a <= 67.5 ? "u" : "") + (a >= 22.5 && a <= 157.5 ? "r" : "") + (a >= 112.5 && a <= 247.5 ? "d" : "") + (a >= 202.5 && a <= 337.5 ? "l" : "")
 }
 
-// ---- the tab shown or left: the watch runs only while it is
+// ---- the watch: runs across the launcher for wheel navigation (stopped while the game runs), and refreshes bindings on wheel pages
 
-let wmTabOn = false
+let wmTabOn = false, wmWatchSent = null
+const wmHasBindings = () => Object.values(wmBindings).some((l) => l && l.some((s) => !wmIsKey(s)))
+function wheelSync(restart) {
+  if (!state || state.platform === "mac") return
+  const w = (state.settings && state.settings.wheel || "auto").toLowerCase()
+  const want = !state.checks.running && (wmTabOn || (w !== "off" && w !== "none") || wmHasBindings())
+  const mode = !want ? "off" : wmTabOn ? "on" : "bg"
+  if (!restart && mode === wmWatchSent) return
+  wmWatchSent = mode
+  call("wheel.watch", want ? { on: true, force: wmTabOn } : { on: false }).catch(() => { if (wmWatchSent === mode) wmWatchSent = null })
+}
+async function wheelInit() {
+  if (!state || state.platform === "mac") return
+  try {
+    const r = await call("wheel.bindings")
+    if (!wmListen) { wmBindings = r.bindings || {}; wmNames = r.names || {}; wmLoaded = true }
+  } catch { }
+  wheelSync()
+}
 async function wheelTab(on) {
   if (on === wmTabOn || (state && state.platform === "mac")) return // (no wheels on the Mac yet)
   wmTabOn = on
-  // the watch first, so an off sent while the bindings load can't be overtaken by this on
-  call("wheel.watch", { on }).catch(() => { })
-  if (!on) { wmListen = null; return }
+  if (!on) { wmListen = null; wheelSync(); return }
+  wheelSync()
   wmRender()
   try {
     const r = await call("wheel.bindings") // each visit: the file may have been edited, the game started or quit
@@ -96,6 +113,49 @@ async function wheelTab(on) {
     wmLoaded = true
     wmRender(true)
   } catch (e) { toast(e.message) }
+}
+
+// Navigation buttons from the wheel: the player's wheel_bindings.ini, falling back to the picked wheel's DFP defaults
+// (matching src/host/wheel.cpp Open / Buttons / WheelButton / WheelHat).
+const WM_NAV = [
+  ["cross", 0, "b0"], ["circle", 1, "b2"], ["l1", 4, "b5"], ["r1", 5, "b4"], ["start", 9, "b9"], ["l3", 10, "b11"],
+  ["up", 12, "h0u"], ["down", 13, "h0d"], ["left", 14, "h0l"], ["right", 15, "h0r"],
+]
+function wheelPicked() {
+  const want = (state && state.settings && state.settings.wheel || "auto").toLowerCase()
+  if (want === "off" || want === "none") return null
+  if (want === "auto") return wmDevices.find((d) => d.wheel && d.forceFeedback) || wmDevices.find((d) => d.wheel) || wmDevices.find((d) => d.forceFeedback) || null
+  return wmDevices.find((d) => d.name.toLowerCase().includes(want)) || null
+}
+function wheelSourceDown(src) {
+  if (wmIsKey(src)) return false
+  const [id, s] = src.split("/"), live = wmLive.get(id)
+  if (!live || !s) return false
+  const n = parseInt(s.slice(1))
+  if (s[0] === "b") return live.b[n] === "1"
+  if (s[0] === "h") return wmHatDirs(live.h[n] ?? -1).includes(s[s.length - 1])
+  if (s[0] === "a") {
+    const r = (live.r || [])[n] || 0, span = Math.abs(r) > 16384 ? 65535 : 32767
+    return Math.abs(live.a[n] - r) / span >= 0.5
+  }
+  return false
+}
+function wheelNavButtons() {
+  const out = new Set()
+  if (!wmLive.size) return out
+  const picked = wheelPicked()
+  const used = new Set()
+  if (picked) {
+    const pre = picked.id + "/"
+    for (const list of Object.values(wmBindings))
+      for (const src of list || []) if (src.startsWith(pre)) used.add(src.slice(pre.length))
+  }
+  for (const [key, padIdx, def] of WM_NAV) {
+    const list = wmBindings[key] || []
+    const on = list.length ? list.some(wheelSourceDown) : !!(picked && !used.has(def) && wheelSourceDown(picked.id + "/" + def))
+    if (on) out.add(padIdx)
+  }
+  return out
 }
 
 function wmEvent(m) {
@@ -199,8 +259,10 @@ function wmOnState(states) {
       e.innerHTML = `Hat ${i + 1}: <b>${dirs ? [...dirs].map((c) => WM_DIRS[c]).join("-") : "centred"}</b>`
     })
   }
+  const muted = !!wmListen || (at("drive/wheel/1") && !wz.said)
   if (wmListen) wmCheckListen()
   wheelLive() // (controls.js)
+  padTick(muted) // (shell.js)
 }
 
 function wmSourceText(src) {
@@ -292,11 +354,11 @@ function wmDrawRows() {
 
 // ---- binding
 
-function wmStartListen(t, add, then) {
+function wmStartListen(t, add, then, ignore) {
   if (!wmLoaded) return toast("Still reading the bindings: try again in a moment.")
   if (!wmDevices.length && t.axisOnly) return toast("Plug the wheel in first: steering takes a wheel's axis.")
-  const baseline = new Map([...wmLive].map(([id, s]) => [id, JSON.parse(JSON.stringify(s))]))
-  wmListen = { key: t.key, axisOnly: !!t.axisOnly, add, baseline, until: then ? Infinity : Date.now() + 10000, then }
+  const baseline = new Map([...wmLive].map(([id, s]) => [id, { ...JSON.parse(JSON.stringify(s)), hd: (s.h || []).map(wmHatDirs) }]))
+  wmListen = { key: t.key, axisOnly: !!t.axisOnly, add, baseline, until: then ? Infinity : Date.now() + 10000, then, ignore: new Set((ignore || []).filter(Boolean)) }
   wmDrawRows()
   // with nothing connected no state comes to end the wait: check the time ourselves
   clearTimeout(wmStartListen.timer)
@@ -337,29 +399,46 @@ function wmBind(src) {
 
 function wmCheckListen() {
   if (Date.now() > wmListen.until) { wmStopListen(); return toast("Nothing was pressed: try Bind again.") }
+  const skip = wmListen.ignore
   for (const [id, s] of wmLive) {
     const base = wmListen.baseline.get(id)
-    if (!base) { wmListen.baseline.set(id, JSON.parse(JSON.stringify(s))); continue } // plugged in while listening
+    if (!base) { wmListen.baseline.set(id, { ...JSON.parse(JSON.stringify(s)), hd: (s.h || []).map(wmHatDirs) }); continue } // plugged in while listening
     let found = null
     // a wheel not touched yet reads 0 everywhere, then jumps to its real positions: not a press
     if (s.r && base.r) s.r.forEach((r, i) => { if (Math.abs(r - base.r[i]) > 1000) { base.r[i] = r; base.a[i] = s.a[i] } })
     // a pedal still held from the step before, now let go, isn't the next one pressed
     if (s.r && !wmListen.axisOnly) s.r.forEach((r, i) => { if (Math.abs(s.a[i] - r) < Math.abs(base.a[i] - r)) base.a[i] = s.a[i] })
+    // a button or hat held when Bind started (e.g. pressing Cross on the wheel to click Bind): releasing it lets it bind again
+    if (!wmListen.axisOnly) {
+      if (base.b.length < s.b.length) base.b = base.b.padEnd(s.b.length, "0")
+      let b = base.b
+      for (let i = 0; i < s.b.length; i++) if (b[i] === "1" && s.b[i] !== "1") b = b.slice(0, i) + "0" + b.slice(i + 1)
+      base.b = b
+      base.hd = (base.hd || (base.h || []).map(wmHatDirs)).map((was, i) => {
+        const now = wmHatDirs(s.h[i] ?? -1)
+        return [...was].filter((c) => now.includes(c)).join("")
+      })
+    }
     // the axis that moved most, once past a tenth of its range: a direct drive base set to 900 degrees or more
     // moves little for a normal turn, and some pedals don't reach their full range (the PGR4 port's numbers)
     let most = 6500
-    s.a.forEach((v, i) => { const d = Math.abs(v - base.a[i]); if (d > most) { most = d; found = "a" + i } })
+    s.a.forEach((v, i) => {
+      if (skip && skip.has(`${id}/a${i}`)) return
+      const d = Math.abs(v - base.a[i])
+      if (d > most) { most = d; found = "a" + i }
+    })
     // steering: the page asks for a turn to the right; reversed if that read as -
     if (found && wmListen.axisOnly) {
       const i = parseInt(found.slice(1))
       if (s.a[i] < base.a[i]) found += "-"
     }
     if (!wmListen.axisOnly) {
-      for (let i = 0; i < s.b.length && !found; i++) if (s.b[i] === "1" && base.b[i] !== "1") found = "b" + i
+      for (let i = 0; i < s.b.length && !found; i++)
+        if (s.b[i] === "1" && base.b[i] !== "1" && !(skip && skip.has(`${id}/b${i}`))) found = "b" + i
       s.h.forEach((v, i) => {
         if (found) return
-        const now = wmHatDirs(v), was = wmHatDirs(base.h[i] ?? -1)
-        const dir = [...now].find((c) => !was.includes(c))
+        const now = wmHatDirs(v), was = (base.hd && base.hd[i]) ?? wmHatDirs(base.h[i] ?? -1)
+        const dir = [...now].find((c) => !was.includes(c) && !(skip && skip.has(`${id}/h${i}${c}`)))
         if (dir) found = `h${i}${dir}`
       })
     }
@@ -369,6 +448,7 @@ function wmCheckListen() {
 
 async function wmSave() {
   wmDrawRows()
+  wheelSync()
   try {
     const r = await call("wheel.saveBindings", { bindings: wmBindings, names: wmNames })
     $("wm-running").hidden = !r.running

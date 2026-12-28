@@ -33,6 +33,7 @@
 #include "hal/game_abi.h"
 #include "hal/iop.h"
 #include "hal/mod_cars.h"
+#include "hal/texpack.h"
 #include "host/log.h"
 
 namespace
@@ -464,6 +465,11 @@ std::vector<uint8_t> hal::DiscUnpacked(std::vector<uint8_t> file) { return Unpac
 
 void hal::DiscModsStart()
 {
+#ifdef GT4_SPECII
+    PackMods({});
+#else
+    struct Told { ~Told() { hal::PackMods(mods::PictureDirs()); } } told; // (however this ends)
+#endif
     std::error_code ec;
     PlaceFiles();
     if (g_modsDir.empty() || !std::filesystem::is_directory(g_modsDir, ec))

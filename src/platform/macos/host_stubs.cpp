@@ -30,7 +30,6 @@ bool PresenterRaceMenuClick() { return false; }
 bool PresenterRaceMenuUp() { return false; }
 void PresenterKeyInput() {}
 
-extern "C" void GT4_GAME_ABI gt4_quit_game() {}
 extern "C" int GT4_GAME_ABI gt4_mouse_moved(float*, float*) { return 0; }
 extern "C" void GT4_GAME_ABI gt4_mouse_pointer_shown() {}
 extern "C" int GT4_GAME_ABI gt4_mouse_mode() { return 0; }
@@ -43,13 +42,8 @@ extern "C" int GT4_GAME_ABI gt4_mouse_ui_buttons() { return 0; }
 
 // ---- the renderer (gs_renderer.cpp, old_renderer.cpp, sslight.cpp, ui_font.cpp) ----
 bool OldRenderer() { return false; }
-void SsLightCamera(int, float, float, float, float, float) {}
-void SsLightCameraFromMatrix(int, const float*) {}
 bool SsLightRtOn(ID3D12Device*) { return false; }
 bool SsLightOn() { return false; }
-bool SsLightCameraGet(int, float*) { return false; }
-bool SsLightCameraFor(int) { return false; }
-bool SsLightSunGet(int, float*) { return false; }
 void XrEyeSize(uint32_t& w, uint32_t& h) { w = h = 0; }
 void XrSubmitPair(ID3D12Resource*, uint32_t) {}
 void XrSubmitFlat(ID3D12Resource*) {}
@@ -66,9 +60,12 @@ void ShaderPanelCompose(float, const ShaderPanelInfo&, uint32_t& w, uint32_t& h,
 void MouseToastCompose(float, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
 void ChaseChipCompose(float, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
 void ChasePageCompose(float, const ChasePageRow*, int, int, bool, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
+void SeatChipCompose(float, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
+void SeatPageCompose(float, const ChasePageRow*, int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
+void LiveryPageCompose(float, const ChasePageRow*, int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
 void VrHudPageCompose(float, const ChasePageRow*, int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
 void TriplePageCompose(float, const ChasePageRow*, int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
-void DebugPanelCompose(float, const char*, const char*, const char (*)[32], int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
+void DebugPanelCompose(float, const char*, const char*, const char (*)[40], int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
 bool LoadPackImage(const std::filesystem::path&, uint32_t, PackImage&, const char*& why) { why = "no image decoder on the Mac yet"; return false; }
 std::vector<UiGlyphImage> UiFontGlyphs(uint64_t, const hal::GsTexture&, uint32_t, uint64_t& id) { id = 0; return {}; }
 const std::wstring& UiFontName() { static const std::wstring none; return none; }
@@ -76,7 +73,6 @@ D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device*, ID3D12GraphicsComman
 ID3D12Resource* SsLightDepthCopyTexture() { return nullptr; }
 void SsLightPrepare(ID3D12Device*) {}
 void SsLightDraw(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_CPU_DESCRIPTOR_HANDLE, ID3D12Resource*, const SsLightFrame&, bool, const float*, UINT, UINT) {}
-extern "C" void GT4_GAME_ABI gt4_sun_view(int, const float*, const float*, int) {}
 extern "C" void GT4_GAME_ABI gt4_ui_font_seen(const void*, uint64_t) {}
 
 // ---- the GPU kept awake in menus (gpu_warm.cpp): never with graphics that share the processor's memory, as a Mac's do ----

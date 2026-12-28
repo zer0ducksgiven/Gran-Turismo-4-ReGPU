@@ -108,21 +108,32 @@ public static class Updater
         return applied;
     }
 
-    /// <summary>A download to a file. progress: 0..1 and "Downloading x of y MB".</summary>
-    public static async Task DownloadAsync(string url, long expectedBytes, string zipPath, Action<double, string> progress)
+    /// <summary>A download to a file. progress: 0..1 and "Downloading x of y MB". resume: goes on from what the file holds already.</summary>
+    public static async Task DownloadAsync(string url, long expectedBytes, string zipPath, Action<double, string> progress, CancellationToken stop = default, bool resume = false)
     {
-        using (var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
+        long done = resume && File.Exists(zipPath) ? new FileInfo(zipPath).Length : 0;
+        if (done >= expectedBytes && done > 0) { if (done == expectedBytes) return; done = 0; }
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (done > 0) request.Headers.Range = new RangeHeaderValue(done, null);
+        using (var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stop))
         {
             response.EnsureSuccessStatusCode();
-            long total = response.Content.Headers.ContentLength ?? expectedBytes;
-            await using var input = await response.Content.ReadAsStreamAsync();
-            await using var output = File.Create(zipPath);
+            if (response.StatusCode != System.Net.HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != done) done = 0; // (all of it again)
+            long total = done > 0 ? expectedBytes : response.Content.Headers.ContentLength ?? expectedBytes;
+            await using var input = await response.Content.ReadAsStreamAsync(stop);
+            await using var output = new FileStream(zipPath, done > 0 ? FileMode.Append : FileMode.Create);
             var buffer = new byte[1 << 16];
-            long done = 0;
-            int n;
-            while ((n = await input.ReadAsync(buffer)) > 0)
+            using var quiet = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            async Task<int> Next()
             {
-                await output.WriteAsync(buffer.AsMemory(0, n));
+                quiet.CancelAfter(TimeSpan.FromMinutes(1)); // a connection that has gone quiet
+                try { return await input.ReadAsync(buffer, quiet.Token); }
+                catch (OperationCanceledException) when (!stop.IsCancellationRequested) { throw new HttpIOException(HttpRequestError.ConnectionError, "The connection was lost."); }
+            }
+            int n;
+            while ((n = await Next()) > 0)
+            {
+                await output.WriteAsync(buffer.AsMemory(0, n), stop);
                 done += n;
                 if (total > 0) progress(Math.Min(1, (double)done / total), $"Downloading {done / 1048576.0:0.0} of {total / 1048576.0:0.0} MB");
             }

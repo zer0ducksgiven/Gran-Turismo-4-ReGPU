@@ -351,7 +351,7 @@ std::string Lower(std::string s)
 }
 }
 
-bool ReadGlb(const Bytes& f, Model& out, std::string& error)
+bool ReadGlb(const Bytes& f, Model& out, std::string& error, const std::vector<std::pair<std::string, std::string>>& fitted)
 {
     const auto fail = [&](const char* why) { error = why; return false; };
     const auto u32 = [&](size_t at) { uint32_t v = 0; if (at + 4 <= f.size()) memcpy(&v, &f[at], 4); return v; };
@@ -424,6 +424,8 @@ bool ReadGlb(const Bytes& f, Model& out, std::string& error)
     {
         size_t at = 0, size = 0;
         out.images.push_back(view(image["bufferView"].index(), at, size) ? ReadImage(&f[at], size) : Image{});
+        if (!out.images.back().empty())
+            out.images.back().file.assign(&f[at], &f[at] + size);
     }
     for (const Json& m : j["materials"].items)
     {
@@ -447,10 +449,21 @@ bool ReadGlb(const Bytes& f, Model& out, std::string& error)
     }
     out.materials.emplace_back(); // what has no material
 
-    std::map<std::pair<int, int>, size_t> found; // { material, level }: meshes
+    // the parts an animation named "popup" turns: node, and where it ends (a quaternion)
+    std::map<int, std::array<double, 4>> turned;
+    for (const Json& a : j["animations"].items)
+        if (Lower(a["name"].text).compare(0, 5, "popup") == 0)
+            for (const Json& c : a["channels"].items)
+            {
+                std::vector<float> q;
+                if (c["target"]["path"].text != "rotation" || !read(a["samplers"][size_t(std::max(0, c["sampler"].index()))]["output"].index(), 4, &q, nullptr) || q.size() < 4) continue;
+                turned[c["target"]["node"].index()] = { q[q.size() - 4], q[q.size() - 3], q[q.size() - 2], q[q.size() - 1] };
+            }
+
+    std::map<std::array<int, 3>, size_t> found; // { material, level, mover }: meshes
     size_t triangles = 0;
     bool good = true;
-    const auto walk = [&](auto&& self, int i, Matrix m, int level, int depth) -> void {
+    const auto walk = [&](auto&& self, int i, Matrix m, int level, int depth, int mover) -> void {
         const Json& node = j["nodes"][size_t(i)];
         if (i < 0 || node.kind != Json::Object || depth > 64)
             return;
@@ -472,7 +485,33 @@ bool ReadGlb(const Bytes& f, Model& out, std::string& error)
             }
         }
         m = Multiply(m, own);
-        if (const std::string name = Lower(node["name"].text); name.size() >= 4 && name.compare(0, 3, "lod") == 0)
+        const std::string name = Lower(node["name"].text);
+        if (name.compare(0, 5, "part:") == 0)
+        {
+            const size_t dot = name.find('.');
+            const std::string slot = name.substr(5, dot == std::string::npos ? dot : dot - 5), option = dot == std::string::npos ? "standard" : name.substr(dot + 1);
+            std::string chosen = "standard";
+            for (const auto& [s, o] : fitted)
+                if (Lower(s) == slot) chosen = Lower(o);
+            if (option != chosen)
+                return;
+        }
+        if (const auto t = turned.find(i); t != turned.end())
+        {
+            const auto& q = t->second;
+            const double w = std::clamp(q[3], -1.0, 1.0), s = std::sqrt(std::max(0.0, 1 - w * w));
+            Mover to;
+            to.name = name, to.degrees = float(2 * std::acos(w) * 57.29577951308232);
+            const double way[3] = { s > 1e-6 ? q[0] / s : 1, s > 1e-6 ? q[1] / s : 0, s > 1e-6 ? q[2] / s : 0 };
+            for (int r = 0; r < 3; r++)
+                to.hinge[r] = float(m[12 + r]), to.axis[r] = float(m[r] * way[0] + m[4 + r] * way[1] + m[8 + r] * way[2]);
+            mover = -1;
+            for (size_t k = 0; k < out.movers.size(); k++)
+                if (out.movers[k].name == to.name) mover = int(k); // the same part at another level
+            if (mover < 0 && out.movers.size() < 8)
+                mover = int(out.movers.size()), out.movers.push_back(to);
+        }
+        if (name.size() >= 4 && name.compare(0, 3, "lod") == 0)
         {
             const size_t digit = name.find_first_of("0123456789");
             if (digit != std::string::npos && digit <= 4)
@@ -496,9 +535,9 @@ bool ReadGlb(const Bytes& f, Model& out, std::string& error)
                 index.resize(index.size() / 3 * 3);
                 const bool normals = n.size() == count * 3;
                 const int given = part["material"].index(), material = given >= 0 && size_t(given) + 1 < out.materials.size() ? given : int(out.materials.size()) - 1;
-                const auto [where, fresh] = found.emplace(std::make_pair(material, level), out.meshes.size());
+                const auto [where, fresh] = found.emplace(std::array<int, 3>{ material, level, mover }, out.meshes.size());
                 if (fresh)
-                    out.meshes.push_back({ material, level, {}, {} });
+                    out.meshes.push_back({ material, level, mover, {}, {} });
                 Mesh& to = out.meshes[where->second];
                 const uint32_t base = uint32_t(to.vertices.size());
                 for (size_t k = 0; k < count; k++)
@@ -534,12 +573,12 @@ bool ReadGlb(const Bytes& f, Model& out, std::string& error)
                 out.levels = std::max(out.levels, level + 1);
             }
         for (const Json& child : node["children"].items)
-            self(self, child.index(), m, level, depth + 1);
+            self(self, child.index(), m, level, depth + 1, mover);
     };
     const Matrix one{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     const Json& scene = j["scenes"][size_t(std::max(0, j["scene"].index()))];
     for (const Json& n : scene["nodes"].items)
-        walk(walk, n.index(), one, 0, 0);
+        walk(walk, n.index(), one, 0, 0, -1);
     if (!good)
         return fail("the glTF file's triangles can't be read");
     if (!triangles)

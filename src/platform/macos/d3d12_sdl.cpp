@@ -601,9 +601,9 @@ SIZE_T ViewNow(SIZE_T ptr)
         return 0;
     const View v = *ViewAt(ptr);
     static std::mutex m;
-    static std::map<std::tuple<Resource*, int, UINT, uint64_t, uint64_t>, View> kept; // (a map's nodes stay where they are)
+    static std::map<std::tuple<Resource*, int, UINT, uint64_t, uint64_t, UINT>, View> kept; // (a map's nodes stay where they are)
     std::lock_guard lock(m);
-    return SIZE_T(&kept.try_emplace({ v.res, int(v.format), v.mip, v.at, v.bytes }, v).first->second);
+    return SIZE_T(&kept.try_emplace({ v.res, int(v.format), v.mip, v.at, v.bytes, v.layer }, v).first->second);
 }
 
 // ---- root signatures (the blob D3D12SerializeRootSignature makes is the description itself) ----
@@ -2926,8 +2926,8 @@ struct Replayer
         }
         if (d.Type == D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT && s.Type == D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX)
         {
-            // a readback
-            if (!sr->tex || !dr->down)
+            // a readback, or a picture into a buffer the shaders read (a cabin's sun map, cabin_sun.inl)
+            if (!sr->tex || (!dr->down && !dr->buf))
                 return;
             const auto& fp = d.PlacedFootprint;
             const UINT bpp = FormatBytes(fp.Footprint.Format);
@@ -2936,6 +2936,31 @@ struct Replayer
             if (c.copyTex.hasBox)
                 x0 = c.copyTex.box.left, y0 = c.copyTex.box.top, w = c.copyTex.box.right - x0, h = c.copyTex.box.bottom - y0;
             const uint64_t first = fp.Offset + uint64_t(c.copyTex.y) * fp.Footprint.RowPitch + uint64_t(c.copyTex.x) * bpp;
+            if (!dr->down)
+            {
+                // (SDL copies a texture to its transfer buffers alone: through one, on the GPU, in this list's order)
+                const uint64_t bytes = uint64_t(w) * h * bpp;
+                if (uint64_t(w) * bpp != fp.Footprint.RowPitch || first + bytes > dr->desc.Width)
+                    return Warn("a texture copy into a buffer that is not of whole rows (skipped)");
+                static SDL_GPUTransferBuffer* through = nullptr;
+                static uint64_t room = 0;
+                if (room < bytes)
+                {
+                    if (through)
+                        SDL_ReleaseGPUTransferBuffer(g_dev, through); // (SDL keeps it until the GPU is done with it)
+                    SDL_GPUTransferBufferCreateInfo ti{ SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, Uint32(bytes), 0 };
+                    through = SDL_CreateGPUTransferBuffer(g_dev, &ti), room = through ? bytes : 0;
+                }
+                if (!through)
+                    return Warn("no memory for a texture copy into a buffer");
+                SDL_GPUTextureRegion from{ sr->tex, s.SubresourceIndex % mips, s.SubresourceIndex / mips, x0, y0, 0, w, h, 1 };
+                SDL_GPUTextureTransferInfo to{ through, 0, w, h };
+                SDL_DownloadFromGPUTexture(Copy("tex to buf"), &from, &to);
+                SDL_GPUTransferBufferLocation back{ through, 0 };
+                SDL_GPUBufferRegion into{ dr->buf, Uint32(first), Uint32(bytes) };
+                SDL_UploadToGPUBuffer(Copy("tex to buf"), &back, &into, false);
+                return;
+            }
             // (rows packed as SDL's Metal copy has them, else one at a time: see the upload above)
             if (uint64_t(w) * bpp == fp.Footprint.RowPitch || h == 1)
             {
@@ -3459,7 +3484,10 @@ struct Device final : Com<ID3D12Device>
         r->fmt = TexFormat(d.Format, depth);
         if (r->fmt == SDL_GPU_TEXTUREFORMAT_INVALID)
         {
-            Log("d3d12 on sdl: no texture format for DXGI format %d", int(d.Format));
+            // (told three times at most: the weather light asks for D24S8 again at every picture, and filled the log)
+            char m[60];
+            snprintf(m, sizeof m, "no texture format for DXGI format %d", int(d.Format));
+            Warn(m);
             return delete r, nullptr;
         }
         if (d.SampleDesc.Count > 1)

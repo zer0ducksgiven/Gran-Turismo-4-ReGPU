@@ -6,8 +6,8 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.10.11 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.11-beta)**
-(26 December 2026), with the prize car randomizer dealing out every reward car.
+**Latest release: [0.10.12 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.12-beta)**
+(27 December 2026), which fixes broken textures, a crash at Valencia, and wheel setup.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -79,8 +79,14 @@ the ones you like and leave the rest.
 | ![A BMW M3 with a crushed front](docs/screenshots/ztune-damage.jpg) | ![A BMW M3 backfiring at night](docs/screenshots/ztune-backfire.jpg) |
 
 - **Car damage,** by [Aiden-Piercee](https://github.com/Aiden-Piercee): crashes dent the bodywork, scuff the paint and
-  break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Every car in the race can
+  break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Sliding along a wall or
+  another car leaves scratches down that side, and cars leave their paint on each other. Every car in the race can
   be damaged, and a pit stop mends yours. It only changes how cars look, unless you turn on **Damage affects driving**.
+- **Cockpit view,** by braaap-stututu: drive from the driver's seat, with live dials, a driver who steers, shifts and works
+  the pedals, and working mirrors if you turn them on. The launcher downloads the cars' **3D interiors** (439 MB) by
+  itself when Z-tune is on; you can stop or remove them in Z-tune, **Races**. Without them, the view shows a steering
+  wheel and dials. **Camera** in the
+  pause menu changes the seat, the field of view and how much the view moves.
 - **Modern controller layout:** R2 accelerates, L2 brakes, Cross shifts up and Square shifts down. Buttons you set up
   yourself stay as they are.
 - **Backfires that suit the car:** small blue pops, turbo fireballs, V8 and V12 jets, rotary flashes and rally anti-lag
@@ -233,9 +239,10 @@ the ones you like and leave the rest.
 | Feature | What it does |
 |---|---|
 | Modern controller layout | Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself stays as it is. |
+| Cockpit view | Drive from the driver's seat: change view goes there after the bonnet. Convertibles race with their roofs down. By braaap-stututu. |
 | New exhaust flames | Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs. |
 | New backfire sounds | A bang for every flash of the new exhaust flames, and a different one for each kind of car. |
-| Car damage | Crashes dent the bodywork, scuff the paint, break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee. |
+| Car damage | Crashes dent the bodywork, scrapes scratch the paint, hard hits break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee. |
 
 All are on when Z-tune is on. Car damage also has the **Damage affects driving** switch, off by default; licences, time
 trials and LAN races never use it.
@@ -362,7 +369,7 @@ their order. Use the launcher to replace the preset's values together in a fully
   with analogue triggers; keyboard driving, and the mouse in the menus and the pause menu. The sticks' deadzones can
   be set in the launcher under Options, **Controls**.
 - **Ultracam:** an extra chase view in the style of Forza Motorsport's, after GT4's own in the change-view cycle.
-  Its settings page opens from the race pause menu and changes the view live.
+  Its settings are on the race pause menu under **Camera**, and change the view live.
 - **GT3 style camera:** GT4's own chase view follows the car as loosely as Gran Turismo 3's did, so the car turns in front of
   the camera in corners. Off by default; switch it on in the launcher
   (Options, Graphics, Advanced, **Cameras**) or on the game's own Options screen (ReGPU, Cameras).
@@ -510,6 +517,7 @@ new card, and the Spec II one is left as it was.
 - **[zer0ducksgiven](https://github.com/zer0ducksgiven)**: creator and sole developer of this PC port, and a
   [contributor to gt4-decomp](https://github.com/gustavocanepa/gt4-decomp/pulls?q=is%3Apr+author%3Azer0ducksgiven+is%3Amerged).
 - **Car damage** by [Aiden-Piercee](https://github.com/Aiden-Piercee).
+- **Cockpit view** and its interiors by braaap-stututu.
 - **[Rygar Edition](#rygar-edition)** and the [launcher's](#launcher) new design by [RygarNelson](https://github.com/RygarNelson).
 - **[gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)** by Gustavo Canepa and contributors (MIT).
   This port exists because of their work: a matching decompilation of GT4's engine, 98% of its functions,
@@ -659,6 +667,8 @@ The main game settings (the launcher's Options write them):
 | `vspec` | `true`, `false` (default) | [Z-tune](#z-tune), the GT Mode overhaul |
 | `evo_off` | feature keys, separated by commas (default none) | the Z-tune features to turn off, such as `car_damage,random_lots`; the launcher's Z-tune page writes it |
 | `damage_driving` | `true`, `false` (default) | with Z-tune's car damage: it also acts on how cars drive |
+| `cockpit_head` | `100` (default), 0 to 200 | with Z-tune's cockpit view: how much the driver's head moves with the car, in percent; `0` or `off` keeps it still. Not in VR |
+| `cockpit_mirrors` | `off` (default), `on`, `follow` | with Z-tune's cockpit view: its mirrors show the road behind, at the cost of some frame rate; `follow` turns them with your head (VR) |
 | `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: every prize car, and the events' tracks, dealt out again by the seed |
 | `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |
 | `gt3_camera` | `true`, `false` (default) | GT4's own chase view follows the car as loosely as GT3's did |
@@ -776,7 +786,7 @@ lights, windows, trim and wheels stay as they are. The computer's cars and the u
 | Driving | W / Up accelerate, S / Down brake, A / D or Left / Right steer, Space handbrake, E or Shift shift up, Q or Ctrl shift down, R reverse, C look back, V or Tab change view | Left stick; with Z-tune RT accelerates, LT brakes (analogue), A shifts up, X shifts down. GT4's own layout has A and X for the pedals and the triggers for the gears |
 | Look around; turn a showroom car (click to zoom) | | Right stick |
 | Pause | Esc, P or Pause; then the mouse picks an option | Start |
-| Ultracam page | In the pause menu: Tab opens it; Up/Down choose, Left/Right change, F resets a row, Esc or X goes back | View opens it; d-pad or left stick, X (Square) resets a row, B or Y goes back |
+| Camera settings | In the pause menu: Camera, then Ultracam or Cockpit Cam; Up/Down choose, Left/Right change, OK goes back | The same, with the d-pad or left stick |
 
 Any XInput controller, a DualShock 4 or a DualSense works as a DualShock 2. The PlayStation ones need no other
 program, by USB or Bluetooth; with Steam or DS4Windows running they work through it as before, without the trigger

@@ -490,6 +490,7 @@ Value CarStateToJson(const Gt4AutoCarState& c, const CarAutoSlot* slot, bool com
     o.Set("gear", Value::Int(c.gear));
     o.Set("lap_start_ms", Value::Int(c.lap_start_ms));
     o.Set("current_lap_ms", Value::Int(c.current_lap_ms));
+    o.Set("best_lap_ms", Value::Int(c.best_lap_ms));
     o.Set("hold_timer", Value::Int(c.hold_timer));
     o.Set("active_hold", Value::Int(c.active_hold));
     o.Set("auto_mode", Value::Int(c.auto_mode));

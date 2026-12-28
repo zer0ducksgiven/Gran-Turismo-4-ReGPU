@@ -8,16 +8,19 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `check_build.py` | That every override of GT4's code is in the build | a build |
 | `check_clean_laps.py` | GT4's own driver laps each course without a penalty for leaving the track | a build, the disc |
 | `test_race_e2e.py` | Penalties, disqualification, fuel, in races set up directly | a build, the disc |
-| `test_start_e2e.py` | The standing and the rolling start | the same |
+| `test_start_e2e.py` | The standing and the rolling start; the run-up on every course for two cars or more | the same |
 | `test_weather_e2e.py` | Rain, snow, night, the sun's shadows, grip, tunnels, forecasts, wet replays, exhaust flames at night | the same |
 | `test_career_e2e.py` | Qualifying, championships, what is paid, replays, through GT Mode's menus | the same |
 | `test_championship_grid_e2e.py` | A championship with Extended Grid left and gone on with another day: without mods, with them, and with mods that are gone since | the same |
+| `test_grid_page_e2e.py` | The page before a championship's round: no car's name reaches its lap time, and no times where there was no session | the same |
+| `test_free_qualify_e2e.py` | GT4's own practice before a championship's round, on grids of six and more: the places and the lap times; without mods, with them, and with mods that are gone since | the same |
 | `test_dealer_e2e.py` | The used car dealer, Buy Used, an event's rules | the same |
+| `test_event_rows_e2e.py` | The rules' row on every event's page, in every hall and at every maker's, against the disc's tables | the same |
 | `test_codes_e2e.py` | The cheat codes at any time: money and licences, with the Quick Menu shut on the way, with buttons held | the same |
 | `test_texture_names_e2e.py` | The names a texture pack goes by, when the look through it is done early and late | the same |
 | `test_mirror_e2e.py` | The mirror shows the whole course, or what GT4 has for it | the same |
 | `test_auction_e2e.py` | Z-tune's Auction in the dealer's cards, and as Z-tune draws it with the dealer or the edition off | the same |
-| `test_circuit_e2e.py` | Every open trial of the Circuit Experience driven, cups, prizes, restarting, records | the same |
+| `test_circuit_e2e.py` | Every open trial of the Circuit Experience driven, cups, prizes (paid as a race pays its own), restarting, records | the same |
 | `test_settings_e2e.py` | The pages on the game's Options screen, everything switched off, tips | the same |
 | `test_mods_e2e.py` | Installed mods with switches of their own | the same |
 | `test_newsave_e2e.py` | A new career's first hour: no car, no licence, the first cup, the first car bought | the same |

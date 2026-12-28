@@ -1,5 +1,7 @@
+#include "host/livery.h"
 #include "hal/game_abi.h"
 #include "events.h"
+#include "hal/cockpit_seat.h"
 
 #include <windows.h>
 
@@ -64,10 +66,12 @@ void Event(const char* tag, const char* fmt, ...)
     g_writing.clear(std::memory_order_release);
     Log("event: %s: %s", tag, text);
     PresenceNote(tag, text);
+    if (!strcmp(tag, "page"))
+        livery::NotePage(text);
     if (tag && !strcmp(tag, "page"))
         host::AutomationNotePage(text);
     else if (tag && !strcmp(tag, "mode"))
-        host::AutomationNoteMode(text);
+        host::AutomationNoteMode(text), SeatRaceMode(text);
 }
 
 std::vector<EventRecord> EventsSnapshot(uint32_t sinceSeq, uint32_t& latestSeq)
@@ -130,10 +134,8 @@ extern "C" void GT4_GAME_ABI gt4_event(const char* tag, const char* a, const cha
 static char g_raceCourse[64];
 // Courses whose rolling start never hands the car over: Spec II's Valencia (its course data asks for one; the run-up
 // drives on). They stand on the grid instead (DynamicsConductor__initialize.cpp).
-extern "C" int GT4_GAME_ABI gt4_course_cannot_roll(void)
-{
-    return !strcmp(g_raceCourse, "tt_valencia");
-}
+extern "C" int GT4_GAME_ABI gt4_course_never_rolls(const char* course) { return course && !strcmp(course, "tt_valencia"); }
+extern "C" int GT4_GAME_ABI gt4_course_cannot_roll(void) { return gt4_course_never_rolls(g_raceCourse); }
 extern "C" void GT4_GAME_ABI gt4_event_race(const char* course, const char* event, int cars)
 {
     snprintf(g_raceCourse, sizeof g_raceCourse, "%s", course ? course : "");

@@ -128,10 +128,53 @@ A car is based on one of the disc's, its `donor`, and takes from it whatever its
 
 With a car mod installed, the game gets more memory than a PS2 has, so cars keep their models' triangles: up to 40,000,
 if the car's file stays under 2 MB in a race and 2.5 MB in the menus. Bigger ones are simplified until they fit. Textures
-are reduced to 256 pixels a side in a race and 512 in the menus.
+are reduced to 256 pixels a side in a race and 512 in the menus for the game's own memory, but drawn from the `.glb`'s full pictures
+(up to 2048 pixels a side) while `texture_packs` is on, as it is by default. A picture whose transparency varies stays reduced.
 
 Paints with "metallic", "silver", "pearl" or "mica" in their name are lit as GT4 lights its own metallic paints. A
 `[material.<name>]` section with `diffuse`, `specular` or `shininess` overrides that.
+
+### A car of your own, without a disc car's shape
+
+A `.glb` can be a whole new body. A few things to know:
+
+- The game puts the middle between the two axles on the model's origin. Build the car around that point, or its wheels
+  sit off-centre in their arches. In the file the front is at +z, the car's left at +x, and
+  the road at y = 0: the game takes `ride_height_mm` off itself.
+- A rim's model looks along +x from the plane x = 0, and is 1 unit in radius.
+- Words in a material's name decide how it behaves: `paint` or `body` takes the chosen colour, `glass` or `window` is
+  see-through, and `chrome` or `metal` shines. `head`, `lamp` or `light`, `tail` and `brake` are lamps, which light up.
+  `brakeonly`, `headonly` and `tailonly` are the light alone: nothing is there while it is off, so give them the picture
+  of the lit lamp and put them just before the lamp itself. On a model with `headonly` or
+  `tailonly` nothing else lights up, and the `tailonly` light comes on for the brakes too. For a material that should not reflect
+  at all, add `reflection = 0` under `[material.<name>]`.
+- These keys in `[body]` say where the driver goes, in metres (x to the left, y up from the road, z forward from
+  the middle between the axles):
+
+| Key | What it is |
+| --- | --- |
+| `seat = x, y, z` | The driver's hip, from the road up. GT4's own cars have it about 0.41 below and 0.44 behind the steering wheel's middle |
+| `steering_wheel = x, y, z` | The middle of the steering wheel |
+| `steering_wheel_mm` | The steering wheel's diameter |
+
+Without them the car keeps its donor's. A new maker can also have pictures of its own on its dealer's page: `banner` and
+`banner2` in `[maker]`, 640 x 182 pixels each. With only `banner`, it is used for both.
+
+#### Parts that can be exchanged, and pop-up headlights
+
+- **Parts.** Put a part's meshes in a node (under `LOD0`, and again under `LOD1` if there is one) named `part:<place>.<option>`, for
+  example `part:rear_wing.standard` and `part:rear_wing.high`. The car has each place's `standard` part. Another is chosen
+  in the car's `.ini`; an option no node has leaves the place empty:
+
+  ```ini
+  [parts]
+  rear_wing = high
+  bed = lid
+  ```
+- **Pop-up headlights.** Put what moves in a node whose origin is on the hinge, shut as it is in the file. Give the `.glb` an animation
+  whose name starts with `popup` and turns that node: its last key is how far the lamp opens. The game does the moving
+  itself: up when the car's lights come on, down when they go off, in 0.7 seconds. A `headonly` material in that node lights and turns with
+  it. Up to eight such nodes with names of their own; two lamps on one straight hinge can share a node.
 
 ### What isn't supported yet
 
@@ -310,6 +353,10 @@ A `.txt` or `.md` read-me is kept with the mod. Pictures and other files that ar
 | Race cameras | `cameras.ini` beside `gt4pc.exe` (see `cameras.ini.example`) |
 | PCSX2 cheats and patches (`.pnach`) | Not supported: they change the PS2 program, which this port doesn't run |
 | Disc patches (`.xdelta`) and whole disc images | Not supported: share the changed files instead |
+
+A picture in the `textures` folder can be for one car alone, used while you drive it: put `@` and the car's name, as GT4
+shows it, behind PCSX2's name (`e7963e2270e870f6-c7571f79372c062b-000019d4@Honda S2000 Type V '03.png`). Only its letters
+and figures count. Cars of one family share textures, and one with its wheel on the other side shows them mirrored.
 
 ### Before you share it
 

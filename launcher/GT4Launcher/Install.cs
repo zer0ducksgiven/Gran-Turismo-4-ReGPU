@@ -107,6 +107,8 @@ public sealed class GameSettings
     public string LauncherWindow { get; set; } = "auto";
     /// <summary>The questions of the first start have been answered (launcher_setup).</summary>
     public bool LauncherSetup { get; set; }
+    /// <summary>The cockpit view's 3D interiors come with Z-tune by themselves (Interiors.cs), until the player stops or removes them (launcher_interiors).</summary>
+    public bool WantInteriors { get; set; } = true;
     /// <summary>The last reset of everyone's settings this file has had (settings_reset; ResetOnce), and what the page
     /// still has to say at its start, "reset" (launcher_notice).</summary>
     public int SettingsReset { get; set; } = Resets;
@@ -164,6 +166,8 @@ public sealed class GameSettings
     public string DrivingAids { get; set; } = "original";
     /// <summary>Z-tune's car damage also acts on driving (damage_driving); damage itself is the feature car_damage.</summary>
     public bool DamageDriving { get; set; }
+    /// <summary>Z-tune's cockpit view: its mirrors show the road behind, off, on or follow (cockpit_mirrors).</summary>
+    public string CockpitMirrors { get; set; } = "off";
     /// <summary>Enhancements, race gauge: the chase view's revs, gear and speed, GT4's own or another (race_gauge).</summary>
     public string RaceGauge { get; set; } = "original";
     /// <summary>Wheel page: the steering wheel (wheel = auto | off | part of its name) and its set-up, wheel_* and ffb_*
@@ -366,6 +370,7 @@ public sealed class GameSettings
                 case "launcher_sounds": s.LauncherSounds = (int)Num(v, 0, 100, 80); break;
                 case "launcher_window": s.LauncherWindow = v is "full" or "window" ? v : "auto"; break;
                 case "launcher_setup": s.LauncherSetup = Bool(v); break;
+                case "launcher_interiors": s.WantInteriors = Bool(v); break;
                 case "settings_reset": s.SettingsReset = int.TryParse(v, out var had) ? had : 0; break;
                 case "launcher_notice": s.LauncherNotice = v == "reset" ? v : ""; break;
                 case "texture_packs": s.TexturePacks = Bool(v); break;
@@ -393,6 +398,7 @@ public sealed class GameSettings
                 case "ai_strength": s.AiStrength = (int)Num(v, 80, 110, 100); break;
                 case "skip_mission_wait": s.SkipMissionWait = Bool(v); break;
                 case "damage_driving": s.DamageDriving = Bool(v); break;
+                case "cockpit_mirrors": s.CockpitMirrors = v == "follow" ? v : Bool(v) ? "on" : "off"; break;
                 case "pad_layout": s.PadLayout = Options.LayoutOf(v); break;
                 case "pad_buttons": s.PadButtons = Options.ButtonsOf(v); break;
                 case "wheel_buttons": s.WheelButtons = Options.ButtonsOf(v); break;
@@ -493,6 +499,7 @@ public sealed class GameSettings
             ("launcher_sounds", Math.Clamp(LauncherSounds, 0, 100).ToString(CultureInfo.InvariantCulture)),
             ("launcher_window", LauncherWindow is "full" or "window" ? LauncherWindow : "auto"),
             ("launcher_setup", B(LauncherSetup)),
+            ("launcher_interiors", B(WantInteriors)),
             ("settings_reset", SettingsReset.ToString(CultureInfo.InvariantCulture)),
             ("launcher_notice", LauncherNotice == "reset" ? "reset" : ""),
             ("texture_packs", B(TexturePacks)),
@@ -521,6 +528,7 @@ public sealed class GameSettings
             ("ai_strength", N(Math.Clamp(AiStrength, 80, 110))),
             ("skip_mission_wait", B(SkipMissionWait)),
             ("damage_driving", B(DamageDriving)),
+            ("cockpit_mirrors", CockpitMirrors is "on" or "follow" ? CockpitMirrors : "off"),
             ("driving_aids", Options.OneOf(Options.DrivingAids, DrivingAids)),
             ("wheel", string.IsNullOrWhiteSpace(Wheel) || Wheel.Contains('#') || Wheel.Any(char.IsControl) ? "auto" : Wheel.Trim()),
             ("wheel_rotation", N(Math.Clamp(WheelRotation, 90, 2520))),
@@ -727,7 +735,7 @@ public static partial class Options
     /// <summary>The choice v names, or the first (GT4's own).</summary>
     public static string OneOf((string Value, string Name)[] choices, string v) =>
         choices.Select(c => c.Value).FirstOrDefault(c => c == v.Trim().ToLowerInvariant()) ?? choices[0].Value;
-    public static readonly (string Value, string Name)[] CarDetails = [("original", "Original (PS2)"), ("high", "High"), ("ultra", "Ultra")];
+    public static readonly (string Value, string Name)[] CarDetails = [("original", "Original (PS2)"), ("high", "High"), ("ultra", "Ultra"), ("max", "Max"), ("auto", "Auto")];
     public static string CarDetailOf(string v) =>
         CarDetails.Select(d => d.Value).FirstOrDefault(d => d == v.Trim().ToLowerInvariant()) ?? "high";
     /// <summary>The chase view's gauges (race_gauge); each has a preview, wwwroot/gauge_(value).jpg.</summary>

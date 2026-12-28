@@ -1,3 +1,5 @@
+#include "host/livery.h"
+#include "hal/game_abi.h"
 #include "presenter.h"
 #include "hal/debug_panel.h"
 #include "hal/game_abi.h"
@@ -11,6 +13,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <cmath>
 #include <vector>
 #include <thread>
 #include <string>
@@ -23,6 +26,7 @@
 #include <windowsx.h>
 #include <wrl/client.h>
 
+#include "ab_test.h"
 #include "automation.h"
 #include "perf_overlay.h"
 #include "events.h"
@@ -103,6 +107,7 @@ Presenter g_p;
 std::atomic<int> g_wheel[2]{};       // [0] vertical, [1] horizontal, in notches
 std::atomic<unsigned> g_mouseButtons{};
 std::atomic<uint32_t> g_keyPressed[256][4]{}; // PresenterTakeKeyPress
+std::atomic<unsigned> g_mouseRaw{}; // the buttons as they are, none swallowed (the livery editor)
 // The cursor over the client area (physical pixels), bumped on every move, for the game's own pointer;
 // and when the game last drew that pointer (GetTickCount64), to hide the Windows cursor meanwhile.
 std::atomic<uint32_t> g_mouseXY{}, g_mouseMoves{};
@@ -719,8 +724,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MOUSEMOVE:
     {
         const uint32_t xy = (uint32_t(uint16_t(GET_Y_LPARAM(lp))) << 16) | uint16_t(GET_X_LPARAM(lp));
-        if (g_mouseXY.exchange(xy) != xy) // (Windows sends one now and then with nothing moved)
+        const bool moved = g_mouseXY.exchange(xy) != xy; // (Windows sends one now and then with nothing moved)
+        if (moved)
             GpuWarmTouched();
+        if (livery::EditorOpen()) // (the livery editor has the mouse: the game's pointer stays)
+            return 0;
         if (g_mouseMode)
             g_mouseMoves++;
         else
@@ -779,6 +787,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         SetCapture(hwnd);
+        if (livery::EditorOpen())
+        {
+            g_mouseRaw = ((wp & MK_LBUTTON) ? 1u : 0u) | ((wp & MK_RBUTTON) ? 2u : 0u) | ((wp & MK_MBUTTON) ? 4u : 0u);
+            return 0;
+        }
         if (msg == WM_LBUTTONDOWN && !g_mouseMode)
         {
             // the click that hands the menus to the mouse: the pointer goes where the mouse is (g_mouseXY,
@@ -795,6 +808,14 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MBUTTONUP:
     {
         unsigned held = ((wp & MK_LBUTTON) ? 1u : 0u) | ((wp & MK_RBUTTON) ? 2u : 0u) | ((wp & MK_MBUTTON) ? 4u : 0u);
+        g_mouseRaw = held;
+        if (livery::EditorOpen()) // (the livery editor has the mouse: the game sees no button)
+        {
+            g_mouseButtons = 0;
+            if (!held)
+                ReleaseCapture();
+            return 0;
+        }
         if (g_swallowLeft)
         {
             if (!(held & 1))
@@ -809,7 +830,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_KILLFOCUS:
     case WM_CAPTURECHANGED:
         if (msg == WM_KILLFOCUS || HWND(lp) != hwnd)
-            g_mouseButtons = 0;
+            g_mouseButtons = 0, g_mouseRaw = 0;
         break;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -1002,6 +1023,19 @@ uint32_t PresenterTakeKeyPress(int vk)
         if (press.load(std::memory_order_relaxed))
             return press.exchange(0);
     return 0;
+}
+unsigned PresenterMouseRaw() { return g_mouseRaw; }
+bool PresenterMousePicture(float& u, float& v)
+{
+    if (!g_p.width || !g_p.height)
+        return false;
+    const uint32_t xy = g_mouseXY;
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(g_p.width, g_p.height, px, py, pw, ph);
+    if (!pw || !ph)
+        return false;
+    u = (float(int16_t(xy & 0xFFFF)) - float(px) + 0.5f) / float(pw), v = (float(int16_t(xy >> 16)) - float(py) + 0.5f) / float(ph);
+    return true;
 }
 unsigned PresenterMouseButtons()
 {
@@ -1444,6 +1478,50 @@ static void FrameLogWrite(UINT index, uint64_t gpuA, uint64_t gpuB)
 }
 
 // the picture that last used buffer index (retired now): its GPU time; then this one's start
+// GT4_AB (ab_test.h): the GPU's time a picture with the switch off and on, sixteen pictures against the sixteen after
+static unsigned g_abPicture[kBuffers];
+static void AbRetire(UINT index, double ms)
+{
+    static unsigned block = ~0u, n = 0;
+    static double sum = 0, off = -1;
+    static std::vector<double> diffs, offs;
+    static auto since = std::chrono::steady_clock::now();
+    const unsigned at = g_abPicture[index];
+    if (hal::GameSeconds() < 7.0) // (the race's start)
+        return;
+    if (at >> 4 != block)
+    {
+        if (n >= 8)
+        {
+            const double mean = sum / n;
+            if (block & 1)
+            {
+                if (off >= 0)
+                    diffs.push_back(mean - off), offs.push_back(off);
+                off = -1;
+            }
+            else
+                off = mean;
+        }
+        else
+            off = -1;
+        block = at >> 4, n = 0, sum = 0;
+    }
+    if ((at & 15) >= 3) // (the first ones of a block still find what the other way left)
+        sum += ms, n++;
+    if (diffs.size() < 20 || std::chrono::steady_clock::now() - since < std::chrono::seconds(4))
+        return;
+    since = std::chrono::steady_clock::now();
+    double m = 0, o = 0, q = 0;
+    for (size_t i = 0; i < diffs.size(); i++)
+        m += diffs[i], o += offs[i];
+    m /= double(diffs.size()), o /= double(diffs.size());
+    for (double d : diffs)
+        q += (d - m) * (d - m);
+    q /= double(diffs.size() - 1);
+    Log("ab: %s: off %.3f, on %.3f ms a picture on the GPU; on - off %+.3f ms (+- %.3f, %zu pairs)", host::ab::name, o, o + m, m, 2.0 * std::sqrt(q / double(diffs.size())), diffs.size());
+}
+
 static void GpuTimeStart(UINT index)
 {
     g_timedIndex = index;
@@ -1495,6 +1573,8 @@ static void GpuTimeStart(UINT index)
         if (b > a)
         {
             g_lastGpuMs = double(b - a) * g_p.tickMs;
+            if (host::ab::name)
+                AbRetire(index, g_lastGpuMs);
             g_gpuMsSum += g_lastGpuMs, g_gpuMsMax = std::max(g_gpuMsMax, g_lastGpuMs), g_gpuN++;
             g_gpuBusyUs.fetch_add(uint64_t(g_lastGpuMs * 1000.0), std::memory_order_relaxed);
             g_gpuShown.fetch_add(1, std::memory_order_relaxed);
@@ -1508,6 +1588,7 @@ static void GpuTimeStart(UINT index)
 
 static void GpuTimeEnd(UINT index)
 {
+    g_abPicture[index] = host::ab::picture;
     if (!g_p.times)
         return;
     if (g_marks && g_markN[index])

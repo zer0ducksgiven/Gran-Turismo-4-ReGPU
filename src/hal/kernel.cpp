@@ -1592,7 +1592,17 @@ unsigned arch::AvailableCores()
 
 const arch::Policy& arch::Scheduling()
 {
-    static const Policy policy = ForCores(Enabled("GT4_ARCH_SCHED") ? AvailableCores() : 0);
+    static const Policy policy = [] {
+        const unsigned cores = AvailableCores();
+        if (getenv("GT4_ARCH_SCHED") || getenv("GT4_ARCH_OPT"))
+            return ForCores(Enabled("GT4_ARCH_SCHED") ? cores : 0);
+        // On its own with up to four cores: threads that wait there keep the others from working. A race with two: 429 -> 538 fps,
+        // with four 643 -> 818 (with eight threads on them 703 -> 848), 32 cars 126 -> 143, the worst pictures shorter. Six and
+        // more: no difference
+        if (cores && cores <= 4)
+            Log("%u processor cores: threads wait asleep", cores);
+        return ForCores(cores <= 4 ? cores : 0);
+    }();
     return policy;
 }
 

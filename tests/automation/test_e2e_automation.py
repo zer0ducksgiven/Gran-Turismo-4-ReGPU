@@ -65,6 +65,75 @@ def pictures_apart(a: bytes, b: bytes) -> float:
     return ImageStat.Stat(ImageChops.difference(one, two)).mean[0]
 
 
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestSharpRoad(unittest.TestCase):
+    """No white line down the middle of a far road: the sharp filter's wide samples took it from the picture's other end."""
+
+    def road(self, course, eye, to, up=None, down=0.0, fov=0, ini=(), env=None):
+        """Without `up`, as the player sees it (Rygar Edition leaves the free camera's pictures as GT4 draws them)."""
+        from PIL import Image
+        inst = gt4_auto.GT4Instance.launch(
+            direct_race={"course": course, "car": "ka_01", "grid_cars": 1, "skip_countdown": True},
+            hidden=True, render_scale=3, ini_extra=["sharp_textures = true", "clarity = true", "msaa = 4", "deflicker = false", *ini], extra_env=env)
+        self.addCleanup(inst.close)
+        self.inst = inst
+        g = inst.client
+        g.wait_for_race(timeout=60, min_cars=1)
+        g.pause()
+        g.step(90)  # past the fade from black
+        p = g.sample_course_spline(step_m=5)["points"]
+        a, b = p[eye // 5], p[to // 5]
+        g.teleport_car(car=0, distance=eye if up is None else eye - 10, speed=0)
+        g.step(2)
+        if up is not None:
+            g.set_camera((a["x"], a["y"] + up, a["z"]), (b["x"], b["y"] + down, b["z"]), fov=fov)
+        g.step(60)
+        path = Path(inst.work_dir) / "road.png"
+        g.screenshot(str(path))
+        road = Image.open(path).convert("L")
+        self.assertEqual(road.size, (1920, 1344))
+        return road
+
+    def test_motegi_east(self):
+        """The inside of the bend just past the underpass, seen down the straight: the coordinates are floats."""
+        from PIL import ImageStat
+        road = self.road("motegi_east", 1870, 1915, 1.4, .45, 43)
+        # A patch alongside it must still be filtered (the GS sampler alone gives 2.0).
+        patch = ImageStat.Stat(road.crop((940, 710, 1120, 755)))
+        self.assertGreater(patch.mean[0], 30)
+        self.assertLess(patch.stddev[0], 1.8)
+        ridge = [(1136, 662), (1122, 663), (1110, 664), (1102, 665), (1093, 666), (1087, 667), (1081, 668)]
+
+        def excess(x, y):
+            return road.getpixel((x, y)) - (road.getpixel((x - 6, y)) + road.getpixel((x + 6, y))) / 2
+
+        self.assertLess(abs(sum(excess(x, y) for x, y in ridge) / len(ridge)), 5)  # 12.8 with wrap
+
+    def no_line(self, road, columns, rows):
+        """How far the brightest line across the asphalt stands out from what is above and below it."""
+        asphalt = road.getpixel((columns[0], rows[-1]))
+        self.assertTrue(25 < asphalt < 90, asphalt)  # (not the grass or a wall)
+        line = [max(road.getpixel((x, y)) - max(road.getpixel((x, y - 3)), road.getpixel((x, y + 3))) for y in rows) for x in columns]
+        self.assertLess(sum(line) / len(line), 8)
+
+    def test_suzuka_west(self):
+        """The road coming back from the corner ahead, across the picture: whole numbers, right up to the picture's end."""
+        road = self.road("suzuka_west", 1400, 1470, 1.2, .9, 0, ["vspec = false", "rygar = false"])
+        self.no_line(road, range(1160, 1330), range(671, 680))  # 2.5; 26.8 with the line
+
+    def test_suzuka_west_mods(self):
+        """The same road with Z-tune, Spec II's content where its image is, Rygar Edition and an installed mod."""
+        import gt4_env
+        specii = gt4_env.specii()[0]
+        ini = ["vspec = true", "specii_image = " + (gt4_auto.to_wine_path(specii) if specii else ""), "rygar = true", "rygar_weather_quality = high"]
+        road = self.road("suzuka_west", 1400, 1470, ini=ini, env={
+            "GT4_MODS_DIR": gt4_auto.to_wine_path(ROOT / "docs" / "sample-mod"),
+            "GT4_RYGAR_SEED": "5", "GT4_RYGAR_TIME": "2", "GT4_RYGAR_SKY": "2"})  # (a morning with clouds)
+        self.no_line(road, range(1200, 1430), range(694, 703))  # 2.9; 21 with the line
+        self.assertEqual(self.inst.client.get_race_state()["weather"]["on"], 1)
+        self.assertIn("mods: Longer Sundays: on", self.inst.log_path.read_text(errors="replace"))
+
+
 class TestRaceAutomationE2E(unittest.TestCase):
     """Single shared hidden GPU instance for fast comprehensive race feature verification."""
 

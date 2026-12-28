@@ -287,6 +287,12 @@ extern "C" int GT4_GAME_ABI gt4_paint_count(unsigned variation)
     const auto at = g_cars.find(variation);
     return at == g_cars.end() ? 0 : int(at->second.size());
 }
+// GT4_PAINT=<n> (tests): every car in its paint number n, from 0 (one it does not have: as its model file has it)
+extern "C" int GT4_GAME_ABI gt4_paint_test(int paint)
+{
+    static const int only = getenv("GT4_PAINT") ? atoi(getenv("GT4_PAINT")) : -1;
+    return only >= 0 ? only : paint;
+}
 extern "C" int GT4_GAME_ABI gt4_paint_listed(unsigned variation)
 {
     int n = gt4_paint_count(variation);

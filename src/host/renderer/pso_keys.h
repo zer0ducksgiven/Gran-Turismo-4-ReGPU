@@ -14,6 +14,13 @@ constexpr uint32_t kMergedBit = 1u << 29;    // the merged shapes' vertex shader
 constexpr uint32_t kMsaaBit = 1u << 30;      // into an MSAA target (MsaaSamples)
 constexpr uint32_t kInstancedBit = 1u << 31; // the shapes of a run in one call, each with its number (GT4_SHAPE_INDIRECT)
 
+// Shapes with shaders of their own have both of those bits, which no draw does: a car body with a livery on it (LIVERY), and
+// with culling 3, which there is not, a cockpit's part in the sun, drawn from both sides (SUNNY: cabin_sun.inl)
+constexpr uint32_t kOwnBits = kMergedBit | kInstancedBit;
+constexpr uint32_t kSunBits = kOwnBits | 3u << 25;
+inline bool OwnShaders(uint32_t key) { return key & kNativeBit && (key & kOwnBits) == kOwnBits; }
+inline bool SunShaders(uint32_t key) { return OwnShaders(key) && (key & kSunBits) == kSunBits; }
+
 // what decides which pipeline a draw takes, the same for a whole run of the game
 struct PsoWays
 {
@@ -77,6 +84,16 @@ inline uint32_t PlainOf(uint32_t key)
 {
     const uint32_t kinds = key >> kPlainShift & 31;
     return kinds ? kinds | (key >> 24 & 1) << 5 | (key >> 27 & 1) << 6 | (key >> 28 & 1) << 7 : 0;
+}
+
+// The plain pixel shader of a shape with shaders of its own (OwnShaders), as Compile takes it; empty: the full one does it
+inline std::string OwnPlainEntry(uint32_t key)
+{
+    const uint32_t kinds = key >> kPlainShift & 31;
+    if (!OwnShaders(key) || !(kinds & 1) || kinds > 7)
+        return {};
+    return std::string("ps:PLAIN") + (kinds & 2 ? ",FILTERED" : "") + (kinds & 4 ? ",REPEATED" : "") +
+        (SunShaders(key) ? ",NATIVE,SUNNY" : ",NATIVE,LIVERY") + (key & kSharpBit ? ",SHARP" : "") + (key & kNoTestBit ? ",NOTEST" : "");
 }
 
 // The pipelines to make at boot for the draws those keys were seen in (any version's, kKnownPsos and the cache file's), as a
@@ -150,6 +167,13 @@ inline constexpr uint32_t kKnownPsos[] = {
     0x0B0FA168, 0x0B0FE000, 0x0B0FE144,
     // (in caches kept since)
     0x00005148, 0x000095A9, 0x000115A9, 0x00039158, 0x000395A9,
+    // the cockpit view and a livery (kOwnBits)
+    0xA107A144, 0xA107E000, 0xA107E144, 0xA503A144, 0xA503A148, 0xA503E144, 0xA5042000, 0xA507A158, 0xA507E000, 0xA507E144,
+    0xA9006000, 0xAB006000, 0xAD006000,
+    // (its cabin in the sun, kSunBits, and what else is drawn with it: driven by day and by night, 2026-12-26)
+    0xA303A144, 0xA303E144, 0xA3042000, 0xA307A144, 0xA307A158, 0xA307E000, 0xA307E144, 0xA707E000, 0xAF006000,
+    0x8107A000, 0x8107A144, 0x8107A148, 0x8107A158, 0x8107E000, 0x8107E144, 0x8503E000, 0x8507E000, 0x89006000, 0x8D006000,
+    0x814FA158, 0x814FE000, 0x000FD000,
     // a pass over a whole picture that does go into an MSAA target (a race with msaa and Rygar Edition)
     0x408F9158,
 };
