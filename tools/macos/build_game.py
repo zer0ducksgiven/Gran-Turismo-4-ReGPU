@@ -12,6 +12,7 @@ Usage (on the Mac, from the repo root):
   GT4_LLVM=/opt/homebrew/opt/llvm/bin python3 tools/macos/build_game.py [--jobs N] [--only SUBSTR] [--force]
 """
 import argparse
+import functools
 import json
 import os
 import re
@@ -44,6 +45,7 @@ def _mtime(*paths):
 
 PASS_MTIME = 0.0  # set in main()
 FRONT_MTIME = 0.0
+RT_MTIME = 0.0
 PIPE = "function(sroa,instcombine<no-verify-fixpoint>,simplifycfg),guestptr,default<O2>"
 # the host functions the game calls keep their types (x64_slots): the list made on Windows, where
 # the host sources are (tools/port_link.py host_names)
@@ -146,14 +148,39 @@ def first_error(text):
     return text.strip().splitlines()[-1][:300] if text.strip() else "?"
 
 
+INCLUDES = re.compile(r'^[ \t]*#[ \t]*include[ \t]*[<"]([^">\n]+)', re.M)
+
+
+@functools.lru_cache(None)
+def headers():
+    """the game's headers by file name: a source is as new as the newest of those it includes, by whatever way"""
+    by_name = {}
+    for h in (ROOT / "build" / "game" / "include").rglob("*.*"):
+        by_name.setdefault(h.name, []).append((h.stat().st_mtime, INCLUDES.findall(h.read_text(errors="replace"))))
+    return by_name
+
+
+def header_mtime(src):
+    newest, seen, todo = 0.0, set(), INCLUDES.findall(src.read_text(errors="replace"))
+    while todo:
+        name = todo.pop().rsplit("/", 1)[-1]
+        if name not in seen:
+            seen.add(name)
+            for mtime, more in headers().get(name, ()):
+                newest = max(newest, mtime)
+                todo += more
+    return newest
+
+
 def compile_one(src, force, bc):
     rel = src.relative_to(pb.SRC).as_posix()
     obj = OUT / "obj" / (rel.rsplit(".", 1)[0] + ".o")  # as port_build names them (port_link reads the paths)
-    smt = src.stat().st_mtime
-    if not force and obj.exists() and obj.stat().st_mtime >= max(smt, PASS_MTIME):
+    smt = max(src.stat().st_mtime, header_mtime(src))
+    ll, gbc, pre = obj.with_suffix(".ll"), obj.with_suffix(".bc"), obj.with_suffix(".pre.bc")
+    old = pre.exists() and pre.stat().st_mtime < smt  # (an object made since from IR that is older than its source)
+    if not force and not old and obj.exists() and obj.stat().st_mtime >= max(smt, PASS_MTIME):
         return rel, None, ""
     obj.parent.mkdir(parents=True, exist_ok=True)
-    ll, gbc, pre = obj.with_suffix(".ll"), obj.with_suffix(".bc"), obj.with_suffix(".pre.bc")
     if force != "frontend" and pre.exists() and pre.stat().st_mtime >= max(smt, FRONT_MTIME):
         return run_pass(rel, pre, gbc, obj)
     lang = pb.CXX_FLAGS if src.suffix == ".cpp" else pb.C_FLAGS
@@ -210,13 +237,11 @@ def compile_runtime(src, force, bc):
     import port_link
     rel = "runtime/" + src.name
     obj = OUT / "gen" / ("rt_" + src.stem + ".o")  # where port_link keeps the runtime's objects
-    if obj.exists() and obj.stat().st_mtime >= max(src.stat().st_mtime, PASS_MTIME) and not force:
+    if obj.exists() and obj.stat().st_mtime >= max(src.stat().st_mtime, PASS_MTIME, RT_MTIME) and not force:
         return rel, None, ""
     obj.parent.mkdir(parents=True, exist_ok=True)
     ll, gbc = obj.with_suffix(".ll"), obj.with_suffix(".bc")
     ee = src.stem.startswith(port_link.EE_RT)
-    if not ee and os.path.exists(obj) and obj.stat().st_mtime >= max(PASS_MTIME, *(h.stat().st_mtime for h in src.parent.glob("*.h"))) and not force:
-        return rel, None, ""
     args = [*port_link.rt_args(src), "-DGT4_MACOS=1"]
     tmp = None
     try:
@@ -273,12 +298,14 @@ def main():
         srcs = sorted(s for s in (ROOT / "src" / "game" / "runtime").glob("*.c") if args.only in s.as_posix())
     else:
         srcs = sorted(s for s in pb.SRC.rglob("*") if s.suffix in (".c", ".cpp") and args.only in s.as_posix())
-    global PASS_MTIME, FRONT_MTIME
+    global PASS_MTIME, FRONT_MTIME, RT_MTIME
     PASS_MTIME = _mtime(PLUGIN, HOST, ABS)
     # (this script's own front-end code, for_arm and localizing, isn't counted: use --force --frontend after changing it)
     FRONT_MTIME = _mtime(ROOT / "tools" / "port_build.py", ROOT / "tools" / "port_link.py")
+    RT_MTIME = _mtime(*(ROOT / "src" / "game" / "runtime").glob("*.h"), *(ROOT / "src" / "game" / "include").rglob("*.h*"))  # any of the runtime's headers
     force = "frontend" if args.frontend else args.force
     one = compile_runtime if args.runtime else compile_one
+    headers()  # (read once, before the threads ask for them)
     bc = pb.ee_inline_bitcode()  # ee_float.c's inline operations as x32 bitcode, as for the 64-bit build
     t0, done, results, problems = time.time(), 0, {}, {}
     with ThreadPoolExecutor(args.jobs) as pool:
