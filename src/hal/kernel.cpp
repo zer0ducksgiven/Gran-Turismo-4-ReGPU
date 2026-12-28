@@ -1728,6 +1728,7 @@ void ClockWaitBegin()
     g_clockWaits.fetch_add(1, std::memory_order_acq_rel);
 }
 void ClockWaitEnd() { g_clockWaits.fetch_sub(1, std::memory_order_acq_rel); }
+bool ClockWaiting() { return g_clockWaits.load(std::memory_order_acquire) > 0; }
 
 void KernelInit()
 {

@@ -177,6 +177,7 @@ struct GsFrame
     // on the screen, in GS pixels of the target `into`
     struct OwnPic { float box[4] = { 1e9f, 1e9f, -1e9f, -1e9f }; uint32_t into = 0; };
     std::vector<OwnPic> own;
+    bool wheels = false;     // its wheels' blur is in pictures of its own (the renderer's OwnWheels)
 };
 
 // The last complete frame (the GS back end closes a frame at each VBLANK).

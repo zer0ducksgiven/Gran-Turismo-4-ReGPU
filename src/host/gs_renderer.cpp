@@ -5804,13 +5804,22 @@ void GsRendererFrame()
         const uint32_t steps = f.step - std::exchange(last, f.step);
         Sleep(DWORD(slow) * std::min(f.why == uint8_t(hal::GsClose::Vblank) ? steps : steps || f.racePic ? uint32_t(f.merged) : 0u, 8u));
     }
+    // GT4_TEST_LOAD_SLOW=ms[,s] (test runs): from s seconds after the first picture on, every picture before the first race
+    // step takes that long, the loading screen's too
+    if (static const char* const load = getenv("GT4_TEST_LOAD_SLOW"); load && have && !f.step)
+    {
+        static const auto first = std::chrono::steady_clock::now();
+        static const char* const comma = strchr(load, ',');
+        if (!comma || std::chrono::steady_clock::now() - first >= std::chrono::milliseconds(int64_t(atof(comma + 1) * 1000)))
+            Sleep(DWORD(atoi(load)));
+    }
     if (have)
     {
         host::ab::picture++;
         g_own.clear(), g_wheels = false;
         // (what comes before the renderer's own state is asked for: done ahead for a race's pictures)
         // (one frame at a time: the passes keep things from picture to picture)
-        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), MirrorPrims(q), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q); }), true);
+        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), MirrorPrims(q), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q), OwnWheels(q); }), true);
         (void)ahead;
         if (!f.prepared)
         {
@@ -5871,16 +5880,15 @@ void GsRendererFrame()
         if (!f.prepared)
         {
             std::lock_guard one(passing);
-            OwnReflections(f);
+            OwnReflections(f), OwnWheels(f);
         }
-        g_own = std::move(f.own);
+        g_own = std::move(f.own), g_wheels = f.wheels;
         // (the picture's new meshes first: what is near the driver's eye is told by its size, and a mesh not here yet was
         // measured as what lay there before: a panel of the sky, whose middle is the eye, was hidden the first time it was drawn)
         PullMeshes();
         MirrorOwnCar(f);
         CockpitDash(f);
         SmoothDrivers(f);
-        OwnWheels(f);
         CarBox(f);
         FoldLampTests(f); // (asks for the renderer's targets: not done ahead)
         PhaseMark("fold");

@@ -47,8 +47,10 @@ wsl.exe -e bash -c "[ -f $sent ] || touch -d '2000-01-01' $sent; touch $stamp.ne
 n=$(wsl.exe -e bash -c "cd ~/gt4mac/repo && find build/game/macos/obj build/game/macos/gen -name '*.o' -newer $sent | wc -l" | tr -d '\r')
 echo "sending $n objects to the Mac"
 if [ "$n" != 0 ]; then
+    set -o pipefail # (a dropped connection ends it here: what wasn't sent must not count as sent below)
     wsl.exe -e bash -c "cd ~/gt4mac/repo && find build/game/macos/obj build/game/macos/gen -name '*.o' -newer $sent -print0 | tar cf - --null -T - | gzip -3" |
         ssh -o BatchMode=yes "$MAC" 'cd ~/gt4test/repo && tar xzf -' 2>&1 | quiet
+    set +o pipefail
 fi
 wsl.exe -e bash -c "mv $stamp.next $sent"
 wsl.exe -e bash -c "cd ~/gt4mac/repo && cp build/game/macos/triage.json /tmp/ 2>/dev/null; true"
