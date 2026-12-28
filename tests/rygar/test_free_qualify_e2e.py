@@ -42,7 +42,12 @@ class Practice(series.Left):
         s.c.wait_for_race(timeout=60, min_cars=self.cars)
         s.look(1.0)
 
-    def back(self):
+    def opened(self):
+        return (self.s.logged("event: page: ChampionshipRoot") or [""])[-1]
+
+    def back(self, before):
+        """The page again, not the one left for the session: that is what is seen until this one opens."""
+        self.s.wait_for(lambda _ui: self.opened() not in ("", before), "the championship's page", 60)
         self.s.wait_page("ChampionshipRoot", timeout=60)
         self.s.look(1.5)
 
@@ -62,8 +67,9 @@ class Practice(series.Left):
         s.c.write_mem(mine, u32=min(others) - 1 if best else max(others) + 1)
         laps = [self.word(mine), *others]
         s.press("down", settle=0.4)
+        before = self.opened()
         s.press("cross", settle=1.0)
-        self.back()
+        self.back(before)
         print(type(self).__name__, "laps:", laps, flush=True)
         return laps
 
@@ -125,8 +131,9 @@ class TestNoMods(Practice):
         self.check_grid(laps)
         self.finish()
         s.move_focus_to("Next")
+        before = self.opened()
         s.press("cross", settle=1.5)
-        self.back()
+        self.back(before)
         self.assertEqual(set(self.page()), {""})
 
 
