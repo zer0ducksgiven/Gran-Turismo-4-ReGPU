@@ -135,6 +135,8 @@ struct Settings
     std::string padLayout, padButtons, wheelButtons;
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
+    int turboFlutter = 0;     // turbo_flutter: of a simulated engine: auto (by the turbo's size), soft, deep, pigeon
+    bool engineSynth = false; // engine_synth: the player's engine is simulated (src/hal/engine_synth.cpp) for the cars it can be
     bool damageDriving = false; // damage_driving: Z-tune's car damage (car_damage) also acts on driving; read once, at the first race
     std::string evoOff; // evo_off: the Z-tune features turned off, comma-separated keys (src/hal/vspec_features.h)
     // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other

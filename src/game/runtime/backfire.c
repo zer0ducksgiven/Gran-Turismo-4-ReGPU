@@ -438,7 +438,8 @@ int gt4_backfire_heard(char *emitter, int near)
     if (g_heard && !near) g_heard->heard = g_heard->hits, g_heard = 0;
     return 1;
 }
-void gt4_backfire_play(void *self, float gain, float x, float y)
+void gt4_engine_bang(int size); /* src/hal/engine_synth.cpp */
+void gt4_backfire_play(void *self, float gain, float x, float y, int simulated)
 {
     Car *c = g_heard;
     g_heard = 0;
@@ -449,7 +450,11 @@ void gt4_backfire_play(void *self, float gain, float x, float y)
     for (; c->heard < c->hits && c->hit[c->heard].at <= c->age; c->heard++) {
         const float power = c->hit[c->heard].power, own = 0.93f + 0.14f * (float)(c->trait >> 12 & 255) / 255;
         const int kind = c->hit[c->heard].kind;
-        float loud = 3 * gain, pitch; /* (3: GT4's own bang against the engine) */
+        float loud = 3 * gain, pitch;
+        if (simulated) { /* the simulated engine bangs itself (engine_synth.c) */
+            if (c->age - c->hit[c->heard].at <= 0.2f) gt4_engine_bang((int)(1000 * (kind == kLick ? 0.3f : 1) * power));
+            continue;
+        } /* (3: GT4's own bang against the engine) */
         if (c->age - c->hit[c->heard].at > 0.2f) continue; /* (missed: a pause) */
         if (loud > 1) loud = 1;
         loud *= power > 1.15f ? 1.15f : power;

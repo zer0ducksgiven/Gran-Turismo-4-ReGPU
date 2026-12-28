@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Engine Lab: Skyline six</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:#14171b;color:#dfe3e6;font:14px/1.3 "Segoe UI",sans-serif;display:grid;grid-template-rows:auto 1fr auto;min-height:640px;user-select:none}
+button,input,textarea{font:inherit;color:inherit}
+button{background:#262b31;border:1px solid #3a4149;padding:8px 14px;cursor:pointer;border-radius:2px}
+button:hover{background:#30363d}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #f0b429;outline-offset:2px}
+header{display:flex;align-items:stretch;border-bottom:1px solid #30363d}
+header h1{font-size:15px;font-weight:600;margin:0;padding:14px 22px;border-right:1px solid #30363d}
+#stages{display:flex;flex:1}
+#stages button{border:0;border-right:1px solid #30363d;border-radius:0;background:none;padding:0 20px;flex:1;max-width:190px}
+#stages button.on{background:#f0b429;color:#14171b;font-weight:600}
+main{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 34px;padding:14px 24px;overflow:auto}
+section{display:flex;flex-direction:column}
+h2{font-size:13px;font-weight:600;color:#f0b429;margin:0 0 6px}
+.row{display:grid;grid-template-columns:1fr auto;padding:4px 0 5px;flex:0 1 62px}
+.row b{font-weight:600}.row small{color:#98a1a9;margin-left:8px}
+.row output{color:#98a1a9;font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
+.row.moved output{color:#f0b429}
+.row input{grid-column:1/3;width:100%;margin:5px 0 0;accent-color:#f0b429;height:18px;cursor:pointer}
+.pick{grid-column:1/3;display:flex;margin-top:5px}
+.pick button{flex:1;padding:5px;border-right-width:0;border-radius:0}.pick button:last-child{border-right-width:1px}
+.pick button.on,#play button.on{background:#dfe3e6;color:#14171b;border-color:#dfe3e6}
+textarea{flex:1;min-height:90px;resize:none;background:#0e1013;border:1px solid #3a4149;padding:9px;user-select:text}
+label.tick{display:flex;gap:9px;align-items:center;cursor:pointer}
+label.tick input{accent-color:#f0b429;width:17px;height:17px;margin:0}
+footer{border-top:1px solid #30363d;display:flex;align-items:center;gap:22px;padding:12px 24px;background:#191d21}
+#play{display:flex;gap:6px}
+#rpm{font:600 24px/1 Consolas,monospace;width:92px;text-align:right}
+#rpm+span{color:#98a1a9;margin-left:-14px}
+#hold{display:flex;gap:16px;align-items:center}#hold[hidden]{display:none}
+#hold input{width:130px;accent-color:#f0b429}
+.end{margin-left:auto;display:flex;gap:18px;align-items:center}
+#lost{position:fixed;inset:0;background:#14171bee;display:grid;place-items:center;font-size:18px}#lost[hidden]{display:none}
+</style>
+<header><h1>Skyline six</h1><div id="stages"></div></header>
+<main>
+<section><h2>Exhaust</h2><div id="g0"></div></section>
+<section><h2>Engine and turbo</h2><div id="g1"></div></section>
+<section><h2>Tone</h2><div id="g2"></div>
+<div style="display:flex;gap:8px;margin:10px 0"><button id="reset">Put this stage back</button><button id="copy">Copy from the stage before</button></div>
+<h2 style="margin-top:6px"><label for="notes">Notes: what you want it to sound like</label></h2>
+<textarea id="notes" spellcheck="false" placeholder="e.g. more bark between 4 and 6 thousand, less fizz at the top"></textarea></section>
+</main>
+<footer>
+<div id="play"><button data-p="drive">Drive</button><button data-p="idle">Idle</button><button data-p="hold">Hold revs</button><button data-p="stop">Stop</button></div>
+<output id="rpm">0</output><span>rpm</span>
+<div id="hold" hidden><label>Revs <input type="range" id="hrpm" min="1000" max="8400" step="50"></label><label>Throttle <input type="range" id="hgas" min="0" max="1" step="0.01"></label></div>
+<div class="end"><button id="stock">Hold to hear stock</button>
+<label class="tick"><input type="checkbox" id="even" checked>Same loudness for every stage</label>
+<label class="tick"><input type="checkbox" id="follow">Game plays the stage I'm on</label></div>
+</footer>
+<div id="lost" hidden>The sound lab has closed. Start EngineLab.exe again.</div>
+<script>
+const NAMES=['Stock','Sports exhaust','Semi-racing exhaust','Racing exhaust','Racing + big turbo'];
+const ROWS=[[
+['open','Silencer','full to straight-through'],['width','Pipe width','narrow to wide'],['length','Pipe length','short to long, moves the drone'],
+['uneven','Uneven headers','smooth to burbly'],['throat','Throaty howl','plain to deep and hollow'],['rasp','Rasp','round to tearing'],['bright','Brightness','muffled to open'],
+['bass','Tailpipe bass','thin to deep'],['bangs','Bangs off throttle','none to many'],['hiss','Exhaust rush','clean to breathy']],[
+['rough','Rough firing','even to angry'],['cam','Wild cams','calm to lumpy idle'],['intake','Intake roar','quiet to loud'],['mech','Mechanical noise','quiet to loud'],
+['boost','Boost','low to high'],['lag','Turbo size','quick to laggy'],['whistle','Turbo whistle','none to loud'],['rush','Turbo rush','none to loud'],['valve','When you lift off','']],[
+['low','Deep bass','110 Hz, dB'],['growl','Growl','320 Hz, dB'],['bite','Bite','2.4 kHz, dB'],['air','Fizz','6.5 kHz, dB'],['grit','Grit','clean to distorted'],['volume','Louder than stock','dB, in the game']]];
+const $=i=>document.getElementById(i), v={}, range={}, el={}; let stage=0,play='stop',before=null,timer=0,fails=0;
+async function post(lines){try{await fetch('/set',{method:'POST',body:lines.join('\n')})}catch{lost()}}
+function lost(){if(++fails>2)$('lost').hidden=false}
+const send=()=>{clearTimeout(timer);timer=setTimeout(()=>post(Object.keys(v).map(k=>k+' '+v[k].join(' '))),40)};
+function draw(){
+ [...$('stages').children].forEach((b,i)=>{b.classList.toggle('on',i==stage);b.setAttribute('aria-pressed',i==stage)});
+ for(const k in el){const x=v[k][stage],home=Math.abs(x-range[k].at[stage])<.004,e=el[k];e.row.classList.toggle('moved',!home);
+  if(e.input){e.input.value=x;e.out.textContent=['low','growl','bite','air','volume'].includes(k)?(x>0?'+':'')+x.toFixed(1):k=='cam'?x.toFixed(0)+'°':Math.round(x*100)+'%'}
+  else[...e.pick.children].forEach((b,i)=>b.classList.toggle('on',i==Math.round(x)))}
+ $('copy').disabled=!stage;$('reset').textContent=before&&before.stage==stage?'Undo':'Put this stage back';
+ document.querySelectorAll('#play button').forEach(b=>b.classList.toggle('on',b.dataset.p==play));$('hold').hidden=play!='hold'}
+function set(k,x){v[k][stage]=x;before=null;draw();send()}
+function whole(f){const old={stage};for(const k in v){old[k]=v[k][stage];v[k][stage]=f(k)}return old}
+(async()=>{
+ const t=await(await fetch('/state')).text();
+ for(const l of t.split('\n')){const p=l.split(' ');if(p[0]=='range')range[p[1]]={lo:+p[2],hi:+p[3],at:p.slice(4).map(Number)};
+  else if(p[0]=='stage')stage=+p[1];else if(p[0]=='follow')$('follow').checked=p[1]=='1';else if(p[0]=='notes')$('notes').value=l.slice(6);else if(p[0]!='rpmnow'&&p.length==6)v[p[0]]=p.slice(1).map(Number)}
+ NAMES.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{stage=i;before=null;draw();post(['stage '+i])};$('stages').append(b)});
+ ROWS.forEach((g,i)=>g.forEach(([k,n,h])=>{const row=document.createElement('div');row.className='row';row.innerHTML=`<label for="s_${k}"><b>${n}</b><small>${h}</small></label><output></output>`;
+  const e=el[k]={row,out:row.querySelector('output')};
+  if(k=='valve'){e.pick=document.createElement('div');e.pick.className='pick';['Nothing','Blow-off','Flutter'].forEach((n,j)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>set(k,j);e.pick.append(b)});row.append(e.pick)}
+  else{const s=e.input=document.createElement('input');s.type='range';s.id='s_'+k;s.min=range[k].lo;s.max=range[k].hi;s.step=(range[k].hi-range[k].lo)>20?.5:.01;s.oninput=()=>set(k,+s.value);s.ondblclick=()=>set(k,range[k].at[stage]);s.title='Double-click to put it back';row.append(s)}
+  $('g'+i).append(row)}));
+ $('hrpm').value=5000;$('hgas').value=1;
+ $('hrpm').oninput=$('hgas').oninput=()=>post(['rpm '+$('hrpm').value,'gas '+$('hgas').value]);
+ document.querySelectorAll('#play button').forEach(b=>b.onclick=()=>{play=b.dataset.p;draw();post(['play '+play])});
+ $('even').onchange=e=>post(['even '+(e.target.checked?1:0)]);$('follow').onchange=e=>post(['follow '+(e.target.checked?1:0)]);
+ const s=$('stock');s.onpointerdown=e=>{s.setPointerCapture(e.pointerId);post(['heard 0'])};s.onpointerup=s.onpointercancel=()=>post(['heard -1']);
+ s.onkeydown=e=>{if(e.key==' '&&!e.repeat)post(['heard 0'])};s.onkeyup=s.onblur=()=>post(['heard -1']);
+ $('reset').onclick=()=>{if(before&&before.stage==stage){const b=before;whole(k=>b[k]);before=null}else before=whole(k=>range[k].at[stage]);draw();send()};
+ $('copy').onclick=()=>{before=whole(k=>v[k][stage-1]);draw();send()};
+ let nt=0;$('notes').oninput=()=>{clearTimeout(nt);nt=setTimeout(()=>post(['notes '+$('notes').value.replace(/\s+/g,' ')]),300)};
+ addEventListener('pagehide',()=>navigator.sendBeacon('/bye'));
+ setInterval(async()=>{try{const r=(await(await fetch('/state')).text()).match(/rpmnow (\d+)/);$('rpm').textContent=r[1];fails=0;$('lost').hidden=true}catch{lost()}},150);
+ post(['play stop','heard -1','even 1']);draw();
+})();
+</script></html>
