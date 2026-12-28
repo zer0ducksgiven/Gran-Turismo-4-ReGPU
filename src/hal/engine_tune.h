@@ -19,7 +19,7 @@ struct EngineParts
 // (fitted: an engine whose tuned exhausts have a sheet of their own, engine_shape.h)
 inline double Silenced(const EngineParts& p, bool fitted)
 {
-    constexpr double kLeft[2][4] = { { 1, 0.65, 0.4, 0.2 }, { 1, 0.6, 0.25, 0 } };
+    constexpr double kLeft[2][4] = { { 1, 0.8, 0.6, 0.45 }, { 1, 0.75, 0.45, 0.25 } };
     return kLeft[fitted][p.exhaust];
 }
 inline void SilenceEngine(EngineSpec& s, double much)

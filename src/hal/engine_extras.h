@@ -12,27 +12,34 @@
 
 namespace hal
 {
-struct Bangs { std::vector<float> small[8], big[6], valve[3][3]; }; // (valve: 1 the blow-off, 2 the flutter)
+struct Bangs { std::vector<float> small[8], big[6], valve[5][3]; }; // (valve: 1 the blow-off, 2 on: hal::Flutter)
+enum Flutter { kSoft = 2, kDeep, kPigeon };
 
 // The air let go as the throttle shuts. Firing Order's is a hiss chopped hard 27 times a second, and sounds like a turbo that
 // has let go. These go by recordings of road cars': the levels by third octaves from 500 Hz, and how they swell and fade.
-// A blow-off is one long soft rush. A flutter is puffs, 13 a second and slowing, soft at both ends and never quite apart.
-inline std::vector<float> Air(bool flutter, std::minstd_rand& rng)
+// A blow-off is one long soft rush. A flutter is puffs, 13 a second and slowing, soft at both ends and never quite apart: the
+// soft one is all air, the deep one (Skylines' RB engines) has a note in it that slides down from 750 to 400 Hz, and the
+// pigeon's is that note and little else, at 8 a second, with a roll in its throat.
+inline std::vector<float> Air(int kind, std::minstd_rand& rng)
 {
+    const bool flutter = kind >= kSoft, pigeon = kind == kPigeon;
     constexpr int kBands = 14;
     static constexpr float kHz[kBands] = { 560, 720, 900, 1140, 1440, 1790, 2240, 2830, 3580, 4470, 5700, 7200, 8900, 11400 };
     static constexpr float kPuff[kBands] = { -3, 0, 0, 0, 0, 0, -2, -6, -8, -11, -14, -17, -20, -26 };
+    static constexpr float kLow[kBands] = { 0, 0, -4, -5, -6, -7, -9, -11, -12, -14, -17, -20, -23, -29 };
+    static constexpr float kCoo[kBands] = { -3, -3, -8, -13, -17, -21, -25, -29, -33, -36, -40, -44, -48, -54 };
     static constexpr float kRush[kBands] = { -4, -2, -2, -1, 0, 0, 0, 0, 1, 0, -4, -7, -9, -13 };
     const auto rnd = [&](float a, float b) { return a + (b - a) * float(rng() % 10000) / 9999; };
-    const int n = int(48000 * (flutter ? 1.0f : 0.95f));
+    const float* const levels = kind == kDeep ? kLow : pigeon ? kCoo : flutter ? kPuff : kRush;
+    const int n = int(48000 * (pigeon ? 1.15f : flutter ? 1.0f : 0.95f));
     std::vector<float> swell(size_t(n), 0.0f), out(size_t(n), 0.0f);
     if (flutter)
     {
         double at = 0;
         for (int k = 0; at < n; k++)
         {
-            const float t = float(at) / 48000, every = 48000 / (13.5f - 3.0f * t) * rnd(0.94f, 1.06f), rise = every * 0.34f;
-            const float top = std::exp(-t / 0.5f) * rnd(0.88f, 1.0f), low = 0.24f;
+            const float t = float(at) / 48000, every = 48000 / (pigeon ? 8.8f - 1.6f * t : 13.5f - 3.0f * t) * rnd(0.94f, 1.06f), rise = every * (pigeon ? 0.42f : 0.34f);
+            const float top = std::exp(-t / (pigeon ? 0.65f : 0.5f)) * rnd(0.88f, 1.0f), low = pigeon ? 0.16f : 0.24f;
             for (int i = 0; i < int(every) && int(at) + i < n; i++)
             {
                 const float x = float(i) < rise ? 0.5f - 0.5f * std::cos(3.14159f * float(i) / rise) : 0.5f + 0.5f * std::cos(3.14159f * (float(i) - rise) / (every - rise));
@@ -50,7 +57,7 @@ inline std::vector<float> Air(bool flutter, std::minstd_rand& rng)
     for (int b = 0; b < kBands; b++)
     {
         const float w = 6.28318f * kHz[b] / 48000, al = std::sin(w) / (2 * 3.2f), a0 = 1 + al, b0 = al / a0, a1 = -2 * std::cos(w) / a0, a2 = (1 - al) / a0;
-        const float level = std::pow(10.0f, (flutter ? kPuff : kRush)[b] / 20) / std::sqrt(kHz[b]);
+        const float level = std::pow(10.0f, levels[b] / 20) / std::sqrt(kHz[b]);
         const float sharp = flutter ? 1 + 0.05f * float(b) : 1; // (the highs of a puff go first)
         float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
         for (int i = -4800; i < n; i++)
@@ -60,6 +67,31 @@ inline std::vector<float> Air(bool flutter, std::minstd_rand& rng)
             if (i >= 0)
                 out[size_t(i)] += y * level * std::pow(swell[size_t(i)], sharp);
         }
+    }
+    if (kind >= kDeep)
+    {
+        // The note. A pure one would ring like metal: this one wavers, and is as much breath as tone
+        double air = 0, note = 0;
+        for (const float x : out)
+            air += x * x;
+        std::vector<float> tone(size_t(n), 0.0f);
+        const float from = pigeon ? 720.0f : 740.0f, to = pigeon ? 440.0f : 390.0f;
+        float phase = 0, drift = 0, breath = 0, slow = 0;
+        for (int i = 0; i < n; i++)
+        {
+            const float t = float(i) / 48000, s = swell[size_t(i)];
+            drift += (rnd(-1, 1) - drift) * 0.004f, breath += (rnd(-1, 1) - breath) * 0.02f, slow += (s - slow) * 0.002f;
+            const float hz = (to + (from - to) * std::exp(-t / 0.4f)) * (0.95f + 0.1f * slow * std::exp(t / 0.65f)) * (1 + 0.5f * drift);
+            phase += 6.28318f * hz / 48000;
+            if (phase > 6.28318f)
+                phase -= 6.28318f;
+            const float roll = pigeon ? 1 - 0.28f * (0.5f + 0.5f * std::sin(6.28318f * 27 * t)) : 1;
+            const float x = (std::sin(phase) + 0.2f * std::sin(2 * phase) + 0.06f * std::sin(3 * phase)) * s * roll * (1 + 3.0f * breath);
+            tone[size_t(i)] = x, note += x * x;
+        }
+        const float k = float(std::sqrt(air / (note + 1e-12))) * (pigeon ? 1.5f : 0.8f);
+        for (int i = 0; i < n; i++)
+            out[size_t(i)] += k * tone[size_t(i)];
     }
     return out;
 }
@@ -126,9 +158,9 @@ inline Bangs MakeBangs(EngineSpec spec)
         }
     }
     if (spec.blown == Blown::Turbo)
-        for (int kind = 1; kind <= 2; kind++)
+        for (int kind = 1; kind <= kPigeon; kind++)
             for (auto& to : all.valve[kind])
-                to = Air(kind == 2, rng), finish(to, 2400, 200);
+                to = Air(kind, rng), finish(to, 2400, 200);
     return all;
 }
 
@@ -161,9 +193,9 @@ class Extras
 public:
     int pops = 0, blows = 0;
     // Takes the crackles and the valve over from the engine
-    void Set(EngineSpec& engine)
+    void Set(EngineSpec& engine, int flutter)
     {
-        crackle = float(engine.crackle), kind = engine.blown == Blown::Turbo ? int(engine.bov) : 0;
+        crackle = float(engine.crackle), kind = engine.blown != Blown::Turbo ? 0 : engine.bov == Valve::Flutter ? flutter : int(engine.bov);
         const EngineSpec spec = engine;
         engine.crackle = 0, engine.bov = Valve::None;
         if (next.valid())
@@ -199,9 +231,9 @@ public:
         if (kind && rest <= 0 && charge > 0.3f && (most - gas > 0.35f || (up && gas > 0.5f)))
         {
             const float loud = 0.22f + 0.36f * charge; // (heard, and under the exhaust)
-            Play(bangs.valve[1][rng() % 3], kind == 2 ? 0.5f * loud : loud, Rnd(0.95f, 1.05f)); // (a flutter begins with a rush too)
-            if (kind == 2)
-                Play(bangs.valve[2][rng() % 3], 0.85f * loud, Rnd(0.95f, 1.05f));
+            Play(bangs.valve[1][rng() % 3], kind >= kSoft ? (kind == kPigeon ? 0.3f : 0.5f) * loud : loud, Rnd(0.95f, 1.05f)); // (a flutter begins with a rush too)
+            if (kind >= kSoft)
+                Play(bangs.valve[kind][rng() % 3], 0.85f * loud, Rnd(0.95f, 1.05f));
             blows++, rest = 0.6f, most = gas, charge *= 0.35f;
         }
         // Off the throttle with the revs up it crackles for a second or so, less and less

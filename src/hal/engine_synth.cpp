@@ -195,6 +195,7 @@ void Work()
     hal::ShapeTone tone;
     EngineSpec plain; // before the lab
     hal::Extras extras;
+    int flutter = hal::kSoft;
     std::vector<float> blower;
     std::future<hal::MadeEngine> next;
     Car made;
@@ -250,7 +251,9 @@ void Work()
             if (match.engine == 24)
                 louder += 1.5f; // (a race car)
             g_louder = std::pow(10.0f, louder / 20);
-            extras.Set(spec);
+            const int stage = car.parts / 10 % 10, chosen = GetSettings().turboFlutter;
+            flutter = chosen ? chosen + 1 : stage >= 5 ? hal::kPigeon : stage == 4 ? hal::kDeep : hal::kSoft; // (by the size of the turbo)
+            extras.Set(spec, flutter);
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             made = car, gear = car.gear, clock = Seconds() - kBehind;
@@ -268,7 +271,7 @@ void Work()
                     EngineSpec spec = plain;
                     hal::ShapeEngine(spec, now);
                     restOn = !lab.sheet.follow, restLouder = restOn ? hal::TuneEngine(spec, rest) : 0;
-                    extras.Set(spec);
+                    extras.Set(spec, flutter);
                     next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
                 }
                 tone.Set(hal::Silenced(now, false, silenced)), g_louder = std::pow(10.0f, (now[hal::kVolume] + restLouder) / 20);
