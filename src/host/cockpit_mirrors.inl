@@ -35,8 +35,10 @@ static V3 MirrorEye(V3 eye, const void* car, bool follow)
     }
     static V3 set;
     static const void* of = nullptr;
-    static ULONGLONG last = 0, nearAt = 0;
+    static ULONGLONG last = 0, nearAt = 0, cameAt = 0;
     const ULONGLONG now = GetTickCount64();
+    if (of != car) // (the first second in a car: the eye may still be on its way there, and a mirror set by that showed the road for a while)
+        cameAt = now;
     if (last && now == last && of == car) // (a VR pair's other eye: one setting for both)
         return set;
     const float t = float(now - last) / 1000.0f;
@@ -44,7 +46,7 @@ static V3 MirrorEye(V3 eye, const void* car, bool follow)
     const V3 off = eye - set;
     if (Dot(off, off) < 0.10f * 0.10f) // (elsewhere for a second: he sits there now)
         nearAt = now;
-    if (of != car || t >= 0.5f || (!follow && now - nearAt > 1000 && !MultiviewVr()))
+    if (of != car || t >= 0.5f || (!follow && !MultiviewVr() && now - cameAt < 1000) || (!follow && now - nearAt > 1000 && !MultiviewVr()))
     {
         // (a headset's wearer sets them sitting as GT4's driver does, though they may lean just now)
         const V3 lean = eye - g_car.eye;

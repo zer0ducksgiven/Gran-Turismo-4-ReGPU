@@ -1604,7 +1604,7 @@ void CockpitDash(hal::GsFrame& f)
                         }
                         near_ = std::min(near_, d), away = std::max(away, d);
                     }
-                    if (away < 1.7f * 1.7f)
+                    if (away < 1.7f * 1.7f || (near_ < 0.9f * 0.9f && InsideOf(p.shapeIndex) != 1))
                         Log("inside: reach state %d scale %.4f light %u pre %u test %llx prim %x verts %u from the eye %.2f .. %.2f box %.2f %.2f %.2f .. %.2f %.2f %.2f tex %016llx", int(InsideOf(p.shapeIndex)), double(m), sd.light, sd.pre, (unsigned long long)p.test, p.prim, sd.verts,
                             std::sqrt(double(near_)), std::sqrt(double(away)), double(lo[0]), double(lo[1]), double(lo[2]), double(hi[0]), double(hi[1]), double(hi[2]), p.tex >= 0 ? (unsigned long long)f.textures[size_t(p.tex)]->hash : 0ull);
                 }
