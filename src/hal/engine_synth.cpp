@@ -162,11 +162,14 @@ struct Heard
     }
 };
 
-// How loud the engine is, dB of full scale as heard, in the views a race is driven in. GT4's own recordings are up to 10 dB
-// apart from car to car, and loudest on the grid: all engines here have one loudness and one way of rising with the revs and
-// the throttle, and the parts add to that (g_louder).
-constexpr float kLoud = -19.5f, kView = 0.359f; // (kView: GT4's gain in those views)
-float Loudness(float revs, float gas) { return kLoud - 7 * (1 - std::clamp(revs, 0.0f, 1.0f)) - 4.5f * (1 - gas); }
+// How loud the engine is, dB of full scale as heard, flat out in the views a race is driven in. GT4's own recordings are up to
+// 10 dB apart from car to car, and loudest on the grid: all engines here have one loudness and one way of rising with the revs
+// and the throttle, and the parts add to that (g_louder). It is the middle of GT4's, which the tyres, the wind and the other
+// cars are mixed for: on the car (bumper, bonnet) those are 8 dB louder than from behind, and GT4's engine is louder too.
+constexpr float kLoudFar = -15.0f, kLoudNear = -14.0f, kView = 0.359f; // (kView: GT4's gain in those views)
+float Fall(float revs, float gas) { return -7 * (1 - std::clamp(revs, 0.0f, 1.0f)) - 4.5f * (1 - gas); } // dB
+// 1 with the eye in or on the car, 0 from behind it
+float Nearness() { return std::clamp((4.2f - g_away.load()) / 1.2f, 0.0f, 1.0f); }
 
 // The gears' loudness to the engine's, from behind the car and in it, and the most it may be of what the engine has at the time
 constexpr float kGearsFar = 0.70f, kGearsNear = 2.15f, kMostFar = 0.50f, kMostNear = 1.10f; // (-6 and +1 dB at most, flat out at top speed)
@@ -309,7 +312,7 @@ void Work()
             for (float& x : extra)
                 x *= 0.75f;
         // The gears are under the driver: with the eye in or on the car they are all about it, from behind they are far under the engine
-        inside += (std::clamp((4.2f - g_away.load()) / 1.2f, 0.0f, 1.0f) - inside) * 0.02f;
+        inside += (Nearness() - inside) * 0.02f;
         if (gears.On())
         {
             float whine[kBlock]{};
@@ -322,7 +325,7 @@ void Work()
                 sum += k * k;
             }
             whinePow += (sum / float(kBlock) - whinePow) * (sum / float(kBlock) > whinePow ? 0.3f : 0.06f);
-            const float engineHas = std::pow(10.0f, (Loudness(car.top > 0 ? car.rpm / float(car.top) : 0, car.throttle) - kLoud) / 20);
+            const float engineHas = std::pow(10.0f, Fall(car.top > 0 ? car.rpm / float(car.top) : 0, car.throttle) / 20);
             const float most = (kMostFar + (kMostNear - kMostFar) * inside) * gears.Grown() * engineHas * (1 + 0.15f * (1 - car.throttle)), is = std::sqrt(whinePow);
             const float to = is > most ? most / is : 1.0f, was = whineGain;
             whineGain += (to - whineGain) * (to < whineGain ? 0.5f : 0.02f); // (back slowly: no swell after each gear change)
@@ -386,7 +389,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
 {
     static Heard refL, refR, simL, simR;
     static Place place;
-    static float refPow = 0, revs = 0, gas = 0, simPow = 0, sideL = 1, sideR = 1, gainL = 0, gainR = 0, blend = 0, guard = 1;
+    static float refPow = 0, revs = 0, gas = 0, near = Nearness(), simPow = 0, sideL = 1, sideR = 1, gainL = 0, gainR = 0, blend = 0, guard = 1;
     static int late = 0, held = 0;
     static const bool log = getenv("GT4_ENGINE_LOG") != nullptr;
     static uint32_t frames = 0;
@@ -432,10 +435,11 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         const Car& car = g_past[0];
         revs += ease(0.04f) * ((car.top > 0 ? car.rpm / float(car.top) : 0) - revs), gas += ease(0.04f) * (car.throttle - gas);
     }
+    near += ease(0.05f) * (Nearness() - near);
     // (GT4's gain also has the sound settings and the fades in it. And if its engine is silent for some other reason, so is this.)
     const auto amp = [](float db) { return 32768 * std::pow(10.0f, db / 20); };
-    const float gain = std::min(std::max(g_near[0], g_near[1]) / kView, 1.6f), full = amp(kLoud) * gain * g_louder;
-    float want = amp(Loudness(revs, gas)) * gain * g_louder;
+    const float gain = std::min(std::max(g_near[0], g_near[1]) / kView, 1.6f), full = amp(kLoudFar + (kLoudNear - kLoudFar) * near) * gain * g_louder;
+    float want = full * std::pow(10.0f, Fall(revs, gas) / 20);
     const float there = std::min(1.0f, 30 * std::sqrt(refPow) / (want + 1));
     want *= there;
     const float level = simPow > 1 ? std::min(1.12f * want / std::sqrt(simPow), 60.0f) : 0; // (1.12: simPow rises faster than it falls, so it reads 1 dB high)
@@ -461,8 +465,8 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         blend = blend < to ? std::min(to, blend + step) : std::max(to, blend - step);
         const float x = i < have ? sample(i, 0) * (gainL + (wantL - gainL) * t) : 0, y = i < have ? sample(i, 1) * (gainR + (wantR - gainR) * t) : 0;
         float e = i < have ? g_extra[(read + i) & (kRing - 1)] * (extraGain + (wantExtra - extraGain) * t) : 0;
-        if (std::abs(e) > 7000) // (a bang's crack)
-            e = std::copysign(7000 + 9000 * std::tanh((std::abs(e) - 7000) / 9000), e);
+        if (std::abs(e) > 10000) // (a bang's crack; the gears' whine stays below)
+            e = std::copysign(10000 + 6000 * std::tanh((std::abs(e) - 10000) / 6000), e);
         const auto fit = [](float s) { return std::abs(s) > 20000 ? std::copysign(20000 + 9000 * std::tanh((std::abs(s) - 20000) / 9000), s) : s; };
         float back[2]; // of its surroundings
         place.Run((0.5f * (x + y) + e) * blend, back[0], back[1]);
@@ -537,13 +541,14 @@ extern "C" int GT4_GAME_ABI gt4_engine_for(const char* car, const char* layout, 
 // Once a frame: the three entries of GT4's sound pool the car's engine plays on (game addresses), and what the engine is doing
 extern "C" void GT4_GAME_ABI gt4_engine_set(const unsigned* entries, const float* v)
 {
+    static const int parts = [] { const char* e = getenv("GT4_ENGINE_PARTS"); return e && *e ? atoi(e) : -1; }(); // (a test: tuned like this, hal::EngineParts' number)
     for (int i = 0; i < 3; i++)
         g_entries[i] = entries[i];
     {
         std::lock_guard lock(g_m);
         for (int i = kPast - 1; i > 0; i--)
             g_past[i] = g_past[i - 1];
-        g_past[0] = { v[0], std::clamp(v[1], 0.0f, 1.0f), std::isfinite(v[9]) ? v[9] : 0.0f, int(v[2]), int(v[3]), int(v[4]), int(v[5]), int(v[6]), Seconds() };
+        g_past[0] = { v[0], std::clamp(v[1], 0.0f, 1.0f), std::isfinite(v[9]) ? v[9] : 0.0f, int(v[2]), int(v[3]), int(v[4]), int(v[5]), parts >= 0 ? parts : int(v[6]), Seconds() };
     }
     g_near[0] = v[7], g_near[1] = v[8], g_away = std::isfinite(v[10]) ? v[10] : 9.0f;
     g_told = Now();
