@@ -79,6 +79,11 @@ void gt4_grid_show(void *conductor, int count);
 /* The cars' collision planes (5 planes of 16 bytes per car, D_00621D28 holds 6 cars): the game's table
    with the grid off, an N-car copy with it on */
 char *gt4_grid_planes(void);
+/* Whether a car is in a race camera's way: a byte a car behind the camera's +0x164, room for six, then the camera's
+   own fields (its random numbers at +0x180, its course at +0x190). The car's byte, past the sixth car kept here. */
+unsigned char *gt4_grid_in_view(void *camera, int car);
+/* None is (the cars past the sixth; a camera being set up) */
+void gt4_grid_view_clear(void *camera);
 /* Clears the overflow storage (a new race's conductor) */
 void gt4_grid_reset(void);
 
