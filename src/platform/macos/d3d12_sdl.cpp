@@ -3484,7 +3484,10 @@ struct Device final : Com<ID3D12Device>
         r->fmt = TexFormat(d.Format, depth);
         if (r->fmt == SDL_GPU_TEXTUREFORMAT_INVALID)
         {
-            Log("d3d12 on sdl: no texture format for DXGI format %d", int(d.Format));
+            // (told three times at most: the weather light asks for D24S8 again at every picture, and filled the log)
+            char m[60];
+            snprintf(m, sizeof m, "no texture format for DXGI format %d", int(d.Format));
+            Warn(m);
             return delete r, nullptr;
         }
         if (d.SampleDesc.Count > 1)
