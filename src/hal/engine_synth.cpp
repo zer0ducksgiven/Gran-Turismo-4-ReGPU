@@ -147,8 +147,28 @@ struct Lab
     }
 };
 
-// The gears' loudness to the engine's, from behind the car and in it
-constexpr float kGearsFar = 0.26f, kGearsNear = 0.70f;
+// Loudness as it is heard: ITU-R BS.1770's weighting at 48 kHz, so an engine with more bass is not taken for a louder one
+struct Heard
+{
+    float a[2]{}, b[2]{};
+    float Run(float x)
+    {
+        float y = 1.53512486f * x + a[0];
+        a[0] = -2.69169619f * x + 1.69065929f * y + a[1], a[1] = 1.19839281f * x - 0.73248077f * y;
+        const float z = y + b[0];
+        b[0] = -2 * y + 1.99004745f * z + b[1], b[1] = y - 0.99007225f * z;
+        return z;
+    }
+};
+
+// How loud the engine is, dB of full scale as heard, in the views a race is driven in. GT4's own recordings are up to 10 dB
+// apart from car to car, and loudest on the grid: all engines here have one loudness and one way of rising with the revs and
+// the throttle, and the parts add to that (g_louder).
+constexpr float kLoud = -19.5f, kView = 0.359f; // (kView: GT4's gain in those views)
+float Loudness(float revs, float gas) { return kLoud - 7 * (1 - std::clamp(revs, 0.0f, 1.0f)) - 4.5f * (1 - gas); }
+
+// The gears' loudness to the engine's, from behind the car and in it, and the most it may be of what the engine has at the time
+constexpr float kGearsFar = 0.34f, kGearsNear = 0.85f, kMostFar = 0.25f, kMostNear = 0.60f; // (-12 and -4 dB at most, flat out)
 
 void Work()
 {
@@ -168,7 +188,8 @@ void Work()
     EngineSpec plain; // before the lab
     hal::Extras extras;
     hal::Gears gears;
-    float inside = 0;
+    float inside = 0, whinePow = 0, whineGain = 1;
+    Heard whineHeard;
     int flutter = hal::kSoft, exhaust = 0; // (the stage it sounds like: a race car's is open whatever its parts say)
     std::vector<float> blower;
     std::future<hal::MadeEngine> next;
@@ -200,12 +221,9 @@ void Work()
             EngineSpec spec = hal::DescribeEngine(match, specs);
             spec.idle = car.idle, spec.redline = car.top;
             hal::EngineParts parts(car.parts);
-            if (match.open) // (the 787B's: a race engine with an open exhaust to begin with)
-                parts.exhaust = 0;
-            else if (match.race)
-                parts.exhaust = 3;
+            const bool racer = match.race || match.open;
+            silenced = racer ? hal::RaceExhaust(parts, match.engine, match.open) : hal::Silenced(parts, wanted);
             exhaust = parts.exhaust;
-            silenced = match.engine == 24 ? 0 : match.open ? 0.2 : hal::Silenced(parts, wanted);
             hal::SilenceEngine(spec, silenced);
             plain = spec, shaped = wanted;
             if (next.valid())
@@ -223,8 +241,8 @@ void Work()
             else
                 louder = hal::TuneEngine(spec, parts);
             tone.Set(hal::Silenced(shape, !shaped, silenced));
-            if (match.open)
-                louder += 1.5f; // (a race car)
+            if (racer) // (as loud as a road car: it has the edge to be heard by)
+                louder = 0;
             g_louder = std::pow(10.0f, louder / 20);
             const int stage = car.parts / 10 % 10, chosen = GetSettings().turboFlutter;
             flutter = chosen ? chosen + 1 : stage >= 5 ? hal::kPigeon : stage == 4 ? hal::kDeep : hal::kSoft; // (by the size of the turbo)
@@ -249,7 +267,7 @@ void Work()
                     extras.Set(spec, flutter);
                     next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
                 }
-                tone.Set(hal::Silenced(now, false, silenced)), g_louder = std::pow(10.0f, (now[hal::kVolume] + restLouder) / 20);
+                tone.Set(hal::Silenced(now, false, silenced)), g_louder = match.race ? 1.0f : std::pow(10.0f, (now[hal::kVolume] + restLouder) / 20);
                 shape = now;
             }
         }
@@ -285,9 +303,30 @@ void Work()
         studio->render(*engine, out, int(kBlock));
         float extra[kBlock];
         extras.Run(hal::Frames(blower, int(kBlock)), 1 / 0.2f, car.throttle, car.top > 0 ? car.rpm / float(car.top) : 0, car.gear, extra, int(kBlock));
+        if ((match.race || match.open) && match.engine != 8) // (its bangs come down with its exhaust)
+            for (float& x : extra)
+                x *= 0.75f;
         // The gears are under the driver: with the eye in or on the car they are all about it, from behind they are far under the engine
         inside += (std::clamp((4.2f - g_away.load()) / 1.2f, 0.0f, 1.0f) - inside) * 0.02f;
-        gears.Run(car.rpm, car.speed, car.throttle, car.gear, kGearsFar + (kGearsNear - kGearsFar) * inside, extra, int(kBlock));
+        if (gears.On())
+        {
+            float whine[kBlock]{};
+            gears.Run(car.rpm, car.speed, car.throttle, car.gear, kGearsFar + (kGearsNear - kGearsFar) * inside, whine, int(kBlock));
+            // ... and never as loud as the exhaust: that falls with the revs and the throttle, and this with it
+            float sum = 0;
+            for (const float x : whine)
+            {
+                const float k = whineHeard.Run(x);
+                sum += k * k;
+            }
+            whinePow += (sum / float(kBlock) - whinePow) * (sum / float(kBlock) > whinePow ? 0.3f : 0.06f);
+            const float engineHas = std::pow(10.0f, (Loudness(car.top > 0 ? car.rpm / float(car.top) : 0, car.throttle) - kLoud) / 20);
+            const float most = (kMostFar + (kMostNear - kMostFar) * inside) * gears.Grown() * engineHas, is = std::sqrt(whinePow);
+            const float to = is > most ? most / is : 1.0f, was = whineGain;
+            whineGain += (to - whineGain) * (to < whineGain ? 0.5f : 0.02f); // (back slowly: no swell after each gear change)
+            for (uint32_t i = 0; i < kBlock; i++)
+                extra[i] += whine[i] * (was + (whineGain - was) * float(i + 1) / float(kBlock));
+        }
         if (next.valid() && next.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {
             hal::MadeEngine m = next.get(); // the lab's new one, faded in over this block
@@ -317,26 +356,6 @@ void Work()
         g_wrote = at + kBlock;
     }
 }
-
-// Loudness as it is heard: ITU-R BS.1770's weighting at 48 kHz, so an engine with more bass is not taken for a louder one
-struct Heard
-{
-    float a[2]{}, b[2]{};
-    float Run(float x)
-    {
-        float y = 1.53512486f * x + a[0];
-        a[0] = -2.69169619f * x + 1.69065929f * y + a[1], a[1] = 1.19839281f * x - 0.73248077f * y;
-        const float z = y + b[0];
-        b[0] = -2 * y + 1.99004745f * z + b[1], b[1] = y - 0.99007225f * z;
-        return z;
-    }
-};
-
-// How loud the engine is, dB of full scale as heard, in the views a race is driven in. GT4's own recordings are up to 10 dB
-// apart from car to car, and loudest on the grid: all engines here have one loudness and one way of rising with the revs and
-// the throttle, and the parts add to that (g_louder).
-constexpr float kLoud = -19.5f, kView = 0.359f; // (kView: GT4's gain in those views)
-float Loudness(float revs, float gas) { return kLoud - 7 * (1 - std::clamp(revs, 0.0f, 1.0f)) - 4.5f * (1 - gas); }
 
 // The place the engine is heard in: the road, the barriers and the stands give a little of it back. It is what makes an
 // engine sound loud without its being so.
