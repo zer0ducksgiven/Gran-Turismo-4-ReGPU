@@ -178,7 +178,7 @@ public:
     void Bang(float size) // for a flash of the game's
     {
         const bool big = size > 0.5f;
-        Play(big ? bangs.big[rng() % 6] : bangs.small[rng() % 8], big ? 1.5f + 0.9f * size : 1.2f + size, Rnd(0.9f, 1.12f));
+        Play(big ? bangs.big[rng() % 6] : bangs.small[rng() % 8], big ? 1.0f + 0.6f * size : 0.85f + 0.7f * size, Rnd(0.9f, 1.12f));
         pops++;
     }
     // blower: the running engine's turbo, a value a frame. To out: a value a frame
@@ -198,7 +198,7 @@ public:
         gear = inGear;
         if (kind && rest <= 0 && charge > 0.3f && (most - gas > 0.35f || (up && gas > 0.5f)))
         {
-            const float loud = 0.6f + 1.0f * charge;
+            const float loud = 0.22f + 0.36f * charge; // (heard, and under the exhaust)
             Play(bangs.valve[1][rng() % 3], kind == 2 ? 0.5f * loud : loud, Rnd(0.95f, 1.05f)); // (a flutter begins with a rush too)
             if (kind == 2)
                 Play(bangs.valve[2][rng() % 3], 0.85f * loud, Rnd(0.95f, 1.05f));
@@ -217,7 +217,7 @@ public:
         {
             const float fresh = 1 - coast / 1.6f;
             if (Rnd(0, 1) < crackle * (0.35f + 0.5f * fresh))
-                Play(bangs.small[rng() % 8], Rnd(0.45f, 1.3f) * (0.5f + 0.5f * crackle), Rnd(0.8f, 1.25f)), pops++;
+                Play(bangs.small[rng() % 8], Rnd(0.35f, 0.95f) * (0.5f + 0.5f * crackle), Rnd(0.8f, 1.25f)), pops++;
             wait = Rnd(0.03f, 0.13f) / (0.3f + 0.7f * fresh);
         }
         for (int i = 0; i < frames; i++)

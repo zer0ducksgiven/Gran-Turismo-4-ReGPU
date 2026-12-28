@@ -243,7 +243,7 @@ void Work()
             }
             else
                 louder = hal::TuneEngine(spec, parts);
-            g_louder = std::pow(10.0f, louder / 20), g_tuned = lab.on || louder > 0;
+            g_louder = std::pow(10.0f, louder / 20), g_tuned = lab.on || car.parts > 0;
             extras.Set(spec);
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);

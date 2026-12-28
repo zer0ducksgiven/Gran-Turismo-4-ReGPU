@@ -44,7 +44,7 @@ constexpr ShapeInfo kShapeInfo[kShapes] = {
     { "bite", -18, 18, { 0, -1.5f, -3.2f, -5, -5 } },
     { "air", -18, 18, { 0, -0.6f, -1.3f, -2, -2 } },
     { "grit", 0, 1, { 0, 0.176f, 0.302f, 0.42f, 0.42f } },
-    { "volume", 0, 6, { 0, 0.4f, 0.8f, 1.2f, 1.5f } }, // dB over GT4's own
+    { "volume", -6, 6, { 0, -0.8f, -1.6f, -2.5f, -2.5f } }, // dB over GT4's own
 };
 using Shaping = std::array<float, kShapes>;
 

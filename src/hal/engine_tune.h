@@ -67,6 +67,6 @@ inline float TuneEngine(EngineSpec& s, const EngineParts& p)
     if (p.blower && s.blown == Blown::None)
         s.blown = Blown::Roots, s.boostBar = 0.55, s.whistle = 0.7, s.inLevel *= 1.2;
     s.crackle = std::max(s.crackle, std::min(s.crackle + 0.05 * p.extras, 1.0));
-    return float(2.5 * open + 0.8 * big + 0.8 * cam + 0.6 * p.blower);
+    return float(-0.6 * open + 0.3 * big + 0.4 * cam + 0.4 * p.blower); // (GT4's own, which this goes on, is louder with them already)
 }
 }
