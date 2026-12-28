@@ -25,6 +25,7 @@
 #include "hal/engine_synth.h"
 #include "hal/vspec_features.h"
 #include "hal/engine_extras.h"
+#include "hal/engine_flutter.h"
 #include "hal/engine_shape.h"
 #include "hal/engine_space.h"
 #include "hal/engine_tune.h"
@@ -42,10 +43,16 @@ namespace
 // The engines of the cars there have been, a car's from 1 (gt4_engine_for); never changed once there
 std::mutex g_choiceM;
 std::deque<hal::EngineChoice> g_choices;
+std::deque<std::string> g_labels; // and which cars they are
 hal::EngineChoice ChoiceOf(int n)
 {
     std::lock_guard lock(g_choiceM);
     return n > 0 && size_t(n) <= g_choices.size() ? g_choices[size_t(n) - 1] : hal::EngineChoice{};
+}
+std::string LabelOf(int n)
+{
+    std::lock_guard lock(g_choiceM);
+    return n > 0 && size_t(n) <= g_labels.size() ? g_labels[size_t(n) - 1] : std::string();
 }
 
 // What the game says of the car, once a frame
@@ -177,6 +184,21 @@ float Trackside() { return std::clamp((g_away.load() - 9) / 3, 0.0f, 1.0f); }
 // The gears' loudness to the engine's, from behind the car and in it, and the most it may be of what the engine has at the time
 constexpr float kGearsFar = 0.38f, kGearsNear = 1.15f, kMostFar = 0.27f, kMostNear = 0.58f; // (-11 and -5 dB at most, flat out at top speed)
 
+int FlutterBySize(int stage) // (or the one the settings have for every car)
+{
+    const int chosen = GetSettings().turboFlutter;
+    return chosen ? chosen + 1 : stage >= 5 ? hal::kPigeon : stage == 4 ? hal::kDeep : hal::kSoft;
+}
+// The valve chosen for the car in the garage
+void Chosen(EngineSpec& spec, int sound, int& flutter)
+{
+    if (sound == hal::kTurboAuto || spec.blown != Blown::Turbo)
+        return;
+    spec.bov = sound == hal::kTurboBlowOff ? Valve::BlowOff : Valve::Flutter;
+    if (sound != hal::kTurboBlowOff)
+        flutter = sound;
+}
+
 void Work()
 {
     SetThreadDescription(GetCurrentThread(), L"gt4 engine sound");
@@ -201,7 +223,7 @@ void Work()
     hal::Gears gears;
     float inside = 0, whinePow = 0, whineGain = 1;
     Heard whineHeard;
-    int flutter = hal::kSoft, exhaust = 0; // (the stage it sounds like: a race car's is open whatever its parts say)
+    int flutter = hal::kSoft, turboSound = hal::kTurboAuto, choices = 0, exhaust = 0; // (the stage it sounds like: a race car's is open whatever its parts say)
     std::vector<float> blower, front;
     std::future<hal::MadeEngine> next;
     Car made;
@@ -225,9 +247,10 @@ void Work()
         if (!engine || car.engine != made.engine)
             match = ChoiceOf(car.engine);
         const bool wanted = match.engine == 8;
-        if (!engine || wanted != shaped || car.engine != made.engine || car.idle != made.idle || car.top != made.top || car.parts != made.parts)
+        if (!engine || choices != hal::g_turboSoundsChanged || wanted != shaped || car.engine != made.engine || car.idle != made.idle || car.top != made.top || car.parts != made.parts)
         {
             g_ready = false;
+            choices = hal::g_turboSoundsChanged;
             const int64_t t0 = Now();
             EngineSpec spec = hal::DescribeEngine(match, specs);
             spec.idle = car.idle, spec.redline = car.top;
@@ -260,15 +283,16 @@ void Work()
             if (racer) // (as loud as a road car: it has the edge to be heard by)
                 louder = 0;
             g_louder = std::pow(10.0f, louder / 20);
-            const int stage = car.parts / 10 % 10, chosen = GetSettings().turboFlutter;
-            flutter = factory ? hal::kFactory : chosen ? chosen + 1 : stage >= 5 ? hal::kPigeon : stage == 4 ? hal::kDeep : hal::kSoft; // (by the size of the turbo)
+            flutter = factory ? int(hal::kFactory) : FlutterBySize(car.parts / 10 % 10);
+            turboSound = factory ? int(hal::kTurboAuto) : hal::TurboSoundOf(LabelOf(car.engine)); // (a kit taken off again: the choice waits for the next)
+            Chosen(spec, turboSound, flutter);
             extras.Set(spec, flutter);
             gears.Set(match.gears, car.top, match.seed);
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             body = {}, edge.Reset(), g_engines++;
             made = car, gear = car.gear, clock = Seconds() - kBehind;
-            Log("engine synth: %s, %.1f l%s%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms", spec.name.c_str(), spec.litres, match.race ? ", race" : "", factory ? ", factory turbo" : "", car.idle, car.top, car.parts, louder, int(Now() - t0));
+            Log("engine synth: %s, %.1f l%s%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms, valve %d", spec.name.c_str(), spec.litres, match.race ? ", race" : "", factory ? ", factory turbo" : "", car.idle, car.top, car.parts, louder, int(Now() - t0), extras.ValveKind());
         }
         if (shaped)
         {
@@ -283,6 +307,7 @@ void Work()
                     restOn = !lab.sheet.follow, restLouder = restOn ? hal::TuneEngine(spec, rest) : 0;
                     if (g_factory)
                         hal::FactoryTurbo(spec);
+                    Chosen(spec, turboSound, flutter);
                     extras.Set(spec, flutter);
                     next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
                 }
@@ -612,6 +637,24 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
 }
 }
 
+int hal::TurboValve(int engine, int number)
+{
+    static const std::vector<EngineSpec> specs = makeEngines();
+    const EngineChoice match = ChoiceOf(engine);
+    if (!match.engine)
+        return -1;
+    EngineSpec spec = DescribeEngine(match, specs);
+    EngineParts parts(number);
+    const bool racer = match.race || match.open, shaped = match.engine == 8;
+    racer ? RaceExhaust(parts, match.engine, match.open) : Silenced(parts, shaped);
+    if (shaped)
+        ShapeEngine(spec, ShapeSheet().For(parts.exhaust)), parts.exhaust = 0;
+    TuneEngine(spec, parts);
+    if (spec.blown != Blown::Turbo || (!racer && !match.tuned && !parts.turbo))
+        return -1;
+    return spec.bov == Valve::None ? 0 : spec.bov == Valve::BlowOff ? 1 : FlutterBySize(number / 10 % 10);
+}
+
 // Is it heard in place of GT4's now?
 extern "C" int GT4_GAME_ABI gt4_engine_heard() { return g_ready && Live(); }
 extern "C" void GT4_GAME_ABI gt4_engine_bang(int size) { g_bang = std::max(g_bang.load(), std::clamp(size, 0, 1500)); }
@@ -642,7 +685,7 @@ extern "C" int GT4_GAME_ABI gt4_engine_for(const char* car, const char* layout, 
     if (!c.engine)
         return 0;
     std::lock_guard lock(g_choiceM);
-    g_choices.push_back(c);
+    g_choices.push_back(c), g_labels.push_back(text(car));
     return int(g_choices.size());
 }
 // Once a frame: the three entries of GT4's sound pool the car's engine plays on (game addresses), and what the engine is doing

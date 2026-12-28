@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace hal
 {
@@ -8,4 +9,7 @@ namespace hal
 void EngineVoicesStep(const uint32_t notes[2]);
 // How much of the road about a place on the course is under a roof, 0 to 1 (engine_roofs.cpp); ax, az: the way along it
 float Roofed(float x, float y, float z, float ax, float az);
+// What an engine's turbo does as the throttle shuts, tuned like this (EngineParts' number) and nothing chosen: 0 nothing, 1 a
+// blow-off, a hal::Flutter. -1 when there is nothing to choose: no turbo, or one as the factory fits it
+int TurboValve(int engine, int parts);
 }

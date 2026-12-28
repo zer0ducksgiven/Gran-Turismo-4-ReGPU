@@ -111,10 +111,9 @@ int gt4_engine_heard(void);  /* src/hal/engine_synth.cpp */
 int gt4_engine_simulated(void) { return g_engine_car && g_engine_car == g_simulated && gt4_engine_heard(); }
 
 /* Its engine's row, at +0x38 of the set-up, starts with the numbers of four texts: size, layout, valves, breathing */
-static int engine_of(char *setup, int top)
+static int engine_from(long long id, long long engine, int top)
 {
     long long row[32], info[8];
-    const long long id = *(const long long *)setup, engine = *(const long long *)(setup + 0x38);
     const char *text[4] = { 0, 0, 0, 0 };
     int i, race;
     if (engine != -1) {
@@ -123,6 +122,20 @@ static int engine_of(char *setup, int top)
     }
     race = func_00448820(id, info) && ((const u8 *)info)[0x11] == 1;
     return gt4_engine_for(func_00443E60(D_006235A8, id), text[1], text[0], text[2], text[3], race ? -top : top);
+}
+static int engine_of(char *setup, int top) { return engine_from(*(const long long *)setup, *(const long long *)(setup + 0x38), top); }
+
+/* The engine a car is sold with, for its settings page (src/hal/engine_flutter.cpp): a car's row starts with the key of its row
+ * of DEFAULT_PARTS (table 36), whose twelfth pair is the engine's */
+extern long long func_00443E00(void *database, const char *label, int table); /* a label's row, -1 if there is none */
+int gt4_engine_of_car(const char *label)
+{
+    long long row[64], info[8];
+    const long long id = label ? func_00443E00(D_006235A8, label, 0) : -1;
+    if (id == -1 || !func_00448820(id, info)) return 0;
+    row[11] = -1;
+    SPEC_DATABASE__DatabaseStorage__getRow(D_006235A8, 36LL << 32 | *(const unsigned *)info, row);
+    return (int)(row[11] >> 32) == 12 ? engine_from(id, row[11], 7000) : 0;
 }
 
 /* gain: GT4's, at the engine and (the third) the exhaust: the view, the distance, the sound settings and the fades.
