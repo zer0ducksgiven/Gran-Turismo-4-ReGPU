@@ -31,6 +31,7 @@
 #include "hal/spu2.h"
 #include "hal/vspec_engines.h"
 #include "hal/engine_match.h"
+#include "hal/engine_gears.h"
 #include "host/log.h"
 #include "host/settings.h"
 
@@ -48,7 +49,7 @@ hal::EngineChoice ChoiceOf(int n)
 // What the game says of the car, once a frame
 struct Car
 {
-    float rpm = 0, throttle = 0;
+    float rpm = 0, throttle = 0, speed = 0; // (speed: m/s)
     int gear = 0, engine = 0, idle = 0, top = 0, parts = 0;
     double at = 0; // when, s
 };
@@ -73,6 +74,7 @@ Car At(double t)
     {
         const float f = float(std::clamp((t - from.at) / gap, 0.0, 1.0 + 0.012 / gap));
         c.rpm = std::max(0.0f, from.rpm + (to.rpm - from.rpm) * f);
+        c.speed = from.speed + (to.speed - from.speed) * f;
         c.throttle = std::clamp(from.throttle + (to.throttle - from.throttle) * std::min(f, 1.0f), 0.0f, 1.0f);
     }
     return c;
@@ -94,6 +96,7 @@ std::atomic<bool> g_ready{ false }; // it is this car's
 std::atomic<uint32_t> g_entries[3]{};
 std::atomic<float> g_louder{ 1 }; // than an engine as sold, by its parts
 std::atomic<float> g_near[2]{}; // GT4's gain at the engine and the exhaust: the view, the distance, the settings, the fades
+std::atomic<float> g_away{ 9 };   // from the eye to the engine, m
 std::atomic<float> g_gas{ 0 };    // the throttle, of the sound being made
 std::atomic<int> g_bang{ 0 };     // a bang asked for by a flash, its size in thousandths
 std::atomic<int> g_bangs{ 0 }, g_pops{ 0 }, g_blows{ 0 }; // (counted for the log)
@@ -144,6 +147,9 @@ struct Lab
     }
 };
 
+// The gears' loudness to the engine's, from behind the car and in it
+constexpr float kGearsFar = 0.26f, kGearsNear = 0.70f;
+
 void Work()
 {
     SetThreadDescription(GetCurrentThread(), L"gt4 engine sound");
@@ -161,6 +167,8 @@ void Work()
     hal::ShapeTone tone;
     EngineSpec plain; // before the lab
     hal::Extras extras;
+    hal::Gears gears;
+    float inside = 0;
     int flutter = hal::kSoft, exhaust = 0; // (the stage it sounds like: a race car's is open whatever its parts say)
     std::vector<float> blower;
     std::future<hal::MadeEngine> next;
@@ -221,6 +229,7 @@ void Work()
             const int stage = car.parts / 10 % 10, chosen = GetSettings().turboFlutter;
             flutter = chosen ? chosen + 1 : stage >= 5 ? hal::kPigeon : stage == 4 ? hal::kDeep : hal::kSoft; // (by the size of the turbo)
             extras.Set(spec, flutter);
+            gears.Set(match.gears, car.top, match.seed);
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             made = car, gear = car.gear, clock = Seconds() - kBehind;
@@ -276,6 +285,9 @@ void Work()
         studio->render(*engine, out, int(kBlock));
         float extra[kBlock];
         extras.Run(hal::Frames(blower, int(kBlock)), 1 / 0.2f, car.throttle, car.top > 0 ? car.rpm / float(car.top) : 0, car.gear, extra, int(kBlock));
+        // The gears are under the driver: with the eye in or on the car they are all about it, from behind they are far under the engine
+        inside += (std::clamp((4.2f - g_away.load()) / 1.2f, 0.0f, 1.0f) - inside) * 0.02f;
+        gears.Run(car.rpm, car.speed, car.throttle, car.gear, kGearsFar + (kGearsNear - kGearsFar) * inside, extra, int(kBlock));
         if (next.valid() && next.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {
             hal::MadeEngine m = next.get(); // the lab's new one, faded in over this block
@@ -459,8 +471,8 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         if (frames >= 48000)
         {
             const auto db = [&](double sum) { return 10 * std::log10(sum / frames / (32768.0 * 32768.0) + 1e-12); };
-            Log("engine synth: GT4's %.1f dB peak %.2f, played %.1f dB peak %.2f, turned down %d, late %d, slowest block %d us of 5000, raw peak %.2f, gains %.3f %.3f gas %.2f rpm %.0f, bangs %d, pops %d, blow-offs %d", db(sumRef), peakRef / 32768,
-                db(sumOut), peakOut / 32768, held, late, g_slow.exchange(0), g_raw.exchange(0), g_near[0].load(), g_near[1].load(), g_gas.load(), g_past[0].rpm, g_bangs.exchange(0), g_pops.exchange(0), g_blows.exchange(0));
+            Log("engine synth: GT4's %.1f dB peak %.2f, played %.1f dB peak %.2f, turned down %d, late %d, slowest block %d us of 5000, raw peak %.2f, gains %.3f %.3f gas %.2f rpm %.0f, bangs %d, pops %d, blow-offs %d, eye %.1f m, %.0f km/h", db(sumRef), peakRef / 32768,
+                db(sumOut), peakOut / 32768, held, late, g_slow.exchange(0), g_raw.exchange(0), g_near[0].load(), g_near[1].load(), g_gas.load(), g_past[0].rpm, g_bangs.exchange(0), g_pops.exchange(0), g_blows.exchange(0), g_away.load(), g_past[0].speed * 3.6f);
             frames = 0, sumRef = sumOut = 0, peakRef = peakOut = 0, held = late = 0;
         }
     }
@@ -506,9 +518,9 @@ extern "C" void GT4_GAME_ABI gt4_engine_set(const unsigned* entries, const float
         std::lock_guard lock(g_m);
         for (int i = kPast - 1; i > 0; i--)
             g_past[i] = g_past[i - 1];
-        g_past[0] = { v[0], std::clamp(v[1], 0.0f, 1.0f), int(v[2]), int(v[3]), int(v[4]), int(v[5]), int(v[6]), Seconds() };
+        g_past[0] = { v[0], std::clamp(v[1], 0.0f, 1.0f), std::isfinite(v[9]) ? v[9] : 0.0f, int(v[2]), int(v[3]), int(v[4]), int(v[5]), int(v[6]), Seconds() };
     }
-    g_near[0] = v[7], g_near[1] = v[8];
+    g_near[0] = v[7], g_near[1] = v[8], g_away = std::isfinite(v[10]) ? v[10] : 9.0f;
     g_told = Now();
     static std::once_flag once;
     std::call_once(once, [] {

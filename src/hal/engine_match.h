@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+#include "hal/engine_gears.h"
+
 namespace hal
 {
 enum { kAsMade, kNone, kTurbo, kBlower }; // what the engine breathes through; kAsMade: Firing Order's own
@@ -20,6 +22,8 @@ struct EngineChoice
     float litres = 0; // 0: as Firing Order has it
     int air = kAsMade;
     bool race = false, open = false, old = false; // a race car; its engine has no silencer to begin with; an old, simple engine
+    float gears = 0; // how much its gearbox whines (engine_gears.h)
+    unsigned seed = 1; // tells one car from another
     unsigned own = 0; // tells one car's pipes from another's; 0: as Firing Order has them
 };
 
@@ -72,7 +76,10 @@ inline bool InList(std::string_view list, std::string_view word, char between)
 inline EngineChoice ChooseEngine(std::string_view car, std::string layout, const std::string& size, const std::string& valves, const std::string& breath, bool race, int top)
 {
     EngineChoice c;
-    c.race = race;
+    c.race = race, c.gears = GearWhine(car, race), c.seed = 2166136261u;
+    for (const char ch : car)
+        c.seed = (c.seed ^ uint8_t(ch)) * 16777619u;
+    c.seed |= 1;
     std::string_view code;
     for (const CarEngine& e : kEngines)
         if (InList(e.cars, car, ' '))
@@ -87,10 +94,7 @@ inline EngineChoice ChooseEngine(std::string_view car, std::string layout, const
         }
     if (car == "nike_one_04") // (no engine that burns anything)
         return c;
-    c.own = 2166136261u;
-    for (const char ch : car)
-        c.own = (c.own ^ uint8_t(ch)) * 16777619u;
-    c.own |= 1;
+    c.own = c.seed;
     c.litres = float(std::atof(size.c_str())) / 1000; // ("- cc": 0)
     for (const LayoutOf& l : kLayouts)
         if (car == l.car)
