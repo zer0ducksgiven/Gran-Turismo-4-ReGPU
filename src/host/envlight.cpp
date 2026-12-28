@@ -1307,10 +1307,15 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     c.skyDay = Times(Mix({ .045f, .080f, .140f }, { .105f, .112f, .125f }, grey), daylight(grey));
     static const float debug = getenv("GT4_ENV_DEBUG") ? float(atof(getenv("GT4_ENV_DEBUG"))) : 0;
     c.aside = { p.axes[0].x, p.axes[1].x, p.axes[2].x }, c.onward = { p.axes[0].z, p.axes[1].z, p.axes[2].z };
-    for (const Car& k : p.cars)
-        if (!k.index) // (what falls through the player's beams is lit by them: the shader takes the length for how strong they are)
-            c.onward = c.onward * k.clean;
     c.debug = debug, c.flash = p.flash * (.10f + .30f * n), c.own = p.own;
+}
+
+// What falls through the player's beams is lit by them: the shader takes the length for how strong they are
+void LitFlakes(Constants& c, const Picture& p)
+{
+    for (const Car& k : p.cars)
+        if (!k.index)
+            c.onward = c.onward * k.clean;
 }
 
 // The course's shadows for this picture: around the camera, or around the car a long lens looks at
@@ -1690,6 +1695,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         return false;
     Constants made;
     Fill(made, *p, t, cam, w, h);
+    LitFlakes(made, *p);
     if (!AirFor(device, w, h))
         made.quality = 2; // (no room for it: pixel by pixel)
     if (g_debug && g.next % 60 == 0 && !p->cars.empty())

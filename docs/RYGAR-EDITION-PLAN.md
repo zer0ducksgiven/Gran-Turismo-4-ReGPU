@@ -570,13 +570,15 @@ on the road and the walls, and stay there at noon and at night.
   like a shadow that is taken away ahead of it. The shine ended just below the horizon, and the map from above at 60 m, now at 180
   (`TestTheRoadAheadKeepsItsLight`, `TestTheShadeAheadKeepsItsLight`: a place on the road is as bright from afar as from near).
 
+**A car's beams** light the road well for some 70 m and reach 130 (`kBeam`, `kBeamReach` in [envlight.cpp](../src/host/envlight.cpp)); the
+lamps themselves look no brighter for it (`BEAM` in the shader), and what it falls on eases off below white, on snow too. Dirt on the glass
+takes light away: the car's own dirt as GT4 counts it (`gt4_rygar_weather_dirt`, 0 washed to .8; rain, snow, gravel and grass bring it, GT
+Auto's car wash takes it off) is all of the light when clean and 30 % from .6 on (`ThroughDirt` in
+[head_lamps.h](../src/hal/rygar/head_lamps.h), `TestBeams`, `TestOwnDirt`). Each car goes by its own, opponents too; Arcade's cars are
+always clean, for GT4 lets them get no dirt.
+
 **The night** is as dark as GT4's own night courses, so that what lights it are lamps. A beam is a narrow core and a weak wide light, less
-with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). It lights the road well for some 70 m
-and reaches 130 (`kBeam`, `kBeamReach` in [envlight.cpp](../src/host/envlight.cpp)); the lamps themselves look no brighter for it (`BEAM` in the
-shader), and what it falls on eases off below white, on snow too. **Dirt on the headlights** takes light away: the car's own dirt as GT4 counts
-it (`gt4_rygar_weather_dirt`, 0 washed to .8; rain, snow, gravel and grass bring it, GT Auto's car wash takes it off) is all of the light when
-clean and 30 % from .6 on (`ThroughDirt` in [head_lamps.h](../src/hal/rygar/head_lamps.h), `TestBeams`, `TestOwnDirt`). Each car goes by its
-own, opponents too; Arcade's cars are always clean, for GT4 lets them get no dirt. A course painted as a night gets a
+with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). A course painted as a night gets a
 blue sky by day (`TestDayOverANightCourse`). Clouds are heaps with frayed edges, lit from where the sun is (`Clouds`).
 Three races in ten have none, but while it rains or snows and before it does (`rygar_weather_clear`, since weather version 3; the odds of rain,
 snow and fog are the same), and neither has Arcade's Clear.

@@ -1226,11 +1226,10 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         c = base * light_;
         // (GT4's asphalt is painted for the sun, nearly black: lifted as a share of itself, so that its grain, its patches and its lines stay)
         const float3 rough = base * albedo * (lerp(1.15, 1.7, wetness) + .034 * (1 - cover) / (dot(base, float3(.3, .59, .11)) + .022));
+        c += sum * rough + shine;
         // (a beam on snow or on a white wall close by: bright, with its shapes still in it)
-        float3 thrown = sum * rough;
-        const float strong = max(dot(thrown, float3(.3, .59, .11)) - .4, 0);
-        thrown *= (.4 + strong / (1 + 2.5 * strong)) / (.4 + strong);
-        c += thrown + shine;
+        const float strong = max(dot(sum * rough, float3(.3, .59, .11)) - .4, 0);
+        c -= sum * rough * (1 - (.4 + strong / (1 + 2.5 * strong)) / (.4 + strong));
         if (gloss > .01)
         {
             // the world upside down in the road
