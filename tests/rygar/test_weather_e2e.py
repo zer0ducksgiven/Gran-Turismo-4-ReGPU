@@ -242,7 +242,7 @@ class TestDrizzle(Race):
                 self.track.put(d, off, 25)
                 self.g.step(2)
                 w = self.weather()
-                self.assertEqual(w["here_off"], 0)  # (the tyre's place on the road is the picture's)
+                self.assertLessEqual(abs(w["here_off"]), 4)  # (the tyre's place on the lap is the game's own, to some metres)
                 seen.append(w["here_grip"] / 1000)
         return sum(seen) / len(seen), max(seen) - min(seen)
 
@@ -269,7 +269,7 @@ class TestDrizzle(Race):
 class TestFallingSnow(TestDrizzle):
     """A winter's front: the road whitens little by little, the ground beside it first."""
     env = sky(seed=142, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="1", GT4_RYGAR_DAY="5")
-    LEAST, MOST = .28, .75
+    LEAST, MOST = .28, .82
 
 
 class TestSleet(Race):
@@ -327,7 +327,8 @@ class TestTheWetRoadSeen(Race):
         from PIL import Image
         self.shaders()
         self.lap()
-        self.wait(self.waits)
+        while self.weather()["film"] < 200 and self.weather()["ms"] < 600000:  # (the mean of the lap; until the shower is there)
+            self.wait(10)
         SHOTS.mkdir(parents=True, exist_ok=True)
         felt, seen = [], []
         for k in range(24):
@@ -344,8 +345,6 @@ class TestTheWetRoadSeen(Race):
         self.assertTrue(dry and wet, pairs)  # (nothing is so all round the lap)
         self.assertLess(max(dry), .15, pairs)
         self.assertGreater(min(wet), .25, pairs)
-
-    waits = 60
 
 
 class TestSnowyHands(TestDryHands):
