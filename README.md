@@ -1,5 +1,7 @@
 # Gran Turismo 4 ReGPU
 
+![Gran Turismo 4 ReGPU](docs/images/regpu-title-art.jpg)
+
 A native Windows port of **Gran Turismo 4** (NTSC-U, SCUS-97328 v1.01). It is not an emulator: the
 game's own code is compiled to native x86 from the [gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)
 decompilation, and the PlayStation 2's hardware is replaced with native PC code, including a Direct3D 12
@@ -25,7 +27,7 @@ Created by [zeroducksgiven](https://github.com/zer0ducksgiven), developed with C
 > everything (code tables, cars, tracks, sound, music) from it while it runs.
 >
 > An independent project, not affiliated with or endorsed by Sony Interactive Entertainment, Polyphony Digital
-> or the gt4-decomp project.
+> or the gt4-decomp project. The Gran Turismo name, logo and artwork belong to Sony and Polyphony Digital.
 
 ## Screenshots
 
