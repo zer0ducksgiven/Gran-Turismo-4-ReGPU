@@ -94,6 +94,7 @@ std::atomic<uint32_t> g_ahead{ 1440 }; // how much is kept ready: 30 ms, and 10 
 float g_ring[kRing * 2];
 float g_front[kRing];                              // what of it is the engine's own and its intake's: the rest is the exhaust's
 std::atomic<uint32_t> g_engines{0}; // made so far
+std::atomic<bool> g_factory{false}; // its turbo is as the factory fitted it
 float g_turbo[kRing], g_valve[kRing], g_bangs_[kRing], g_gears[kRing]; // over it (engine_extras.h, engine_gears.h), 1: as loud as the engine under power
 std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
 std::atomic<bool> g_ready{ false }; // it is this car's
@@ -250,20 +251,24 @@ void Work()
             }
             else
                 louder = hal::TuneEngine(spec, parts);
+            const bool factory = !racer && !match.tuned && !parts.turbo && spec.blown == Blown::Turbo;
+            if (factory)
+                hal::FactoryTurbo(spec);
+            g_factory = factory;
             tone.Set(hal::Silenced(shape, !shaped, silenced));
             g_weight = racer ? 1.0f : std::clamp((louder - 1) / 4, 0.0f, 1.0f) * (parts.exhaust >= 3 ? 1.0f : 0.6f);
             if (racer) // (as loud as a road car: it has the edge to be heard by)
                 louder = 0;
             g_louder = std::pow(10.0f, louder / 20);
             const int stage = car.parts / 10 % 10, chosen = GetSettings().turboFlutter;
-            flutter = chosen ? chosen + 1 : stage >= 5 ? hal::kPigeon : stage == 4 ? hal::kDeep : hal::kSoft; // (by the size of the turbo)
+            flutter = factory ? hal::kFactory : chosen ? chosen + 1 : stage >= 5 ? hal::kPigeon : stage == 4 ? hal::kDeep : hal::kSoft; // (by the size of the turbo)
             extras.Set(spec, flutter);
             gears.Set(match.gears, car.top, match.seed);
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             body = {}, edge.Reset(), g_engines++;
             made = car, gear = car.gear, clock = Seconds() - kBehind;
-            Log("engine synth: %s, %.1f l%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms", spec.name.c_str(), spec.litres, match.race ? ", race" : "", car.idle, car.top, car.parts, louder, int(Now() - t0));
+            Log("engine synth: %s, %.1f l%s%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms", spec.name.c_str(), spec.litres, match.race ? ", race" : "", factory ? ", factory turbo" : "", car.idle, car.top, car.parts, louder, int(Now() - t0));
         }
         if (shaped)
         {
@@ -276,6 +281,8 @@ void Work()
                     EngineSpec spec = plain;
                     hal::ShapeEngine(spec, now);
                     restOn = !lab.sheet.follow, restLouder = restOn ? hal::TuneEngine(spec, rest) : 0;
+                    if (g_factory)
+                        hal::FactoryTurbo(spec);
                     extras.Set(spec, flutter);
                     next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
                 }
@@ -502,8 +509,8 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
             engineSlow += k * (pf * inv - engineSlow), exhaustSlow += k * (px * inv - exhaustSlow);
         }
         if (exhaustSlow > 1)
-            aims[hal::kFromEngine].loud *= std::pow(10.0f, hal::EngineLift(w, engineSlow / exhaustSlow) / 20);
-        wantWhistle = std::pow(10.0f, hal::WhistleLift(w, gas) / 20);
+            aims[hal::kFromEngine].loud *= std::pow(10.0f, hal::EngineLift(w, engineSlow / exhaustSlow, g_factory) / 20);
+        wantWhistle = g_factory ? 1.0f : std::pow(10.0f, hal::WhistleLift(w, gas) / 20);
         for (int i = 0; i < hal::kParts; i++)
             places[i].Go(aims[i], changed);
         rear = hal::Inside(w) > 0.5f ? 0.0f : hal::Fronted(w, w.exhaust);

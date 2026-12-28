@@ -55,10 +55,11 @@ inline Aim AimOf(const Where& w, Part part)
 // it is to be heard, the engine is brought up to a few dB under it. From beside it, and from in it, the place alone tells them apart.
 // ratio: the engine's power to the exhaust's, as made. What to make it louder by, dB
 inline float Behind(const Where& w) { return (1 - Inside(w)) * std::clamp(1 - 2 * Fronted(w, w.engine), 0.0f, 1.0f); }
-inline float EngineLift(const Where& w, float ratio)
+// factory: it draws through a filter box, and from behind there is less of it to be heard
+inline float EngineLift(const Where& w, float ratio, bool factory)
 {
     const float is = 10 * std::log10(std::max(ratio, 1e-6f)), up = std::clamp(-12 - is, 0.0f, 10.0f);
-    return up + Behind(w) * std::clamp(-6 - (is + up), 0.0f, 6.0f);
+    return up + Behind(w) * std::clamp((factory ? -8 : -6) - (is + up), 0.0f, 6.0f);
 }
 // The turbo's whistle, from behind: louder while the throttle is open, dB. (Not its valve, which has nothing to be heard over)
 inline float WhistleLift(const Where& w, float gas) { return 5 * Behind(w) * std::clamp(gas, 0.0f, 1.0f); }
