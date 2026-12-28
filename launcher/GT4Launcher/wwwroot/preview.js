@@ -114,7 +114,7 @@ async function compose(kind, p) {
   await layer("coat", p.coat)
   await layer("rays", p.rays ? 1 : 0)
   await layer("pack", p.pack ? 1 : 0)
-  if (near && p.model !== "high") await layer(p.model, 1)
+  if (near && p.model !== "high") await layer(p.model === "original" ? "original" : "ultra", 1) // (max and auto: this near they are as ultra)
   let c = board(w, h), x = c.getContext("2d", { willReadFrequently: true })
   const picture = x.createImageData(w, h), out = picture.data
   out.set(base)

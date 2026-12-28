@@ -144,7 +144,7 @@ try {
   const lit = { ssLighting: true, ssLightingStrength: 1.5, ssShadows: true, rtShadows: false, paintCoat: 0 }, both = [true, true, true], close = [false, true, true], far = [true, false, true]
   for (const [what, under, patch, want, row] of [
     ["the PS2's resolution", {}, { renderScale: 1 }, both], ["a small window", {}, { resolution: "1280x720" }, close], ["clarity off", {}, { clarity: false }, both], ["deflicker", {}, { deflicker: true }, both],
-    ["MSAA", {}, { msaa: 4 }, close], ["sharper textures", {}, { sharpTextures: true }, both], ["GT4's own car models", {}, { carDetail: "original" }, close],
+    ["MSAA", {}, { msaa: 4 }, close], ["sharper textures", {}, { sharpTextures: true }, both], ["GT4's own car models", {}, { carDetail: "original" }, close], ["all car detail", {}, { carDetail: "max" }, close],
     ["lighting", {}, lit, both], ["its strength", lit, { ssLightingStrength: 2 }, both], ["contact shadows", lit, { ssShadows: false }, both], ["ray-traced shadows", lit, { rtShadows: true }, both], ["clear coat", lit, { paintCoat: .5 }, both],
     ["none of it with the older renderer", { oldRenderer: true }, { ...lit, rtShadows: true, paintCoat: 1, sharpTextures: true }, [false, false, true]],
     ["tone mapping", {}, { tonemap: true }, both],

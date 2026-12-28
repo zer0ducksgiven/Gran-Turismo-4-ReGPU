@@ -44,8 +44,6 @@ look_camera = true
 # the right stick turns the car on show in the dealerships, the garage and Arcade's car selection (it turns by
 # itself again two seconds after you let go); clicking the stick zooms in and out
 showroom_rotate = true
-# convertibles race with their roofs down (those GT4 has such a body for); false: GT4 does so with two cars on the track at most
-roofs_down = true
 # the controller sticks' deadzones, in % of their travel (0 to 50); auto: the usual size for the controller
 # (about 25 for an Xbox-style one, 10 for a DualShock 4 or DualSense)
 stick_deadzone_left = auto
@@ -139,34 +137,6 @@ chase_speed_distance = 0.9
 chase_shake = 65
 # the camera moved as chase_fov is changed, so the car keeps its size (%; 0: off)
 chase_fov_distance = 100
-# the cockpit view's seat, from each car's own (its page: the race pause menu, Camera, Cockpit Cam): metres and degrees
-# where that starts from: standard, close, or wide (one screen only; the numbers below are on top of it)
-cockpit_framing = standard
-cockpit_height = 0
-cockpit_forward = 0
-cockpit_right = 0
-cockpit_tilt = 0
-cockpit_fov = 0
-cockpit_turn = 0
-# triple screens with their real sizes: where in the car they stand: seat (the car's own seat), wheel or windscreen
-cockpit_screens = seat
-# the steering wheel and dials GT4's closed cars do not have: full, dials (no wheel: for a real one before the screen), wheel or off
-cockpit_dash = full
-# a 3D dashboard with live instruments, for the cars that have one in the folder cabins beside the game (docs/COCKPIT.md)
-cockpit_cabins = true
-# the cockpit view's mirrors show the road behind: off (plain glass, the fastest), on, or follow (they turn with your head: VR)
-cockpit_mirrors = off
-# How much the driver's head moves with the car in the cockpit view, in percent (0 to 200): 100 as it comes, 0 or off
-# to sit still. Not in VR, where the head is your own.
-cockpit_head = 100
-# the cockpit view turned into corners, and its horizon kept level as the car leans: percent, 0 off
-cockpit_look = 0
-cockpit_level = 0
-# its field of view this many degrees wider at 250 km/h (0 to 20)
-cockpit_speed_fov = 0
-# your own steering wheel in the cockpit: a .png, .jpg, .glb or .obj in the folder steering_wheels, or built-in (its page has
-# the rest: pause in the cockpit view, Tab / View, Steering wheel; docs/COCKPIT.md)
-cockpit_wheel = built-in
 # a steering wheel, any make, seen by the game as a Logitech Driving Force Pro (the launcher's Controls page)
 wheel = auto
 # the rotation the wheel's own driver is set to (degrees)
@@ -246,10 +216,8 @@ native_lines = true
 # anti-aliasing of the race's 3D scene: 0 (off), 2, 4 or 8 samples; 2 costs about 15-25 % of the frame rate, 4 about 30-35 %
 msaa = 0
 # the launcher itself: the loudness of its music and of its menus' sounds (0 to 100), its window (auto: the whole screen
-# in Steam's Big Picture and on a Steam Deck; full; window), whether the questions of the first start were answered,
-# and whether Z-tune's 3D interiors are downloaded by themselves
+# in Steam's Big Picture and on a Steam Deck; full; window), and whether the questions of the first start were answered
 launcher_music = 60
 launcher_sounds = 80
 launcher_window = auto
 launcher_setup = false
-launcher_interiors = true
