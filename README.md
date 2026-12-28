@@ -7,7 +7,7 @@ renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes 
 overhaul of GT Mode.
 
 **Latest release: [0.10.13 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.13-beta)**
-(28 December 2026), which makes races run faster, adds scratches to car damage, and fixes wheel setup.
+(28 December 2026), which adds scratches to car damage, fixes wheel setup, and stops races crawling after a slow load.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
