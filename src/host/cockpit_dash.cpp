@@ -876,6 +876,17 @@ bool Room(float out[3], bool turned)
     return room[0] > 0;
 }
 // A piece's picture, all of it mixed (1 without one), as the shader takes it times a colour
+// How much lighter a plain black part is drawn: most were modelled so dark that they came out as nothing at all, a belt across a
+// window or a cage's padding a hole in the picture (what is meant to be a hole stays one)
+static float BlackLift(const ownwheel::Piece& from, float tone)
+{
+    const float most = std::max({ from.color[0], from.color[1], from.color[2] }) * tone;
+    const auto is = [&](const char* s) { return from.material.rfind(s, 0) == 0; };
+    if (from.picture >= 0 || from.blend || most <= 0 || from.material.find("hole") != std::string::npos || is("pit") || is("mirror") || is("lamp") || is("wheel"))
+        return 1.0f;
+    const float least = is("belt") || is("strap") || is("pad") ? 0.12f : 0.06f;
+    return std::max(1.0f, least / most);
+}
 static void LiningMean(const ownwheel::Piece& from, float mean[3])
 {
     static const hal::GsTexture* of = nullptr;
@@ -1014,8 +1025,9 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
                     g_lining[c] = 150 * most * live.tone * from.color[c] * mean[c] / 255; // (as the shader has a lit colour)
                 g_lining[3] = live.body ? 2.0f : 1.0f;
             }
+            const float tone = live.tone * BlackLift(from, live.tone);
             for (int c = 0; c < 3; c++)
-                p.dark[c] = 30 * most * live.tone * from.color[c], p.key[c] = 150 * most * live.tone * from.color[c], p.fill[c] = 62 * most * live.tone * from.color[c], p.shine[c] = 9 * most * live.shine;
+                p.dark[c] = 30 * most * tone * from.color[c], p.key[c] = 150 * most * tone * from.color[c], p.fill[c] = 62 * most * tone * from.color[c], p.shine[c] = 9 * most * live.shine;
             // (a mirror that shows nothing: pale silver, whichever way it faces; lit as the cabin is, it was a black hole)
             if (!mirrorsOn && live.head && from.material.rfind("mirror", 0) == 0)
                 for (int c = 0; c < 3; c++)
