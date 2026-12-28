@@ -11,6 +11,7 @@
    replay was recorded at (gt4port_replay_div). */
 #include "grid_ext.h"
 #include "rygar.h"
+#include "rygar_tyres.h"
 #include "ai_race.h"
 typedef signed char s8;
 typedef unsigned char u8;
@@ -510,6 +511,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 each(&s, 17, do_00344530);
                 gt4port_phys_half = 0;
             }
+            if (!solitary)
+                gt4_rygar_tyres_frame(self); /* port */
             each(&s, 18, do_00353218);
             each(&s, 19, do_0035A678);
             if (!solitary) {

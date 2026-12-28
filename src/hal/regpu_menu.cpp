@@ -372,7 +372,7 @@ std::string Item(int i, const char* text) // a pull-down's line
                                Node("TextFace", Name("label") + Rect(10, 1, 128, 24) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n align digit {3}\n" + Words(text)) }));
 }
 
-std::string RowText(const Row& r, int i, int y, int width)
+std::string RowText(const Row& r, int i, int y, int width, int high)
 {
     std::vector<std::string> items{ ColorFace("bg", "", { "191 191 191 210" }) };
     for (size_t k = 0; k < r.choices.size(); k++)
@@ -381,15 +381,15 @@ std::string RowText(const Row& r, int i, int y, int width)
                                                     Children({ ColorFace("shadow", Rect(2, 2, 160, 24), { "0 0 0 120" }), Node("VBox", Name("vbox") + Rect(0, 0, 160, 24) + Children(items)) }));
     const std::string menu =
         Node("OptionMenu",
-             Name("OptionMenu") + " tooltip digit {1}\n" + Rect(width - 170, 4, 160, 24) + " cursor_align digit {3}\n tooltip_key string {\"" + HelpLine(r.tip, r.more ? r.more() : "") + "\"}\n" +
+             Name("OptionMenu") + " tooltip digit {1}\n" + Rect(width - 170, high / 2 - 12, 160, 24) + " cursor_align digit {3}\n tooltip_key string {\"" + HelpLine(r.tip, r.more ? r.more() : "") + "\"}\n" +
                  Children({ Frame(Name("bg") + " visible_compare digit {10}\n",
                                   { "arcade/common/popup_item_button", DW "txtarea_3", DW "txtarea_4", nullptr, nullptr, DW "txtarea_1", DW "popup_pulldown1", DW "txtarea_2", DW "popup_pulldown2" }, 21, 12),
                             Frame(Name("bga") + " visible_condition digit {2}\n visible_compare digit {10}\n",
                                   { "arcade/common/popup_item_button_o", DW "txtarea_3", DW "txtarea_4", nullptr, nullptr, DW "txtarea_1", DW "popup_pulldown_o1", DW "txtarea_2", DW "popup_pulldown_o2" }, 21, 12),
                             popup }));
-    return Node("Composite", Name("R" + std::to_string(i)) + " packing digit {1}\n" + Rect(0, y, width, 32) + Packed(width, 32) +
+    return Node("Composite", Name("R" + std::to_string(i)) + " packing digit {1}\n" + Rect(0, y, width, high) + Packed(width, high) +
                                  Children({ ColorFace("bg", "", { i & 1 ? "144 144 150 183" : "154 154 161 183" }),
-                                            Node("TextFace", Name("label") + Rect(9, 0, width - 181, 32) + " text_color RGBA {0 0 0 255}\n align digit {3}\n" + Words(r.label)), menu }));
+                                            Node("TextFace", Name("label") + Rect(9, 0, width - 181, high) + " text_color RGBA {0 0 0 255}\n align digit {3}\n" + Words(r.label)), menu }));
 }
 
 std::string ButtonText(const char* name, const char* tip, int x)
@@ -404,7 +404,8 @@ std::string ButtonText(const char* name, const char* tip, int x)
 
 std::string PageText(const Page& p)
 {
-    const int w = p.width, n = int(p.rows.size()), h = 20 + 32 * n + 34, y = std::min(std::max(50, 218 - h / 2), 430 - h); // (above the help line, also with eleven rows)
+    // (above the help line: with eleven rows it begins higher up, with more they are lower)
+    const int w = p.width, n = int(p.rows.size()), row = n > 11 ? 368 / n : 32, h = 20 + row * n + 34, y = std::min(std::max(50, 218 - h / 2), 430 - h);
     std::vector<std::string> pane{
         Frame(Name("bg") + " packing digit {1}\n" + Rect(2, 2, w, h) + Packed(w, h) + Color({ "0 0 0 127" }),
               { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4),
@@ -415,8 +416,8 @@ std::string PageText(const Page& p)
                                                               Words(std::string(p.over) + p.title)) }))
     };
     for (int i = 0; i < n; i++)
-        pane.push_back(RowText(p.rows[i], i, 20 + 32 * i, w));
-    pane.push_back(Node("Composite", Name("Buttons") + " packing digit {1}\n" + Rect(0, 20 + 32 * n, w, 34) + Packed(w, 34) +
+        pane.push_back(RowText(p.rows[i], i, 20 + row * i, w, row));
+    pane.push_back(Node("Composite", Name("Buttons") + " packing digit {1}\n" + Rect(0, 20 + row * n, w, 34) + Packed(w, 34) +
                                          Children({ Frame(Name("bg") + Color({ "171 171 178 205" }),
                                                           { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L2", DW "4R_R2" }, 4, 4),
                                                     ButtonText("Cancel", "Go back without changing anything.", w / 2 - 120), ButtonText("OK", "Use these settings, and keep them.", w / 2) })));

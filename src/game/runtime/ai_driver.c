@@ -12,6 +12,7 @@
 #include "../include/ai_driver.h"
 #include "../include/ai_driver_1.h"
 #include "../include/rygar.h"
+#include "../include/rygar_tyres.h"
 #include "../include/grid_ext.h"
 
 typedef unsigned char u8;
@@ -310,7 +311,7 @@ static float brakes(char *car, int station, float *grip)
         mu[pass] = F(tyre, 8 + on * 4) * func_00467470(car, on) * func_00359568(tyre + 0x1AC, F(data, 0x103C) * .5f / F(wheels, slot + 0x2D0)) * F(tyre, 0x16C) * F(wheels, slot + 0xFF0);
     }
     *grip = ai_clamp(mu[0] * k / ai_max(mu[1], .01f), .2f, 1.2f);
-    k *= mu[0];
+    k *= mu[0] * rygar_tyre_plan(gt4_rygar_tyres_left(car, kind)); /* (snow tyres: rygar_tyres.h) */
     if (!(U8(b, 0x4B1) & 0x10))
     {
         for (i = 0; i < axles[1]; i++)
@@ -469,7 +470,7 @@ void gt4_ai_after(char *car)
     if (F(numbers, 0x6C) < 1)
         throttle *= F(numbers, 0x6C);
     /* a road with little grip: the pedals are felt for, and a slide is caught off the throttle */
-    if (g.grip[me] < .95f)
+    if (g.grip[me] < .95f && !(g.grip[me] > .55f && gt4_rygar_tyres_left(car, 5) > 1)) /* (with snow tyres only on ice: on snow it costs them more than it saves) */
     {
         const float spin = slipping(car, 0), lock = slipping(car, 1);
         g.tc[me] = ai_clamp(g.tc[me] + (spin > 1 ? -6 * ai_min(spin - 1, 1) : 1.2f) * dt, .12f, 1);

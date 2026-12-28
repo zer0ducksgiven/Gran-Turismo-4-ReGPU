@@ -56,7 +56,7 @@ extern char *g_ro_game __asm__("_D_00622F4C");
 extern void gt4_wide_apply(int *config); /* func_004365B8's override */
 extern void gt4_car_aids_riding(void *game);
 
-#define ROWS 10      /* at most, a page */
+#define ROWS 16      /* at most, a page (src/hal/regpu_menu.cpp; what is over it OK would not keep) */
 #define PER_ROW 5    /* tiles */
 #define GT_OPTIONS 33 /* in GT4's own list */
 #define GT_GROUPS 5
@@ -177,7 +177,8 @@ static char *root_of(char *widget)
 
 static char *menu_of(char *root, int row)
 {
-    char r[3] = { 'R', (char)('0' + row), 0 };
+    char r[4] = { 'R', (char)('0' + row), 0, 0 }; /* R0, R1, ... R10 (src/hal/regpu_menu.cpp RowText) */
+    if (row > 9) r[1] = (char)('0' + row / 10), r[2] = (char)('0' + row % 10);
     return member(member(member(root, "Pane"), r), "OptionMenu");
 }
 

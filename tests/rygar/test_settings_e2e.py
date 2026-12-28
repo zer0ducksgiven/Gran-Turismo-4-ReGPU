@@ -69,10 +69,12 @@ class Options(Game):
         for _ in range(row):
             s.press("up", settle=0.15)
 
-    def ok(self, rows=10):
-        for _ in range(rows):
+    def ok(self):
+        for _ in range(20):  # down over the rows, however many
             self.s.press("down", settle=0.15)
-        ui = self.s.ui()
+            ui = self.s.ui()
+            if self.s.focus(ui) in ("Cancel", "OK"):
+                break
         if self.s.focus(ui) != "OK":
             self.s.press("right", settle=0.2)
         self.assertEqual(self.s.focus(self.s.ui()), "OK")
@@ -82,6 +84,13 @@ class Options(Game):
     def file(self):
         text = next(Path(self.s.inst.work_dir).rglob("gt4.ini")).read_text(encoding="utf-8")
         return dict(re.findall(r"^[ \t]*(\w+)[ \t]*=[ \t]*(.*?)[ \t\r]*$", text, re.M))
+
+
+def ok(self, rows=None, to=Options.ok):  # (however many rows a test counts, it goes to the button)
+    to(self)
+
+
+Options.ok = ok
 
 
 class TestSettings(Options):
@@ -158,6 +167,23 @@ class TestSwitchedOff(Options):
         self.ok(11)
         self.assertEqual(self.file()["rygar"], "true")
         self.assertNotIn("rygar_off", self.file())
+
+
+class TestTheLastRow(Options):
+    """A page of more than ten rows is on the screen from its title to its buttons, and keeps its last one too."""
+
+    def test_it_is_kept(self):
+        s = self.s
+        self.options()
+        self.tile("Rygar Edition", "RegpuRygar")
+        s.screenshot("switches")
+        ui = s.ui()
+        rows = sorted((w for w in ui["widgets"] if w.get("visible") and re.fullmatch(r"R\d+", w.get("text", ""))), key=lambda w: w["y"])
+        self.assertGreater(len(rows), 10)
+        self.assertGreaterEqual(rows[0]["y"], 24, "the title over the first row is cut off")
+        self.choose(len(rows) - 1, 1)
+        self.ok()
+        self.assertEqual(self.file()["rygar_off"], "snow_tyres")
 
 
 class TestTips(Game):

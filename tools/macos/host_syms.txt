@@ -282,6 +282,7 @@ gt4_rygar_qualify_on
 gt4_rygar_road
 gt4_rygar_rules
 gt4_rygar_say
+gt4_rygar_snow_tyre
 gt4_rygar_text
 gt4_rygar_weather_log
 gt4_rygar_weather_road

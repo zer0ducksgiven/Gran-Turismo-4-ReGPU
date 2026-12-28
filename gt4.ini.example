@@ -83,7 +83,7 @@ random_tracks = false
 random_seed =
 # Rygar Edition: time of day and weather that change as you race, qualifying, penalties, payouts, a used car dealer and the
 # Circuit Experience (README.md). Off unless it is turned on here, on the launcher's Mods page or on the game's Options screen.
-# rygar_off lists the features that are off, with commas between: weather, lamps_3d, qualifying, start_types, penalties,
+# rygar_off lists the features that are off, with commas between: weather, snow_tyres, lamps_3d, qualifying, start_types, penalties,
 # disqualification, payouts, beginner_wear, dealer, circuit
 rygar = false
 rygar_off =
