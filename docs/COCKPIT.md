@@ -309,6 +309,12 @@ the body) a plain housing or arm of about that size stands in.
 `cockpit_sun`: the sun's light falls through the windows on the cabin and on the driver's arms, and the pillars and the roof
 throw their shadows on them. In a tunnel or under trees it fades as GT4 dims the car itself.
 
+`cockpit_glass`: the windscreen and the windows are there: GT4's own panes, drawn from inside. Low in the windscreen is a faint
+mirror of the dashboard's top, with the sun's patches and the pillars' shadows on it; against the sun a little haze; hardly
+anything in the side windows. At night, which has no sun, a trace of it that street lamps do not change. The dashboard is seen
+from above once for each cabin (`dash::Deck`) and `PaneLight` in gs.hlsl finds where each point of the glass mirrors it. Cars
+without glass have none. `GT4_CABIN_GLASS=5` shows it plainly, `0` turns it off.
+
 `cockpit_detail`: what the cabin is made of, by its materials' names: moulded plastic (one even colour, its grain only in its
 shine), padded vinyl, leather with its creases, cloth with a weave that can be seen from the seat, carpet, suede, the roof's
 knit; and the windows' and the sun's light in each as rough as it is (`StuffAt`, `WindowsIn` in gs.hlsl). A cabin's .ini tells

@@ -266,6 +266,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "roofs_down") s.roofsDown = ParseBool(value);
         else if (key == "driver_smooth") s.driverSmooth = ParseBool(value);
         else if (key == "driver_arms") s.driverArms = ParseBool(value);
+        else if (key == "cockpit_glass") s.cockpitGlass = ParseBool(value);
         else if (key == "cockpit_sun") s.cockpitSun = ParseBool(value);
         else if (key == "cockpit_detail") s.cockpitDetail = ParseBool(value);
         else if (key == "cockpit_mirrors") s.cockpitMirrors = value == "follow" ? 2 : ParseBool(value) ? 1 : 0;
