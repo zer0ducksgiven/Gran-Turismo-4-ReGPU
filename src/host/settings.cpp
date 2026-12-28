@@ -247,7 +247,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "driving_aids") s.drivingAids = value == "tcs" ? 1 : value == "off" ? 2 : 0;
         else if (key == "sharp_ui") s.sharpHud = ParseBool(value);
         else if (key == "debug_panel") s.debugPanel = ParseBool(value);
-        else if (key == "engine_synth") s.engineSynth = ParseBool(value);
+        // (engine_synth, the simulated engine, is held back in 0.10.13: on with GT4_ENGINE_SYNTH alone)
         else if (key == "turbo_flutter") s.turboFlutter = value == "soft" ? 1 : value == "deep" ? 2 : value == "pigeon" ? 3 : 0;
         else if (key == "damage_driving") s.damageDriving = ParseBool(value);
         else if (key == "race_gauge") s.raceGauge = ParseRaceGauge(value);

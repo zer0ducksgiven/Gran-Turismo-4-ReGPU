@@ -366,7 +366,7 @@ bool SeatKey(const std::string& key, const std::string& value)
 bool Cockpits()
 {
     static const char* const forced = getenv("GT4_COCKPIT");
-    return forced ? forced[0] != '0' : hal::VspecFeature("cockpits");
+    return forced && forced[0] != '0'; // (held back in 0.10.13: not finished. Z-tune's feature "cockpits" again after it)
 }
 extern "C" int GT4_GAME_ABI gt4_cockpits(void) { return Cockpits(); }
 bool SeatViewShown() { return g_shown.load() && GetTickCount64() - g_shownAt.load() < 1000; }
