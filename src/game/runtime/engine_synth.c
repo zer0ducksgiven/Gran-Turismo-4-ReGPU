@@ -3,6 +3,7 @@
  * swaps the sound of those voices for the simulated one, at their level. */
 typedef unsigned char u8;
 typedef unsigned short u16;
+#define P(p, o) (*(char **)((char *)(p) + (o)))
 #define F(p, o) (*(const float *)((const u8 *)(p) + (o)))
 
 extern int gt4_engine_on(void);
@@ -12,6 +13,9 @@ extern void SPEC_DATABASE__DatabaseStorage__getRow(void *database, long long id,
 extern const char *func_00449CD8(int texts, int index); /* one of the database's texts */
 extern int func_00448820(long long id, void *info); /* the car's general row: +0x11 is 1 for a race car */
 extern void gt4_engine_set(const unsigned *entries, const float *v);
+extern void gt4_engine_course(const char *name, const void *runway);
+extern char *CourseData__getRunway(void *data);
+extern const char *func_004472A0(void *spec); /* the course's name */
 extern const char *func_00443E60(void *database, long long id); /* a car's label */
 extern char D_006235A8[];
 
@@ -77,7 +81,7 @@ void gt4_engine_voices(char *first, char *second, char *exhaust, const float *ga
     const u8 *data;
     unsigned entries[3];
     long long id;
-    float v[11];
+    float v[15];
     g_engine_car = 0;
     if (!car || !gt4_engine_on() || !(source = *(char **)(car + 0x2894)))
         return;
@@ -107,5 +111,11 @@ void gt4_engine_voices(char *first, char *second, char *exhaust, const float *ga
     v[6] = (float)engine_parts(car + 0x20);
     v[7] = gain[0] < 0 ? -gain[0] : gain[0], v[8] = gain[2] < 0 ? -gain[2] : gain[2];
     v[9] = F(source, 0x640), v[10] = gain[3];
+    v[11] = F(source, 0x888), v[12] = F(source, 0x88C), v[13] = F(source, 0x890), v[14] = F(source, 0x674);
+    { /* the course it is heard on */
+        const char *conductor = P(source, 4), *course = conductor ? P(conductor, 0xCBD8) : 0;
+        const char *runway = course ? CourseData__getRunway(P(course, 4)) : 0, *name = runway ? func_004472A0(P(P(conductor, 0), 0x70)) : 0;
+        if (name) gt4_engine_course(name, runway);
+    }
     gt4_engine_set(entries, v);
 }

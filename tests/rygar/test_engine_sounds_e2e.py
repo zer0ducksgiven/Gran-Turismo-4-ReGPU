@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Z-tune's simulated engine (src/hal/engine_synth.cpp) is heard over the tyres, the wind and the rain as GT4's own is: a little louder, and with as
-much over 2 kHz, where those are; on the car and from behind it, as sold and tuned. Switched off, or without Z-tune, GT4's recordings are what is heard.
+much over 2 kHz, where those are; on the car and from behind it, as sold and tuned. It stands in the course: walls on their side, a tunnel all round. Switched off, or without Z-tune, GT4's recordings are what is heard.
 
   python3 tests/rygar/test_engine_sounds_e2e.py -v
 
@@ -11,7 +11,7 @@ import re
 import time
 import unittest
 
-from common import race
+from common import Track, race
 
 SECOND = re.compile(r"GT4's (-[\d.]+) dB peak.*?played (-[\d.]+) dB.* turned down (\d+),.* gas ([\d.]+) rpm (\d+), bangs (\d+), pops (\d+).* eye ([\d.]+) m(?:.* played (-[\d.]+) dB of the whole)?")
 BUMPER, CHASE = 0, 2
@@ -72,6 +72,42 @@ class TestTuned(unittest.TestCase):
             level[parts] = sum(played - gt4 for gt4, played, *_ in s) / len(s)
         print({k: round(v, 1) for k, v in level.items()}, flush=True)
         self.assertGreater(level[3], level[0] - 0.5)
+
+
+class TestItsPlace(unittest.TestCase):
+    """High Speed Ring: what the course gives back of the engine (src/hal/engine_space.h, engine_course.h)"""
+    PLACE = re.compile(r"played (-[\d.]+) dB peak.*space (-[\d.]+) dB, walls ([\d.]+) m x([\d.]+) and ([\d.]+) m x([\d.]+), roof ([\d.]+), shut ([\d.]+)")
+
+    def test_walls_and_the_tunnel(self):
+        inst = race(course="highspeedring", car="zonda_c12s_gmv_02", cars=1, ini=("rygar = true", "vspec = true"), env={"GT4_ENGINE_LOG": "1", "GT4_ENGINE_ANY": "1"}, speed=1.0, camera=CHASE, laps=3)
+        with inst as g:
+            g.wait_for_race(timeout=60, min_cars=1)
+
+            def heard():
+                return [tuple(float(x) for x in m.groups()) for m in map(self.PLACE.search, inst.log_path.read_text(errors="replace").splitlines()) if m]
+
+            track, at = Track(g), {}
+            g.set_car_control(0, throttle=1.0, brake=1.0)
+            for name, d, off in ("inside", 2660, 0), ("to the left", 2660, 3), ("to the right", 2660, -3), ("outside", 2300, 0):
+                x, _, z, h = track.at(d, off)
+                g.teleport_car(car=0, distance=d, speed=0)
+                time.sleep(.2)
+                y = g.get_race_state()["cars"][0]["pos"][1]
+                g.teleport_car(car=0, x=x, y=y, z=z, heading=h, speed=0)
+                n = len(heard())
+                g.wait_until(lambda: len(heard()) >= n + 4, timeout=10, poll=.2, desc="four seconds there")
+                at[name] = heard()[n + 3]
+        print(at, flush=True)
+        under = {k: v[1] - v[0] for k, v in at.items()}
+        for name in ("inside", "to the left", "to the right"):
+            self.assertGreater(at[name][6], .9, name)  # the roof
+            self.assertLess(at["outside"][6], .1)
+            self.assertGreater(under[name], under["outside"] + 2, name)
+            self.assertLess(under[name], 0, name)
+        self.assertTrue(-16 < under["outside"] < -6, under)
+        # three metres to a side: that wall is nearer by as much, the other farther
+        self.assertLess(at["to the left"][2], at["to the right"][2] - 4)
+        self.assertGreater(at["to the left"][4], at["to the right"][4] + 4)
 
 
 class TestSwitchedOff(unittest.TestCase):
