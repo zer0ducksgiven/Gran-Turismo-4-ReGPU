@@ -719,10 +719,10 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
             p->speed = cap, m->rival = near[k];
     }
     limited = p->speed < free - .5f && m->rival >= 0;
-    if (v > 8) /* carried out of a bend towards the road's edge: slower until it holds its place */
+    if (v > 8) /* carried over the road's edge: off the throttle until it comes no further. (Sliding along it, as on dirt, costs nothing) */
     {
         const float wide = ai_over(l, c->s + v * .35f, c->half, c->d + c->vd * .35f);
-        if (ai_abs(wide) > (wide * curve_now > 0 ? .1f : .5f))
+        if (wide * c->vd > 0 && ai_abs(c->vd) > .5f && ai_abs(wide) > (wide * curve_now > 0 ? .2f : .5f))
             p->speed = ai_min(p->speed, v - ai_min(ai_abs(wide), .7f));
     }
     if (limited)
