@@ -220,6 +220,8 @@ const std::vector<Page>& Pages()
                 { { "Off", 0, "false" }, { "On", 1, "true" } } },
               { "Cockpit surfaces", "In 3D cabins: plastic, leather and cloth, each with its own grain and shine.", "cockpit_detail", [] { return double(S().cockpitDetail); }, [](double v) { S().cockpitDetail = v != 0; },
                 { { "Off", 0, "false" }, { "On", 1, "true" } } },
+              { "Cockpit glass", "In 3D cabins: faint reflections in the windscreen and windows, and haze against the sun.", "cockpit_glass", [] { return double(S().cockpitGlass); }, [](double v) { S().cockpitGlass = v != 0; },
+                { { "Off", 0, "false" }, { "On", 1, "true" } } },
               { "Career laps", "More laps in GT Mode events and championships, from the next race.", "lap_multiplier", [] { return double(S().lapMultiplier); },
                 [](double v) { S().lapMultiplier = float(v); },
                 { { "1x (PS2)", 1, "1" }, { "1.25x", 1.25, "1.25" }, { "1.5x", 1.5, "1.5" }, { "2x", 2, "2" }, { "2.5x", 2.5, "2.5" }, { "3x", 3, "3" }, { "4x", 4, "4" },
