@@ -1131,7 +1131,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         if (way4 > 1.5)
         {
             const float film_ = deep_ = Unpacked(on.r), bare_ = 1 - on.g;
-            pool = saturate(on.b * 2 - 1) * bare_;
+            pool = saturate((on.b * 255 - 128) / 127) * bare_; // (a half is 128 of 255: none must stay none)
             wetness = max(smoothstep(.05, 1.0, film_) * bare_, pool);
             dark_ = max((1 - exp(-film_ * 9)) * bare_, pool);
             slush = 1 - exp(-film_ * 6);

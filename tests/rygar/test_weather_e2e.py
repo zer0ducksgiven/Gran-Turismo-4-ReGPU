@@ -845,7 +845,7 @@ class TestACloudBeforeTheSun(Race):
     """As many clouds both times: the grandstand's shadow is there when the sun looks between them, and not when one is before it."""
     settings, cars = {"course": "seattle"}, 1
     NOW = ROOT / "build" / "rygar" / "weather" / "cloud.txt"  # (hour, clouds, fog, rain, wet, 0, how far the wind has carried the clouds)
-    env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(NOW))
+    env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(NOW), GT4_RYGAR_WAY="4")  # (the wind these two were looked up with)
 
     @classmethod
     def setUpClass(cls):
@@ -1445,21 +1445,26 @@ class TestWeatherGone(menus.Game):
         s.leave_session()
 
 
-class TestReplayOfAStorm(menus.TestReplay):
-    """Every car where it was, on the same wet road."""
-    env = {"GT4_RYGAR_START": "1", **sky(DUSK, STORM)}
+class TestReplayOfAStorm(menus.TestReplayOfABigGrid):
+    """Every car where it was, on the same flooded road: twelve of them, their first minute."""
+    variant, ini = "ztune", ("rygar = true", "rygar_off = qualifying,penalties,disqualification,start_types", "grid_cars = 12", "start_type = standing")
+    weather = sky(DUSK, STORM)
+    SEEN = 65000
 
-
-class TestReplayOfAFront(menus.TestReplay):
-    """The rain that begins as they drive, on the ground it finds: worked out again from the seed, and every car is where it was."""
-    env = {"GT4_RYGAR_START": "1", **sky(NOON, seed=503, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="7", GT4_RYGAR_DAY="5")}
+    @property
+    def env(self):
+        return {**menus.TestReplayOfABigGrid.env, **self.weather}
 
     def watch(self, mode, until=10 ** 9):
         seen = super().watch(mode, until)
-        if mode == 0:
-            w = self.s.c.get_race_state()["weather"]
-            self.assertGreater(w["film"], 100, w)  # (it did rain)
+        w = self.s.c.get_race_state()["weather"]
+        self.assertGreater(w["film"], 100, (mode, w))  # (it did rain, and in the replay too)
         return seen
+
+
+class TestReplayOfAFront(TestReplayOfAStorm):
+    """The rain that begins as they drive, on the dry ground it finds: worked out again from the seed."""
+    weather = sky(NOON, seed=503, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="7", GT4_RYGAR_DAY="5")
 
 
 class TestReplayFromBefore(menus.TestReplayAfterDemoAndSave):
@@ -1497,17 +1502,14 @@ class TestFrontWithMods(unittest.TestCase):
         self.addCleanup(lambda: self.s.close(career.gone_wrong(self)))
         s.boot_to_map()
         self.assertIn("Sunday Sprint", Mods.hall(self))
+        had = s.credits()
+        card = s.save_card(s.artifacts / "card")
         self.assertEqual(self.race(s)["weather"]["on"], 1)
         s.c.set_speed(16)
         end = time.monotonic() + 60
         while (w := s.c.get_race_state()["weather"])["ms"] < 90000 and time.monotonic() < end:
             time.sleep(0.05)
         self.assertGreater(w["film"], 200, w)
-        s.c.set_speed(s.speed)
-        s.leave_session()
-        s.back_to_map()
-        had = s.credits()
-        card = s.save_card(s.artifacts / "card")
         s.close(False)
 
         self.s = s = career.Career.start("TestFrontWithoutMods", "original", ini=("rygar = false",), card=card, env=self.env)
@@ -1518,7 +1520,6 @@ class TestFrontWithMods(unittest.TestCase):
         s.look(5.0)
         w = s.c.get_race_state()["weather"]
         self.assertFalse(any(w.values()), w)
-        s.leave_session()
 
 
 class TestQualifyingIsDry(menus.Game):
