@@ -178,6 +178,7 @@ static void Sound()
     std::future<float> measure;
     hal::Shaping shape{}, measured{}, measuring{};
     hal::ShapeTone tone;
+    hal::Edge edge;
     hal::Soften soft;
     hal::Wide wide;
     double t = 0;
@@ -241,9 +242,10 @@ static void Sound()
                 v.made.studio->render(*v.made.engine, in, kFrames);
                 for (int i = 0; i < kFrames * 2; i++)
                     out[i] += (in[i] - out[i]) * float(i / 2) / kFrames;
-                voice = std::move(v);
+                voice = std::move(v), edge.Reset();
             }
             tone.Run(out, kFrames);
+            edge.Run(out, kFrames, gas);
             soft.Run(out, kFrames);
             wide.Run(out, kFrames);
         }
@@ -311,6 +313,7 @@ static int Check() // every slider at both ends, and all together: does the engi
                 const auto& [name, v] = tries[j];
                 Voice voice = Build(v);
                 hal::ShapeTone tone;
+                hal::Edge edge;
                 hal::Soften soft;
                 hal::Wide wide;
                 tone.Set(v);
@@ -328,6 +331,7 @@ static int Check() // every slider at both ends, and all together: does the engi
                     voice.made.engine->hold(rpm, gas, false, true, 0.01);
                     voice.made.studio->render(*voice.made.engine, out, 480);
                     tone.Run(out, 480);
+                    edge.Run(out, 480, gas);
                     soft.Run(out, 480);
                     wide.Run(out, 480);
                     for (int i = 0; i < 960; i += 2)

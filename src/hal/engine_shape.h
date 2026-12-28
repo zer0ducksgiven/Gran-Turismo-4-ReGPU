@@ -221,6 +221,70 @@ public:
     }
 };
 
+// Loudness as it is heard: ITU-R BS.1770's weighting at 48 kHz, so an engine with more bass is not taken for a louder one
+struct Heard
+{
+    float a[2]{}, b[2]{};
+    float Run(float x)
+    {
+        float y = 1.53512486f * x + a[0];
+        a[0] = -2.69169619f * x + 1.69065929f * y + a[1], a[1] = 1.19839281f * x - 0.73248077f * y;
+        const float z = y + b[0];
+        b[0] = -2 * y + 1.99004745f * z + b[1], b[1] = y - 0.99007225f * z;
+        return z;
+    }
+};
+// What is over 2 kHz: a Butterworth high pass at 48 kHz
+struct Over2k
+{
+    float z[2]{};
+    float Run(float x)
+    {
+        const float y = 0.83089802f * x + z[0];
+        z[0] = -1.66179604f * x + 1.63299316f * y + z[1], z[1] = 0.83089802f * x - 0.69059892f * y;
+        return y;
+    }
+};
+
+// The least edge an engine has: 48 kHz, stereo. The tyres, the wind and the rain are mostly over 1.5 kHz, and an engine with little
+// there is lost under them, however loud it is by itself: the smooth ones as sold (a V12, a V6) had 5 to 8 dB less of it than
+// GT4's recordings, and were a third harder to hear. What an engine is short of is added from 1.8 kHz up. It is found out under
+// power, over a second or two, and kept: so it is one setting for each engine, and the sound still goes dull as the throttle shuts.
+class Edge
+{
+    float low[3]{}, whole = 0, highs = 0, more = 0.3f;
+    Heard heard[2];
+    Over2k over[2];
+
+public:
+    static constexpr float kLeast = -14; // dB, what is over 2 kHz to the whole as heard: the middle of GT4's is -10 to -15
+    void Reset() { *this = {}; } // (another engine)
+    float Added() const { return 20 * std::log10(1 + more); }
+    // part: a part of the sound (one channel) that has done to it what the whole has
+    void Run(float* out, int frames, float gas, float* part = nullptr)
+    {
+        if (part)
+            for (int i = 0; i < frames; i++)
+                low[2] += 0.2100f * (part[i] - low[2]), part[i] += more * (part[i] - low[2]);
+        float w = 0, h = 0;
+        for (int i = 0; i < frames; i++)
+            for (int c = 0; c < 2; c++)
+            {
+                float& x = out[i * 2 + c];
+                low[c] += 0.2100f * (x - low[c]); // (1.8 kHz)
+                x += more * (x - low[c]);
+                const float k = heard[c].Run(x), o = over[c].Run(x);
+                w += k * k, h += o * o;
+            }
+        if (gas < 0.5f || w <= 0)
+            return;
+        const float ease = 1 - std::exp(-float(frames) / 48000 / 0.7f);
+        whole += (w - whole) * ease, highs += (h - highs) * ease;
+        const float is = 10 * std::log10(highs / (whole + 1e-20f) + 1e-9f);
+        more = std::clamp(more + (kLeast - is) * 0.12f * (1 + more) * ease, 0.0f, 0.8f); // (5 dB at most: more of it is a rasp)
+    }
+};
+
 // The engine between the speakers: 48 kHz, stereo. One exhaust comes out of Firing Order in the middle, and two banks that fire
 // in turn come out against each other, which is hollow. Here all have one width: what is short of it is made of the engine's own
 // sound, and goes to one side as it comes off the other, so that the two together are as before. No side may come first or be

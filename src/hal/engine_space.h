@@ -37,7 +37,7 @@ inline Aim AimOf(const Where& w, Part part)
     const float d = p.Far(), inside = Inside(w), front = Fronted(w, p);
     Aim a;
     // Each end is loudest from its own side
-    float db = part == kFromExhaust ? -(4.5f - 1.5f * inside) * front : part == kFromEngine ? std::min(8.0f, (8 - 4 * inside) * front + 3 * inside) : part == kFromTurbo ? std::min(3.0f, 3 * front + 2 * inside) : 0;
+    float db = part == kFromExhaust ? -(4.5f - 3 * inside) * front : part == kFromEngine ? std::min(8.0f, (8 - 5 * inside) * front + 2 * inside) : part == kFromTurbo ? std::min(3.0f, 3 * front + inside) : 0;
     db += (1 - inside) * std::clamp(20 * std::log10((w.car.Far() + 1.5f) / (d + 1.5f)), -4.0f, 4.0f);
     a.loud = std::pow(10.0f, db / 20);
     const float side = std::clamp(p.x / std::max(d, 2.5f), -1.0f, 1.0f), turn = (1 + 0.8f * side) * 0.785398f;
@@ -124,7 +124,7 @@ public:
         static constexpr int kLong[4] = { 2027, 2801, 3803, 5051 }; // 42 to 105 ms
         weight += 0.0001f * (to - weight);
         high += (0.02f - 0.011f * weight) * (in - high); // (no bass: it would only be mud)
-        const float back = 0.62f + 0.12f * weight, much = 0.20f + 0.11f * weight;
+        const float back = 0.62f + 0.12f * weight, much = 0.20f + 0.07f * weight;
         float d[4], sum = 0;
         for (int i = 0; i < 4; i++)
             low[i] += 0.45f * (line[i][(at - kLong[i]) & (kSize - 1)] - low[i]), d[i] = low[i], sum += d[i];
