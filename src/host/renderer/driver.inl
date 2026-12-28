@@ -7,6 +7,7 @@
 constexpr uint32_t kDriverBytes = 4u << 20;
 constexpr uint32_t kDriverAt = kDashAt + dash::kBytes - kDriverBytes;
 constexpr int kDriverCuts = 4;
+constexpr float kDriverReach = 15.0f; // (further off a whole head is some 20 lines of a 1080p picture high: as GT4 has it)
 static_assert(kDriverAt + kDriverBytes == native::kMeshRing + livery::kBytes + dash::kBytes); // (UploadMeshes sends g_driverBytes there)
 
 static void SmoothDrivers(hal::GsFrame& f)
@@ -25,8 +26,14 @@ static void SmoothDrivers(hal::GsFrame& f)
     // (and the drivers' own pictures, as GT4 has them: faces, gloves, jackets, trousers, boots, belts)
     figure.assign({ 0x3d8f8789f81dde22ull, 0x5809f274c877cc65ull, 0xfece25f5c4f0899cull, 0x032a11bd26d3051eull, 0x20073912d38cbfd1ull, 0x8c24043f364cde63ull,
                     0xd4eb028261b609c1ull, 0x92517047da659280ull, 0xe6951613f5468ed2ull, 0x528e5946dbd51bb5ull, 0x48f91eeb75e010d5ull });
-    for (const hal::GsPrim& p : f.prims)
-        if (p.type == native::kPrimShape && p.shapeIndex < f.shapes.size() && f.shapes[p.shapeIndex].pre == 4 && f.shapes[p.shapeIndex].pad != kOursMark)
+    static std::vector<uint32_t> plain; // (the pieces it may be: few of a picture's thousands)
+    plain.clear();
+    for (size_t n = 0; n < f.prims.size(); n++)
+        if (const hal::GsPrim& p = f.prims[n]; p.type == native::kPrimShape && p.shapeIndex < f.shapes.size())
+            if (const native::ShapeDraw& sd = f.shapes[p.shapeIndex]; sd.pad != kOursMark && (sd.pre == 4 || sd.pre == 0))
+                plain.push_back(uint32_t(n));
+    for (const uint32_t n : plain)
+        if (const hal::GsPrim& p = f.prims[n]; f.shapes[p.shapeIndex].pre == 4)
             if (const uint64_t h = pictureOf(p); h && std::find(figure.begin(), figure.end(), h) == figure.end())
                 figure.push_back(h);
     // (each mesh made once: GT4 draws some again over themselves, a leather's shine, in another picture)
@@ -34,10 +41,9 @@ static void SmoothDrivers(hal::GsFrame& f)
     static std::unordered_map<uint32_t, Made> made;
     made.clear();
     for (int pass = 0; pass < 2; pass++)
-    for (hal::GsPrim& p : f.prims)
+    for (const uint32_t which : plain)
     {
-        if (p.type != native::kPrimShape || p.shapeIndex >= f.shapes.size())
-            continue;
+        hal::GsPrim& p = f.prims[which];
         native::ShapeDraw& sd = f.shapes[p.shapeIndex];
         if (pass == 1)
         {
@@ -46,6 +52,8 @@ static void SmoothDrivers(hal::GsFrame& f)
             continue;
         }
         if (sd.pad == kOursMark || (sd.pre != 4 && sd.pre != 0) || sd.verts == 0 || sd.verts > 127 || sd.indices < 3 || sd.light == 0)
+            continue;
+        if (sd.k[3][3] > kDriverReach) // (its middle's w: metres from the camera)
             continue;
         if (sd.pre == 0 && std::find(figure.begin(), figure.end(), pictureOf(p)) == figure.end())
             continue;

@@ -404,7 +404,7 @@ std::string ButtonText(const char* name, const char* tip, int x)
 
 std::string PageText(const Page& p)
 {
-    const int w = p.width, n = int(p.rows.size()), h = 20 + 32 * n + 34, y = std::max(50, 218 - h / 2);
+    const int w = p.width, n = int(p.rows.size()), h = 20 + 32 * n + 34, y = std::min(std::max(50, 218 - h / 2), 430 - h); // (above the help line, also with eleven rows)
     std::vector<std::string> pane{
         Frame(Name("bg") + " packing digit {1}\n" + Rect(2, 2, w, h) + Packed(w, h) + Color({ "0 0 0 127" }),
               { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4),

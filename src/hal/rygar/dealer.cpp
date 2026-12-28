@@ -143,7 +143,7 @@ const char kOpen[] = R"~(
         back = nil;
     } else {
         rygarTip = main::menu::MUtility::GetFormatString("@rygar", "tip|dealer");
-        if (rygarTip != "") { delayOpenConfirmDialog(context, rygarTip); }
+        if (rygarTip != "") { rygarDelayTip(context, UsedCarRoot, rygarTip); }
     }
     set_last_focus(nil);
     if (back == nil) { back = ""; }

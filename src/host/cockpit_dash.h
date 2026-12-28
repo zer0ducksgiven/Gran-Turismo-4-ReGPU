@@ -71,6 +71,7 @@ bool OtherParts(const cabin::Cabin* c, std::vector<Part>& out, float light);
 // The driver's arms' meshes, made anew each picture (Parts' figure parts point at them, in the last 4 MB of the room): taken once
 constexpr uint32_t kFigureAt = kBytes - (4u << 20);
 void TakeFigure(std::vector<uint8_t>& into); // (into: the last picture's, whose room is used again)
+void MakeHands(); // the driver's hands' model (0.15 to 0.3 s), on a thread as the program starts: a race's first picture did
 bool OwnFigure(); // the car the cockpit view is in is open, its driver modelled
 // Whether this car's 3D cabin is what the view from the seat has
 bool CabinThere();

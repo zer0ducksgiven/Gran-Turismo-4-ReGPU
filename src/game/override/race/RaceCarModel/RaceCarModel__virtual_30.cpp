@@ -10,10 +10,15 @@ extern "C" void func_00451578(Struct_00451578 *arg0, u32 arg1, f32 fparg0);
 
 extern "C" void gt4_cockpit_figure(char *model); /* port: the driver whose eyes the view is from (runtime/cockpit.c) */
 
+extern "C" void gt4_crew_now(char *model); /* port: its posture, noted by slot 29 */
+extern "C" int gt4_crew_hidden(char *model); /* port: no driver of this car to be seen in this picture (runtime/car_detail.c) */
+
 extern "C" void RaceCarModel__virtual_30(char *arg0) {
     char *s2 = arg0 + 0xDC0;
     if (*(s32 *)(arg0 + 0x1670) != 0) {
         s32 s3 = (s32)(arg0 + 0x5E0);
+        if (gt4_crew_hidden(arg0)) return;
+        gt4_crew_now(arg0); /* (before the car's wheel and pedals follow it) */
         if (*(s32 *)s2 != 0) {
             func_004513E8((S *)(arg0 + 0x18), -*(f32 *)(s2 + 4));
         }

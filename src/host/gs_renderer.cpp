@@ -1385,7 +1385,7 @@ bool Init()
     params[8].Descriptor = { 9, 0 };
     params[6].ShaderVisibility = params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
     params[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL; // (t8 the mesh ring: the livery's decals are read from its end too)
-    D3D12_STATIC_SAMPLER_DESC samp[10]{};
+    D3D12_STATIC_SAMPLER_DESC samp[8]{};
     samp[0].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
     samp[0].AddressU = samp[0].AddressV = samp[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     samp[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
@@ -1411,14 +1411,6 @@ bool Init()
         samp[k].AddressU = k == 4 || k == 6 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         samp[k].AddressV = k == 4 || k == 7 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     }
-    // The same address modes as s6-s7, with sharp_textures' filtering and LOD bias.
-    for (UINT k = 8; k < 10; k++)
-    {
-        samp[k] = samp[2];
-        samp[k].ShaderRegister = k;
-        samp[k].AddressU = samp[k - 2].AddressU;
-        samp[k].AddressV = samp[k - 2].AddressV;
-    }
     D3D12_ROOT_SIGNATURE_DESC rs{ 9, params, UINT(std::size(samp)), samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
     ComPtr<ID3DBlob> blob, err;
     if (!Check(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), "root signature") ||
@@ -1429,6 +1421,8 @@ bool Init()
     if (const char* dir = getenv("GT4_BOOT_SCREEN_PREVIEW"))
         BootScreenPreview(dir);
     std::thread(BootArtLoad).detach(); // (the panel's art, read off the disc now: not mid-game)
+    if (cabin::On())
+        std::thread([] { cabin::LookAhead(), dash::MakeHands(); }).detach();
     LoadShaderCache();
     constexpr int kRescaleVs = 11;
     static const char* const kEntries[21][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
@@ -1444,7 +1438,23 @@ bool Init()
     for (const uint32_t key : wanted)
         if (const uint32_t v = PlainOf(key); v && std::find(plains.begin(), plains.end(), v) == plains.end())
             plains.push_back(v), programs.emplace_back(PlainEntry(v), "ps_5_0");
+    for (const uint32_t key : wanted) // (a livery's and a cabin's too: else each of PrecompilePsos' threads makes the same one, a second each)
+        if (const std::string own = OwnPlainEntry(key); !own.empty() &&
+            std::none_of(programs.begin(), programs.end(), [&](const auto& p) { return p.first == own; }))
+            programs.emplace_back(own, "ps_5_0");
     const int kCodes = int(programs.size());
+    // (the longest first, or the last of them is waited for alone)
+    std::vector<int> order(kCodes);
+    for (int i = 0; i < kCodes; i++)
+        order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+        const auto slow = [&](int i) {
+            const std::string& p = programs[i].first;
+            const bool pixel = p.compare(0, 2, "ps") == 0;
+            return !pixel ? 0 : (p.find("SUNNY") != p.npos ? 3 : p.find("LIVERY") != p.npos ? 2 : 0) + (p.find("PLAIN") == p.npos ? 2 : 0);
+        };
+        return slow(a) > slow(b);
+    });
     std::vector<ComPtr<ID3DBlob>> codes(kCodes);
     BootScreen boot;
     boot.total = uint32_t(kCodes + wanted.size());
@@ -1466,8 +1476,11 @@ bool Init()
             std::vector<std::thread> threads;
             for (unsigned t = std::clamp(std::thread::hardware_concurrency(), 4u, 16u); t; t--)
                 threads.emplace_back([&] {
-                    for (int i; (i = next++) < kCodes;)
+                    for (int n; (n = next++) < kCodes;)
+                    {
+                        const int i = order[n];
                         codes[i] = Compile(programs[i].first.c_str(), programs[i].second), left--;
+                    }
                 });
             while (left)
             {
@@ -2512,9 +2525,8 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
                 std::lock_guard lock(g_sc.m);
                 have = own[v] != nullptr;
             }
-            if (const uint32_t kind = v & 31; !have && (kind == 1 || kind == 3 || kind == 5 || kind == 7)) // (else the full shader does)
+            if (const std::string entry = have ? std::string() : OwnPlainEntry(key); !entry.empty()) // (else the full shader does)
             {
-                const std::string entry = std::string("ps:PLAIN") + (v & 2 ? ",FILTERED" : "") + (v & 4 ? ",REPEATED" : "") + (sunny ? ",NATIVE,SUNNY" : ",NATIVE,LIVERY") + (v & 128 ? ",SHARP" : "") + (v & 64 ? ",NOTEST" : "");
                 ComPtr<ID3DBlob> code = Compile(entry.c_str(), "ps_5_0");
                 std::lock_guard lock(g_sc.m);
                 own[v] = code;
@@ -3928,6 +3940,7 @@ std::pair<ID3D12Resource*, UINT64> RingAlloc(UINT64 bytes, uint8_t*& at)
 std::vector<int32_t> g_liveryBody;  // by GsFrame::shapes' index: -1, or the body's number
 std::vector<float> g_liveryBoxes;   // 8 a body: its middle and livery, half its size (GT4's units)
 std::vector<uint8_t> g_insideSkip; // by GsFrame::shapes' index: 1: not drawn, 2: the car's own, solid (the shaders with LIVERY: smooth window frames, the cabin's light); empty: no view from inside
+std::vector<int> g_liveryCar;       // by body: the race's car whose scratches are on it (scratches.h), -1 none
 bool LiveryOn(size_t shape) { return (shape < g_liveryBody.size() && g_liveryBody[shape] >= 0) || (shape < g_insideSkip.size() && g_insideSkip[shape] >= 2); } // (a car body's, with a livery on it)
 // (the sun in the cabin the eye is in: cabin_sun.inl)
 struct SunLit { float at[3][4] = {}, colour[3] = {}, key[3] = {}, stuff = 0, gloss = 0; };  // the part's points to the map (0 .. 1, away from the sun), its colour in the sun; the way to the windscreen's light (as long as it is bright), what it is made of, how glossy
@@ -4756,6 +4769,32 @@ void FillMips(const hal::GsTexture& tx, const MipPlan& plan, uint8_t* at, bool c
     }
 }
 
+// Pictures wanted soon (another car's cabin, 50 MB and more: all in one picture took 10 to 17 ms): sent a few a picture,
+// before anything is drawn with them. True: all of them are there
+constexpr size_t kWarmBytes = 4u << 20; // of their first level, a picture
+std::vector<std::shared_ptr<const hal::GsTexture>> g_warm;
+bool WarmTextures(const std::vector<std::shared_ptr<const hal::GsTexture>>& want)
+{
+    bool all = true;
+    size_t bytes = 0;
+    for (const auto& w : g_warm)
+        bytes += size_t(w->w) * w->h * 4;
+    for (const auto& w : want)
+    {
+        if (!w || !w->w || !w->h || w->pixels.size() < size_t(w->w) * w->h)
+            continue;
+        if (const auto it = g_r.textures.find(w->hash); it != g_r.textures.end() && it->second.hash == w->hash)
+        {
+            it->second.lastUse = g_r.number;
+            continue;
+        }
+        all = false;
+        if (bytes < kWarmBytes && std::none_of(g_warm.begin(), g_warm.end(), [&](const auto& g) { return g->hash == w->hash; }))
+            g_warm.push_back(w), bytes += size_t(w->w) * w->h * 4;
+    }
+    return all;
+}
+
 struct FrameTex { uint64_t gen; UINT srv; uint8_t alphaMin; bool cut, mips; };
 std::vector<FrameTex> g_frameTex;
 uint64_t g_frameTexGen = 0;
@@ -4763,6 +4802,8 @@ uint64_t g_frameTexGen = 0;
 void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
 {
     ++g_frameTexGen;
+    static std::vector<std::shared_ptr<const hal::GsTexture>> warm; // (kept till the next picture: the jobs point into it)
+    warm.clear(), warm.swap(g_warm);
     const size_t nTex = f.textures.size();
     if (g_frameTex.size() < nTex)
         g_frameTex.resize(nTex, { 0, 0, 0, false, false });
@@ -4799,7 +4840,7 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
             anyMiss = true;
     }
     const bool sharpOn = SharpOn();
-    if (!anyMiss && (!anyNoMip || !sharpOn))
+    if (!anyMiss && (!anyNoMip || !sharpOn) && warm.empty())
         return;
     // the textures this picture's shapes want with mipmaps
     static std::vector<uint8_t> wantMips;
@@ -4831,7 +4872,7 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
                 t.v0 = std::min<uint16_t>(t.v0, uint16_t(rv ? std::min(uint32_t(p.clamp >> 24) & 0x3FF, lv) : 0)), t.v1 = std::max<uint16_t>(t.v1, uint16_t(rv ? std::min(uint32_t(p.clamp >> 34) & 0x3FF, lv) : lv));
             }
         }
-        if (!anyMiss && !initialized)
+        if (!anyMiss && !initialized && warm.empty())
             return;
         if (!initialized)
             wantMips.assign(nTex, 0), parts.assign(nTex, TexPart{});
@@ -4857,6 +4898,14 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
             anyMips = anyMips || mips;
             if (mips)
                 jobs.back().plan.l[7].w = 1; // (asked for, even when it is too small for a second level)
+        }
+    for (const auto& w : warm)
+        if (seen.insert(w->hash).second && !g_r.textures.contains(w->hash))
+        {
+            jobs.push_back({ w.get(), (w->w * 4 + 255) & ~255u, nullptr, 0, nullptr, nullptr, 0, PlanMips(w->w, w->h, sharpOn), TexPart{} });
+            anyMips = true;
+            if (sharpOn)
+                jobs.back().plan.l[7].w = 1;
         }
     if (jobs.size() < 2 && !anyMips)
         return; // (one: TextureFor makes it where it is drawn)
@@ -6256,7 +6305,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     uint32_t* mergedMem = nullptr;
     UINT64 mergedCap = 0, mergedUsed = 0;
     D3D12_GPU_VIRTUAL_ADDRESS mergedGpu = 0;
-    if (shapeMem && mergeMode && !livery::On() && g_insideRun.empty() && (mergeMode != 2 || (int(hal::GameSeconds()) & 1)) && f.shapes.size() < 65536 && g_meshMirror)
+    if (shapeMem && mergeMode && !livery::On() && !scratches::Any() && g_insideRun.empty() && (mergeMode != 2 || (int(hal::GameSeconds()) & 1)) && f.shapes.size() < 65536 && g_meshMirror)
     {
         for (const native::ShapeDraw& sd : f.shapes)
             mergedCap += sd.indices;

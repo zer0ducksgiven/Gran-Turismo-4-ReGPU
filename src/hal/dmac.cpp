@@ -38,6 +38,12 @@ constexpr uint32_t CHCR = 0x00, MADR = 0x10, QWC = 0x20, TADR = 0x30;
 
 volatile uint32_t& Reg(uint32_t address) { return *reinterpret_cast<volatile uint32_t*>(hal::Ptr(address)); }
 
+// The host's own packets (DmacHostBlock) have addresses where the console has the game's code, which is not mapped in this build and
+// never a source.
+constexpr uint32_t kHostBlocks = 0x00100000, kHostRoom = 2u << 20;
+alignas(16) uint8_t g_hostBlocks[kHostRoom];
+std::atomic<uint32_t> g_hostUsed{ 0 };
+
 // A DMA address: main RAM (any mirror), or scratchpad when bit 31 (SPR) is set.
 const uint8_t* Source(uint32_t address, bool spr)
 {
@@ -50,8 +56,8 @@ const uint8_t* Source(uint32_t address, bool spr)
     if (const uint8_t* low = gt4s_low_ram(address))
         return low;
 #endif
-    if (address < hal::kRamFirst)
-        return nullptr; // the code region: never a DMA source in this build
+    if (address < hal::kRamFirst) // the code region: never a DMA source in this build, but for the host's own
+        return address >= kHostBlocks && address - kHostBlocks < g_hostUsed.load(std::memory_order_acquire) ? g_hostBlocks + (address - kHostBlocks) : nullptr;
     return reinterpret_cast<const uint8_t*>(hal::Ptr(address));
 }
 
@@ -569,6 +575,15 @@ void DmacIdle(unsigned& spins)
 }
 uint64_t DmacTransfers() { return g_transfers; }
 bool DmacPath3Held() { return g_path3Held; }
+uint32_t DmacHostBlock(const void* data, uint32_t size)
+{
+    const uint32_t at = g_hostUsed.load(std::memory_order_relaxed);
+    if (size & 15 || size > kHostRoom - at)
+        return 0;
+    memcpy(g_hostBlocks + at, data, size);
+    g_hostUsed.store(at + size, std::memory_order_release);
+    return kHostBlocks + at;
+}
 void DmacVif1Stall(bool stalled)
 {
     if (stalled)

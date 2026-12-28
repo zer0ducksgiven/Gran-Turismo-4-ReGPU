@@ -51,6 +51,9 @@ void gt4_damage_hit(int car, int zone, float amount, float cx, float cy, float p
    (la = [s*x + c*y, -c*x + s*y]); invMass is item+0 */
 /* returns the factor the car's velocity should be scaled by (1.0 unless GT4_DAMAGE_PHYSICS=1) */
 float gt4_damage_wall(int car, float cx, float cy, float sinH, float cosH, float dvx, float dvy, float invMass);
+/* car i rubs against another (`other`) or a wall (-1), however lightly: the contact and the push as in gt4_damage_hit, and how fast it
+   slides over it (metres a second, the car's frame). It leaves scratches along the car (src/host/scratches.h); nothing here is read back */
+void gt4_damage_slide(int car, int other, float amount, float cx, float cy, float px, float py, float vx, float vy);
 /* GT4_DAMAGE_PHYSICS=1: crushed panels absorb energy (less rebound). Off by default: the race stays bit-identical */
 int gt4_damage_physics(void);
 /* GT4_DAMAGE_FRICTION (percent, default 100): car-vs-car contact friction scale (GT4_DAMAGE_PHYSICS=1) */

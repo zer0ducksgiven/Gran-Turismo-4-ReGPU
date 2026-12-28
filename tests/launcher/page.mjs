@@ -563,6 +563,9 @@ try {
   // what the game said, and what is overridden
   await js(`test.status = { rygar: { on: true, notApplied: { payouts: "the menu is not GT4's" } } }; test.settings.startType = "standing"; await refresh()`); await wait(100)
   same(await js(`return [...document.querySelectorAll("#module-rows .module-note:not([hidden])")].map((n) => [n.dataset.note, n.classList.contains("bad")])`), [["start_types", false], ["payouts", true]], "the notes")
+  await js(`test.settings.startType = "rolling"; await refresh()`); await wait(100)
+  same(await js(`return document.querySelector('.module-note[data-note=start_types]').textContent`), "Every race rolls, in two files: the start type is set to rolling (Enhancements)", "a rolling start for every race is the edition's too")
+  await js(`test.settings.startType = "standing"; await refresh()`); await wait(100)
   await shot("notes")
   // every option and button says what it does, on every page that has room for it
   same(await js(`

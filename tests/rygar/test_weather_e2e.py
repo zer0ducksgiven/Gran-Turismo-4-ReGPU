@@ -659,6 +659,69 @@ class TestTheShadeAheadKeepsItsLight(TestTheRoadAheadKeepsItsLight):
     env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(WHEN))
 
 
+class TestSunriseShadowsKeepTheirShape(Race):
+    """At sunrise on Motorland, low-angle shadows from the wall, gantry and pine tree must already be there from afar — not appear
+    or complete only when the car enters the near cascades."""
+    settings, cars = {"course": "kashiwa"}, 1
+    WHEN = ROOT / "build" / "rygar" / "weather" / "sunrise_kashiwa.txt"
+    env = sky(MORNING, CLEAR, GT4_ENV_LIVE=to_wine_path(WHEN))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.WHEN.parent.mkdir(parents=True, exist_ok=True)
+        cls.WHEN.write_text("420 0 0 0 0")
+        super().setUpClass()
+
+    def test_wall_and_tree_shadows_stay_from_afar(self):
+        self.picture("sunrise_init", 1250)
+        def at(d, lat=0.0):
+            d = d % self.track.length
+            idx = int(d // 5)
+            a, b = self.track.points[idx % len(self.track.points)], self.track.points[(idx + 1) % len(self.track.points)]
+            f = (d % 5) / 5
+            x = a["x"] * (1 - f) + b["x"] * f
+            y = a["y"] * (1 - f) + b["y"] * f
+            z = a["z"] * (1 - f) + b["z"] * f
+            dx, dz = b["x"] - a["x"], b["z"] - a["z"]
+            l = math.hypot(dx, dz) or 1.0
+            return x + lat * (-dz / l), y, z + lat * (dx / l)
+
+        # (target d, back d along straight, lateral offset m; +lat is right on kashiwa)
+        # d=1285 lat=+6.7: right concrete wall shadow beside the main straight
+        # d=1312 lat=+2.6: right pine tree canopy shadow reaching across the right lane
+        spots = [
+            ("wall", 1285, 1185, 6.7),
+            ("tree", 1312, 1212, 2.6),
+        ]
+        for label, d_target, d_back, lat in spots:
+            self.track.put((d_target + 40) % self.track.length, 0, 0)
+            tx, ty, tz = at(d_target, lat)
+            bx, _, bz = at(d_back, lat)
+            vx, vz = bx - tx, bz - tz
+            L = math.hypot(vx, vz)
+            ux, uz = vx / L, vz / L
+            seen = {}
+            for way in (180, 90, 15):
+                eye = (tx + ux * way, ty + 0.5 + way * 0.25, tz + uz * way)
+                self.g.set_camera(eye, (tx, ty + 0.05, tz), fov=50)
+                self.g.step(3)
+                shot = SHOTS / f"sunrise_{label}_{way}.png"
+                self.g.screenshot(str(shot))
+                half = max(1, min(6, 90 // way))
+                seen[way] = mean(shot, (320 - half, 224 - max(half // 2, 1), 320 + half, 224 + max(half // 2, 1)))[0]
+            with self.subTest(spot=label, seen=seen):
+                self.assertLess(seen[15], 65, seen)  # actually in shadow close up
+                self.assertAlmostEqual(seen[90] / seen[15], 1.0, delta=0.14, msg=seen)
+                self.assertAlmostEqual(seen[180] / seen[15], 1.0, delta=0.15, msg=seen)
+
+
+class TestSunriseShadowsLowQuality(TestSunriseShadowsKeepTheirShape):
+    """The same at Low weather quality (1024 shadow maps) and with Z-tune on too."""
+    settings = {"course": "kashiwa", "ini": ("rygar = true", "vspec = true", "rygar_off = penalties,disqualification", "rygar_weather_quality = low")}
+    WHEN = ROOT / "build" / "rygar" / "weather" / "sunrise_kashiwa_low.txt"
+    env = sky(MORNING, CLEAR, GT4_ENV_LIVE=to_wine_path(WHEN))
+
+
 class TestACloudBeforeTheSun(Race):
     """As many clouds both times: the grandstand's shadow is there when the sun looks between them, and not when one is before it."""
     settings, cars = {"course": "seattle"}, 1
@@ -846,6 +909,94 @@ class TestLoudspeakersAreDark(Race):
     def test_only_the_lamps_shine(self):
         self.assertGreater(self.brightest(465, (160, 132, 196, 158)), 230)
         self.assertLess(self.brightest(465, (160, 78, 196, 102)), 150)  # (they shone, at 255)
+
+
+POLE_LAMP = 530.76, -.19, -487.96  # (one of Suzuka's, at its middle: src/hal/rygar/lamp_heads.h)
+
+
+class Lamps(Race):
+    """A lamp seen from close by: its picture, and how much of the middle of it is as bright, or as dark, as asked."""
+    cars = 1
+
+    def close(self, name, at, away, fov, d=100.0):
+        """at: the lamp; away: the camera from there."""
+        from PIL import Image
+        self.shaders()
+        self.g.step(120)  # (the screen has faded in)
+        self.track.put(d, 0, 0)
+        self.g.set_camera(tuple(a + b for a, b in zip(at, away)), at, fov=fov)
+        self.g.step(8)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        self.g.screenshot(str(SHOTS / f"{name}.png"))
+        return Image.open(SHOTS / f"{name}.png").convert("RGB").resize((640, 448))
+
+    def road(self, at):
+        """How far along the lap that is."""
+        return min(self.track.points, key=lambda p: math.hypot(p["x"] - at[0], p["z"] - at[2]))["d"]
+
+
+class TestGlassOfTheLamps(Lamps):
+    """The lamps beside a track shine from their glass, not only around it (it stayed as dark as the night), also one that is a flat
+    picture and leaves no depth, which had no light at all: Suzuka's on the poles of its power line. The loudspeakers on the fence, which the author's list
+    has lights on, don't."""
+    settings, env = {"course": "suzuka"}, sky(NIGHT, CLEAR)
+
+    def white(self, name, at, away, fov=10):
+        im = self.close(name, at, away, fov, self.road(at)).crop((220, 140, 420, 300))
+        return sum(min(p) > 235 for p in im.get_flattened_data())
+
+    def test_1_the_glass(self):
+        self.assertGreater(self.white("pole_lamp", POLE_LAMP, (9, -3, -9)), 150)
+
+    def test_2_a_loudspeaker(self):
+        self.assertLess(self.white("loudspeaker", (377.56, -2.77, -528.20), (3, -1, 14)), 20)
+
+
+class TestLampsWithABody(Lamps):
+    """Suzuka's street lamps are flat pictures: from ahead, along the picture, there was nothing. Now they are models, by day as well."""
+    settings, env, there = {"course": "suzuka"}, sky(NOON, CLEAR), True
+
+    def test_from_ahead(self):
+        im = self.close("body_ahead", POLE_LAMP, (0, -.5, -5), 10, self.road(POLE_LAMP))
+        sky_ = im.getpixel((200, 200))
+        there = sum(max(abs(a - b) for a, b in zip(p, sky_)) > 24 for p in im.crop((270, 180, 370, 250)).get_flattened_data())
+        (self.assertGreater if self.there else self.assertLess)(there, 300)
+        self.assertEqual(bool(logged(self.g, "lamps of the course are models now")), self.there)
+
+
+class TestLampsWithoutTheWeather(TestLampsWithABody):
+    """They have a switch of their own: they are there with GT4's own light too."""
+    settings = {"course": "suzuka", "ini": ("rygar = true", "rygar_off = weather,penalties,disqualification")}
+
+    def shaders(self):
+        pass
+
+
+class TestFlatLamps(TestLampsWithABody):
+    """The switch off: as the disc has them."""
+    settings, there = {"course": "suzuka", "ini": ("rygar = true", "rygar_off = lamps_3d,penalties,disqualification")}, False
+
+
+class TestFlatLampsOfGT4(TestLampsWithoutTheWeather):
+    settings, there = {"course": "suzuka", "ini": ("rygar = false",)}, False
+
+
+class TestLampsOfACar(Lamps):
+    """A car's lamps shine in the night as they are painted when they are lit: they were as dark as its body, with a light before them."""
+    settings, env = {"course": "tsukuba", "car": "ka_01"}, sky(NIGHT, CLEAR)
+
+    def test_its_tail_lamps(self):
+        self.shaders()
+        self.track.put(300, 0, 0)
+        self.g.step(30)
+        x, y, z = self.g.get_race_state()["cars"][0]["pos"]
+        a, b = self.track.at(300), self.track.at(305)
+        far = math.hypot(b[0] - a[0], b[2] - a[2])
+        way = (b[0] - a[0]) / far, (b[2] - a[2]) / far
+        im = self.close("tail_lamps", (x - way[0] * 2, y + .8, z - way[1] * 2), (-way[0] * 4, .3, -way[1] * 4), 26, 300)
+        red = [n % 640 for n, p in enumerate(im.crop((0, 100, 640, 330)).get_flattened_data()) if p[0] > 150 and p[0] > 2 * max(p[1], p[2])]
+        self.assertGreater(sum(k < 320 for k in red), 100)  # (one on each side)
+        self.assertGreater(sum(k >= 320 for k in red), 100)
 
 
 class TestLampsOfATower(Race):

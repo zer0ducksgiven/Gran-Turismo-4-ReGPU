@@ -46,7 +46,7 @@ function of a native address (a crash in `gt4.log`).
 | Window, frames, device loss, screenshots | `src/host/presenter.cpp` |
 | Drawing | `src/hal/gif.cpp` → `gs.cpp` (the PS2's GS) → `src/host/gs_renderer.cpp` (Direct3D 12, the shaders too: 9,000 lines, search it). Meshes without the VU1 programs: `src/native/shape.cpp`. [NATIVE-RENDERER.md](NATIVE-RENDERER.md) |
 | VU0, VU1 | `src/hal/vu0.cpp`, `vu1.cpp`, `vu1_rt.h`; the translated programs `vu1_gen.cpp`, `vu1_fast.cpp`, `vu0_gen.cpp` are written by `tools/vu1_translate.py`, `vu1_optimize.py` |
-| Light, night, weather, tone | `src/host/envlight.cpp`, `castshadow.cpp` (the sun's shadows; what throws them: `src/hal/rygar/casters.h`), `src/hal/rygar/lamp_heads.h` (where the lamps beside a course are), `sslight.cpp`, `tonemap.cpp` |
+| Light, night, weather, tone | `src/host/envlight.cpp`, `castshadow.cpp` (the sun's shadows; what throws them: `src/hal/rygar/casters.h`), `src/hal/rygar/lamp_heads.h` (where the lamps beside a course are, and their glass), `lamp_models.h` (the ones that are flat on the disc get a body), `car_lamps.h` (which shapes of a car are its lit lamps), `sslight.cpp`, `tonemap.cpp` |
 | Sound | `src/hal/spu2.cpp`, `iop_sound.cpp`, `iop_bgm.cpp`, `src/host/audio.cpp` |
 | Pads, wheels, keyboard | `src/hal/iop_pad.cpp`, `src/host/ps_pad.cpp`, `wheel.cpp` ([WHEELS.md](WHEELS.md)); no press is lost between two frames: `src/host/pad_latch.h` |
 | Cameras | `src/hal/chase_camera.cpp`, `look_camera.cpp` |
@@ -60,7 +60,7 @@ function of a native address (a crash in `gt4.log`).
 | Rygar Edition | `src/hal/rygar` (the host's side), `src/game/runtime/rygar_*.c` (the race's), `src/game/include/rygar*.h` between them ([RYGAR-EDITION-PLAN.md](RYGAR-EDITION-PLAN.md)) |
 | The computer's drivers | `src/game/include/ai_driver.h`, `src/game/runtime/ai_driver.c`, `src/hal/ai_road.cpp` ([AI-DRIVERS.md](AI-DRIVERS.md)) |
 | Which built-in mod is on, their switches | `src/hal/modules.cpp` |
-| Car damage | `src/game/runtime/damage.c`, `damage_model.c` |
+| Car damage | `src/game/runtime/damage.c`, `damage_model.c`; scratches: `src/host/scratches.cpp`, `Scratches` in `src/host/renderer/gs.hlsl` |
 | Grids of more than six | `src/game/runtime/grid_ext.c`, `grid_list.c`, `results_list.c` |
 | Automation of a running game | `src/host/automation.cpp`, `src/game/runtime/auto_race.c`, `tools/gt4_auto.py` ([AUTOMATED-TESTING.md](AUTOMATED-TESTING.md)) |
 | Launcher | `launcher/GT4Launcher`: C# (`Bridge.cs` answers the pages) and the pages in `wwwroot` |
@@ -87,6 +87,7 @@ function of a native address (a crash in `gt4.log`).
 | `tests/rygar` | Rygar Edition, live and its rules alone |
 | `tests/ai` | The computer's drivers, live and their thinking alone |
 | `tests/pad` | The latch that keeps a press until the game has read it |
+| `tests/tables` | The game's reader of its car and event tables, on every table of the disc |
 | `tests/automation` | The automation server and its client |
 | `tests/renderer`, `tests/shadercompiler` | Small C++ programs over parts of the renderer |
 | `tests/hw`, `tests/vumath`, `tests/lowram` | The PS2's arithmetic and tables against reference models |

@@ -35,6 +35,14 @@ struct GT4DamageWallProbe {
                 cy = -c * dx + s * dy;
             }
         }
+        {
+            const float dx = *(float *)(it + 0x3c4) - vx, dy = *(float *)(it + 0x3c8) - vy;
+            const float sp = dx * dx + dy * dy, m = *(float *)it;
+            if (sp > 1e-12f && m > 0.0f) {
+                const float l = __builtin_sqrtf(sp);
+                gt4_damage_slide(car, -1, l / m / 15000.0f, cx, cy, (s * dx + c * dy) / l, (-c * dx + s * dy) / l, s * vx + c * vy, -c * vx + s * vy);
+            }
+        }
         const float k = gt4_damage_wall(car, cx, cy, s, c, *(float *)(it + 0x3c4) - vx, *(float *)(it + 0x3c8) - vy, *(float *)it);
         if (k < 1.0f)
             gt4_damage_lift(it, gt4_damage_wall_amount(), cx, cy);

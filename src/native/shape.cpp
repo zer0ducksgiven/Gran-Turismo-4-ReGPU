@@ -32,7 +32,6 @@ struct Mesh
     uint32_t indices = 0;
     float lo[3], hi[3];   // its box, as the vertex shader reads the positions
     uint8_t alpha[2] = {}; // the colour slot's least and greatest w, when it is a colour's
-    uint8_t inset = 0;
     bool used = false;
 };
 static_assert(sizeof(Mesh) == 64);
@@ -167,7 +166,7 @@ const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
             }
         }
     }
-    const uint32_t stripTag = 0x100u | (c.pre ? 0x200u : 0u) | (c.pre >= 4 ? 0x400u : 0u);
+    const uint32_t stripTag = 0x100u | (c.pre ? 0x200u : 0u) | (c.pre >= 4 ? 0x400u : 0u) | (HoldsSt(c) ? 0x800u : 0u);
     for (uint32_t n = 0; n < c.strips; n++)
         h.h0.Add(_mm_cvtsi32_si128(int(c.strip[n] | stripTag)));
     uint64_t hash[2];
@@ -219,34 +218,34 @@ const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
     float f[4];
     _mm_storeu_ps(f, lo), memcpy(m.lo, f, 12);
     _mm_storeu_ps(f, hi), memcpy(m.hi, f, 12);
-    // A strip can use one half of a road across U and tile it along V. Only an axis strictly
-    // inside one tile can keep the wider filter away from the opposite edge. An endpoint
-    // at 0 or 1 may meet the next tile and must still wrap.
-    uint8_t inset = 3, low = 0, high = 0;
     uint32_t a0 = 255, a1 = 0;
     for (uint32_t n = 0; n < stored; n++)
     {
-        if (!c.pre)
-        {
-            float uv[2];
-            memcpy(uv, d + n * 40 + 12, sizeof uv);
-            for (int axis = 0; axis < 2; axis++)
-            {
-                if (uv[axis] <= 0)
-                    low |= 1 << axis;
-                if (uv[axis] >= 1)
-                    high |= 1 << axis;
-                if (!(uv[axis] > 0 && uv[axis] < 1))
-                    inset &= ~(1 << axis);
-            }
-        }
         uint32_t w;
         memcpy(&w, d + n * 40 + 36, 4);
         a0 = (std::min)(a0, (std::min)(w, 255u)), a1 = (std::max)(a1, (std::min)(w, 255u));
     }
-    // Limit this to strips that span a full tile on the other axis. Leave standalone
-    // pictures (including cut-outs) alone.
-    m.inset = (low & high) ? inset : 0;
+    if (HoldsSt(c))
+        for (uint32_t n = 0, first = 0; n < c.strips; first += c.strip[n++])
+        {
+            float from[2] = { 1e30f, 1e30f }, to[2] = { -1e30f, -1e30f };
+            for (uint32_t v = first; v < first + c.strip[n]; v++)
+                for (int axis = 0; axis < 2; axis++)
+                {
+                    float at;
+                    memcpy(&at, d + v * 40 + 12 + axis * 4, 4);
+                    if (c.pre) // (whole numbers, 4096 to a tile: shape_math.inl)
+                    {
+                        int32_t whole;
+                        memcpy(&whole, &at, 4);
+                        at = float(whole) * (1.0f / 4096.0f);
+                    }
+                    from[axis] = (std::min)(from[axis], at), to[axis] = (std::max)(to[axis], at);
+                }
+            const uint32_t box = StripBox(from, to);
+            for (uint32_t v = first; v < first + c.strip[n]; v++)
+                memcpy(d + v * 40 + 20, &box, 4);
+        }
     m.alpha[0] = uint8_t(a0), m.alpha[1] = uint8_t(a1);
     // every triangle turned as its strip's first
     uint16_t* x = reinterpret_cast<uint16_t*>(d + vb);
@@ -502,7 +501,7 @@ bool TryShape(uint8_t* mem, hal::Vu1& vu, uint32_t entry)
             s.cull = uint8_t((c.k[4][0] * c.k[4][1] > 0.0f) == (c.cull == 1) ? 1 : 2);
         s.whole = g_foldCull ? m.indices : 0; // (FoldCull, later)
         s.prim = prim, s.verts = uint16_t(c.verts), s.alphaMin = uint8_t(AlphaMin(c, m));
-        s.inset = !c.pre && !c.light ? m.inset : 0; // untransformed floating-point ST
+        s.boxed = HoldsSt(c);
         hal::GifShape(s);
     }
     else
