@@ -175,7 +175,13 @@ axis as its centre until the wheel first reports, and a wheel reports only when 
 reports of a Logitech G920 with both pedals floored for good came from taking that centre for the rest. An
 axis's first value now stands only until it moves; a jump from the centre (or, in the first report, from one
 end to the other) is the real rest. `GT4_WHEEL_FAKE_AXES="t:x,y,z,rx,ry,rz,s0,s1;..."` scripts such a wheel's
-raw axes, in the game and in `--wheel-watch`.
+raw axes, in the game and in `--wheel-watch`. That rest also goes outwards with an axis (a pedal held at the start), so
+the launcher takes only a jump from the centre or across it for a first report, not each move of the rest: a
+wheel that wasn't straight when first turned was never bound otherwise.
+
+**The steering axis** with nothing bound is X, unless the wheel's forces move another axis and not X
+(`SteerAxis`): a MOZA R9's X isn't its steering, stands at an end, and refuses every force. The log has a line
+`wheel: steers on a2 (bound), axes .., forces on ..`. `GT4_WHEEL_FAKE_MOTORS=<bits>` gives the scripted wheel motors.
 
 `gt4pc --wheel-probe <file> [seconds]` (the device list as JSON, and the axis moved furthest) is
 kept for scripts.
