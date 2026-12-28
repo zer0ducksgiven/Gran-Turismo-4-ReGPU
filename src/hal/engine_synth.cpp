@@ -168,7 +168,7 @@ constexpr float kLoud = -19.5f, kView = 0.359f; // (kView: GT4's gain in those v
 float Loudness(float revs, float gas) { return kLoud - 7 * (1 - std::clamp(revs, 0.0f, 1.0f)) - 4.5f * (1 - gas); }
 
 // The gears' loudness to the engine's, from behind the car and in it, and the most it may be of what the engine has at the time
-constexpr float kGearsFar = 0.34f, kGearsNear = 0.85f, kMostFar = 0.25f, kMostNear = 0.60f; // (-12 and -4 dB at most, flat out)
+constexpr float kGearsFar = 0.55f, kGearsNear = 1.70f, kMostFar = 0.40f, kMostNear = 0.90f; // (-8 and -1 dB at most, flat out)
 
 void Work()
 {

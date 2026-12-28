@@ -15,7 +15,9 @@ namespace hal
 // How much of it a race car has (1: the M3 GTR's); 0: none, a road car
 inline float GearWhine(std::string_view car, bool race)
 {
-    if (!race && !car.starts_with("formula_")) // (GT4 does not call its Formula car a race car)
+    if (car.starts_with("formula_")) // (GT4 does not call it a race car; its engine is all high notes itself)
+        return 0.6f;
+    if (!race)
         return 0;
     const auto has = [&](const char* s) { return car.find(s) != std::string_view::npos; };
     if (has("_cup_") || has("etcc") || has("spoon") || has("gathers")) // (races for near enough road cars)
@@ -52,8 +54,8 @@ public:
         gear = 0, hold = 0;
     }
     bool On() const { return much > 0; }
-    // How far it has grown, 0.45 to 1: with the speed, and so with the gears
-    float Grown() const { return grown; }
+    // How far it has grown, 0.45 to 1: with the speed, and so with the gears; less for a car with less of it
+    float Grown() const { return grown * std::min(much, 1.0f); }
     // speed: m/s. Adds to out, a value a frame, 1: as loud as the engine under power
     void Run(float rpm, float speed, float gas, int inGear, float loud, float* out, int frames)
     {
