@@ -84,6 +84,7 @@ typedef struct _SECURITY_ATTRIBUTES { DWORD nLength; LPVOID lpSecurityDescriptor
 #define MAX_PATH 1024
 #define ERROR_SUCCESS 0
 #define ERROR_FILE_NOT_FOUND 2
+#define ERROR_NO_MORE_FILES 18
 #define ERROR_PATH_NOT_FOUND 3
 #define ERROR_ACCESS_DENIED 5
 #define ERROR_ALREADY_EXISTS 183
@@ -150,7 +151,8 @@ typedef struct _SECURITY_ATTRIBUTES { DWORD nLength; LPVOID lpSecurityDescriptor
 
 #define LOWORD(l) ((WORD)((DWORD_PTR)(l) & 0xffff))
 #define HIWORD(l) ((WORD)(((DWORD_PTR)(l) >> 16) & 0xffff))
-#define YieldProcessor() __asm__ __volatile__("yield")
+static inline void gt4_mac_yield(void) { __asm__ __volatile__("yield"); }
+#define YieldProcessor() gt4_mac_yield() // (an expression, as on Windows)
 #define MemoryBarrier() __atomic_thread_fence(__ATOMIC_SEQ_CST)
 #define _ReadWriteBarrier() __atomic_signal_fence(__ATOMIC_SEQ_CST)
 #define _ReturnAddress() __builtin_return_address(0)
@@ -377,6 +379,15 @@ BOOL MoveFileW(LPCWSTR from, LPCWSTR to);
 BOOL CopyFileW(LPCWSTR from, LPCWSTR to, BOOL failIfExists);
 BOOL CreateDirectoryW(LPCWSTR, LPSECURITY_ATTRIBUTES);
 BOOL CreateDirectoryA(LPCSTR, LPSECURITY_ATTRIBUTES);
+typedef struct _WIN32_FIND_DATAW {
+    DWORD dwFileAttributes; FILETIME ftCreationTime, ftLastAccessTime, ftLastWriteTime; DWORD nFileSizeHigh, nFileSizeLow;
+    WCHAR cFileName[MAX_PATH];
+} WIN32_FIND_DATAW;
+HANDLE FindFirstFileW(LPCWSTR pattern, WIN32_FIND_DATAW*); // (the pattern's * and ? in the last part only)
+BOOL FindNextFileW(HANDLE, WIN32_FIND_DATAW*);
+BOOL FindClose(HANDLE);
+#define SW_SHOWNORMAL 1
+HINSTANCE ShellExecuteW(HWND, LPCWSTR verb, LPCWSTR file, LPCWSTR args, LPCWSTR folder, int show); // (only opens a folder, in Finder)
 HANDLE GetStdHandle(DWORD);
 UINT GetPrivateProfileIntW(LPCWSTR section, LPCWSTR key, int fallback, LPCWSTR file);
 

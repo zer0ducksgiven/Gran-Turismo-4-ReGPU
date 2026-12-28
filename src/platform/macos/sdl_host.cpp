@@ -30,6 +30,7 @@
 #include "hal/spu2.h"
 #include "host/perf_overlay.h"
 #include "host/audio.h"
+#include "host/livery.h"
 #include "host/log.h"
 #include "host/pad_latch.h"
 #include "host/presenter.h"
@@ -155,6 +156,7 @@ void SendOutput(SDL_Gamepad* g, bool force)
 SDL_Window* g_window = nullptr;
 std::atomic<int> g_wheelV{ 0 }, g_wheelH{ 0 };
 std::atomic<unsigned> g_mouseButtons{ 0 };
+std::atomic<float> g_mouseX{ -1.0f }, g_mouseY{ -1.0f }; // the mouse over the window, in its pixels
 std::atomic<bool> g_fullscreenWanted{ false }, g_fullscreen{ false };
 uint32_t g_width = 640, g_height = 448;
 
@@ -567,6 +569,7 @@ bool PresenterPump()
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             gt4_mac_window_set(reinterpret_cast<HWND>(g_window), false);
             AllKeysUp();
+            g_mouseButtons = 0;
             break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
             g_width = uint32_t(e.window.data1), g_height = uint32_t(e.window.data2);
@@ -574,6 +577,12 @@ bool PresenterPump()
         case SDL_EVENT_MOUSE_WHEEL:
             g_wheelV += int(std::lround(e.wheel.y)), g_wheelH += int(std::lround(e.wheel.x));
             break;
+        case SDL_EVENT_MOUSE_MOTION:
+        {
+            const float density = SDL_GetWindowPixelDensity(g_window); // (events are in points)
+            g_mouseX = e.motion.x * density, g_mouseY = e.motion.y * density;
+            break;
+        }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
         {
@@ -766,7 +775,26 @@ void* PresenterWindow() { return g_window; }
 bool PresenterIsFullscreen() { return g_fullscreen; }
 bool FullscreenOrGoing() { return g_fullscreen || g_fullscreenWanted; } // (the drawables: d3d12_sdl.cpp)
 void PresenterSetFullscreen(bool on) { g_fullscreenWanted = on; }
-unsigned PresenterMouseButtons() { return g_mouseButtons; }
+extern "C" void GT4_GAME_ABI gt4_quit_game() // the title menu's Quit: as the window's close button (from the game's thread)
+{
+    SDL_Event e{};
+    e.type = SDL_EVENT_QUIT;
+    SDL_PushEvent(&e);
+}
+unsigned PresenterMouseRaw() { return g_mouseButtons; }
+unsigned PresenterMouseButtons() { return livery::EditorOpen() ? 0u : g_mouseButtons.load(); } // (the livery editor has the mouse)
+bool PresenterMousePicture(float& u, float& v)
+{
+    const uint32_t width = g_width, height = g_height;
+    if (!width || !height)
+        return false;
+    uint32_t x, y, w, h;
+    GetSettings().PictureRect(width, height, x, y, w, h);
+    if (!w || !h)
+        return false;
+    u = (g_mouseX - float(x)) / float(w), v = (g_mouseY - float(y)) / float(h);
+    return true;
+}
 uint32_t PresenterTakeKeyPress(int vk)
 {
     for (auto& press : g_keyPressed[vk & 255])

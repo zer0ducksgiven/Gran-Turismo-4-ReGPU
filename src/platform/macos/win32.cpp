@@ -11,7 +11,13 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdarg>
+#include <crt_externs.h>
 #include <fcntl.h>
+#include <fnmatch.h>
+#include <memory>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <thread>
 #include <filesystem>
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
@@ -922,6 +928,64 @@ BOOL CreateDirectoryA(LPCSTR name, LPSECURITY_ATTRIBUTES)
     return FALSE;
 }
 BOOL CreateDirectoryW(LPCWSTR name, LPSECURITY_ATTRIBUTES sa) { return CreateDirectoryA(gt4_narrow(name).c_str(), sa); }
+namespace
+{
+struct FoundFiles
+{
+    std::vector<std::pair<std::wstring, std::string>> files; // the name, the path
+    size_t next = 0;
+};
+}
+BOOL FindNextFileW(HANDLE h, WIN32_FIND_DATAW* out)
+{
+    auto* f = static_cast<FoundFiles*>(h);
+    while (f->next < f->files.size())
+    {
+        const auto& [name, path] = f->files[f->next++];
+        WIN32_FILE_ATTRIBUTE_DATA a;
+        if (name.size() >= MAX_PATH || !GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &a))
+            continue; // (gone meanwhile)
+        *out = {};
+        out->dwFileAttributes = a.dwFileAttributes, out->nFileSizeHigh = a.nFileSizeHigh, out->nFileSizeLow = a.nFileSizeLow;
+        out->ftCreationTime = a.ftCreationTime, out->ftLastAccessTime = a.ftLastAccessTime, out->ftLastWriteTime = a.ftLastWriteTime;
+        wmemcpy(out->cFileName, name.c_str(), name.size() + 1);
+        return TRUE;
+    }
+    t_lastError = ERROR_NO_MORE_FILES;
+    return FALSE;
+}
+HANDLE FindFirstFileW(LPCWSTR pattern, WIN32_FIND_DATAW* out)
+{
+    const std::filesystem::path p(gt4_narrow(pattern)); // (its folder with slashes: gt4_narrow leaves backslashes as they are)
+    const std::string match = p.filename().string();
+    auto f = std::make_unique<FoundFiles>();
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(p.parent_path(), ec), end; !ec && it != end; it.increment(ec))
+        if (const std::string name = it->path().filename().string(); fnmatch(match.c_str(), name.c_str(), FNM_CASEFOLD) == 0)
+            f->files.push_back({ gt4_widen(name.c_str()), it->path().string() });
+    std::sort(f->files.begin(), f->files.end()); // (NTFS gives them by name)
+    if (!FindNextFileW(f.get(), out))
+    {
+        t_lastError = ERROR_FILE_NOT_FOUND;
+        return INVALID_HANDLE_VALUE;
+    }
+    return f.release();
+}
+BOOL FindClose(HANDLE h) { delete static_cast<FoundFiles*>(h); return TRUE; }
+HINSTANCE ShellExecuteW(HWND, LPCWSTR, LPCWSTR file, LPCWSTR, LPCWSTR, int)
+{
+    std::string path = gt4_narrow(file);
+    std::error_code ec;
+    if (!std::filesystem::is_directory(path, ec))
+        return nullptr;
+    char open[] = "/usr/bin/open";
+    char* args[] = { open, path.data(), nullptr };
+    pid_t pid = 0;
+    if (posix_spawn(&pid, open, nullptr, nullptr, args, *_NSGetEnviron()) != 0)
+        return nullptr;
+    std::thread([pid] { waitpid(pid, nullptr, 0); }).detach();
+    return HINSTANCE(intptr_t(33)); // (above 32: opened)
+}
 HANDLE GetStdHandle(DWORD which)
 {
     static File in(0, false), out(1, false), err(2, false);

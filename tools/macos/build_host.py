@@ -36,7 +36,7 @@ SRC_DIRS = ["src/hal", "src/hal/gt4r", "src/hal/rygar", "src/host", "src/host/re
 MAC_EXCLUDE = {
     "src/host/presenter.cpp",
     "src/host/xr.cpp", "src/host/wheel.cpp", "src/host/audio.cpp",
-    "src/host/sslight.cpp", "src/host/texpack_load.cpp", "src/host/ui_font.cpp", "src/host/boot_screen.cpp",
+    "src/host/texpack_load.cpp", "src/host/ui_font.cpp", "src/host/boot_screen.cpp",
     "src/host/old_renderer.cpp", "src/hal/vu1_gen.cpp", "src/host/gpu_warm.cpp", "src/host/discord_relay.cpp",
 }
 VERSION = re.search(r"project\(gt4pc VERSION ([0-9.]+)", (ROOT / "CMakeLists.txt").read_text()).group(1)
