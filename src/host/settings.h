@@ -229,6 +229,7 @@ struct Settings
     float cockpitLevel = 0;      // its horizon kept level as the car leans, percent
     float cockpitSpeedFov = 0;   // its field of view wider with speed: degrees at 250 km/h
     bool cockpitDetail = true;   // the 3D cabins' surfaces up close: leather's grain, cloth's weave, what shines in metal and gloss
+    bool cockpitGlass = true;    // the windscreen and the windows from inside the 3D cabins: a faint reflection, haze against the sun
     bool cockpitSun = true;      // the sun through the windows of the 3D cabins, and its shadows in them
     // The older upscaler, in no menu (ui_upscale = off | 1080p | 1440p): the menus', fonts' and HUD's 2D art
     // redrawn this many times larger on the GPU when first drawn (gs_renderer.cpp, UpscaledFor), from

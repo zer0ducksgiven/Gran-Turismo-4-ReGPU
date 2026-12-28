@@ -153,10 +153,10 @@ using hal::Heard;
 
 // How loud the engine is, dB of full scale as heard, flat out in the views a race is driven in. GT4's own recordings are up to
 // 10 dB apart from car to car, and loudest on the grid: all engines here have one loudness and one way of rising with the revs
-// and the throttle, and the parts add to that (g_louder). It is 2 dB over the middle of GT4's: the tyres, the
+// and the throttle, and the parts add to that (g_louder). It is 2 to 3 dB over the middle of GT4's: the tyres, the
 // wind, the rain and the other cars are mixed for those, and they have more over 2 kHz to be heard by than these (hal::Edge). On
 // the car (bumper, bonnet) all of that is 8 dB louder than from behind, and GT4's engine is louder too.
-constexpr float kLoudFar = -13.0f, kLoudNear = -12.0f, kView = 0.359f; // (kView: GT4's gain in those views)
+constexpr float kLoudFar = -13.0f, kLoudNear = -11.0f, kView = 0.359f; // (kView: GT4's gain in those views)
 float Fall(float revs, float gas) { return -7 * (1 - std::clamp(revs, 0.0f, 1.0f)) - 4.5f * (1 - gas); } // dB
 // 1 with the eye in or on the car, 0 from behind it
 float Nearness() { return std::clamp((4.2f - g_away.load()) / 1.2f, 0.0f, 1.0f); }
@@ -180,6 +180,7 @@ void Work()
     hal::Shaping shape{};
     hal::ShapeTone tone;
     hal::Edge edge;
+    hal::Soften soft;
     hal::Wide wide;
     EngineSpec plain; // before the lab
     hal::Extras extras;
@@ -341,6 +342,7 @@ void Work()
                 x = 0;
         edge.Run(out, int(kBlock), car.throttle);
         g_edge = edge.Added();
+        soft.Run(out, int(kBlock)); // (last: no edge is to hurt)
         wide.Run(out, int(kBlock));
         const int us = int(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
         if (us > g_slow)

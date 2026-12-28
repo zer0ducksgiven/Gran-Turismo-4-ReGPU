@@ -103,6 +103,7 @@ static float Loudness(const hal::Shaping& v)
     hal::ShapeEngine(s, v);
     hal::MadeEngine m = hal::MakeEngine(s);
     hal::ShapeTone tone;
+    hal::Soften soft;
     hal::Wide wide;
     tone.Set(v);
     double sum = 0, low = 0;
@@ -112,6 +113,7 @@ static float Loudness(const hal::Shaping& v)
         m.engine->hold(3500 + b * 40, 1, false, true, 0.01);
         m.studio->render(*m.engine, out, 480);
         tone.Run(out, 480);
+        soft.Run(out, 480);
         wide.Run(out, 480);
         for (int i = 0; b >= 20 && i < 960; i++) // (bass counts for less, as it is heard)
             low += (out[i] - low) * 0.012, sum += (out[i] - 0.8 * low) * (out[i] - 0.8 * low);
@@ -177,6 +179,7 @@ static void Sound()
     hal::Shaping shape{}, measured{}, measuring{};
     hal::ShapeTone tone;
     hal::Edge edge;
+    hal::Soften soft;
     hal::Wide wide;
     double t = 0;
     float rpm = 800, gas = 0, gain = 0, level = 0;
@@ -243,6 +246,7 @@ static void Sound()
             }
             tone.Run(out, kFrames);
             edge.Run(out, kFrames, gas);
+            soft.Run(out, kFrames);
             wide.Run(out, kFrames);
         }
         const float to = play == "stop" ? 0 : level * (even ? 1 : std::pow(10.0f, want[hal::kVolume] / 20));
@@ -310,6 +314,7 @@ static int Check() // every slider at both ends, and all together: does the engi
                 Voice voice = Build(v);
                 hal::ShapeTone tone;
                 hal::Edge edge;
+                hal::Soften soft;
                 hal::Wide wide;
                 tone.Set(v);
                 const float level = Loudness(v);
@@ -327,6 +332,7 @@ static int Check() // every slider at both ends, and all together: does the engi
                     voice.made.studio->render(*voice.made.engine, out, 480);
                     tone.Run(out, 480);
                     edge.Run(out, 480, gas);
+                    soft.Run(out, 480);
                     wide.Run(out, 480);
                     for (int i = 0; i < 960; i += 2)
                     {

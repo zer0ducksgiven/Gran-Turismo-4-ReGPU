@@ -50,8 +50,8 @@ class Heard:
         self.assertEqual(len(apart), len(CARS))
         for car in CARS:
             self.assertTrue(-2 < apart[car] < 6, f"{car}: {apart[car]:.1f} dB louder than GT4's own")
-            self.assertTrue(-14.5 < over[car] < -8, f"{car}: {over[car]:.1f} dB of it is over 2 kHz")
-        self.assertTrue(0.5 < sum(apart.values()) / len(apart) < 3.5, f"dB louder than GT4's own, all cars together: {apart}")
+            self.assertTrue(-16 < over[car] < -8, f"{car}: {over[car]:.1f} dB of it is over 2 kHz")
+        self.assertTrue(0.5 < sum(apart.values()) / len(apart) < 4, f"dB louder than GT4's own, all cars together: {apart}")
 
 
 class TestOnTheCar(Heard, unittest.TestCase):

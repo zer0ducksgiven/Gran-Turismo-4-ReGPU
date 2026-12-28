@@ -805,6 +805,146 @@ bool Lining(float out[3], bool& painted)
     std::copy_n(g_lining, 3, out);
     return g_lining[3] > 0;
 }
+static float BlackLift(const ownwheel::Piece& from, float tone);
+static float g_deckLight = 0; // (how light the last Parts were)
+bool Deck(DeckTop& out)
+{
+    static std::weak_ptr<const cabin::Cabin> of;
+    static DeckTop top;
+    std::lock_guard lock(g_lock);
+    if (!g_cabin || !g_cabin->wheelIs.set)
+        return false;
+    if (of.lock() != g_cabin)
+    {
+        of = g_cabin, top = {};
+        // (what faces up ahead of the steering wheel, about as high as its upper half. The height most of it has, and the whole of it
+        // as seen from above: a picture of its colours in full light, with their soft shadows)
+        constexpr int kW = 256, kH = 128;
+        const float* wheel = g_cabin->wheelIs.at;
+        struct Bit { float p[3][3], uv[3][2], open[3], colour[3], area; const hal::GsTexture* t; };
+        std::vector<Bit> bits;
+        double all = 0;
+        const auto& pictures = g_cabin->model.pictures;
+        for (size_t k = 0; k < g_cabin->model.pieces.size(); k++)
+        {
+            const ownwheel::Piece& p = g_cabin->model.pieces[k];
+            const cabin::Live& live = g_cabin->live[k];
+            if (p.blend || p.cut || live.glow || live.wheel || live.lever || live.head || live.kind != cabin::Live::kAlways)
+                continue;
+            const hal::GsTexture* t = p.picture >= 0 && size_t(p.picture) < pictures.size() ? pictures[size_t(p.picture)].get() : nullptr;
+            const float most = (p.picture >= 0 ? 0.55f * 255 / 128 : 1.0f) * (g_cabin->closed ? 1.0f : 0.62f) * live.tone * BlackLift(p, live.tone);
+            for (size_t i = 0; i + 2 < p.indices.size(); i += 3)
+            {
+                const ownwheel::Vertex* v[3] = { &p.vertices[p.indices[i]], &p.vertices[p.indices[i + 1]], &p.vertices[p.indices[i + 2]] };
+                float at[3], n[3];
+                for (int c = 0; c < 3; c++)
+                    at[c] = (v[0]->p[c] + v[1]->p[c] + v[2]->p[c]) / 3, n[c] = v[0]->n[c] + v[1]->n[c] + v[2]->n[c];
+                if (std::fabs(at[0]) > 0.85f || at[2] > wheel[2] - 0.06f || at[2] < wheel[2] - 1.2f || at[1] < wheel[1] - 0.08f || at[1] > wheel[1] + 0.35f || n[1] <= 0.05f)
+                    continue;
+                const float up = n[1] / std::max(std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), 1e-6f);
+                Bit b;
+                b.t = t && !t->pixels.empty() && t->w > 0 && t->h > 0 ? t : nullptr;
+                for (int q = 0; q < 3; q++)
+                {
+                    const float* m = v[q]->n;
+                    const float l = std::max(std::sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]), 1e-6f);
+                    std::copy_n(v[q]->p, 3, b.p[q]), std::copy_n(v[q]->uv, 2, b.uv[q]);
+                    b.open[q] = std::clamp(l, 0.1f, 1.0f) * (0.45f + 0.55f * std::clamp(m[1] / l, 0.0f, 1.0f));
+                }
+                b.area = std::fabs((b.p[1][0] - b.p[0][0]) * (b.p[2][2] - b.p[0][2]) - (b.p[2][0] - b.p[0][0]) * (b.p[1][2] - b.p[0][2])) / 2;
+                for (int c = 0; c < 3; c++)
+                    b.colour[c] = 212.0f / 255 * most * p.color[c];
+                if (up > 0.6f)
+                    all += b.area;
+                else
+                    b.area = -1; // (seen, but none of its height)
+                bits.push_back(b);
+            }
+        }
+        if (all <= 0.03) // (square metres; none known: glass with nothing in it)
+        {
+            auto t = std::make_shared<hal::GsTexture>();
+            t->w = t->h = 8, t->pixels.assign(64, 0xFF000000u), t->hash = 0x676C617373ull;
+            top.y = wheel[1] + 0.05f, top.front = wheel[2] - 0.9f, top.back = wheel[2] - 0.3f, top.picture = t;
+            Log("glass: no dashboard's top (%zu bits, %.3f, wheel %.2f %.2f; %s)", bits.size(), all, wheel[1], wheel[2], g_cabin->name.c_str());
+        }
+        else
+        {
+            const auto part = [&](int axis, double of) { // (this much of the area is not beyond there)
+                std::sort(bits.begin(), bits.end(), [&](const Bit& a, const Bit& b) { return a.p[0][axis] < b.p[0][axis]; });
+                double upTo = 0;
+                for (const Bit& b : bits)
+                    if (b.area > 0 && (upTo += b.area) >= all * of)
+                        return b.p[0][axis];
+                return bits.back().p[0][axis];
+            };
+            top.y = part(1, 0.6), top.front = part(2, 0.01) - 0.03f, top.back = part(2, 0.98) + 0.03f;
+            std::vector<float> height(kW * kH, -1e9f), light(kW * kH * 3, 0.0f), soft;
+            const float wide = (top.back - top.front) / kH;
+            for (const Bit& b : bits)
+            {
+                float x[3], z[3];
+                for (int q = 0; q < 3; q++)
+                    x[q] = (b.p[q][0] + 0.8f) / 1.6f * kW - 0.5f, z[q] = (b.p[q][2] - top.front) / wide - 0.5f;
+                const float det = (x[1] - x[0]) * (z[2] - z[0]) - (x[2] - x[0]) * (z[1] - z[0]);
+                if (std::fabs(det) < 1e-6f)
+                    continue;
+                const int x0 = std::max(int(std::ceil(std::min({ x[0], x[1], x[2] }))), 0), x1 = std::min(int(std::floor(std::max({ x[0], x[1], x[2] }))), kW - 1);
+                const int z0 = std::max(int(std::ceil(std::min({ z[0], z[1], z[2] }))), 0), z1 = std::min(int(std::floor(std::max({ z[0], z[1], z[2] }))), kH - 1);
+                for (int j = z0; j <= z1; j++)
+                    for (int i = x0; i <= x1; i++)
+                    {
+                        const float u = ((float(i) - x[0]) * (z[2] - z[0]) - (x[2] - x[0]) * (float(j) - z[0])) / det, w = ((x[1] - x[0]) * (float(j) - z[0]) - (float(i) - x[0]) * (z[1] - z[0])) / det;
+                        if (u < -0.001f || w < -0.001f || u + w > 1.001f)
+                            continue;
+                        const float y = b.p[0][1] + u * (b.p[1][1] - b.p[0][1]) + w * (b.p[2][1] - b.p[0][1]);
+                        if (y > height[size_t(j * kW + i)])
+                        {
+                            height[size_t(j * kW + i)] = y;
+                            const float open = b.open[0] + u * (b.open[1] - b.open[0]) + w * (b.open[2] - b.open[0]);
+                            uint32_t texel = 0xFFFFFFFFu;
+                            if (b.t)
+                            {
+                                const auto place = [&](int c, uint32_t size) {
+                                    const float s = b.uv[0][c] + u * (b.uv[1][c] - b.uv[0][c]) + w * (b.uv[2][c] - b.uv[0][c]);
+                                    return std::min(size_t((s - std::floor(s)) * float(size)), size_t(size) - 1);
+                                };
+                                texel = b.t->pixels[place(1, b.t->h) * b.t->w + place(0, b.t->w)];
+                            }
+                            for (size_t c = 0; c < 3; c++)
+                                light[size_t(j * kW + i) * 3 + c] = std::min(b.colour[c] * open * float(texel >> (8 * c) & 255) / 255, 1.0f);
+                        }
+                    }
+            }
+            for (int pass = 0; pass < 16; pass++) // (glass is not a mirror's silver, and there are two sides of it: a little soft)
+            {
+                soft = light;
+                for (int j = 0; j < kH; j++)
+                    for (int i = 0; i < kW; i++)
+                        for (int c = 0; c < 3; c++)
+                        {
+                            const int di = pass & 1 ? 0 : 1, dj = 1 - di;
+                            const auto of = [&](int a, int b) { return a < 0 || b < 0 || a >= kW || b >= kH ? 0.0f : soft[size_t(b * kW + a) * 3 + size_t(c)]; };
+                            light[size_t(j * kW + i) * 3 + size_t(c)] = (of(i - di, j - dj) + 2 * of(i, j) + of(i + di, j + dj)) / 4;
+                        }
+            }
+            auto t = std::make_shared<hal::GsTexture>();
+            t->w = kW, t->h = kH, t->pixels.resize(kW * kH), t->hash = 0xCBF29CE484222325ull;
+            double mean = 0;
+            for (size_t i = 0; i < t->pixels.size(); i++)
+            {
+                uint32_t p = 0xFF000000u;
+                for (size_t c = 0; c < 3; c++)
+                    p |= uint32_t(std::clamp(light[i * 3 + c], 0.0f, 1.0f) * 255 + 0.5f) << (8 * c), mean += light[i * 3 + c] / 3 / float(t->pixels.size());
+                t->pixels[i] = p, t->hash = (t->hash ^ p) * 0x100000001B3ull;
+            }
+            top.picture = t;
+            Log("glass: the dashboard's top is %.2f high, %.2f .. %.2f, %.2f light (%s)", top.y, top.front, top.back, mean, g_cabin->name.c_str());
+        }
+    }
+    out = top, out.light = g_deckLight;
+    return top.picture != nullptr;
+}
 static std::atomic<int> g_room[8]; // (RoomPart)
 int RoomPart(int which)
 {
@@ -940,6 +1080,7 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
         return;
     turned = Turned(eyeNow);
     const float day = std::clamp(light, 0.0f, 1.0f), b = 0.10f + 0.90f * day;
+    g_deckLight = b;
     const int speed = std::clamp(int(std::fabs(g_speed) + 0.5f), 0, 999);
     const ownwheel::Settings set = ownwheel::Get();
     const bool wheelShown = (g_mode.load() == kFull || g_mode.load() == kWheelOnly) && !g_own && !set.fixed;
