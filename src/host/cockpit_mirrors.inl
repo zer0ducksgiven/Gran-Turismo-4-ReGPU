@@ -122,14 +122,37 @@ static void TurnMirrors(const float eyeNow[3], bool turned, bool on)
         const V3 to = Unit(door != 0 ? V3{ door * std::tan(out), -0.045f, 1 } : V3{ 0, -0.012f, 1 });
         const V3 want = Unit(to - Unit(mid - seat));
         // from as it was made to there about its joint, no further than one turns
-        const V3 pivot = mid - n * (door != 0 ? 0.004f : 0.028f);
+        // (a door's housing leaves it 2 cm for that; some are flat, a Vanquish's: there it stands still, a little before its back plate,
+        // which was a black board over half of it)
+        struct Hollow { const void* of = nullptr; float deep = 0; };
+        static Hollow hollows[2];
+        Hollow& room = hollows[door > 0];
+        if (door != 0 && room.of != g_cabin.get())
+        {
+            room = { g_cabin.get(), 0.03f };
+            const V3 wx = Unit(V3{ 1, 0, 0 } - n * n.x), wy = Cross(n, wx);
+            for (size_t q = 0; q < g_cabin->model.pieces.size(); q++)
+                if (const ownwheel::Piece& shell = g_cabin->model.pieces[q]; g_cabin->live[q].door && shell.material.rfind("mirror", 0) != 0)
+                    for (const ownwheel::Vertex& v : shell.vertices)
+                    {
+                        const V3 off = V3{ v.p[0], v.p[1], v.p[2] } - mid;
+                        const float across = Dot(off, wx) / std::max((hi.x - lo.x) * 0.5f, 0.01f), up = Dot(off, wy) / std::max((hi.y - lo.y) * 0.5f, 0.01f), deep = -Dot(off, n);
+                        if (across * across + up * up < 0.9f * 0.9f && deep > -0.012f)
+                            room.deep = std::min(room.deep, deep);
+                    }
+        }
+        const float sinks = std::min(std::max(room.deep - 0.002f, 0.0f) / std::max((hi.x - lo.x) * 0.5f, 0.02f), 0.99f);
+        if (door != 0)
+            mid = mid + n * std::max(0.002f - room.deep, 0.0f);
+        const V3 pivot = mid - n * (door != 0 ? 0.0f : 0.028f);
         V3 axis = Cross(n, want);
-        const float s = std::sqrt(Dot(axis, axis)), most = (door != 0 ? 15.0f : 50.0f) * kPi / 180;
+        const float s = std::sqrt(Dot(axis, axis)), most = door != 0 ? std::min(std::asin(sinks), 15.0f * kPi / 180) : 50.0f * kPi / 180;
         const float a = std::min(std::atan2(s, Dot(n, want)), most), c = std::cos(a), d = std::sin(a);
         axis = s > 1e-5f ? axis * (1 / s) : V3{ 0, 1, 0 };
         const auto turn = [&](V3 v) { return v * c + Cross(axis, v) * d + axis * (Dot(axis, v) * (1 - c)); };
         const V3 x = turn({ 1, 0, 0 }), y = turn({ 0, 1, 0 }), z = turn({ 0, 0, 1 });
-        const V3 at = pivot - (x * pivot.x + y * pivot.y + z * pivot.z);
+        const V3 was = door != 0 ? pivot - n * std::max(0.002f - room.deep, 0.0f) : pivot; // (where the model has it)
+        const V3 at = pivot - (x * was.x + y * was.y + z * was.z);
         const float place[3] = { at.x, at.y, at.z };
         float rows[3][4], most_ = 0;
         Rows(rows, x, y, z, place);
@@ -154,7 +177,7 @@ static void TurnMirrors(const float eyeNow[3], bool turned, bool on)
             for (size_t i = from.vertices.size() - 36; i < from.vertices.size(); i++)
             {
                 const float* p = from.vertices[i].p;
-                const V3 off = pivot + turn(V3{ p[0], p[1], p[2] } - pivot) - t.middle;
+                const V3 off = pivot + turn(V3{ p[0], p[1], p[2] } - was) - t.middle;
                 t.edge.push_back({ Dot(off, t.across), Dot(off, t.up) });
             }
         mirrors::Wanted();
@@ -285,6 +308,13 @@ static void FlankOf(FlankPiece& made, const dash::CarPiece& from, const MirrorTu
     for (size_t i = 0; i + 2 < from.order.size(); i += 3)
     {
         first.clear(), corner = &from.order[i];
+        // (the mirror's own housing and GT4's glass in it: a Vanquish's stood as a black board in the outer half of ours)
+        if (std::all_of(corner, corner + 3, [&](uint16_t n) {
+                const float* q = from.points[n].p;
+                const V3 off = V3{ q[0], q[1], q[2] } - t.middle;
+                return std::fabs(q[0]) > std::fabs(t.middle.x) - 0.13f && Dot(off, off) < 0.3f * 0.3f;
+            }))
+            continue;
         bool any = false, all = true, away = from.oneSided;
         for (int c = 0; c < 3; c++)
         {

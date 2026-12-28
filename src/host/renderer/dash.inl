@@ -1237,7 +1237,7 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
     const double metre = g_insideUnit * std::sqrt(double(car.k[0][3]) * car.k[0][3] + double(car.k[1][3]) * car.k[1][3] + double(car.k[2][3]) * car.k[2][3]); // w's
     if (!(metre > 0) || car.k[4][2] == 0)
         return;
-    const float za = float((zmax * 0.94 - car.k[5][2]) / car.k[4][2]), zb = float(zmax * 0.05 * 0.15 * metre / car.k[4][2]); // (up to 0.99 at 15 cm)
+    const float za = float((zmax * 0.94 - car.k[5][2]) / car.k[4][2]), zb = float(zmax * 0.05 * 0.06 * metre / car.k[4][2]); // (up to 0.99 at 6 cm: a driver low in the seat, an RX-7's, has an elbow at 12)
     static std::vector<int> pictures; // each part's in the frame's textures
     pictures.assign(4096, -1); // (the driver's from 3072: cockpit_dash.cpp)
     static std::vector<hal::GsPrim> prims, cabin;

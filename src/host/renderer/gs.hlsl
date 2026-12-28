@@ -719,7 +719,10 @@ NV vsn(uint vid : SV_VertexID) {
         const float4 b0 = sk[26], b1 = sk[27];
 #endif
         const float3 at = (pre == SH_PRE_NONE ? asfloat(p) : float3(asint(p))) * b0.w;
-        o.v.c.rgb *= saturate((at.z * sign(b1.x) - b0.z) * 8.0) * saturate((b0.y - at.y) * 12.0);
+        const float ahead = at.z * sign(b1.x) - b0.z, painted = saturate(ahead * 8.0) * saturate((b0.y - at.y) * 12.0);
+        // (a rear wing, from 1.5 m behind the eye: in shadow, not a black board. The paint's shine goes with its black, or it was one)
+        o.v.c.rgb *= max(painted, 0.45 * saturate((-ahead - 2.45) * 4.0) * saturate((at.y - b0.y) * 12.0));
+        if (((flags >> 8) & 63u) == 6u) o.v.c.a *= painted;
         if (abs(at.x) > b0.x && abs(at.y - b1.y) < b1.w && abs(at.z - b1.z) < b1.w) // (the door mirrors' shells: no triangle with a corner here)
             o.v.p = asfloat(0x7fc00000u | (flags & 1u));
         if (abs(b1.x) > 1.5 && at.y > b0.y) // (a window's frame only painted on a piece, cut out by its picture: ragged from in here)
