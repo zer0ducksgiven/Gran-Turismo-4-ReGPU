@@ -13,7 +13,7 @@ struct EngineParts
     explicit EngineParts(int n) : exhaust(std::min(n % 10, 3)), turbo(std::min(n / 10 % 10, 5)), na(std::min(n / 100 % 10, 3)), blower(n / 1000 % 10 ? 1 : 0), extras(std::min(n / 10000 % 10, 3)) {}
 };
 
-// ... and how much louder it is than GT4's own engine of that car, in dB
+// ... and how much louder it is than as sold, in dB
 inline float TuneEngine(EngineSpec& s, const EngineParts& p)
 {
     const double open = p.exhaust / 3.0, big = p.turbo / 5.0, cam = p.na / 3.0;
@@ -67,6 +67,6 @@ inline float TuneEngine(EngineSpec& s, const EngineParts& p)
     if (p.blower && s.blown == Blown::None)
         s.blown = Blown::Roots, s.boostBar = 0.55, s.whistle = 0.7, s.inLevel *= 1.2;
     s.crackle = std::max(s.crackle, std::min(s.crackle + 0.05 * p.extras, 1.0));
-    return float(-0.6 * open + 0.3 * big + 0.4 * cam + 0.4 * p.blower); // (GT4's own, which this goes on, is louder with them already)
+    return float(1.2 * open + 0.3 * big + 0.3 * cam + 0.3 * p.blower);
 }
 }

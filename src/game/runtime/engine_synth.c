@@ -49,7 +49,8 @@ static char *g_simulated;
 int gt4_engine_heard(void);  /* src/hal/engine_synth.cpp */
 int gt4_engine_simulated(void) { return g_engine_car && g_engine_car == g_simulated && gt4_engine_heard(); }
 
-void gt4_engine_voices(char *first, char *second, char *exhaust)
+/* gain: GT4's, at the engine and (the third) the exhaust: the view, the distance, the sound settings and the fades */
+void gt4_engine_voices(char *first, char *second, char *exhaust, const float *gain)
 {
     static long long last = -1;
     static int engine;
@@ -57,7 +58,7 @@ void gt4_engine_voices(char *first, char *second, char *exhaust)
     const u8 *data;
     unsigned entries[3];
     long long id;
-    float v[7];
+    float v[9];
     g_engine_car = 0;
     if (!car || !gt4_engine_on() || !(source = *(char **)(car + 0x2894)))
         return;
@@ -85,5 +86,6 @@ void gt4_engine_voices(char *first, char *second, char *exhaust)
     v[0] = F(source, 0x738), v[1] = F(source, 0x598), v[2] = (float)*(const u8 *)(source + 0x624), v[3] = (float)engine;
     v[4] = (float)*(const u16 *)(data + 0x202), v[5] = (float)*(const u16 *)(data + 0x200);
     v[6] = (float)engine_parts(car + 0x20);
+    v[7] = gain[0] < 0 ? -gain[0] : gain[0], v[8] = gain[2] < 0 ? -gain[2] : gain[2];
     gt4_engine_set(entries, v);
 }

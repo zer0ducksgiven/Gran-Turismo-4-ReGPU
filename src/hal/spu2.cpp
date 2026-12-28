@@ -312,6 +312,39 @@ const uint16_t kRevSize[10] = { 0x0002, 0x04D8, 0x03E8, 0x0908, 0x0DFC, 0x15BC, 
 enum { dAPF1, dAPF2, vIIR, vCOMB1, vCOMB2, vCOMB3, vCOMB4, vWALL, vAPF1, vAPF2, mLSAME, mRSAME, mLCOMB1, mRCOMB1, mLCOMB2, mRCOMB2,
     dLSAME, dRSAME, mLDIFF, mRDIFF, mLCOMB3, mRCOMB3, mLCOMB4, mRCOMB4, dLDIFF, dRDIFF, mLAPF1, mRAPF1, mLAPF2, mRAPF2, vLIN, vRIN };
 
+// The whole mix into 16 bits. Several loud sounds at once go over: they are turned down together just before the peak, and
+// let up again over a tenth of a second or two. (The PS2 cuts the peaks off, which crackles.)
+void Fit(const int32_t* in, int16_t* out, uint32_t frames)
+{
+    constexpr float kMost = 31500;
+    static float gain = 1;
+    uint32_t top = 0;
+    float peak = 0;
+    for (uint32_t f = 0; f < frames; f++)
+        if (const float p = float(std::max(std::abs(in[f * 2]), std::abs(in[f * 2 + 1]))); p > peak)
+            peak = p;
+    const float need = peak > kMost ? kMost / peak : 1;
+    if (gain == 1 && need == 1)
+    {
+        for (uint32_t i = 0; i < frames * 2; i++)
+            out[i] = int16_t(in[i]);
+        return;
+    }
+    if (need < gain) // there by the first sample that would not fit
+        while (top < frames && float(std::max(std::abs(in[top * 2]), std::abs(in[top * 2 + 1]))) * gain <= kMost)
+            top++;
+    const float down = top ? (need - gain) / float(top) : 0;
+    for (uint32_t f = 0; f < frames; f++)
+    {
+        if (need < gain)
+            gain = f < top ? std::max(need, gain + down) : need;
+        else if (need == 1 && (gain += (1.0f - gain) * (1 / 7200.0f)) > 0.9995f)
+            gain = 1;
+        for (int c = 0; c < 2; c++)
+            out[f * 2 + c] = int16_t(std::clamp(float(in[f * 2 + c]) * gain, -32767.0f, 32767.0f));
+    }
+}
+
 // One reverb step (half the output rate) on the core's work area: the PS1 SPU's algorithm, which
 // the SPU2 keeps per core. Register addresses are 8-byte units from the buffer address; '-1' is the
 // halfword before.
@@ -849,6 +882,7 @@ void Mix(int16_t* out, uint32_t frames)
     const bool around = g_ambience && g_ambience(ambience.data(), frames);
     const bool clear = GetSettings().clearSound;
     const SincTable& sinc = SincWeights();
+    int32_t all[kMixChunk * 2];
     int32_t dryL[2][kMixChunk], dryR[2][kMixChunk], wetL[2][kMixChunk], wetR[2][kMixChunk];
     for (uint32_t base = 0; base < frames; base += kMixChunk)
     {
@@ -929,9 +963,9 @@ void Mix(int16_t* out, uint32_t frames)
                 L += (dL * c.mvolL.level) >> 15;
                 R += (dR * c.mvolR.level) >> 15;
             }
-            out[idx * 2] = int16_t(std::clamp(L, -0x8000, 0x7FFF));
-            out[idx * 2 + 1] = int16_t(std::clamp(R, -0x8000, 0x7FFF));
+            all[f * 2] = L, all[f * 2 + 1] = R;
         }
+        Fit(all, out + base * 2, n);
     }
 }
 }
