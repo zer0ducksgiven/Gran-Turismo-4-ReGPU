@@ -961,7 +961,9 @@ PO ps(P i) {
         const float3 r = reflect(-v, m);
         const float sky = dot(r, key);
         if (kind >= 9u) { // (metal: what it reflects is most of what it shows)
-            const float seen = lerp(0.42, 1.55, smoothstep(-0.35, 0.75, sky)) + 0.8 * smoothstep(0.86, 0.97, sky);
+            // (down in the footwell there is no sky to see: foot plates shone like white paper)
+            const float high = smoothstep(0.12, 0.55, i.dp.y);
+            const float seen = lerp(0.42, lerp(0.85, 1.55, high), smoothstep(-0.35, 0.75, sky)) + 0.8 * high * smoothstep(0.86, 0.97, sky);
             i.c.rgb *= lerp(1.0, seen, saturate(gloss * 0.12)) ;
         } else {
             const float wide = kind == 8u ? smoothstep(0.55, 0.92, sky) : smoothstep(-0.1, 1.0, sky) * 0.55;

@@ -331,7 +331,8 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
     const float b = 0.10f + 0.90f * std::clamp(light, 0.0f, 1.0f);
     const Outfit wears = Wears();
     // How he sits: from car to car the wheel is 23 to 83 cm before the eyes, so the shoulders go along the seat until the arms
-    // are bent as a driver's are with the hands at rest (within 17 cm forward, 12 back), then the arms are a little longer
+    // are bent as a driver's are with the hands at rest (within 12 cm forward, 12 back), then the arms are longer: a shoulder
+    // further forward showed its round end to who looked down
     const auto seat = [&](float side) { return eye + V3{ side * 0.185f, -0.255f, 0.09f }; };
     const auto rest = [&](float back) {
         float most = 0;
@@ -345,11 +346,11 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
     };
     const float kNear = 0.44f, kFar = 0.54f, kLean = 0.10f; // (kLean: how much further forward a shoulder goes to reach)
     float back = 0;
-    while (rest(back) > kFar && back > -0.17f)
+    while (rest(back) > kFar && back > -0.12f)
         back -= 0.005f;
     while (rest(back) < kNear && back < 0.12f)
         back += 0.005f;
-    const float scale = set.scale * std::clamp(rest(back) / kFar, 1.0f, 1.10f), upperLen = kUpperLong * scale, foreLen = kForeLong * scale;
+    const float scale = set.scale * std::clamp(rest(back) / kFar, 1.0f, 1.20f), upperLen = kUpperLong * scale, foreLen = kForeLong * scale;
     for (int k = 0; k < 2; k++)
     {
         const float side = k == 0 ? -1.0f : 1.0f; // (left, right)
@@ -371,7 +372,10 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
         const auto reach = [&](V3 to, float lean) {
             const V3 d = to - sits;
             wrist = to, shoulder = sits + Unit(d) * std::clamp(std::sqrt(Dot(d, d)) - (upperLen + foreLen) * 0.985f, 0.0f, lean);
-            elbow = Elbow(shoulder, wrist, shoulder + low, upperLen, foreLen);
+            shoulder.z = std::max(shoulder.z, std::min(sits.z, eye.z - 0.05f));
+            const V3 left = wrist - shoulder;
+            const float longer = std::max(1.0f, std::sqrt(Dot(left, left)) / ((upperLen + foreLen) * 0.985f));
+            elbow = Elbow(shoulder, wrist, shoulder + low, upperLen * longer, foreLen * longer);
         };
         // the hand on the knob, from above: the palm over it, the fingers down its far side
         const auto onKnob = [&](float palm) {

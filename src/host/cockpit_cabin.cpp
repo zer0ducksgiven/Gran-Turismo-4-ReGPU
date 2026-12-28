@@ -301,7 +301,7 @@ void FinishOf(const std::string& material, Live& l)
         { "wheel:metal", 1, 7 }, { "wheel:spoke", 1, 5 }, { "wheel:plate", 1, 4 }, { "wheel:qr", 1, 6 }, { "plastic", 0.88f, 2.6f }, { "satin", 0.80f, 1.0f }, { "black", 1, 1.8f }, { "key", 1, 1.6f }, { "wheel:key", 1, 1.6f }, { "dark", 0.95f, 2 },
         { "bright", 1.1f, 10 }, { "chrome", 1, 9 }, { "brass", 1, 8 }, { "seal", 0.8f, 0.8f }, { "alu", 0.9f, 1.5f }, { "mark", 1, 1 }, { "leather", 0.92f, 2.8f }, { "boot", 1, 2.2f }, { "knob", 0.95f, 2.2f }, { "grab", 0.95f, 2.4f }, { "headrest", 1, 0.4f },
         { "seat", 1, 0.4f }, { "cushion", 1, 0.3f }, { "rearseat", 1, 0.3f }, { "carpet", 0.9f, 0 }, { "shelf", 0.9f, 0 }, { "lining", 0.94f, 0 }, { "visor", 0.96f, 0.3f }, { "belt", 1, 0.5f }, { "strap", 1, 0.5f },
-        { "cage", 1, 3 }, { "cagebar", 1, 3 }, { "pad", 1, 0.4f }, { "panel_wood", 1.05f, 6 }, { "panel_carbon", 1, 6 }, { "panel_x", 1, 3 }, { "lever:rod", 1, 10 }, { "lever:bright", 1.05f, 9 }, { "lever:satin", 1, 2.5f },
+        { "cage", 1, 3 }, { "cagebar", 1, 3 }, { "pad", 2.2f, 0.4f }, { "panel_wood", 1.05f, 6 }, { "panel_carbon", 1, 6 }, { "panel_x", 1, 3 }, { "lever:rod", 1, 10 }, { "lever:bright", 1.05f, 9 }, { "lever:satin", 1, 2.5f },
         { "lever:knob", 1, 4.5f }, { "lever:black", 1, 4 }, { "lever:wood", 1, 6 }, { "lever:leather", 1, 2.8f }, { "lever:boot", 1, 2.4f }, { "lever:dark", 1, 2.4f }, { "doorskin", 1, 2 }, { "tub", 1, 2.2f } };
     const size_t part = std::min({ material.find(":head"), material.find(":arm"), material.find('~') }); // (a mirror's: what it is made of, before that)
     const std::string name = material.substr(0, part);
