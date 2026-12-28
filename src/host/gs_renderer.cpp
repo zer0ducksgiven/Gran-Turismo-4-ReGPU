@@ -5804,6 +5804,15 @@ void GsRendererFrame()
         const uint32_t steps = f.step - std::exchange(last, f.step);
         Sleep(DWORD(slow) * std::min(f.why == uint8_t(hal::GsClose::Vblank) ? steps : steps || f.racePic ? uint32_t(f.merged) : 0u, 8u));
     }
+    // GT4_TEST_LOAD_SLOW=ms[,s] (test runs): from s seconds after the first picture on, every picture before the first race
+    // step takes that long, the loading screen's too
+    if (static const char* const load = getenv("GT4_TEST_LOAD_SLOW"); load && have && !f.step)
+    {
+        static const auto first = std::chrono::steady_clock::now();
+        static const char* const comma = strchr(load, ',');
+        if (!comma || std::chrono::steady_clock::now() - first >= std::chrono::milliseconds(int64_t(atof(comma + 1) * 1000)))
+            Sleep(DWORD(atoi(load)));
+    }
     if (have)
     {
         host::ab::picture++;
