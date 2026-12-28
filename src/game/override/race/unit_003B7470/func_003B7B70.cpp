@@ -1,5 +1,6 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 #include "lamp_key.h" /* GT4 port */
+#include "rygar.h"
 struct Hit {
     float pos[3];
     float dist;
@@ -37,7 +38,7 @@ extern "C" void func_003B7B70(World *w, int *src)
     float a[4];
     float b[4];
 
-    if (w->count < 100) {
+    if (w->count < 100 && gt4_rygar_lamp_shines((const float *)(src + 1), gt4_rygar_scene_lamps(), (unsigned)(unsigned long)src >> 5)) { /* (GT4 port: not by day) */
         Hit *h = &w->hits[w->count];
         Probe *p = &w->probes[*src];
         if (func_003B7C98(w, a, b, src + 1, p->f10, p->f28)) {

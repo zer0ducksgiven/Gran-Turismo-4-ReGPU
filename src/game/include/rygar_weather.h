@@ -750,6 +750,15 @@ static inline float rygar_weather_night_at(float minute, float rise, float set)
         minute += 1440;
     return rw_unit(minute < mid ? ((rise + 35.0f) - minute) / 115.0f : (minute - (set - 35.0f)) / 115.0f);
 }
+/* How much of the light of the lamps beside a course there is: they go on around sunset and out after sunrise */
+static inline float rygar_weather_street_lamps(float minute, float rise, float set)
+{
+    const float mid = (rise + set) * 0.5f;
+    minute -= (int)(minute / 1440) * 1440;
+    if (minute < 0)
+        minute += 1440;
+    return rw_unit(minute < mid ? ((rise + 40.0f) - minute) / 45.0f : (minute - (set - 40.0f)) / 45.0f);
+}
 /* Seasonal golden-hour warmth (way >= 4): peaks right at sunrise and sunset */
 static inline float rygar_weather_warm_at(float minute, float rise, float set)
 {
