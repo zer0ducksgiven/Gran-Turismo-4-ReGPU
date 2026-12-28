@@ -13,6 +13,7 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `test_career_e2e.py` | Qualifying, championships, what is paid, replays, through GT Mode's menus | the same |
 | `test_championship_grid_e2e.py` | A championship with Extended Grid left and gone on with another day: without mods, with them, and with mods that are gone since | the same |
 | `test_grid_page_e2e.py` | The page before a championship's round: no car's name reaches its lap time, and no times where there was no session | the same |
+| `test_free_qualify_e2e.py` | GT4's own practice before a championship's round, on grids of six and more: the places and the lap times; without mods, with them, and with mods that are gone since | the same |
 | `test_dealer_e2e.py` | The used car dealer, Buy Used, an event's rules | the same |
 | `test_codes_e2e.py` | The cheat codes at any time: money and licences, with the Quick Menu shut on the way, with buttons held | the same |
 | `test_texture_names_e2e.py` | The names a texture pack goes by, when the look through it is done early and late | the same |

@@ -275,7 +275,7 @@ The computer's drivers (`ai`, [AI-DRIVERS.md](AI-DRIVERS.md)): `strength` (0: GT
 
 Per-car fields (`cars[i]`):
 - Identity & pointer: `index`, `addr` (`Entrant*`), `car_name`, `driver_kind` (`0` human, `1` B-Spec, `2` AI), `drivetrain` (`0` FR, `1` FF, `2` 4WD/other), `layout_raw`
-- Race standing & lap timing: `rank`, `lap`, `sector`, `course_v`, `lap_start_ms`, `current_lap_ms`
+- Race standing & lap timing: `rank`, `lap`, `sector`, `course_v`, `lap_start_ms`, `current_lap_ms`, `best_lap_ms` (0: none yet)
 - Hold / start / aid state flags: `hold_timer` (`m4BA`), `active_hold` (`m4BC`), `auto_mode` (`m467`), `car_countdown`, `shift_state`, `tcs_state`
 - Kinematics: `pos: [x, y, z]`, `vel: [vx, vy, vz]`, `speed`, `v_long`, `v_lat`, `a_long`, `a_lat`, `pitch`, `roll`, `yaw`, `yaw_rate`, `pitch_rate`, `roll_rate`
 - Powertrain & controls: `gear`, `rpm`, `rpm_max`, `rpm_idle`, `throttle`, `throttle_effective`, `brake`, `handbrake`, `steer`, `abs_level`, `tcs_level`, `fuel`, `fuel_max`, `boost`
