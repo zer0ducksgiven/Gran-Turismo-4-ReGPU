@@ -549,14 +549,23 @@ void Scratches(float3 mp, float4 mh, float3 nrm, uint surf, uint car, float shad
     if (surf > 1u) return; // (paint, and lights and trim: there the faint ones alone)
     // (as LiveryApply has it, x is + on the car's left in the world; the collisions' is + on its right)
     mp.x = -mp.x;
-    const float h = mp.y + mh.y, side = smoothstep(0.35, 0.6, abs(nrm.x)), end = smoothstep(0.45, 0.7, abs(nrm.z));
+    const float h = mp.y + mh.y, upright = smoothstep(0.3, 0.6, length(nrm.xz));
+    if (upright <= 0.0) return;
     // (each height's lines start and stop at a place of their own, over some 40 cm)
     const float ragged = (ScratchNoise(float2(h * 38.0, 3.5), int(car) + 5) * 0.65 + ScratchNoise(float2(h * 170.0, 8.5), int(car) + 6) * 0.35 - 0.5) * 0.6;
+    // A face's scratches run on round the corner onto the next, fading over some 60 cm: a bumper's corner turns from the one
+    // to the other, and they would stop dead where its panel faces the other way. (in: how far in from the side, from the end)
+    const float2 in2 = max(mh.xz - abs(mp.xz), 0.0);
+    // (by the place alone, not by how the panel is turned: that jumps from one flat of a bumper to the next)
+    const float2 on = 1.0 - smoothstep(0.0, 1.0, saturate((in2 - in2.yx - 0.05 + ragged * 0.5) / 0.6));
+    const float side = upright * on.x, end = upright * on.y;
     const float2 s = side > 0.0 ? ScratchWorn(car, mp.x < 0.0 ? 0u : 1u, (mp.z + ragged) / mh.z, h) * float2(side, 1.0) : 0.0;
     const float2 e = end > 0.0 ? ScratchWorn(car, mp.z < 0.0 ? 2u : 3u, (mp.x + ragged * 0.6) / mh.x, h) * float2(end, 1.0) : 0.0;
     const float2 worn = s.x >= e.x ? s : e;
     if (worn.x < 0.01) return;
-    const float3 l = ScratchLines(s.x >= e.x ? mp.z : mp.x + 7.0, h, worn.x, int(car) * 97 + (s.x >= e.x ? (mp.x < 0.0 ? 0 : 1) : 2)) * keep * (surf == 1u ? 0.45 : 1.0);
+    // (one way along for both, side and end: the same lines go round)
+    const float along = mp.z + clamp(mp.z * 2.0, -1.0, 1.0) * in2.x;
+    const float3 l = ScratchLines(along, h, worn.x, int(car) * 97) * keep * (surf == 1u ? 0.6 : 1.0);
     // the other car's paint rubbed on, or a wall's dust
     const uint by = uint(worn.y + 0.5);
     const float3 other = by > 0u ? asfloat(meshes.Load3(kLivery + 4096u + 2048u * 2048u * 4u + 60u * 512u * 512u * 5u + (by - 1u) * 16u)) : float3(0.42, 0.41, 0.39);

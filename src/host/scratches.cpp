@@ -102,20 +102,20 @@ static void Rub(int car, int by, int face, const float* at)
         if (!std::isfinite(at[i]))
             return;
     const float from = (std::clamp(at[0], -1.0f, 1.0f) * 0.5f + 0.5f) * kCols, to = (std::clamp(at[1], -1.0f, 1.0f) * 0.5f + 0.5f) * kCols;
-    const float lo = std::min(from, to) - 1.5f, hi = std::max(from, to) + 1.5f, reach = std::max(std::fabs(to - from), 1.0f);
+    const float lo = std::min(from, to) - 4.0f, hi = std::max(from, to) + 4.0f, reach = std::max(std::fabs(to - from), 1.0f);
     std::lock_guard lock(g_m);
     Car& c = g_car[car];
     for (uint32_t col = 0; col < kCols; col++)
     {
         const float x = float(col) + 0.5f;
-        const float in = std::clamp((std::min(x - lo, hi - x) + 0.5f) / 3.0f, 0.0f, 1.0f); // (soft over three cells)
+        const float in = std::clamp((std::min(x - lo, hi - x) + 0.5f) / 8.0f, 0.0f, 1.0f); // (soft over eight cells, half a metre)
         if (in <= 0)
             continue;
         const float along = in * (1.0f - 0.55f * std::min(std::fabs(x - from) / reach, 1.0f)); // (hardest where it touches)
         for (uint32_t row = 0; row < kRows; row++)
         {
             const float y = (float(row) + 0.5f) * kRowMetres;
-            const float up = std::clamp(std::min(y - at[2], at[3] - y) / kRowMetres + 0.5f, 0.0f, 1.0f);
+            const float up = std::clamp(std::min(y - at[2], at[3] - y) / (2.0f * kRowMetres) + 0.5f, 0.0f, 1.0f);
             if (up <= 0)
                 continue;
             Cell& cell = c.cell[face][row][col];
