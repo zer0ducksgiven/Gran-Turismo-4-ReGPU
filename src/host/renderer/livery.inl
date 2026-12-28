@@ -1048,6 +1048,13 @@ void InsideCar(const hal::GsFrame& f)
                 if (double at[3]; Gt4Shape(f, p) && InsideOf(p.shapeIndex) == 0 && PlaceInCar(f, p.shapeIndex, at) && std::fabs(at[0] - foot[0]) + std::fabs(at[1] - foot[1]) + std::fabs(at[2] - foot[2]) < 0.003)
                     g_insideSkip[p.shapeIndex] = 1;
     };
+    if (static const bool trace = getenv("GT4_INSIDE_LOG") != nullptr; trace) // (what moves by itself in the cabin: a wheel or lever a cabin's .ini may name)
+    {
+        static std::set<uint64_t> told;
+        for (const hal::GsPrim& p : f.prims)
+            if (double at[3]; Gt4Shape(f, p) && InsideOf(p.shapeIndex) == 0 && pictureOf(p) && PlaceInCar(f, p.shapeIndex, at) && std::fabs(at[0]) < 0.6 && at[1] > 0.2 && at[1] < 1.4 && std::fabs(at[2]) < 1.3 && told.insert(pictureOf(p)).second)
+                Log("inside: moves by itself %016llx at %.3f %.3f %.3f, %u points", (unsigned long long)pictureOf(p), at[0], at[1], at[2], f.shapes[p.shapeIndex].verts);
+    }
     moving(dash::Lever(), 0, 0.25, 0.5, g_insideLever);
     moving(dash::Wheel(), 0, 0.6, 1.3, g_insideWheel);
     // (the driver of ours needs to know where the lever is, and how GT4's own wheel is turned where the dashboard has none)

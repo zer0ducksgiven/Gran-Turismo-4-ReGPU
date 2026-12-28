@@ -350,6 +350,8 @@ Live LiveOf(const std::string& whole)
         l.kind = Live::kNeedle, l.shows = w[2] == "revs" ? Live::kOfRevs : w[2] == "mph" ? Live::kOfMph : w[2] == "boost" ? Live::kOfBoost : Live::kOfKmh;
         l.from = n(3), l.to = n(4), l.angle[0] = n(5), l.angle[1] = n(6), l.at[0] = n(7), l.at[1] = n(8), l.at[2] = n(9), l.lean = n(10);
     }
+    else if (w.size() >= 3 && w[1] == "gear")
+        l.kind = Live::kGear, l.figure = atoi(w[2].c_str());
     else if (w.size() >= 3 && w[1] == "unit")
         l.kind = Live::kUnit, l.figure = w[2] == "mph";
     else if (w.size() >= 6 && w[0] == "water")

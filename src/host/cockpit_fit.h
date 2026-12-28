@@ -32,7 +32,8 @@ const float* Colour(int n); // red, green, blue, 0..1 as a picture has them; nul
 // GT4_SEAT_TOUR=1 (tests): once its cabin is there, the player's car seen from the seat a number of ways round, then again with the
 // racing interior; a picture of each (frame_<n>.png, from 1, the racing ones from 101, and 1000 on for each race after the first).
 // GT4_BODY_DUMP=file: its body with the first of them, and file.back with the one that looks back
-bool TourView(float& turn, float& tilt); // degrees added to the seat's own; false: no tour
+bool TourView(float& turn, float& tilt, float& fov); // degrees added to the seat's own, and the field of view (0: its own); false: no tour
+bool Aimed(); // the tour is of one place (GT4_SEAT_AIM)
 int TourShot();                          // from the renderer, for each picture it shows: the one to keep this as, 0: none
 const char* TourDump();                  // where the body goes now, once each; null: nowhere
 

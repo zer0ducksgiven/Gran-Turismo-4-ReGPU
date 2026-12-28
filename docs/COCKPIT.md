@@ -207,6 +207,7 @@ shows:
 | `glow` and anything after a colon | a light of its own, not lit |
 | `glow:revs:<from>:<to>` | a band of blocks, two triangles each in order: as many as the revs reach between the two |
 | `glow:speed:<100, 10 or 1>:<0-9>` | shown while that place of the speed has that figure (no noughts in front) |
+| `glow:gear:<0-9>` | shown while that gear is in (0: reverse) |
 | `glow:unit:mph`, `glow:unit:km/h` | shown while the speed is in that unit |
 | `glow:needle:<revs, km/h or mph>:<from>:<to>:<degrees at from>:<at to>:<x>:<y>:<z>:<lean>` | a needle: modelled upright with its points measured from its middle, which is at x, y, z; degrees go clockwise from upright, `lean` is how far its dial leans back. Any other word in place of `glow` has it lit |
 | `lever` and anything after a colon | moves as GT4's gear lever does, its points measured from the lever's foot |

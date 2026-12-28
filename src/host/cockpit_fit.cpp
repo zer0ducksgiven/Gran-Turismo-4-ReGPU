@@ -98,17 +98,45 @@ Fit Shown(const std::string& car)
 
 // (the tour's ways: degrees round and up)
 static const struct { float turn, tilt; } kTour[] = { { 0, 0 }, { -42, -6 }, { 42, -6 }, { -100, -8 }, { 100, -8 }, { 0, 28 }, { 0, -32 }, { 155, -10 } };
-constexpr int kWays = int(std::size(kTour));
+static const char* const g_aim = getenv("GT4_SEAT_AIM"); // (a file: "<x> <y> <z> <field of view>", metres in the car: the tour is of this place alone, with the steering wheel and without)
+static const int kWays = g_aim ? 2 : int(std::size(kTour));
 static std::atomic<int> g_tour{ getenv("GT4_SEAT_TOUR") ? 0 : -1 }; // the one now
 static bool g_tourDumped[2] = {};
-bool TourView(float& turn, float& tilt)
+bool TourView(float& turn, float& tilt, float& fov)
 {
     const int n = g_tour;
+    fov = 0;
     if (n < 0)
         return false;
+    if (g_aim)
+    {
+        static ULONGLONG read = 0;
+        static float at[4] = {};
+        if (const ULONGLONG now = GetTickCount64(); now - read > 200)
+        {
+            read = now;
+            if (FILE* f = fopen(g_aim, "r"))
+            {
+                float a[4];
+                if (fscanf(f, "%f %f %f %f", &a[0], &a[1], &a[2], &a[3]) == 4)
+                    std::copy(a, a + 4, at);
+                fclose(f);
+            }
+        }
+        dash::SetMode(n % kWays ? dash::kDials : dash::kFull);
+        float eye[3];
+        turn = tilt = 0;
+        if (at[3] > 0 && dash::SeatEye(eye))
+        {
+            const float x = at[0] - eye[0], y = at[1] - eye[1], z = eye[2] - at[2];
+            turn = std::atan2(x, z) * 57.29578f, tilt = std::atan2(y, std::hypot(x, z)) * 57.29578f, fov = at[3];
+        }
+        return true;
+    }
     turn = kTour[n % kWays].turn, tilt = kTour[n % kWays].tilt;
     return true;
 }
+bool Aimed() { return g_aim && g_tour >= 0; }
 int TourShot()
 {
     if (g_tour < 0)
@@ -143,7 +171,7 @@ int TourShot()
     if (settled++ == 0)
         from = now;
     const bool wait = first || n == kWays; // (its light and paint are still coming)
-    if (settled < (wait ? 50 : 14) || now - from < (wait ? 1200u : 250u))
+    if (settled < (wait ? 50 : 14) || now - from < (wait ? g_aim && first ? 3200u : 1200u : 250u))
         return 0;
     first = false, settled = 0;
     if (n == 2 * kWays - 1)

@@ -14,13 +14,13 @@
 namespace cabin
 {
 // What a piece shows, told by its material's name: "glow" (a light of its own, not lit), and after it, with colons between,
-// revs:<from>:<to> (as many of its triangle pairs as the revs reach), speed:<100, 10 or 1>:<figure>, unit:<mph or km/h>,
+// revs:<from>:<to> (as many of its triangle pairs as the revs reach), speed:<100, 10 or 1>:<figure>, gear:<0 (reverse) to 9>, unit:<mph or km/h>,
 // needle:<revs, km/h, mph or boost (kgf/cm2)>:<from>:<to>:<degrees at from>:<at to>:<x>:<y>:<z>:<lean>,
 // and on its own water:<x>:<y>:<z>:<radius>:<to the rim> (a cup's water: its surface, points from its middle there, tilts as the
 // car speeds up, brakes and turns, and sloshes)
 struct Live
 {
-    enum Kind : uint8_t { kAlways, kRevs, kSpeed, kUnit, kNeedle, kWater } kind = kAlways;
+    enum Kind : uint8_t { kAlways, kRevs, kSpeed, kUnit, kNeedle, kWater, kGear } kind = kAlways;
     bool glow = false;
     bool lever = false; // "lever" and anything after a colon: moves as GT4's gear lever does, about its foot
     bool wheel = false; // "wheel" and anything after a colon: turns as GT4's steering wheel does, about its middle
@@ -39,7 +39,7 @@ struct Live
     enum Shows : uint8_t { kOfRevs, kOfKmh, kOfMph, kOfBoost } shows = kOfRevs;
     float yaw = 0; // (kNeedle: its dial turned about the upright after that, radians)
     float angle[2] = {}, at[3] = {}, lean = 0; // (kWater: at its middle, lean its radius, from how far it stands below the rim)
-    int place = 0, figure = 0; // kSpeed; kUnit: figure 1 mph, 0 km/h
+    int place = 0, figure = 0; // kSpeed; kUnit: figure 1 mph, 0 km/h; kGear: 0 reverse
 };
 struct Cabin
 {

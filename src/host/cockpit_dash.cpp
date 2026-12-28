@@ -694,6 +694,17 @@ bool CabinEye(float at[3])
     return true;
 }
 
+bool SeatEye(float at[3])
+{
+    static float last[3] = {};
+    static bool known = false;
+    if (std::unique_lock lock(g_lock, std::try_to_lock); lock)
+        if (known = g_cabin && g_car.known; known)
+            last[0] = g_car.eye.x + g_cabin->eye[2], last[1] = g_car.eye.y + g_cabin->eye[0], last[2] = g_car.eye.z - g_cabin->eye[1];
+    std::copy(last, last + 3, at);
+    return known;
+}
+
 // How the steering wheel is turned now (radians, to the left +): as the player's own wheel is, or as the car steers. A GT wheel
 // (Cabin::shaped) turns 120 degrees each way and no further
 constexpr float kGtLock = 120 * kPi / 180;
@@ -955,6 +966,10 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
             if ((live.place > 1 && speed < live.place) || speed / std::max(live.place, 1) % 10 != live.figure)
                 indices = 0;
             break;
+        case cabin::Live::kGear:
+            if (live.figure != g_gear)
+                indices = 0;
+            break;
         case cabin::Live::kUnit:
             if ((live.figure != 0) != g_scale.miles)
                 indices = 0;
@@ -1105,7 +1120,7 @@ bool OtherParts(const cabin::Cabin* c, std::vector<Part>& out, float light)
         const cabin::Live& live = c->live[k];
         if ((live.wheel && !c->wheelAt.set) || (live.lever && !c->leverAt.set)) // (GT4's own are there)
             continue;
-        if (live.kind == cabin::Live::kRevs || live.kind == cabin::Live::kSpeed || live.kind == cabin::Live::kUnit) // (its dials at rest)
+        if (live.kind == cabin::Live::kRevs || live.kind == cabin::Live::kSpeed || live.kind == cabin::Live::kUnit || live.kind == cabin::Live::kGear) // (its dials at rest)
             continue;
         Part p;
         p.mesh = o->ranges[k].mesh, p.index = o->ranges[k].index, p.verts = o->ranges[k].verts, p.indices = o->ranges[k].indices;
