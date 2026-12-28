@@ -549,7 +549,8 @@ void gt4_ai_aim(const char *car, int line, float distance, float *x, float *y)
         if (g.version >= 3) /* the car comes after what it aims at, and cuts a bend: as far as it is beside its place it aims to the other side; and in from the road's edge */
         {
             const float soon = g.seen[me].d + g.seen[me].vd * .25f, grip = ai_min(g.grip[me], 1);
-            aside += ai_clamp((g.mind[me].offset + g.mind[me].rate * .25f - soon) * AIM_GAIN * grip, -2, 2) - ai_clamp(ai_over(&g.line, g.seen[me].s + v * .25f, g.seen[me].half + .05f, soon), -1.5f, 1.5f);
+            const float beyond = gt4_rygar_tyres_left(car, 5) > 1 && g.grip[me] < .95f ? 0 : AIM_GAIN * grip; /* (a snow tyre in the snow lets go sideways when it is asked for more) */
+            aside += ai_clamp((g.mind[me].offset + g.mind[me].rate * .25f - soon) * beyond, -2, 2) - ai_clamp(ai_over(&g.line, g.seen[me].s + v * .25f, g.seen[me].half + .05f, soon), -1.5f, 1.5f);
         }
     }
     if (g.shy[me] != 0 && F(car, BODY + 0x53C) > -1)

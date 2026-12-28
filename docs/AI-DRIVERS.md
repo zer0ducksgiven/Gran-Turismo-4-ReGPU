@@ -92,8 +92,9 @@ the wall, the grass or the impact in the two seconds after it. A player who is, 
 ## Tyres
 
 With `snow_tyres` (Rygar Edition) they choose their own tyres: snow tyres on a white grid, and a stop to change to them or back when that wins more
-time than it costs ([RYGAR-EDITION-PLAN.md](RYGAR-EDITION-PLAN.md), 5.11). They plan their speeds with three fifths of what snow tyres add on snow,
-and are 9 % faster there than on sports tyres (Autumn Ring, white); with four fifths they gain another 2 % and slide three times as often.
+time than it costs ([RYGAR-EDITION-PLAN.md](RYGAR-EDITION-PLAN.md), 5.11). They plan their speeds with three fifths of what snow tyres add on snow, and
+are 9 % faster there than on sports tyres (Autumn Ring, white); with four fifths they gain another 2 % and slide three times as often. In the snow on
+these tyres they don't feel for the pedals, which costs more than it saves, and don't aim beyond their place: asked for more sideways the car lets go.
 `GT4_RYGAR_TYRES` (0 to 12) puts every car on that kind of tyre at the start, for tests; `gt4.log` says who comes in, when and what for (`tyres:`).
 
 ## Replays
