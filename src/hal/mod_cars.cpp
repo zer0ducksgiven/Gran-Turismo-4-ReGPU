@@ -612,9 +612,10 @@ private:
                 if (!m.error.empty()) // its donor's body then, under the name its rows have
                 {
                     Log("mods: car %s: its own model can't be used: %s. It has %s's body", label.c_str(), m.error.c_str(), disc.c_str());
-                    m.lod = read(RaceFile(disc)), m.menu = read("car/menu/" + disc), m.pat = read(RaceFile(disc) + ".pat");
+                    m.lod = read("car/lod/" + disc), m.menu = read("car/menu/" + disc), m.pat = read("car/lod/" + disc + ".pat");
+                    if (RaceFile(disc) != "car/lod/" + disc) out["car/open/" + code] = read(RaceFile(disc)), out["car/open/" + code + ".pat"] = read(RaceFile(disc) + ".pat");
                 }
-                if (RaceFile(disc) != "car/lod/" + disc) out["car/open/" + code] = m.lod, out["car/open/" + code + ".pat"] = m.pat;
+                else if (RaceFile(disc) != "car/lod/" + disc) out["car/open/" + code] = m.lod, out["car/open/" + code + ".pat"] = m.pat;
                 out["car/lod/" + code] = std::move(m.lod), out["car/menu/" + code] = std::move(m.menu), out["car/lod/" + code + ".pat"] = std::move(m.pat);
             }
         };

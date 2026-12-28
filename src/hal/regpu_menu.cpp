@@ -267,7 +267,7 @@ const std::vector<Page>& Pages()
           } },
         { "RegpuMeters", "Race meters", "The car's own meters: speed, revs, gear, G, tyres and fuel.", "Unit",
           {
-              HudRow<HUD_SPEED>("Speedometer", "The speed, and the cockpit view's odometer."),
+              HudRow<HUD_SPEED>("Speedometer", "The speed."),
               HudRow<HUD_REVS>("Rev counter", "The revs and shift light, and the Race gauge if one is chosen."),
               HudRow<HUD_GEAR>("Gear", "The gear you are in, and the suggested gear."),
               HudRow<HUD_G_METER>("G meter", "The bar showing the sideways G."),
@@ -302,6 +302,11 @@ const std::vector<Page>& Pages()
     if (!hal::VspecOn()) // Vspec's own rows
         for (Page& p : all)
             std::erase_if(p.rows, [](const Row& r) { return !strncmp(r.key, "random_", 7); });
+    if (!Cockpits()) // nothing these do without the cockpit view
+        for (Page& p : all)
+            std::erase_if(p.rows, [](const Row& r) {
+                return !strncmp(r.key, "cockpit_", 8) || !strcmp(r.key, "driver_arms") || !strcmp(r.key, "driver_smooth") || !strcmp(r.key, "roofs_down");
+            });
 #if GT4_MACOS // no wheels or texture packs there yet
     std::erase_if(all, [](const Page& p) { return !strcmp(p.name, "RegpuWheel"); });
     for (Page& p : all)

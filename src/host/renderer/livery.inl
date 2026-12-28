@@ -755,7 +755,7 @@ void InsideCar(const hal::GsFrame& f)
 {
     g_insideAll.clear(), g_insidePart = false;
     g_insideRun.clear(), g_insideAny = SIZE_MAX, g_insideSkip.clear(), g_insideTrim.clear(); // (a picture without the car must not find the last one's)
-    if (!g_meshMirror)
+    if (!g_meshMirror || !Cockpits())
         return;
     // (most pieces with the eye at one place of their space; a car's are often drawn a few at a time, and a side
     // screen's picture has only some of them)
