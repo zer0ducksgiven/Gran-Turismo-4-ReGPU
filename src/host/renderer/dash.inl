@@ -247,7 +247,8 @@ static void OutsideCabins(hal::GsFrame& f)
             livery::RacePlaces(race);
             float error = 0;
             std::vector<float> off;
-            const int b = LiveryPlayerBody(f, places, race, error, off);
+            std::vector<int> who;
+            const int b = LiveryPlayerBody(f, places, race, error, off, who);
             player = b >= 0 ? of[size_t(b)] : -1;
         }
     }

@@ -1385,7 +1385,7 @@ bool Init()
     params[8].Descriptor = { 9, 0 };
     params[6].ShaderVisibility = params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
     params[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL; // (t8 the mesh ring: the livery's decals are read from its end too)
-    D3D12_STATIC_SAMPLER_DESC samp[10]{};
+    D3D12_STATIC_SAMPLER_DESC samp[8]{};
     samp[0].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
     samp[0].AddressU = samp[0].AddressV = samp[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     samp[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
@@ -1410,14 +1410,6 @@ bool Init()
         samp[k].MaxAnisotropy = 8;
         samp[k].AddressU = k == 4 || k == 6 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         samp[k].AddressV = k == 4 || k == 7 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-    }
-    // The same address modes as s6-s7, with sharp_textures' filtering and LOD bias.
-    for (UINT k = 8; k < 10; k++)
-    {
-        samp[k] = samp[2];
-        samp[k].ShaderRegister = k;
-        samp[k].AddressU = samp[k - 2].AddressU;
-        samp[k].AddressV = samp[k - 2].AddressV;
     }
     D3D12_ROOT_SIGNATURE_DESC rs{ 9, params, UINT(std::size(samp)), samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
     ComPtr<ID3DBlob> blob, err;
@@ -3948,6 +3940,7 @@ std::pair<ID3D12Resource*, UINT64> RingAlloc(UINT64 bytes, uint8_t*& at)
 std::vector<int32_t> g_liveryBody;  // by GsFrame::shapes' index: -1, or the body's number
 std::vector<float> g_liveryBoxes;   // 8 a body: its middle and livery, half its size (GT4's units)
 std::vector<uint8_t> g_insideSkip; // by GsFrame::shapes' index: 1: not drawn, 2: the car's own, solid (the shaders with LIVERY: smooth window frames, the cabin's light); empty: no view from inside
+std::vector<int> g_liveryCar;       // by body: the race's car whose scratches are on it (scratches.h), -1 none
 bool LiveryOn(size_t shape) { return (shape < g_liveryBody.size() && g_liveryBody[shape] >= 0) || (shape < g_insideSkip.size() && g_insideSkip[shape] >= 2); } // (a car body's, with a livery on it)
 // (the sun in the cabin the eye is in: cabin_sun.inl)
 struct SunLit { float at[3][4] = {}, colour[3] = {}, key[3] = {}, stuff = 0, gloss = 0; };  // the part's points to the map (0 .. 1, away from the sun), its colour in the sun; the way to the windscreen's light (as long as it is bright), what it is made of, how glossy
@@ -6312,7 +6305,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     uint32_t* mergedMem = nullptr;
     UINT64 mergedCap = 0, mergedUsed = 0;
     D3D12_GPU_VIRTUAL_ADDRESS mergedGpu = 0;
-    if (shapeMem && mergeMode && !livery::On() && g_insideRun.empty() && (mergeMode != 2 || (int(hal::GameSeconds()) & 1)) && f.shapes.size() < 65536 && g_meshMirror)
+    if (shapeMem && mergeMode && !livery::On() && !scratches::Any() && g_insideRun.empty() && (mergeMode != 2 || (int(hal::GameSeconds()) & 1)) && f.shapes.size() < 65536 && g_meshMirror)
     {
         for (const native::ShapeDraw& sd : f.shapes)
             mergedCap += sd.indices;

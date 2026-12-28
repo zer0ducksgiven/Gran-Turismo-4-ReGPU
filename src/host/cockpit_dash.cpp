@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 
@@ -23,6 +24,12 @@
 #include "log.h"
 #include "settings.h"
 #include "wheel.h"
+
+#if GT4_MACOS
+// `s` in white, its middle in the middle of w x h bytes of cover, `size` high (src/platform/macos/boot_screen_mac.cpp)
+void gt4_mac_text(const char* s, double size, int w, int h, uint8_t* cover);
+constexpr int FW_NORMAL = 400, FW_SEMIBOLD = 600; // (one weight here)
+#endif
 
 namespace
 {
@@ -343,11 +350,25 @@ struct Canvas
         for (int k = 0; k < 3; k++)
             p[k] += (rgb[k] - p[k]) * std::min(a, 1.0f);
     }
-    // text with its middle at x, y, `size` high: drawn four times as large by Windows, averaged
+    // text with its middle at x, y, `size` high: drawn four times as large by Windows (or macOS), averaged
     void Text(const std::string& s, float x, float y, float size, const float* rgb, int weight = FW_SEMIBOLD)
     {
         constexpr int K = 4;
         const int tw = (int(size * float(s.size())) + 8) * K, th = int(size * 1.6f) * K;
+        const int x0 = int(std::lround(x)) - tw / K / 2, y0 = int(std::lround(y)) - th / K / 2;
+#if GT4_MACOS
+        std::vector<uint8_t> cover(size_t(tw) * size_t(th));
+        gt4_mac_text(s.c_str(), size * K, tw, th, cover.data());
+        for (int j = 0; j < th / K; j++)
+            for (int i = 0; i < tw / K; i++)
+            {
+                int sum = 0;
+                for (int b = 0; b < K; b++)
+                    for (int a = 0; a < K; a++)
+                        sum += cover[size_t(j * K + b) * size_t(tw) + size_t(i * K + a)];
+                Mix(x0 + i, y0 + j, rgb, float(sum) / (255.0f * K * K));
+            }
+#else
         BITMAPINFO bi{};
         bi.bmiHeader.biSize = sizeof bi.bmiHeader, bi.bmiHeader.biWidth = tw, bi.bmiHeader.biHeight = -th;
         bi.bmiHeader.biPlanes = 1, bi.bmiHeader.biBitCount = 32, bi.bmiHeader.biCompression = BI_RGB;
@@ -363,7 +384,6 @@ struct Canvas
             DrawTextA(dc, s.c_str(), int(s.size()), &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
             GdiFlush();
             const uint8_t* px = static_cast<const uint8_t*>(bits);
-            const int x0 = int(std::lround(x)) - tw / K / 2, y0 = int(std::lround(y)) - th / K / 2;
             for (int j = 0; j < th / K; j++)
                 for (int i = 0; i < tw / K; i++)
                 {
@@ -376,6 +396,7 @@ struct Canvas
             SelectObject(dc, ob), SelectObject(dc, of);
         }
         DeleteObject(font), DeleteObject(bmp), DeleteDC(dc);
+#endif
     }
     std::shared_ptr<const hal::GsTexture> Out(uint64_t hash) const
     {

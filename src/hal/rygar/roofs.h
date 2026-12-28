@@ -75,7 +75,8 @@ struct Packet
     size_t uv = 0;           // where on the texture each corner is: two floats, or (uvWhole) two 16-bit numbers in 4096ths. 0: none
     bool uvWhole = false;
 };
-template <class Each> void ShapePackets(std::span<const uint8_t> d, uint32_t shape, Each&& each)
+// inGame: d is the game's memory, where a packet's place is its address
+template <class Each> void ShapePackets(std::span<const uint8_t> d, uint32_t shape, Each&& each, bool inGame = false)
 {
     const float scale = Read<float>(d, shape + 4);
     Packet one;
@@ -83,7 +84,7 @@ template <class Each> void ShapePackets(std::span<const uint8_t> d, uint32_t sha
     int32_t row[4]{};
     for (uint32_t k = 0; k < Read<uint16_t>(d, shape + 10); k++)
     {
-        size_t at = size_t(shape) + Read<uint32_t>(d, shape + 16 + k * 8);
+        size_t at = inGame ? Read<uint32_t>(d, shape + 16 + k * 8) & 0x0FFFFFFF : size_t(shape) + Read<uint32_t>(d, shape + 16 + k * 8);
         const size_t end = std::min(at + size_t(Read<uint16_t>(d, shape + 20 + k * 8)) * 16, d.size());
         uint32_t mode = 0;
         v.clear(), one.strips.clear(), one.texture = Read<uint16_t>(d, shape + 22 + k * 8), one.colours = one.uv = 0;
@@ -173,6 +174,7 @@ struct Drawn
     uint32_t shape; // where in the set
     bool solid, placed; // placed: by the program, else its corners say where it is
     Matrix at;
+    uint32_t number = 0, model = 0; // the shape's in the set, and which of the set's models draws it
 };
 inline std::vector<Drawn> DrawnShapes(std::span<const uint8_t> d)
 {
@@ -219,7 +221,7 @@ inline std::vector<Drawn> DrawnShapes(std::span<const uint8_t> d)
                 case 0x04: case 0x05:
                     if (const uint32_t shape = step.value < count && !s.moving ? Read<uint32_t>(d, shapes + step.value * 4) : 0; shape && shape < d.size())
                     {
-                        const Drawn one{ shape, !s.tested && !s.noDepth, s.now != Matrix(), s.now };
+                        const Drawn one{ shape, !s.tested && !s.noDepth, s.now != Matrix(), s.now, step.value, i };
                         if (std::none_of(out.begin() + ptrdiff_t(first), out.end(), [&](const Drawn& o) { return o.shape == one.shape && o.solid == one.solid && o.at == one.at; }))
                             out.push_back(one);
                     }

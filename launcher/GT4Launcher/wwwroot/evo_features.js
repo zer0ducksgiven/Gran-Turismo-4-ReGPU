@@ -64,5 +64,5 @@ const EVO_FEATURES = [
   {"key": "cockpits", "group": "On track", "name": "Cockpit view", "about": "Drive from the driver's seat: change view goes there after the bonnet. The cabins are a download of their own; without them there is a steering wheel and dials. Convertibles race with their roofs down. By braaap-stututu."},
   {"key": "backfires", "group": "On track", "name": "New exhaust flames", "about": "Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs."},
   {"key": "backfire_sounds", "group": "On track", "name": "New backfire sounds", "about": "A bang for every flash of the new exhaust flames, and a different one for each kind of car."},
-  {"key": "car_damage", "group": "On track", "name": "Car damage", "about": "Crashes dent the bodywork, scuff the paint, break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee."},
+  {"key": "car_damage", "group": "On track", "name": "Car damage", "about": "Crashes dent the bodywork, scrapes scratch the paint, hard hits break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee."},
 ]

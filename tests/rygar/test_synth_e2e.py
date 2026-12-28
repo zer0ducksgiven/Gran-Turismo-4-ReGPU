@@ -37,7 +37,7 @@ class Synth(unittest.TestCase):
 
     def rules(self, s, code):
         """All of the mod's race rules are on for it, and it rolls to the line in two files."""
-        self.assertRegex(s.logged(f"rygar: {code}")[-1], r"penalties [1-9]\d* s, disqualification [\d.]+ g, start the course's in two files, qualifying on")
+        self.assertRegex(s.logged(f"rygar: {code}")[-1], r"penalties [1-9]\d* s, disqualification [\d.]+ g, start the course's, in two files if it rolls, qualifying on")
         self.assertTrue(s.logged("rolling start in two files"))
         self.assertTrue(s.logged("rygar: weather of am_zz"))
 

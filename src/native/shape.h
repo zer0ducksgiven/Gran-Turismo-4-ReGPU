@@ -41,7 +41,7 @@ struct alignas(16) ShapeDraw
     uint16_t verts = 0;
     uint8_t alphaMin = 0, pad = 0; // no vertex's alpha is under this (0x80 = 1.0)
     uint32_t whole : 24 = 0; // its mesh's indices, until FoldCull; 0: nothing to fold
-    uint32_t inset : 8 = 0;  // U (1), V (2) strictly inside one tile for sharp textures
+    uint32_t boxed : 8 = 0;  // its vertices hold the part of the picture their strip shows (StripBox), for sharp textures
 };
 static_assert(sizeof(ShapeDraw) == 432);
 

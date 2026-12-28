@@ -7,7 +7,9 @@ gt4pc.exe in it, as an installed one, and runs the launcher's --garage there:
 
   - a career under way (gtmode.existing_save_card()), on the original game and with Z-tune: its car, its credits and how
     many cars there are; the card itself unchanged; asked again, nothing to do;
-  - no save: the empty garage, and no figures.
+  - no save: the empty garage, and no figures;
+  - the graphics driver was reset a moment ago, and the game started now stands still (it is stopped here): it is ended,
+    and another one makes the garage, instead of three minutes of "Opening the garage" and nothing.
 
 Usage:
   python3 tests/regression/test_launcher_garage.py -v
@@ -21,15 +23,17 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import uuid
 from pathlib import Path
-from typing import IO, Dict, Optional, Tuple
+from typing import IO, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gtmode  # noqa: E402
@@ -119,6 +123,22 @@ def run(folder: Path, **more: str) -> str:
     return out.strip().splitlines()[-1]
 
 
+def freeze_first(folder: Path, frozen: List[int]) -> None:
+    """Linux: stops the first game the launcher starts in the folder, as one stands that waits for a driver being reset."""
+    until = time.monotonic() + 60
+    while not frozen and time.monotonic() < until:
+        for d in Path("/proc").glob("[0-9]*"):
+            try:
+                args = (d / "cmdline").read_bytes().decode(errors="ignore").split("\0")
+            except OSError:
+                continue
+            if args[0].endswith("\\gt4pc.exe") and f"{folder.name}\\" in args[0] and "--garage" in args:
+                os.kill(int(d.name), signal.SIGSTOP)
+                frozen.append(int(d.name))
+                break
+        time.sleep(0.02)
+
+
 def size(png: Path) -> Tuple[int, int]:
     return struct.unpack(">II", png.read_bytes()[16:24])  # type: ignore[return-value]
 
@@ -163,6 +183,22 @@ class LauncherGarage(unittest.TestCase):
         words = json.loads((folder / "launcher_cache/garage/empty.json").read_text())["Words"]
         self.assertNotIn("car", words)
         self.assertFalse(any((folder / "memcard").rglob("BASCUS*")) if (folder / "memcard").is_dir() else False, "a career was made on the player's card")
+
+    @unittest.skipIf(gt4_env.WINDOWS, "a process can't be stopped from here on Windows")
+    def test_after_a_driver_reset(self) -> None:
+        folder = install("launcher_garage_reset", "original", gtmode.existing_save_card())
+        (folder / "gt4_gpu_hang").touch()  # (the game's own mark: src/host/presenter.cpp, MarkHang)
+        frozen: List[int] = []
+        watch = threading.Thread(target=freeze_first, args=(folder, frozen))
+        watch.start()
+        try:
+            said = run(folder)
+        finally:
+            watch.join()
+        self.assertEqual(len(frozen), 1, "no game was stopped, so this tested nothing")
+        self.assertEqual(said, "made", "the launcher waited for a game that stands still")
+        self.assertEqual((folder / "launcher.log").read_text().count("started again"), 1)
+        self.assertFalse(Path(f"/proc/{frozen[0]}").exists(), "the game that stood still is still there")
 
 
 if __name__ == "__main__":

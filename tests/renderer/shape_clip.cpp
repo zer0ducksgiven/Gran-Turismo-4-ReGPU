@@ -174,24 +174,96 @@ int main()
     assert(native::SanitizeVuLimit(60.0f) == 60.0f);
     assert(native::SanitizeVuLimit(-12.5f) == -12.5f);
 
-    // Motegi East's asphalt stops short of the painted edge across the strip and tiles along it.
-    // A single vertex on or beyond a tile boundary must keep that axis repeating.
-    const auto inset = [&](float u0, float u1, float v0, float v1) {
-        SetupStrip(mem, inFront, 0x07Cu);
-        for (unsigned i = 0; i < 4; i++)
-        {
-            const float uv[] = { i == 3 ? u1 : u0, i == 3 ? v1 : v0 };
-            memcpy(mem + (0x40 + i) * 16, uv, sizeof uv);
-        }
-        assert(native::TryShape(mem, vu, kClipStateLoadEntry));
-        return hal::g_lastShape.inset;
+    // 8. The part of the picture a strip shows (StripBox), as gs.hlsl's StripPart reads it back.
+    struct Part { float from, to; };
+    const auto part = [](uint32_t box, int axis) {
+        static const float kTile[4] = { 2.0f, -1.0f, 1.0f, 0.0f };
+        box = axis ? box >> 16 : box & 0xFFFFu;
+        return box == 0 ? Part{ -9.0f, 9.0f } : Part{ kTile[box >> 14] + float(box & 127u) / 128.0f, kTile[box >> 14] + float((box >> 7 & 127u) + 1u) / 128.0f };
     };
-    assert(inset(.001f, .999f, 0, 1) == 1);
-    assert(inset(0, 1, .001f, .999f) == 2);
-    assert(inset(-.01f, 1.01f, 0, 1) == 0);
-    assert(inset(.001f, .999f, .001f, .999f) == 0);
-    assert(inset(0, .999f, 0, 1) == 0);
-    assert(inset(.001f, 1, 0, 1) == 0);
-    assert(inset(.001f, .999f, 0, 1) == 1); // cache hit
+    const auto shows = [&](float lo, float hi, float from, float to) { // the same along U and along V
+        const float l[2] = { lo, 0.0f }, h[2] = { hi, 5.0f }, l2[2] = { 0.0f, lo }, h2[2] = { 5.0f, hi };
+        const Part u = part(native::StripBox(l, h), 0), v = part(native::StripBox(l2, h2), 1);
+        assert(part(native::StripBox(l, h), 1).to == 9.0f && part(native::StripBox(l2, h2), 0).to == 9.0f); // five tiles: repeats
+        return u.from == from && u.to == to && v.from == from && v.to == to;
+    };
+    assert(shows(0.0f, 1.0f, 0.0f, 1.0f));          // Suzuka's asphalt: the white line's end is not next to the road's middle
+    assert(shows(0.001f, 0.999f, 0.0f, 1.0f));      // Motegi East's, a little inside
+    assert(shows(0.0f, 0.5f, 0.0f, 0.5f));
+    assert(shows(0.6875f, 0.71875f, 0.6875f, 0.71875f)); // one graffito of a sheet
+    assert(shows(0.687f, 0.719f, 0.6875f, 0.71875f));    // ... with ST's rounding
+    assert(shows(0.3f, 0.7f, 38 / 128.0f, 90 / 128.0f)); // between two steps: the wider
+    assert(shows(-1.0f, 0.0f, -1.0f, 0.0f) && shows(1.0f, 2.0f, 1.0f, 2.0f) && shows(2.0f, 3.0f, 2.0f, 3.0f));
+    assert(shows(-0.25f, -0.125f, -0.25f, -0.125f));
+    assert(shows(0.25f, 0.25f, 0.25f, 0.2578125f)); // one line of it
+    for (const auto& r : { Part{ -0.1f, 1.0f }, Part{ 0.0f, 1.1f }, Part{ 0.5f, 1.5f }, Part{ 0.0f, 8.0f }, Part{ 3.0f, 4.0f }, Part{ -2.0f, -1.0f }, Part{ 40.0f, 41.0f } })
+        assert(shows(r.from, r.to, -9.0f, 9.0f)); // it repeats inside the strip, or is far off
+    const float nan2[2] = { NAN, NAN };
+    assert(native::StripBox(nan2, nan2) == 0);
+
+    // 9. Each vertex carries its own strip's part, in the texture slot's third word, for all shapes whose texture slot holds
+    //    the coordinates: as floats (no prefix) and as whole numbers, 4096 to a tile (the most of a course's shapes).
+    constexpr uint32_t kLitClipStateLoadEntry = 0x361 + 18 * 5;
+    int salt = 0;
+    const auto draw = [&](uint32_t itop, bool whole, const float (*uv)[2]) { // two strips of three
+        SetupStrip(mem, inFront, 0x07Cu);
+        for (int i = 0; i < 6; i++)
+        {
+            const float p[3] = { i % 3 == 1 ? 10.0f : -10.0f, i % 3 == 2 ? 10.0f : -10.0f, 100.0f + float(salt) };
+            int32_t t[4] = { 0, 0, 0x3F800000, i == 0 ? 2 : i < 3 ? 3 : 0 };
+            if (whole)
+            {
+                const int32_t q[4] = { int32_t(p[0]), int32_t(p[1]), int32_t(p[2]), 1 };
+                WriteQuad(mem, uint32_t(i), q);
+                t[0] = int32_t(std::lround(uv[i][0] * 4096)), t[1] = int32_t(std::lround(uv[i][1] * 4096));
+            }
+            else
+            {
+                const float q[4] = { p[0], p[1], p[2], 1.0f };
+                WriteQuad(mem, uint32_t(i), q);
+                memcpy(t, uv[i], 8);
+            }
+            WriteQuad(mem, 0x40u + uint32_t(i), t);
+            const int32_t col[4] = { 128, 128, 128, 128 };
+            WriteQuad(mem, 0x80u + uint32_t(i), col);
+        }
+        const uint32_t tag[4] = { 6u, (3u << 28) | (1u << 14) | (0x07Cu << 15), 0x412u, 0u };
+        WriteQuad(mem, 0xC0, tag);
+        vu.itop = itop;
+        hal::g_shapeCalls = 0;
+        const size_t from = native::g_upData.size();
+        assert(native::TryShape(mem, vu, itop == 0x16 ? kClipStateLoadEntry : kLitClipStateLoadEntry) && hal::g_shapeCalls == 1);
+        return from;
+    };
+    const auto third = [&](size_t from, int v) {
+        uint32_t w;
+        memcpy(&w, native::g_upData.data() + from + size_t(v) * 40 + 20, 4);
+        return w;
+    };
+    // the road, tiled along V, and beside it a strip of the picture's middle
+    const float uv[6][2] = { { 0, 0 }, { 1, 0 }, { 0, 6 }, { 0.25f, 0.5f }, { 0.5f, 0.5f }, { 0.25f, 0.75f } };
+    for (const uint32_t itop : { 0x16u, 0x10u, 0xEu }) // the prefixes 0, 1 and 2 (DecodeItop: 0, 6 and 8 before the lighting's)
+    {
+        salt++;
+        const size_t from = draw(itop, itop != 0x16u, uv);
+        assert(native::g_upData.size() > from && hal::g_lastShape.boxed);
+        for (int v = 0; v < 6; v++)
+        {
+            const Part u = part(third(from, v), 0), w = part(third(from, v), 1);
+            assert(u.from == (v < 3 ? 0.0f : 0.25f) && u.to == (v < 3 ? 1.0f : 0.5f));
+            assert(w.from == (v < 3 ? -9.0f : 0.5f) && w.to == (v < 3 ? 9.0f : 0.75f));
+        }
+        const size_t again = draw(itop, itop != 0x16u, uv); // from the cache
+        assert(native::g_upData.size() == again && hal::g_lastShape.boxed);
+    }
+    // A normal there instead (prefix 3), and the lights that make their own coordinates from it: as GT4 wrote it.
+    for (const uint32_t itop : { 0xCu, 0x215u, 0x2C1u, 0x259u })
+    {
+        salt++;
+        const size_t from = draw(itop, itop == 0xCu, uv);
+        assert(native::g_upData.size() > from && !hal::g_lastShape.boxed);
+        for (int v = 0; v < 6; v++)
+            assert(third(from, v) == 0x3F800000u);
+    }
     return 0;
 }

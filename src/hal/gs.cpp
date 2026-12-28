@@ -2160,6 +2160,88 @@ struct BackTimed
         memset(sum, 0, sizeof sum), memset(count, 0, sizeof count), views = 0, was = __rdtsc(), at = now;
     }
 };
+// The cars' lamps shine: with a night over the race's picture (src/host/envlight.h) what GT4 has painted on them gets as dark as all
+// else. The game says which are lit (rygar_scene.c, gt4_rygar_scene_lit): a mark before such a shape with how much of their light the
+// night takes, one for each picture they have, and one with 0 behind it. Behind the world's mark, where the night has been laid over it,
+// they are drawn once more where they are seen, and what is on them is added
+uint32_t g_lampLight = 0, g_lampsKept = 0;
+std::vector<uint32_t> g_lampPictures;
+uint32_t PictureKey(uint64_t tex0) { return uint32_t(tex0 & 0x3FFF) | uint32_t(tex0 >> 37 & 0x3FFF) << 14; }
+bool LampMark(const uint8_t* d)
+{
+    uint64_t v;
+    memcpy(&v, d, 8);
+    const uint32_t what = uint32_t(v >> 32) & 0xFFFF;
+    if (what == hal::GsPrim::kMarkLamps)
+        g_lampLight = std::min(uint32_t(v), 255u), g_lampPictures.clear();
+    else if (what == hal::GsPrim::kMarkLampPicture)
+        g_lampPictures.push_back(uint32_t(v));
+    else
+        return false;
+    return true;
+}
+void LampShape(hal::GsPrim& p)
+{
+    if (g_lampLight && ((p.prim >> 4) & 1) && std::find(g_lampPictures.begin(), g_lampPictures.end(), PictureKey(p.tex0)) != g_lampPictures.end())
+        p.shine = uint8_t(g_lampLight), g_lampsKept++;
+}
+// The same shape as light: its picture alone, whatever light falls on it, and a little nearer: the lamps' glass is drawn over them
+void LampLight(native::ShapeDraw& s, float light)
+{
+    constexpr float gain = 1.5f, nearer = .08f; // (metres)
+    const float full = std::min(128 * gain * light, 255.0f);
+    float(*const row)[4] = s.k + 7;
+    if ((s.light >= 1 && s.light <= 4) || (s.light >= 11 && s.light <= 13)) // its corners have normals (shape_math.inl)
+    {
+        // what looks ahead (-z) or back shines: a pop-up lamp's cover is in the same picture as its glass
+        memset(row, 0, 9 * sizeof *row);
+        s.light = 4; // SH_LIGHT_DIFFUSE: row 3, plus rows 4 and 5 by how far a normal goes the ways of columns 0 and 1, at most row 8
+        row[2][0] = -1, row[2][1] = 1;
+        for (int a = 0; a < 3; a++)
+            row[3][a] = -.35f * full, row[4][a] = row[5][a] = 1.7f * full, row[8][a] = full;
+        row[3][3] = row[8][3] = 128;
+    }
+    else
+    {
+        s.light = 7; // SH_LIGHT_TINT: the colour times row 0, plus row 2, at most row 1
+        for (int a = 0; a < 4; a++)
+            row[0][a] = 0, row[1][a] = 255, row[2][a] = a < 3 ? full : 128.0f;
+    }
+    s.alphaMin = 0;
+    // Z is a W + b, the depth a + b / W
+    float along = 0, length = 0;
+    for (int r = 0; r < 3; r++)
+        along += s.k[r][2] * s.k[r][3], length += s.k[r][3] * s.k[r][3];
+    if (length > 0 && s.q > 0 && s.q < 1 / (nearer * 4))
+        s.k[3][2] += (s.k[3][2] - along / length * s.k[3][3]) * (1 / (1 - nearer * s.q) - 1);
+}
+void LampsAgain()
+{
+    if (!g_lampsKept)
+        return;
+    const size_t n = g_building.prims.size();
+    for (size_t i = 0; i < n; i++)
+    {
+        if (!g_building.prims[i].shine)
+            continue;
+        hal::GsPrim p = g_building.prims[i];
+        g_building.prims[i].shine = 0;
+        if (p.type != native::kPrimShape)
+            continue;
+        native::ShapeDraw shape = g_building.shapes[p.shapeIndex];
+        LampLight(shape, float(p.shine) / 128);
+        const bool cut = ((p.prim >> 6) & 1) && ((p.alpha >> 4) & 3) == 0;      // laid over the car by its picture's alpha
+        p.prim = (p.prim | 1u << 6) & ~(1u << 5);                               // blended, no fog
+        p.alpha = cut ? 0x48ull : 0x68ull | 128ull << 32;                       // Cs As + Cd, or all of Cs + Cd
+        p.zbuf |= 1ull << 32;                                                   // no depth of its own
+        p.shine = 0;
+        p.shapeIndex = uint32_t(g_building.shapes.size());
+        g_building.shapes.push_back(shape);
+        g_building.prims.push_back(p);
+        g_primCount++;
+    }
+    g_lampsKept = 0;
+}
 void RunBack(const uint8_t* p, const uint8_t* end)
 {
     const uint8_t* state = nullptr;
@@ -2209,6 +2291,7 @@ void RunBack(const uint8_t* p, const uint8_t* end)
                 memcpy(&shape, d, sizeof shape);
             memcpy(&g_building.shapes.emplace_back(), shape, sizeof(native::ShapeDraw));
             BackPrim(*prim, shapeIdx);
+            LampShape(g_building.prims.back());
             break;
         }
         case kBkTiles:
@@ -2246,6 +2329,8 @@ void RunBack(const uint8_t* p, const uint8_t* end)
         }
         case kBkMark:
         {
+            if (LampMark(d))
+                break;
             hal::GsPrim& p = g_building.prims.emplace_back();
             p = {};
             p.type = hal::GsPrim::kLocalCopy;
@@ -2257,6 +2342,8 @@ void RunBack(const uint8_t* p, const uint8_t* end)
             else if (p.Mark() == hal::GsPrim::kMarkWorldDrawn)
                 g_openScene = SIZE_MAX;
             g_primCount++;
+            if (p.Mark() == hal::GsPrim::kMarkWorldDrawn || p.Mark() == hal::GsPrim::kMarkMirrorDrawn)
+                LampsAgain();
             break;
         }
         case kBkLamp:

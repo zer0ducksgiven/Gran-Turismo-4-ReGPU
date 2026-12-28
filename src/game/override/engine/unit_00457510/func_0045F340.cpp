@@ -48,6 +48,7 @@ extern "C" void func_0045F340(char *p) {
         gt4_damage_note_restitution(e0, *restitution, cr);
     }
     const float va[2] = { F(p,0x3c4), F(p,0x3c8) }, vb[2] = { F(q,0x3c4), F(q,0x3c8) }; /* GT4 port: before it */
+    const float sp = m1[0], cp = m1[2], sq = m2[0], cq = m2[2];
     float t = func_0045F5F8(p, &impulse, a, b);
     *restitution = e0;
     float amount = (t < 0.0f ? -t : t) / 15000.0f;
@@ -111,5 +112,9 @@ extern "C" void func_0045F340(char *p) {
         float ip = lp > 1e-12f ? 1.0f / __builtin_sqrtf(lp) : 0.0f, iq = lq > 1e-12f ? 1.0f / __builtin_sqrtf(lq) : 0.0f;
         gt4_damage_hit(gt4_damage_sel(), I(p,0x408)+8, amount, F(p,0x414), F(p,0x418), la->x * ip, la->y * ip);
         gt4_damage_hit(ix, iy, amount, F(r,0), F(r,4), -lb->x * iq, -lb->y * iq);
+        /* how they slide along each other: scratches on both */
+        const float vx = va[0] - vb[0], vy = va[1] - vb[1];
+        gt4_damage_slide(gt4_damage_sel(), ix, amount, F(p,0x414), F(p,0x418), la->x * ip, la->y * ip, sp * vx + cp * vy, -cp * vx + sp * vy);
+        gt4_damage_slide(ix, gt4_damage_sel(), amount, F(r,0), F(r,4), -lb->x * iq, -lb->y * iq, -(sq * vx + cq * vy), cq * vx - sq * vy);
     }
 }

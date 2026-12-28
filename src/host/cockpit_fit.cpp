@@ -1,6 +1,8 @@
 // The 3D cabins' fittings: what is chosen, its page's rows and gt4.ini's lines (cockpit_fit.h).
 #include "cockpit_fit.h"
 
+#include <windows.h>
+
 #include <algorithm>
 #include <cstring>
 #include <map>
