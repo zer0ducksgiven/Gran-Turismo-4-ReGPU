@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import career  # noqa: E402
 import test_career_e2e as menus  # noqa: E402
 from common import ROOT, Track, logged, race, ready, run, still  # noqa: E402
+import gt4_env  # noqa: E402
 from gt4_auto import to_wine_path  # noqa: E402
 
 DAWN, MORNING, NOON, DUSK, NIGHT = range(1, 6)  # GT4_RYGAR_TIME and _SKY (src/game/include/rygar_weather.h)
@@ -586,14 +587,15 @@ class TestShadowsOfTheSun(Race):
 class SunOf(Race):
     """A course with the hour of its picture set as the test wants it."""
     cars, COURSE, START = 1, "", 720
+    ini, more, SPECII = ("rygar = true", "rygar_off = penalties,disqualification"), {}, gt4_env.specii()[0]
 
     @classmethod
     def setUpClass(cls):
         if not cls.COURSE:
             raise unittest.SkipTest("for others")
-        cls.settings = {"course": cls.COURSE}
+        cls.settings = {"course": cls.COURSE, "ini": cls.ini}
         cls.WHEN = ROOT / "build" / "rygar" / "weather" / f"minute_{cls.__name__}.txt"
-        cls.env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(cls.WHEN))
+        cls.env = {**sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(cls.WHEN)), **cls.more}
         cls.minute(cls.START)
         super().setUpClass()
 
@@ -689,6 +691,30 @@ class TestACarIsInTheSunItself(SunOf):
         """In the sun, and under a bridge by night, where no sun is that it could be in the shade of."""
         self.assertGreater(self.light("car_in_the_sun", 900, 720), 39)  # (43; 35)
         self.assertGreater(self.light("car_by_night", 640, 1380), 2.5)  # (4.6; .7)
+
+
+class TestACarIsInTheSunItselfWithMods(TestACarIsInTheSunItself):
+    """The same with all else that there is: Z-tune, Spec II where its image is, and an installed mod."""
+    @classmethod
+    def setUpClass(cls):
+        cls.ini = ("rygar = true", "vspec = true", "rygar_off = penalties,disqualification", *([f"specii_image = {to_wine_path(cls.SPECII)}"] if cls.SPECII else []))
+        cls.more = {"GT4_MODS_DIR": to_wine_path(ROOT / "docs" / "sample-mod")}
+        super().setUpClass()
+
+    def test_0_they_are_there(self):
+        for what in ("mods: longer sundays: on", *(("specii",) if self.SPECII else ())):
+            self.assertTrue([l for l in self.g.get_logs(3000) if what in str(l).lower()], what)
+
+
+class TestACarOfGT4(SunOf):
+    """Without Rygar Edition the shade that GT4 has painted on the road is a car's, as ever."""
+    COURSE, ini = "seattle", ("rygar = false",)
+    shadow, setUp = TestACarIsInTheSunItself.shadow, lambda self: self.g.step(120)
+
+    def test_its_shadow(self):
+        for d, was in ((900, .5), (3300, 1.5), (3440, 1.28)):
+            self.assertAlmostEqual(self.shadow(d), was, delta=.03, msg=d)
+        self.assertFalse(logged(self.g, "envlight"))
 
 
 class TestATunnelIsAsPainted(SunOf):
