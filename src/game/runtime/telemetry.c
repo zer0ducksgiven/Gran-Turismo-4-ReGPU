@@ -15,15 +15,14 @@ extern u8 *func_00360F80(void *, int, int); /* wheel i's tyre record on surface 
 
 static float root(float x) { return x > 0.0f ? __builtin_sqrtf(x) : 0.0f; }
 
-/* Where the cars are and which is the player's, for its livery (src/host/livery.h): each step of a race, replays too, and
+/* Where the cars are and which is the player's, for its livery and every car's scratches (src/host/livery.h, scratches.h): each step of a race, replays too, and
    when the computer drives it (B-spec: none is the player's then; the first is, as gt4_presence_step takes its name) */
-extern int gt4_livery_wanted(void);
 extern void gt4_livery_places(const float (*places)[3], int count, int player);
 void gt4_livery_step(char *conductor)
 {
     static float at[32][3];
     int i, k, count, player = -1;
-    if (!conductor || !gt4_livery_wanted() || (count = I(conductor, 0xF8A0)) <= 0)
+    if (!conductor || (count = I(conductor, 0xF8A0)) <= 0)
         return;
     if (count > 32)
         count = 32;
