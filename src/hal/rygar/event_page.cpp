@@ -6,15 +6,19 @@
 #include <cstdlib>
 #include <vector>
 
+#include "game/include/race_options.h"
 #include "game/include/rygar_rules.h"
 #include "hal/game_abi.h"
 #include "hal/event_info.h"
+#include "hal/low_memory.h"
 #include "hal/rygar/scope.h"
 #include "hal/rygar/texts.h"
 #include "hal/rygar/weather.h"
 #include "hal/script_patch.h"
+#include "host/log.h"
 
 extern "C" void GT4_GAME_ABI gt4_rygar_rules(const char* race, Gt4RygarRules* to);
+extern "C" int GT4_GAME_ABI gt4_rygar_start_of(const char* race); // the game's side: src/game/runtime/rygar_race.c
 
 namespace
 {
@@ -32,16 +36,39 @@ template <class... A> std::string With(const char* key, A... a)
     snprintf(b, sizeof b, Say(key), a...);
     return b;
 }
-// Those a race has, in the page's order
-std::vector<Rule> RulesOf(const std::string& race)
+// How an event's races start. Most go by their course, so that one of them may roll and the next stand
+void AddStart(std::vector<Rule>& all, const std::vector<std::string>& races)
+{
+    int rolling = 0, standing = 0;
+    std::string said;
+    for (const std::string& race : races)
+    {
+        const int start = gt4_rygar_start_of(hal::GameString(race.c_str()));
+        standing += start == GT4_START_STANDING;
+        rolling += start == GT4_START_ROLLING;
+        said += (said.empty() ? "" : " ") + race;
+    }
+    Log("rygar: event page: %d roll, %d stand: %.900s", rolling, standing, said.c_str());
+    if (rolling && standing)
+        all.push_back({ "mixed", Say("rule.mixed"), With("rule.mixed.tip", rolling, rolling + standing) });
+    else if (rolling)
+        all.push_back({ "rolling", Say("rule.rolling"), Say("rule.rolling.tip") });
+    else if (standing)
+        all.push_back({ "standing", Say("rule.standing"), Say("rule.standing.tip") });
+}
+// Those an event has, in the page's order: its races share them all but the start
+std::vector<Rule> RulesOf(const std::vector<std::string>& races)
 {
     std::vector<Rule> all;
+    if (races.empty())
+        return all;
+    const std::string& race = races[0];
     Gt4RygarRules r{};
     gt4_rygar_rules(race.c_str(), &r);
     if (r.qualifying)
         all.push_back({ "qualifying", Say("rule.qualifying"), Say("rule.qualifying.tip") });
-    if (r.start)
-        all.push_back({ r.start == 1 ? "rolling" : "standing", Say(r.start == 1 ? "rule.rolling" : "rule.standing"), Say(r.start == 1 ? "rule.rolling.tip" : "rule.standing.tip") });
+    if (r.files) // (the start types are on)
+        AddStart(all, races);
     if (r.penalties)
         all.push_back({ "penalty", With("rule.penalties", r.penalties), With("rule.penalties.tip", r.penalties) });
     if (r.dq)
@@ -66,7 +93,13 @@ std::string Asking(std::string text) // RULES("x")  ->  main::menu::MUtility::Ge
 // The rules' row, and the regulations as tall as it leaves them (as tall as GT4's when there is none): the prizes move with them
 const char kFill[] = R"~(
     code = extractSubRaceCode(EventInfoDialog::event.race_code);
-    n = RULES("of|" + code[0]).toInt();
+    RULES("event");
+    i = 0;
+    while (i < code.size) {
+        RULES("race|" + code[i]);
+        i = i + 1;
+    }
+    n = RULES("of").toInt();
     row = EventInfoDialog::Pane::Rules;
     row.visible = n > 0;
     i = 0;
@@ -205,9 +238,17 @@ const std::string& hal::rygar::EventLookedAt() { return g_shown; }
 std::string hal::rygar::EventRulesText(const char* what)
 {
     static std::vector<Rule> rules;
+    static std::vector<std::string> races;
     const std::string q = what;
-    if (q.starts_with("of|"))
-        return N(int((rules = RulesOf(g_shown = q.substr(3))).size()));
+    if (q == "event")
+        return races.clear(), "";
+    if (q.starts_with("race|"))
+        return races.push_back(q.substr(5)), "";
+    if (q == "of")
+    {
+        g_shown = races.empty() ? "" : races[0];
+        return N(int((rules = RulesOf(races)).size()));
+    }
     const size_t bar = q.find('|');
     const size_t i = bar == q.npos ? rules.size() : size_t(atoi(q.c_str() + bar + 1));
     if (i >= rules.size())

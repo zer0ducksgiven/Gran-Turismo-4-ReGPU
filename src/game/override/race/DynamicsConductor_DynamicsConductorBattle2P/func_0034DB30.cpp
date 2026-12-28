@@ -421,9 +421,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
             gt4port_phys_tick = 0;
             gt4port_phys_last = div == 1;
             s.self = self, s.first = first, s.n = n, s.k = 0, s.div = div;
-            /* (a rolling start of Rygar Edition's: a car learns there from those before it) */
-            unsigned char room[2];
-            s.passes = gt4_rygar_roll_room(room) ? 0 : gt4_cars_passes();
+            /* (in the files of Rygar Edition's rolling start a car learns from those before it) */
+            s.passes = gt4_rygar_roll_busy() ? 0 : gt4_cars_passes();
             /* two tables the first car to need them makes */
             func_00350678((void *)0x00620320);
             func_003F2070();
