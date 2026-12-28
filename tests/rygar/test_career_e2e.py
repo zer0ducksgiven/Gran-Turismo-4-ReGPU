@@ -42,7 +42,14 @@ class Game(unittest.TestCase):
 
     def session(self, laps=1):
         s = self.s
+        page = s.page(s.ui())
         s.press("cross", settle=1.0)
+        for _ in range(3):  # (a press can be missed with the clock sped up: the page is still there, no race on its way)
+            time.sleep(3)
+            ui = s.ui()
+            if s.c.status()["in_race"] or s.page(ui) != page or s.focus(ui) is None:
+                break
+            s.press("cross", settle=1.0)
         if laps:
             s.laps(laps)
         else:

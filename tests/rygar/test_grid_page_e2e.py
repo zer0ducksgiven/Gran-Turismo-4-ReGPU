@@ -57,7 +57,14 @@ class Page(grids.Left):
     def timed(self, label):
         """Every time is there, and nothing is written where its box begins (the time is in the middle of it).
         The names' widths."""
+        rows_at = lambda path: Image.open(path).convert("L").point(lambda v: 255 * (v >= INK)).crop((0, 135, 640, 320)).tobytes()
         path, ui = self.look(label)
+        for _ in range(20):  # (the rows slide in from the right, longer than a moment on a slow PC)
+            before = rows_at(path)
+            self.s.look(0.5)
+            path = self.s.screenshot(label)
+            if rows_at(path) == before:
+                break
         picture, boxes, rows = Image.open(path).convert("L"), self.times(ui), self.s.grid(ui)
         sx, sy = picture.width / 640, picture.height / 480
         for i, (car, time) in enumerate(rows, 1):
