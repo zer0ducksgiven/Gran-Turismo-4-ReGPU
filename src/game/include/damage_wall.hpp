@@ -9,10 +9,14 @@ extern "C" float func_0057D2B8(float) throw();
 struct GT4DamageWallProbe {
     char *it;
     int car, idx;
+    bool corner; /* one of the car's corners met the wall's side (item+0x3F4, func_0045E028) */
     float vx, vy;
-    GT4DamageWallProbe(void *item, int c) : it((char *)item), car(c), idx(-1), vx(0.0f), vy(0.0f) {
+    GT4DamageWallProbe(void *item, int c) : it((char *)item), car(c), idx(-1), corner(false), vx(0.0f), vy(0.0f) {
         if (gt4_damage_on()) {
-            idx = *(int *)(it + 0x42C);
+            /* such a contact sets no entity: +0x42C is what an earlier one left there, from another race even. Read, it decided
+               whether the car loses speed in the hit, and a saved replay went another way than its race */
+            corner = *(int *)(it + 0x3F4) != 0;
+            idx = corner ? 0 : *(int *)(it + 0x42C);
             vx = *(float *)(it + 0x3c4);
             vy = *(float *)(it + 0x3c8);
         }
@@ -27,7 +31,7 @@ struct GT4DamageWallProbe {
            its +0x18 pointer holds. func_0045E570 takes d = (p[0]-f390, -p[2]-f394), the offset from the car in world axes, so
            rotate that into the car's frame the way func_0045F340 does (la = [s*x + c*y, -c*x + s*y]). Read after the resolver
            ran (the pointer may only be set during it); an unset or implausible point leaves (0,0). */
-        const float *p = *(float **)(it + 0x238 + idx * 0x2C + 0x18);
+        const float *p = corner ? 0 : *(float **)(it + 0x238 + idx * 0x2C + 0x18);
         if (p) {
             const float dx = p[0] - *(float *)(it + 0x390), dy = -p[2] - *(float *)(it + 0x394);
             if (dx * dx + dy * dy < 100.0f) {

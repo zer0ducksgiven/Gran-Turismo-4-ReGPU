@@ -265,6 +265,15 @@ public sealed class Bridge
                     var applied = await Updater.DownloadAndApplyAsync(_latest, (p, text) => Push("progress", new { p, text }));
                     return new { applied.Files, applied.LauncherChanged, update = UpdateInfo(), state = State() };
                 }
+            case "interiors.state": return Interiors.State();
+            case "interiors.get": // { done: false }: stopped
+                {
+                    int told = -1;
+                    var done = await Interiors.DownloadAsync(p => { if ((int)(p * 100) is var now && now != told) Push("interiors", new { p = (told = now) / 100.0 }); });
+                    return new { done, state = Interiors.State() };
+                }
+            case "interiors.stop": Interiors.Stop(); return null;
+            case "interiors.remove": Interiors.Remove(); return Interiors.State();
             case "saves.list": return SavesState();
             case "saves.use":
                 Saves.SetActive(Str(a, "name"));

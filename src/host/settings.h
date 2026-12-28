@@ -214,9 +214,6 @@ struct Settings
     // roofs_down: convertibles race with their roofs down, where GT4 has such a body (77 cars); false: as GT4, with two
     // cars on the track at most
     bool roofsDown = true;
-    // cabins_others: our 3D cabins are drawn in the other views too (through the windows, open cars): on the player's car always,
-    // on the computer's cars when the camera is this near (metres); 0: on the player's alone (renderer/dash.inl OutsideCabins)
-    float cabinsOthers = 12.0f;
     // driver_smooth: the drivers' arms and hands drawn rounder, each triangle cut and bent along its normals
     // (renderer/driver.inl); false: as GT4
     bool driverSmooth = true;

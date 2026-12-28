@@ -3,6 +3,8 @@
  * GT4 has the session (RaceFreePractice, the championship page's Free Qualify); the two career controllers run it
  * (func_00113B48, func_00118EF0). It is asked for once an attempt: at a new event or round, and again after Retry. Leaving it
  * without a lap still opens the race, from the last place. B-Spec has no session and starts last.
+ * The laps are read while the session's cars are there and kept: the grid of a championship is made once the race's own conductor
+ * has been built, which clears the cars past the sixth (gt4_grid_reset). Without the mod too: GT4's Free Qualify comes here.
  * Adapted from the PS2 mod's rygar_qualify.c by its author's permission.
  */
 #include "../include/grid_ext.h"
@@ -24,7 +26,8 @@ static struct
 {
     int asked, done; /* the event has a session, and it is behind us */
     int player;      /* the player's place from it, 1 first */
-    int n, lap[GT4_GRID_MAX]; /* the laps in the grid's order, 0: none */
+    int n, lap[GT4_GRID_MAX]; /* the laps in the grid's order, 0: none; n 0: no session has made the grid */
+    unsigned of[GT4_GRID_MAX]; /* and in the entries' order, as the grid is made from them */
 } g;
 
 static int entries(char *race) { return I(P(race, 0x60), 0); }
@@ -46,6 +49,7 @@ void gt4_rygar_qualify_reset(void *race)
 int gt4_rygar_qualify_due(void) { return g.asked && !g.done; }
 int gt4_rygar_qualify_asked(void) { return g.asked; }
 int gt4_rygar_qualify_place(void) { return g.player; }
+int gt4_rygar_qualify_shown(void) { return g.n > 0; }
 int gt4_rygar_qualify_time(int place) { return place > 0 && place <= g.n ? g.lap[place - 1] : 0; }
 
 /* Before the session: only laps of this one count */
@@ -56,23 +60,21 @@ void gt4_rygar_qualify_begin(void *race)
         func_003BB858(entry((char *)race, i) + RECORD);
 }
 
-/* An entry's lap as the grid is made from it: a player without one behind everybody */
-unsigned gt4_rygar_qualify_lap(void *race, int i)
+/* An entry's lap now, as the grid is made from it: where the event asks for the session, a player without one is behind everybody */
+static unsigned lap_of(void *race, int i)
 {
     const unsigned ms = (unsigned)func_0035E3F0(P(entry((char *)race, i), 0x18));
-    return timed(ms) ? ms : g.asked && i == 0 ? 0xFFFFFFFFu : g.asked ? NO_LAP : ms;
+    return !g.asked || timed(ms) ? ms : i == 0 ? 0xFFFFFFFFu : NO_LAP;
 }
+/* The same from the session that has ended */
+unsigned gt4_rygar_qualify_lap(int i) { return i >= 0 && i < g.n ? g.of[i] : NO_LAP; }
 
 /* Its place on the grid, 0 first: equal times keep the order of the entries, as func_003EE808 does for a championship */
-static int place_of(void *race, int i, int n)
+static int place_of(int i)
 {
-    const unsigned mine = gt4_rygar_qualify_lap(race, i);
     int j, place = 0;
-    for (j = 0; j < n; j++)
-    {
-        const unsigned other = gt4_rygar_qualify_lap(race, j);
-        place += other < mine || (other == mine && j < i);
-    }
+    for (j = 0; j < g.n; j++)
+        place += g.of[j] < g.of[i] || (g.of[j] == g.of[i] && j < i);
     return place;
 }
 
@@ -80,32 +82,35 @@ static int place_of(void *race, int i, int n)
 int gt4_rygar_qualify_end(void *race)
 {
     int i, laps = 0;
-    if (!g.asked)
-        return gt4_rygar_qualify_lap(race, 0) != NO_LAP; /* GT4's own Free Qualify */
+    if (!g.asked && lap_of(race, 0) == NO_LAP)
+        return 0; /* GT4's own Free Qualify, left without a lap: the grid stays */
     g.done = 1;
     g.n = entries((char *)race) < GT4_GRID_MAX ? entries((char *)race) : GT4_GRID_MAX;
     for (i = 0; i < g.n; i++)
+        g.of[i] = lap_of(race, i);
+    for (i = 0; i < g.n; i++)
     {
-        const unsigned ms = gt4_rygar_qualify_lap(race, i);
-        const int place = place_of(race, i, g.n);
+        const unsigned ms = g.of[i];
+        const int place = place_of(i);
         g.lap[place] = timed(ms) ? (int)ms : 0;
         laps += timed(ms);
         if (i == 0)
             g.player = place + 1;
     }
-    gt4_rygar_log("qualifying", "seconds, place", (float)g.lap[g.player - 1] / 1000.0f, (float)g.player);
-    gt4_rygar_log("qualifying", "cars with a lap", (float)laps, (float)g.n);
+    if (g.asked)
+    {
+        gt4_rygar_log("qualifying", "seconds, place", (float)g.lap[g.player - 1] / 1000.0f, (float)g.player);
+        gt4_rygar_log("qualifying", "cars with a lap", (float)laps, (float)g.n);
+    }
     return 1;
 }
 
 /* The grid of a single event (a championship's: func_003EE808) */
 void gt4_rygar_qualify_grid(void *race)
 {
-    int i, place[GT4_GRID_MAX];
+    int i;
     for (i = 0; i < g.n; i++)
-        place[i] = place_of(race, i, g.n);
-    for (i = 0; i < g.n; i++)
-        I(entry((char *)race, i), SLOT) = place[i];
+        I(entry((char *)race, i), SLOT) = place_of(i);
 }
 
 /* Skipping qualifying or driving in B-Spec, even after a session */

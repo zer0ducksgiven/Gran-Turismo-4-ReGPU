@@ -6,10 +6,12 @@ struct Car { char pad0[0x18]; char *body; Header *paint; char *wheel; Header *wh
 struct Model { Car *car; char pad4[0x84]; int wheels; };
 extern "C" void func_00458290(Header *, char *, int);
 extern "C" void gt4_paint_on(Header *, char *, int);
+extern "C" int gt4_paint_test(int paint);
 
 extern "C" void func_00452FA0(Model *m, int paint, Header *patches) {
     Car *car = m->car;
     if (!car) return;
+    paint = gt4_paint_test(paint);
     if (!patches) patches = car->paint;
     if (patches && car->body) {
         if (paint >= GT4_PAINT_OWN) gt4_paint_on(patches, car->body, paint);

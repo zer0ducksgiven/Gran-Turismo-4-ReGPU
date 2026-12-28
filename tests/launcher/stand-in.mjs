@@ -2,7 +2,7 @@
 // answers as the launcher does. first: a player who has chosen nothing yet, with no disc and no save.
 const settings = {
   profile: "enhanced", lookCamera: true, nativeLines: true, sharpTextures: false, msaa: 0, sceneLines: 1, resolution: "1920x1080", fullscreen: false, vsync: true, maxFps: 0, menuFps: 180, frameInterpolation: false, physicsHz: 360, aspect: "native", renderScale: 0,
-  clarity: true, oldRenderer: false, legacySpecII: false, launcherMusic: 60, launcherSounds: 80, launcherWindow: "auto", launcherSetup: true, texturePacks: true, carDetail: "high", ultrawide: true, deflicker: false, tonemap: false, settingsReset: 1, launcherNotice: "",
+  clarity: true, oldRenderer: false, legacySpecII: false, launcherMusic: 60, launcherSounds: 80, launcherWindow: "auto", launcherSetup: true, wantInteriors: true, texturePacks: true, carDetail: "high", ultrawide: true, deflicker: false, tonemap: false, settingsReset: 1, launcherNotice: "",
   triggerEffects: true, controllerBackground: true, showroomRotate: true, stickDeadzoneLeft: -1, stickDeadzoneRight: -1,
   clearSound: true, sharpUi: true, uiUpscale: "off", uiFont: "", gt3Camera: false, chaseCamera: true, gridCars: 6, lapMultiplier: 1, startType: "original", aiDrivers: "auto", aiStrength: 100, skipMissionWait: false, padLayout: "", padButtons: "", wheelButtons: "", drivingAids: "original", damageDriving: false, cockpitMirrors: "off",
   raceGauge: "original", wheel: "auto", wheelRotation: 900, wheelDeadzone: 0, wheelSteer: "x", wheelThrottle: "", wheelBrake: "", wheelClutch: "", ffbGain: 50, ffbSpring: 100, ffbDamper: 100, ffbConstant: 100, ffbInvert: false, vspec: true, evoOff: "", rygar: false, rygarOff: "",
@@ -29,7 +29,7 @@ const words = { garage: "Rygar's Garage", complete: "1.8 %", aspec: "145", bspec
 
 export const fake = (platform, { first = false } = {}) => `(() => {
   const settings = ${JSON.stringify(first ? { ...settings, disc: "", launcherSetup: false, vspec: false } : settings)}
-  window.test = { saves: 0, settings, status: null, mods: [], running: false, disc: ${!first}, save: ${!first}, calls: [], slow: {}, update: { installed: "1.3.2", latest: "1.3.2", available: false } }
+  window.test = { saves: 0, settings, status: null, mods: [], running: false, disc: ${!first}, save: ${!first}, calls: [], slow: {}, interiors: { installed: true, current: true, bytes: 419430400, busy: false }, update: { installed: "1.3.2", latest: "1.3.2", available: false } }
   const copy = (x) => JSON.parse(JSON.stringify(x))
   const told = () => ({ settings: copy(settings), shown: copy(settings), moduleStatus: test.status, platform: "${platform}", version: "1.3.2", paths: { root: "/games/gt4", game: "/games/gt4/app", settings: "/games/gt4/app/gt4.ini", memcard: "/games/gt4/app/memcard/ztune" }, runner: null, bigPicture: false,
     checks: { exe: true, disc: test.disc, discName: test.disc ? "gt4.iso" : "", save: test.save, card: "ztune", running: test.running, openxr: false, specii: false }, options: ${JSON.stringify(options)} })
@@ -60,6 +60,10 @@ export const fake = (platform, { first = false } = {}) => `(() => {
     if (cmd === "wheel.saveBindings") { test.bindings = copy(a.bindings); return { running: false } }
     if (cmd === "report.preview") return { log: "gt4pc 1.3.2", system: { os: "Linux", gpu: "A graphics card", driver: "1.0" } }
     if (cmd === "gt2.state") return { installed: false, incomplete: false, disc: "" }
+    if (cmd === "interiors.state") return copy(test.interiors)
+    if (cmd === "interiors.get") return new Promise((done) => { test.gotInteriors = (ok) => { if (ok) Object.assign(test.interiors, { installed: true, current: true }); done({ done: ok, state: copy(test.interiors) }) } })
+    if (cmd === "interiors.stop") { test.gotInteriors(false); return null }
+    if (cmd === "interiors.remove") { Object.assign(test.interiors, { installed: false, current: false }); return copy(test.interiors) }
     if (cmd === "specii.state") return { disc: null, discName: "", game: "none", running: false }
     if (cmd === "mods.state") return mods()
     if (cmd === "mods.choose") {
@@ -71,6 +75,6 @@ export const fake = (platform, { first = false } = {}) => `(() => {
     if (cmd === "mods.set") { test.mods.find((m) => m.name === a.name).on = a.on; return mods() }
     return {}
   }
-  window.external = { receiveMessage: (f) => { test.in = f }, sendMessage: (text) => { const m = JSON.parse(text); if (m.frame === undefined) setTimeout(() => test.in(JSON.stringify({ id: m.id, ok: true, result: answer(m.cmd, m.args) }))) } }
+  window.external = { receiveMessage: (f) => { test.in = f }, sendMessage: (text) => { const m = JSON.parse(text); if (m.frame === undefined) setTimeout(async () => test.in(JSON.stringify({ id: m.id, ok: true, result: await answer(m.cmd, m.args) }))) } }
   window.tell = (event, data) => test.in(JSON.stringify({ event, data }))
 })()`

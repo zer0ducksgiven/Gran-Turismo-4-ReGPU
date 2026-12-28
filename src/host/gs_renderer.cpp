@@ -53,6 +53,7 @@
 #include "hal/hud_art.h"
 #include "host/cockpit_cabin.h"
 #include "host/cockpit_dash.h"
+#include "host/cockpit_fit.h"
 #include "host/livery.h"
 #include "hal/texpack.h"
 #include "host/texpack_load.h"
@@ -6733,7 +6734,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         PhaseMark("draw prep");
         if (std::exchange(g_insideFor, nullptr) != &f)
             InsideCar(f);
-        LiveryBodies(f); // (the draws choose their shaders by it, BakeShape reads it)
+        LiveryBodies(f), InsideOverLivery(f); // (the draws choose their shaders by it, BakeShape reads it)
         // (only now: the cockpit and the liveries know a car's pieces by their triangles as GT4 has them)
         // and for this drawing alone: a menu's picture is drawn again, a little on (InBetweenPictures; both callers' frames
         // are their own to change)
@@ -8599,7 +8600,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             return v;
         }();
         const double now = hal::GameSeconds(); // game time, as GT4_INPUT
-        if (!shadow && !triHold && !shots.empty() && now >= shots.front())
+        const int tour = !shadow && !triHold ? fit::TourShot() : 0; // (tests: cockpit_fit.h)
+        if (tour)
+            shots.insert(shots.begin(), double(tour));
+        if (!shadow && !triHold && !shots.empty() && (tour || now >= shots.front()))
         {
             const double when = shots.front();
             shots.erase(shots.begin());

@@ -296,7 +296,7 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
     const int32_t body = index < g_liveryBody.size() ? g_liveryBody[index] : -1;
     const bool inside = index < g_insideSkip.size() && g_insideSkip[index] >= 2;
     const uint32_t flags = s.pre | uint32_t(s.light) << 8 | uint32_t(s.boxed) << 14 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25 |
-                           uint32_t(body >= 0) << 26 | uint32_t(body >= 0 ? g_liveryClass[index] & 7 : 0) << 27 | uint32_t(inside) << 30;
+                           uint32_t(body >= 0) << 26 | uint32_t(body >= 0 ? g_liveryClass[index] & 7 : 0) << 27 | uint32_t(inside) << 30 | uint32_t(s.pad >= kBackMark) << 31;
     memcpy(out + 5 * 4 + 3, &flags, 4);
     // the player's headlights' glow in the colour painted on them: the tint's scale, limit and offset (rows 7-9) times it
     if (s.light == 7 && !g_beamShapes.empty())
@@ -304,6 +304,13 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
             for (int r = 7; r <= 9; r++)
                 for (int c = 0; c < 3; c++)
                     out[r * 4 + c] = s.k[r][c] * it->second[size_t(c)];
+    if (s.pad >= kBackMark) // (up to which height, from how far ahead of the driver's eye it has its paint; metres to the unit; which way is ahead, twice that for a cut-out picture; where the door mirrors are, which have none)
+    {
+        const float way = s.pad & 1 ? 1.0f : -1.0f;
+        const float at[8] = { g_backMirrors[0], g_insideEye[1] - 0.10f, 0.95f - g_insideEye[2], s.pre >= 1 && s.pre <= 3 ? 1.0f / g_insideUnit : 1.0f, s.pad & 4 ? way * 2 : way, g_backMirrors[1], -way * g_backMirrors[2], g_backMirrors[3] };
+        memcpy(out + 26 * 4, at, sizeof at);
+        return;
+    }
     const bool sunny = SunOn(index);
     if (body < 0 && !inside && !sunny)
         return;

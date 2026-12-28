@@ -82,6 +82,11 @@ the ones you like and leave the rest.
   break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Sliding along a wall or
   another car leaves scratches down that side, and cars leave their paint on each other. Every car in the race can
   be damaged, and a pit stop mends yours. It only changes how cars look, unless you turn on **Damage affects driving**.
+- **Cockpit view,** by braaap-stututu: drive from the driver's seat, with live dials, a driver who steers, shifts and works
+  the pedals, and working mirrors if you turn them on. The launcher downloads the cars' **3D interiors** (444 MB) by
+  itself when Z-tune is on; you can stop or remove them in Z-tune, **Races**. Without them, the view shows a steering
+  wheel and dials. **Camera** in the
+  pause menu changes the seat, the field of view and how much the view moves.
 - **Modern controller layout:** R2 accelerates, L2 brakes, Cross shifts up and Square shifts down. Buttons you set up
   yourself stay as they are.
 - **Backfires that suit the car:** small blue pops, turbo fireballs, V8 and V12 jets, rotary flashes and rally anti-lag
@@ -234,6 +239,7 @@ the ones you like and leave the rest.
 | Feature | What it does |
 |---|---|
 | Modern controller layout | Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself stays as it is. |
+| Cockpit view | Drive from the driver's seat: change view goes there after the bonnet. Convertibles race with their roofs down. By braaap-stututu. |
 | New exhaust flames | Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs. |
 | New backfire sounds | A bang for every flash of the new exhaust flames, and a different one for each kind of car. |
 | Car damage | Crashes dent the bodywork, scrapes scratch the paint, hard hits break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee. |
@@ -511,6 +517,7 @@ new card, and the Spec II one is left as it was.
 - **[zer0ducksgiven](https://github.com/zer0ducksgiven)**: creator and sole developer of this PC port, and a
   [contributor to gt4-decomp](https://github.com/gustavocanepa/gt4-decomp/pulls?q=is%3Apr+author%3Azer0ducksgiven+is%3Amerged).
 - **Car damage** by [Aiden-Piercee](https://github.com/Aiden-Piercee).
+- **Cockpit view** and its interiors by braaap-stututu.
 - **[Rygar Edition](#rygar-edition)** and the [launcher's](#launcher) new design by [RygarNelson](https://github.com/RygarNelson).
 - **[gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)** by Gustavo Canepa and contributors (MIT).
   This port exists because of their work: a matching decompilation of GT4's engine, 98% of its functions,

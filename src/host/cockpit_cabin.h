@@ -29,6 +29,7 @@ struct Live
     enum Stuff : uint8_t { kBare, kLeather, kCloth, kPlastic, kCarpet, kSuede = 6, kLining, kGlossy, kMetal } stuff = kBare;
     char pedal = 0; // c, b or t: of the clutch, the brake or the throttle (SplitPedals): it turns about its arm's top
     char head = 0; // "...:head:<l, r or i>": a mirror's housing (left, right, inner), "mirror:<which>" its glass: they turn as one (cockpit_mirrors.inl)
+    bool mine = false; // the back of the driver's own seat (SplitSeat): from the seat it is not drawn, the eye being nearly in it
     bool door = false; // of the door mirrors of the folder cabins/mirrors: the cockpit view's alone
     bool paint = false; // "paint" and anything after a colon: in the car's own paint (its body's colour), lit as the rest
     bool body = false; // (with it: painted by the player's choice, its picture's light and shade over the very colour)
@@ -66,6 +67,7 @@ struct Cabin
     bool open = false; // (read as such)
     fit::Fit fit;            // what it is fitted with (cockpit_fit.h)
     bool sequential = false; // its lever goes straight back and forward
+    bool stripped = false; // a racing interior: its bare metal in the body's paint
     // ("open = always": the car is raced open whatever roofs_down says)
     std::vector<Hidden> outside; // of GT4's pieces those that show through the windows from outside, left out when the cabin is drawn there
     // A hard top's back pressed flat onto the open car's deck ("squash" pieces, "squash_line = <z0> <y0> <z1> <y1> <how much stays>":
@@ -89,10 +91,14 @@ struct Cabin
     // in the car; the driver's feet work them (cockpit_arms.inl). rest: the pad for the left foot, where there is one
     struct Pedals { bool any = false, clutch = false, rest = false; float at[3][3] = {}, restAt[3] = {}, floor = 0, seat = 0; } pedals; // (c, b, t; seat: its cushion's top under the thighs, 0: not known)
     float knob[3] = {}, knobHalf = 0; // its own gear lever's knob from the lever's foot, half its width (0: no such lever)
+    float eye[3] = {}; // "eye = <higher> [<further ahead> [<further right>]]" (metres): where this car's driver sits, from where the game's figures put them
+    float wheelTilt = 0; // "wheel_tilt = <degrees>": its wheel's top further from the driver than GT4 has it
+    bool feet = false; // "feet = on": the driver's legs, though its model has no pedals
     float rim = 0; // its wheel's rim, its middle line's radius (metres; 0: none of its own)
     float rimBy[72] = {}; // the same every 5 degrees from its top, to the left (a flat bottom, a racing wheel's corners)
     float rimAt = 0; // and how far that is from the wheel's middle, towards the driver
     float rimHalf = 0; // half its thickness
+    bool shaped = false; // a racing car's wheel far from round (cut off below, open above, a yoke): 240 degrees from lock to lock, and the hands never leave their places on it
     std::shared_ptr<const grip::Field> wheelNear; // how near its surfaces are, for the fingers to close on
 };
 // An open car's cabin once GT4 has said where its steering wheel is and how large (metres): with all the driver needs to sit in it

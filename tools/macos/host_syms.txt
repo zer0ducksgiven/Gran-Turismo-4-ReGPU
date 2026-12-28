@@ -67,6 +67,7 @@ gt4_crash_blur
 gt4_curve_cache_said
 gt4_damage_host
 gt4_damage_param_host
+gt4_damage_room_host
 gt4_damage_vsync_host
 gt4_dash_car
 gt4_dash_instead
@@ -85,6 +86,8 @@ gt4_div_cache
 gt4_div_counts
 gt4_div_slots
 gt4_dma_nudge
+gt4_dma_stuck
+gt4_dma_tries
 gt4_dmac_readback_seq
 gt4_dmac_wait_readback
 gt4_dmac_wait_refs
@@ -203,6 +206,7 @@ gt4_paint_model_variation
 gt4_paint_name
 gt4_paint_put
 gt4_paint_rgb
+gt4_paint_test
 gt4_paint_variation
 gt4_phys_car_div_env
 gt4_phys_div_env

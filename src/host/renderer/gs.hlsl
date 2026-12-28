@@ -712,6 +712,23 @@ NV vsn(uint vid : SV_VertexID) {
     }
     o.v.p = float4((h.xy + sk[25].xy * W) * sk[25].zw + float2(-W, W), h.z * sk[23].w, W);
     o.v.c = float4(saturate(floor(float3(R, G, B)) / 255.0), clamp(trunc(A), 0.0, 255.0) / 128.0);
+    if (flags >> 31) { // the inner side of the bodywork, from the cockpit: painted ahead of the windscreen's foot, black about the cabin and behind (the tail lights would show inside out)
+#if defined(MERGED) || defined(INSTANCED)
+        const float4 b0 = asfloat(shapeK.Load4(slot * 512u + 416u)), b1 = asfloat(shapeK.Load4(slot * 512u + 432u));
+#else
+        const float4 b0 = sk[26], b1 = sk[27];
+#endif
+        const float3 at = (pre == SH_PRE_NONE ? asfloat(p) : float3(asint(p))) * b0.w;
+        const float ahead = at.z * sign(b1.x) - b0.z, painted = saturate(ahead * 8.0) * saturate((b0.y - at.y) * 12.0);
+        // (a rear wing, from 1.5 m behind the eye: in shadow, not a black board; about the cabin a trace of its colour, or it is a hole. The paint's shine goes with its black, or it was one)
+        o.v.c.rgb *= max(max(painted, 0.10), 0.45 * saturate((-ahead - 2.45) * 4.0) * saturate((at.y - b0.y) * 12.0));
+        if (((flags >> 8) & 63u) == 6u) o.v.c.a *= painted;
+        if (abs(at.x) > b0.x && abs(at.y - b1.y) < b1.w && abs(at.z - b1.z) < b1.w) // (the door mirrors' shells: no triangle with a corner here)
+            o.v.p = asfloat(0x7fc00000u | (flags & 1u));
+        if (abs(b1.x) > 1.5 && at.y > b0.y) // (a window's frame only painted on a piece, cut out by its picture: ragged from in here)
+            o.v.p = asfloat(0x7fc00000u | (flags & 1u));
+        o.v.p.z *= 0.965; // (some 3 cm further off at a metre: where they and the cabin are all but in one place, the cabin is seen)
+    }
     o.v.t = float4(S * sk[5].x, T * sk[5].y, W, float((flags >> 25) & 1u));
     o.v.box = (flags >> 14) & 1u ? t.z : 0u;
     o.v.f = !((flags >> 17) & 1u) ? -1.0 : W <= 0.0 ? 1.0 : saturate(floor(min(W, sk[4].z) / W * sk[4].x + sk[4].y) / 255.0);
@@ -944,7 +961,9 @@ PO ps(P i) {
         const float3 r = reflect(-v, m);
         const float sky = dot(r, key);
         if (kind >= 9u) { // (metal: what it reflects is most of what it shows)
-            const float seen = lerp(0.42, 1.55, smoothstep(-0.35, 0.75, sky)) + 0.8 * smoothstep(0.86, 0.97, sky);
+            // (down in the footwell there is no sky to see: foot plates shone like white paper)
+            const float high = smoothstep(0.12, 0.55, i.dp.y);
+            const float seen = lerp(0.42, lerp(0.85, 1.55, high), smoothstep(-0.35, 0.75, sky)) + 0.8 * high * smoothstep(0.86, 0.97, sky);
             i.c.rgb *= lerp(1.0, seen, saturate(gloss * 0.12)) ;
         } else {
             const float wide = kind == 8u ? smoothstep(0.55, 0.92, sky) : smoothstep(-0.1, 1.0, sky) * 0.55;
@@ -1098,7 +1117,7 @@ PO ps(P i) {
     }
     if (i.mp.w > 15.5 && body < 0.5 && i.k0.x > 0.0) {
         // The pillars GT4 has in black among the windows (cut out, or printed on the glass; a car with a cabin of ours): lined as the cabin is,
-        // in its light. Not what lies flat ahead of the windscreen, the wipers, nor what is well outside, a mirror or a wing
+        // in its light. Not what lies flat ahead of the windscreen, the wipers, nor low and far ahead, a bonnet's vent, nor what is well outside, a mirror or a wing
         const float3 from = i.mp.xyz - i.k1.xyz;
         const float most = max(c.r, max(c.g, c.b)), dark = smoothstep(0.15, 0.11, most) * smoothstep(0.045, 0.03, most - min(c.r, min(c.g, c.b))); // (black to a neutral dark grey)
         float3 n = normalize(i.k1.w > 0.5 && dot(i.mn.xyz, i.mn.xyz) > 0.01 ? i.mn.xyz : cross(ddx(i.mp.xyz), ddy(i.mp.xyz)) + 1e-12);
@@ -1106,7 +1125,7 @@ PO ps(P i) {
         n.xz *= i.k2.x;
         const float solid = i.k2.w > 0.5 ? smoothstep(0.30, 0.55, liveryAlpha) : 1.0;
         const float at = from.z * i.k2.x, side = max(smoothstep(0.22, 0.38, abs(n.x)), smoothstep(0.50, 0.55, abs(i.mp.x)) * smoothstep(0.60, 0.45, abs(n.y))) * smoothstep(-1.45, -1.30, at); // (a wiper does not face sideways)
-        const float is = solid * dark * max(side, smoothstep(-0.45, -0.25, at)) * smoothstep(0.97, 0.90, abs(n.y)) * smoothstep(1.9, 1.7, at) * smoothstep(0.86, 0.82, abs(i.mp.x));
+        const float is = solid * dark * max(side, smoothstep(-0.45, -0.25, at)) * smoothstep(0.97, 0.90, abs(n.y)) * smoothstep(1.9, 1.7, at) * smoothstep(0.86, 0.82, abs(i.mp.x)) * max(smoothstep(-0.16, -0.08, from.y), smoothstep(-1.0, -0.8, at));
         c.rgb = lerp(c.rgb, saturate(i.k0.xyz * (0.28 + saturate(dot(n, float3(0.18, 0.80, -0.57))) + 0.413 * saturate(dot(n, float3(-0.25, 0.35, 0.90))))), is);
     }
     if (body > 0.5) {
