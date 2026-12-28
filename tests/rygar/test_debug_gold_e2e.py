@@ -116,6 +116,7 @@ class TestDebugGoldNoMods(unittest.TestCase):
             note = wait_note_result(s)
             self.assertIn("Golded race", note)
             self.assertIn("600", note)
+            s.look(0.6)
             s.wait_page("EventCourseRoot")
             self.assertEqual(s.credits(), cr0 + 600, "single race prize not awarded immediately")
 
