@@ -396,6 +396,7 @@ struct InsideTrim { size_t prim; std::vector<std::pair<uint32_t, uint32_t>> runs
 uint32_t g_insideLever = UINT32_MAX; // the shape of the car's gear lever that the 3D dashboard's own takes its movement from
 uint32_t g_insideWheel = UINT32_MAX; // and of its steering wheel
 std::vector<InsideTrim> g_insideTrim; // pieces of which only these triangles are drawn (CockpitDash does it)
+size_t g_insideAny = SIZE_MAX;   // one of the car's pieces not turned half round, whatever it is (CockpitPicture's last way out)
 size_t g_insideCabin = SIZE_MAX; // the first of the car's pieces that its 3D dashboard replaces (dash::Hides)
 float g_insideBright = 0.6f; // how light it is outside: 0 .. 1
 float g_insideLight = -1; // how light it is outside: 1 a sunny day; below 0: the cabin stays black, as GT4 has it
@@ -753,7 +754,7 @@ static std::vector<size_t> InsidePictures(const hal::GsFrame& f)
 void InsideCar(const hal::GsFrame& f)
 {
     g_insideAll.clear(), g_insidePart = false;
-    g_insideRun.clear(), g_insideSkip.clear(), g_insideTrim.clear(); // (a picture without the car must not find the last one's)
+    g_insideRun.clear(), g_insideAny = SIZE_MAX, g_insideSkip.clear(), g_insideTrim.clear(); // (a picture without the car must not find the last one's)
     if (!g_meshMirror)
         return;
     // (most pieces with the eye at one place of their space; a car's are often drawn a few at a time, and a side
@@ -853,12 +854,14 @@ void InsideCar(const hal::GsFrame& f)
             nearest = off, g_insideRun.assign(1, p.first), g_insideUnit = last.unit;
             g_insideEye[0] = float(x) * way, g_insideEye[1] = float(y) + last.eye[1], g_insideEye[2] = float(z) * way;
         }
+        if (!g_insideRun.empty()) // (looking up, only a few of a car's pieces can be in the picture, for as long as the driver does)
+            last.at = GetTickCount64();
     }
     if (g_insideRun.empty())
         return;
     // (some cars' pieces are drawn between with the car turned half round: the same eye, x and z the other way)
     std::vector<uint8_t> turned(f.prims.size(), 0);
-    g_insideRun.clear();
+    g_insideRun.clear(), g_insideAny = SIZE_MAX;
     const float reach = (std::fabs(g_insideEye[0]) + std::fabs(g_insideEye[1]) + std::fabs(g_insideEye[2]) + 0.5f) * g_insideUnit;
     for (size_t k = 0; k < f.prims.size(); k++)
         if (Gt4Shape(f, f.prims[k]))
@@ -915,7 +918,7 @@ void InsideCar(const hal::GsFrame& f)
     {
         const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
         if (!plain && (!((f.prims[k].prim >> 6) & 1) || (sd.light != 6 && sd.light != 7 && sd.light != 9 && sd.light != 14 && f.prims[k].tex >= 0))) // (the solid, and frames drawn with their glass)
-            g_insideSkip[f.prims[k].shapeIndex] = turned[k] ? 3 : 2;
+            g_insideSkip[f.prims[k].shapeIndex] = turned[k] ? 3 : 2, g_insideAny = turned[k] ? g_insideAny : std::min(g_insideAny, k);
         if (sd.light == 4 || sd.light == 3) // (its ambient and first light: 20 and 64 on a sunny day, 10 and 30 under street lamps; a few shapes' ambient is their own glow)
         {
             const auto lum = [&](int row) { return 0.299f * sd.k[row][0] + 0.587f * sd.k[row][1] + 0.114f * sd.k[row][2]; };

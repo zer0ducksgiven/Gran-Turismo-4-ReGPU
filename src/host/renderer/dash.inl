@@ -107,6 +107,7 @@ static bool BodyTint(const hal::GsFrame& f, const std::vector<size_t>& of, float
     // From the seat GT4 draws a part of the body only, where the trim may be more than the paint: what the whole car said when it was
     // seen from outside (before each race) stands, told by its pictures; without that, all the pieces seen from the seat so far count
     static std::unordered_map<uint64_t, std::pair<std::array<float, 6>, size_t>> outside; // (a picture: its car's colour, of how many samples)
+    static std::unordered_set<uint64_t> shared; // (pictures seen on cars of two colours, trim the same in all: they say nothing)
     static std::unordered_map<uint64_t, Samples> own;
     static std::unordered_map<uint64_t, int> ownPictures;
     static uint64_t ownKey = 0;
@@ -120,12 +121,16 @@ static bool BodyTint(const hal::GsFrame& f, const std::vector<size_t>& of, float
         if (!many)
             return false;
         std::map<std::array<float, 6>, size_t> votes;
+        size_t say = 0;
         for (const size_t k : of)
-            if (painted(k))
+            if (painted(k) && !shared.count(picture(f.prims[k])->hash))
+            {
+                say++;
                 if (const auto at = outside.find(picture(f.prims[k])->hash); at != outside.end())
                     votes[at->second.first]++;
+            }
         const auto most = std::max_element(votes.begin(), votes.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
-        if (most != votes.end() && most->second * 2 > many)
+        if (most != votes.end() && most->second * 2 > say)
         {
             std::copy(most->first.begin(), most->first.begin() + 3, tint);
             shine[0] = most->first[4], shine[1] = most->first[5];
@@ -252,11 +257,17 @@ static bool BodyTint(const hal::GsFrame& f, const std::vector<size_t>& of, float
         if (!shine && best[3] > 0)
         {
             if (outside.size() > 4096)
-                outside.clear();
+                outside.clear(), shared.clear();
             for (const size_t k : of)
                 if (painted(k))
-                    if (auto& at = outside[picture(f.prims[k])->hash]; at.second < seen.size())
+                {
+                    const uint64_t hash = picture(f.prims[k])->hash;
+                    auto& at = outside[hash];
+                    if (at.second && std::min(at.second, seen.size()) * 2 > std::max(at.second, seen.size()) && std::fabs(at.first[0] - best[0]) + std::fabs(at.first[1] - best[1]) + std::fabs(at.first[2] - best[2]) > 0.3f)
+                        shared.insert(hash);
+                    if (at.second < seen.size())
                         at = { best, seen.size() };
+                }
         }
     }
     for (int c = 0; c < 3; c++)
@@ -1143,11 +1154,24 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
         return;
     }
     // (some cars' first few pieces come in small frames of their own before the rest, the Caterham's: the cabin waits for that one)
-    if (static size_t most = 0; f.view < 0)
+    // Known by a few small ones and then the rest: few pieces for longer are the driver looking up, where the cabin went for a second
+    if (static size_t most = 0, small_ = 0; f.view < 0)
     {
+        static bool parts = false;
         most = std::max(g_insideRun.size(), most - (most > 0));
         if (g_insideRun.size() * 4 < most)
-            return;
+        {
+            if (++small_ > 3)
+                parts = false;
+            if (parts)
+                return;
+        }
+        else
+        {
+            if (small_)
+                parts = small_ <= 3;
+            small_ = 0;
+        }
     }
     drew = true;
     // a solid piece of the car that is tested and written as depth goes: ours are drawn as it is
@@ -1157,6 +1181,10 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
         for (const size_t k : g_insideRun)
             if (const hal::GsPrim& p = f.prims[k]; like == SIZE_MAX && InsideOf(p.shapeIndex) == 2 && (blended ? f.shapes[p.shapeIndex].light == 4 : !((p.prim >> 6) & 1)) && ((p.test >> 16) & 7) == 5 && !((p.zbuf >> 32) & 1) && f.shapes[p.shapeIndex].light != 7)
                 like = k;
+    // (looking up, all of the car that is in the picture can be glass, or what the cabin's list takes away: a Colt '02. Ours take
+    // the place, the target and the scissor from it alone)
+    if (like == SIZE_MAX && g_insideAny < f.prims.size())
+        like = g_insideAny;
     if (like == SIZE_MAX)
         return;
     static std::vector<dash::Part> parts;
@@ -1199,7 +1227,8 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
     if (parts.empty())
         return;
     const SunWays sun = SunOver(f, turned);
-    const hal::GsPrim base = f.prims[like];
+    hal::GsPrim base = f.prims[like];
+    base.zbuf &= ~(1ull << 32);
     const native::ShapeDraw car = f.shapes[base.shapeIndex];
     // Depths: all of it nearer than anything of the car's (its blank shell lies just here), yet in its own order: a depth
     // falls with 1 / w, so this is one more plane for the matrix' z column
