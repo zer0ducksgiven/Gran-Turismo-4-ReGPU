@@ -12,8 +12,8 @@ namespace GT4Launcher;
 public static class Interiors
 {
     const string Release = "v0.11.0-beta"; // the release that carries it: later ones need not
-    public const long Bytes = 465239871;
-    const string Sha256 = "bb96f37cb575fc8dc9bc1cd6520fa4e15ba9affbbcc8b9f5a06976f35de3e4dc";
+    public const long Bytes = 465238949;
+    const string Sha256 = "e68e3737d6e20999345b03f8cbafc15b5987691ef6884855c1dbac544748226e";
 
     public static string File => Path.Combine(Paths.GameDir, "cabins.pak");
     static string Part => File + "." + Sha256[..8].ToLowerInvariant() + ".part"; // (of these interiors, no others)

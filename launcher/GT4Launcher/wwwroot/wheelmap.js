@@ -284,7 +284,10 @@ function wmDefaultText(t) {
     const i = WM_AXIS_IDS.indexOf(m ? m[2] : "")
     return i < 0 ? v : WM_AXES[i] + (m[1] === "-" && t.def === "steer" ? ", reversed" : "")
   }
-  if (t.def === "steer") return `Wheel's ${axis(set && set.wheelSteer, "x")}`
+  if (t.def === "steer") {
+    const own = (wheel0() || {}).steer
+    return `Wheel's ${own && (!set || (set.wheelSteer || "x") === "x") ? WM_AXES[own] : axis(set && set.wheelSteer, "x")}`
+  }
   if (t.def === "throttle") return `Wheel's ${axis(set && set.wheelThrottle, "y")}`
   if (t.def === "brake") return `Wheel's ${axis(set && set.wheelBrake, "rz")}`
   if (typeof t.def === "number") return `Wheel's button ${t.def + 1}`
@@ -397,6 +400,13 @@ function wmBind(src) {
   if (then) then(src)
 }
 
+// Has an axis only now been reported? It reads 0 until the wheel is first moved, then jumps to where it really is (some
+// drivers: from one end to the other). A rest that goes further out the same way is no jump: the game lets the rest follow an
+// axis outwards, for a pedal held at the start, and so it does with a wheel that wasn't straight (SettleRest, wheel.cpp).
+const wmJumped = (was, now) => Math.abs(now - was) > 1000 && (Math.abs(was) <= 256 || now > 0 !== was > 0)
+// the axis a wheel steers with when nothing is bound: the one with its motor (reports 134, 140: a MOZA R9's isn't X)
+const wmSteerAxis = (id) => (wmDevices.find((d) => d.id === id) || {}).steer || 0
+
 function wmCheckListen() {
   if (Date.now() > wmListen.until) { wmStopListen(); return toast("Nothing was pressed: try Bind again.") }
   const skip = wmListen.ignore
@@ -405,7 +415,7 @@ function wmCheckListen() {
     if (!base) { wmListen.baseline.set(id, { ...JSON.parse(JSON.stringify(s)), hd: (s.h || []).map(wmHatDirs) }); continue } // plugged in while listening
     let found = null
     // a wheel not touched yet reads 0 everywhere, then jumps to its real positions: not a press
-    if (s.r && base.r) s.r.forEach((r, i) => { if (Math.abs(r - base.r[i]) > 1000) { base.r[i] = r; base.a[i] = s.a[i] } })
+    if (s.r && base.r) s.r.forEach((r, i) => { if (wmJumped(base.r[i], r)) base.a[i] = s.a[i]; base.r[i] = r })
     // a pedal still held from the step before, now let go, isn't the next one pressed
     if (s.r && !wmListen.axisOnly) s.r.forEach((r, i) => { if (Math.abs(s.a[i] - r) < Math.abs(base.a[i] - r)) base.a[i] = s.a[i] })
     // a button or hat held when Bind started (e.g. pressing Cross on the wheel to click Bind): releasing it lets it bind again

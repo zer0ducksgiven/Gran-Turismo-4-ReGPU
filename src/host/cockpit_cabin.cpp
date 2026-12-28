@@ -876,6 +876,9 @@ void MeasureWheel(Cabin& c)
                     c.rimBy[k] = std::max(c.rimBy[k], out - half);
                 }
             }
+    // (a GT wheel's flat bottom is at 0.76 to 0.85 of its radius, a prototype's further in; a road car's merely flattened one at 0.90 up)
+    static const bool allRound = [] { const char* v = std::getenv("GT4_GT_WHEEL"); return v && *v == '0'; }(); // (tests: as it was)
+    c.shaped = c.rim > 0 && !allRound && (*std::min_element(std::begin(c.rimBy), std::end(c.rimBy)) + half) / most < 0.87f;
     for (float& r : c.rimBy) // (nothing there, or a spoke alone: as if it were round)
         r = r > c.rim * 0.6f ? r : c.rim;
     if (c.rim > 0)
@@ -889,7 +892,7 @@ void MeasureWheel(Cabin& c)
         nearby->End();
         c.wheelNear = nearby;
     }
-    Log("cabin: %s: wheel rim %.3f m (outer %.3f)", c.name.c_str(), c.rim, most);
+    Log("cabin: %s: wheel rim %.3f m (outer %.3f)%s", c.name.c_str(), c.rim, most, c.shaped ? ", a GT wheel: 240 degrees" : "");
 }
 
 std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, const fit::Fit& f = {})
