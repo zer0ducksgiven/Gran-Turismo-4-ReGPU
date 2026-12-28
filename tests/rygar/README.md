@@ -24,6 +24,7 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `test_settings_e2e.py` | The pages on the game's Options screen, everything switched off, tips | the same |
 | `test_mods_e2e.py` | Installed mods with switches of their own | the same |
 | `test_newsave_e2e.py` | A new career's first hour: no car, no licence, the first cup, the first car bought | the same |
+| `test_engine_sounds_e2e.py` | Z-tune's simulated engine is heard over the tyres and the wind as GT4's own recordings are: its loudness and what of it is over 2 kHz, on the car and from behind it, tuned too; switched off, GT4's are heard. In real time | the same |
 | `test_synth_e2e.py` | Z-tune's Event Synthesizer and Championship Builder with the edition on | the same |
 
 The disc image is the one `tools/dev setup --disc` was given, or `GT4_DISC`. The tests with Spec II's content also need its

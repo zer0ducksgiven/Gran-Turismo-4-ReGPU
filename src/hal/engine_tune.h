@@ -62,6 +62,13 @@ inline void SilenceEngine(EngineSpec& s, double much)
     s.bare *= 1 - much, s.deep *= 1 + 0.6 * much, s.airHz += (std::min(s.airHz, 8500.0) - s.airHz) * much;
 }
 
+// A turbo as the factory fits it. Firing Order's engines with one are tuned cars': an open filter or trumpets, and a valve that lets go
+// into the air. This one draws through a filter box and a silenced pipe, and little of its wheel is heard. Its valve: hal::kFactory
+inline void FactoryTurbo(EngineSpec& s)
+{
+    s.whistle *= 0.85, s.turboHiss *= 0.5, s.intakeHiss *= 0.5, s.inLevel *= 0.6;
+}
+
 // ... and how much louder it is than as sold, in dB
 inline float TuneEngine(EngineSpec& s, const EngineParts& p)
 {
