@@ -182,7 +182,7 @@ extern "C" void gt4_engine_bang(int size);
 extern "C" f32 gt4_gearbox_play(f32 gain, f32 x, f32 y); /* src/game/runtime/gearbox.c: how much of the engine is heard */
 extern "C" void func_00392640(Self *self, Info *info) {
     const int simulated = gt4_engine_simulated(); /* GT4 port: this car's engine is */
-    f32 px[3], py[3], atten[3], gain[3];
+    f32 px[3], py[3], atten[3], gain[4];
     f32 amp;
     s32 key = info->key;
     f32 master = RaceCarSound__getMasterVolume(self, info) * RaceCarSound__external_volume_;
@@ -278,7 +278,8 @@ extern "C" void func_00392640(Self *self, Info *info) {
         if (fire && simulated && (t->id == 49 || t->id == 68)) { gt4_engine_bang((int)(level * 1000)); continue; } /* (GT4's backfires) */
         if (fire) func_00392EB8(self, t->id, level, chanGain, chanX, chanY);
     }
-    const f32 running[3] = {gain[0] * alive, gain[1], gain[2] * alive};
+    gain[3] = __builtin_sqrtf(pos[src0].x * pos[src0].x + pos[src0].y * pos[src0].y + pos[src0].z * pos[src0].z);
+    const f32 running[4] = {gain[0] * alive, gain[1], gain[2] * alive, gain[3]};
     gt4_engine_voices(self->voices[0], self->voices[1], self->voice2, running); /* GT4 port: the simulated engine */
     gt4_backfire_play(self, gain[2], px[2], py[2], simulated); /* GT4 port: Z-tune's, at the exhaust */
 }

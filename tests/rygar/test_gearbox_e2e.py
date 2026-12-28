@@ -617,17 +617,17 @@ class TestSound(unittest.TestCase):
     """What is heard, from the game's own mix written to a file (src/hal/rygar/gearbox_sound.h, gt4_gearbox_play)."""
 
     def test_heard(self):
-        self.listen()
+        self.listen("0")
 
     def test_heard_simulated(self):
-        """With the simulated engine (engine_synth) in place of GT4's: that one dies as well."""
-        self.listen("engine_synth = true")
+        """With the simulated engine (Z-tune's engine_sounds) in place of GT4's: that one dies as well."""
+        self.listen("1")
 
-    def listen(self, *ini):
+    def listen(self, simulated):
         with tempfile.TemporaryDirectory(prefix="gt4-gear-") as at:
             wav = Path(at) / "race.wav"
             parts = {}
-            with alone(S2000, ini=(*ON, *ini), env={"GT4_AUDIO_WAV": gt4_auto.to_wine_path(wav), "GT4_NO_MUSIC": "1"}) as g:
+            with alone(S2000, env={"GT4_AUDIO_WAV": gt4_auto.to_wine_path(wav), "GT4_NO_MUSIC": "1", "GT4_ENGINE_SYNTH": simulated}) as g:
                 ready(g, 1)
 
                 def box():
@@ -667,7 +667,7 @@ class TestSound(unittest.TestCase):
         self.assertGreater(loud("idle"), 600)
         self.assertLess(loud("dead"), loud("idle") * 0.05, "a dead engine is silent")
         self.assertGreater(loud("starter"), loud("dead") * 5 + 200)
-        if ini:
+        if simulated == "1":
             self.assertLess(loud("starter"), loud("idle") * 1.2, "the engine doesn't roar while the starter turns it")
         self.assertGreater(loud("idle again"), loud("idle") * 0.7)
         self.assertGreater(loud("grinds", True), loud("revs", True) * 2, "teeth on teeth")

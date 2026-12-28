@@ -104,7 +104,7 @@ start, and takes 7.0 s with GT4's.
 **What is seen.** The gear window has an N: GT4's font has one, under the letter K. The cockpit's gear and the wheel's display show it too,
 and the driver's left foot follows the player's.
 
-**What is heard.** A stalled engine is silent (GT4's drones on). Teeth that grind and the starter are made in
+**What is heard.** A stalled engine is silent (GT4's drones on), GT4's own or Z-tune's simulated one. Teeth that grind and the starter are made in
 `src/hal/rygar/gearbox_sound.h`, no recording is in them.
 
 ## Tests
@@ -119,5 +119,5 @@ and the driver's left foot follows the player's.
 
 ## Not done
 
-- Real pedals and shifters: tested only with made-up ones.
+- Tests with real pedals and shifters: the automated ones have made-up hands and feet. With a wheel it is tried by playing.
 - A handbrake that opens the clutch, launch control, flat shifting: none of these cars' gearboxes do more than the above.

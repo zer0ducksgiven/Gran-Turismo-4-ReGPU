@@ -1,4 +1,4 @@
-// The simulated engine (gt4.ini engine_synth, off): the player's car heard through Firing Order (third_party/firing-order,
+// The simulated engine (Z-tune's feature engine_sounds): the player's car heard through Firing Order (third_party/firing-order,
 // MIT), an engine simulated as it runs, in place of GT4's recorded loops. Which engine a car has: engine_match.h.
 //
 // How loud it is, is GT4's business: the mixer (spu2.cpp) takes the car's own engine voices out of the mix and hands them
@@ -23,6 +23,7 @@
 #include <thread>
 
 #include "hal/engine_synth.h"
+#include "hal/vspec_features.h"
 #include "hal/engine_extras.h"
 #include "hal/engine_shape.h"
 #include "hal/engine_tune.h"
@@ -31,6 +32,7 @@
 #include "hal/spu2.h"
 #include "hal/vspec_engines.h"
 #include "hal/engine_match.h"
+#include "hal/engine_gears.h"
 #include "host/log.h"
 #include "host/settings.h"
 
@@ -48,7 +50,7 @@ hal::EngineChoice ChoiceOf(int n)
 // What the game says of the car, once a frame
 struct Car
 {
-    float rpm = 0, throttle = 0;
+    float rpm = 0, throttle = 0, speed = 0; // (speed: m/s)
     int gear = 0, engine = 0, idle = 0, top = 0, parts = 0;
     double at = 0; // when, s
 };
@@ -73,6 +75,7 @@ Car At(double t)
     {
         const float f = float(std::clamp((t - from.at) / gap, 0.0, 1.0 + 0.012 / gap));
         c.rpm = std::max(0.0f, from.rpm + (to.rpm - from.rpm) * f);
+        c.speed = from.speed + (to.speed - from.speed) * f;
         c.throttle = std::clamp(from.throttle + (to.throttle - from.throttle) * std::min(f, 1.0f), 0.0f, 1.0f);
     }
     return c;
@@ -94,6 +97,7 @@ std::atomic<bool> g_ready{ false }; // it is this car's
 std::atomic<uint32_t> g_entries[3]{};
 std::atomic<float> g_louder{ 1 }; // than an engine as sold, by its parts
 std::atomic<float> g_near[2]{}; // GT4's gain at the engine and the exhaust: the view, the distance, the settings, the fades
+std::atomic<float> g_away{ 9 };   // from the eye to the engine, m
 std::atomic<float> g_gas{ 0 };    // the throttle, of the sound being made
 std::atomic<int> g_bang{ 0 };     // a bang asked for by a flash, its size in thousandths
 std::atomic<int> g_bangs{ 0 }, g_pops{ 0 }, g_blows{ 0 }; // (counted for the log)
@@ -144,6 +148,29 @@ struct Lab
     }
 };
 
+// Loudness as it is heard: ITU-R BS.1770's weighting at 48 kHz, so an engine with more bass is not taken for a louder one
+struct Heard
+{
+    float a[2]{}, b[2]{};
+    float Run(float x)
+    {
+        float y = 1.53512486f * x + a[0];
+        a[0] = -2.69169619f * x + 1.69065929f * y + a[1], a[1] = 1.19839281f * x - 0.73248077f * y;
+        const float z = y + b[0];
+        b[0] = -2 * y + 1.99004745f * z + b[1], b[1] = y - 0.99007225f * z;
+        return z;
+    }
+};
+
+// How loud the engine is, dB of full scale as heard, in the views a race is driven in. GT4's own recordings are up to 10 dB
+// apart from car to car, and loudest on the grid: all engines here have one loudness and one way of rising with the revs and
+// the throttle, and the parts add to that (g_louder).
+constexpr float kLoud = -19.5f, kView = 0.359f; // (kView: GT4's gain in those views)
+float Loudness(float revs, float gas) { return kLoud - 7 * (1 - std::clamp(revs, 0.0f, 1.0f)) - 4.5f * (1 - gas); }
+
+// The gears' loudness to the engine's, from behind the car and in it, and the most it may be of what the engine has at the time
+constexpr float kGearsFar = 0.70f, kGearsNear = 2.15f, kMostFar = 0.50f, kMostNear = 1.10f; // (-6 and +1 dB at most, flat out at top speed)
+
 void Work()
 {
     SetThreadDescription(GetCurrentThread(), L"gt4 engine sound");
@@ -161,6 +188,9 @@ void Work()
     hal::ShapeTone tone;
     EngineSpec plain; // before the lab
     hal::Extras extras;
+    hal::Gears gears;
+    float inside = 0, whinePow = 0, whineGain = 1;
+    Heard whineHeard;
     int flutter = hal::kSoft, exhaust = 0; // (the stage it sounds like: a race car's is open whatever its parts say)
     std::vector<float> blower;
     std::future<hal::MadeEngine> next;
@@ -192,12 +222,9 @@ void Work()
             EngineSpec spec = hal::DescribeEngine(match, specs);
             spec.idle = car.idle, spec.redline = car.top;
             hal::EngineParts parts(car.parts);
-            if (match.open) // (the 787B's: a race engine with an open exhaust to begin with)
-                parts.exhaust = 0;
-            else if (match.race)
-                parts.exhaust = 3;
+            const bool racer = match.race || match.open;
+            silenced = racer ? hal::RaceExhaust(parts, match.engine, match.open) : hal::Silenced(parts, wanted);
             exhaust = parts.exhaust;
-            silenced = match.engine == 24 ? 0 : match.open ? 0.2 : hal::Silenced(parts, wanted);
             hal::SilenceEngine(spec, silenced);
             plain = spec, shaped = wanted;
             if (next.valid())
@@ -215,12 +242,13 @@ void Work()
             else
                 louder = hal::TuneEngine(spec, parts);
             tone.Set(hal::Silenced(shape, !shaped, silenced));
-            if (match.open)
-                louder += 1.5f; // (a race car)
+            if (racer) // (as loud as a road car: it has the edge to be heard by)
+                louder = 0;
             g_louder = std::pow(10.0f, louder / 20);
             const int stage = car.parts / 10 % 10, chosen = GetSettings().turboFlutter;
             flutter = chosen ? chosen + 1 : stage >= 5 ? hal::kPigeon : stage == 4 ? hal::kDeep : hal::kSoft; // (by the size of the turbo)
             extras.Set(spec, flutter);
+            gears.Set(match.gears, car.top, match.seed);
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             made = car, gear = car.gear, clock = Seconds() - kBehind;
@@ -240,7 +268,7 @@ void Work()
                     extras.Set(spec, flutter);
                     next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
                 }
-                tone.Set(hal::Silenced(now, false, silenced)), g_louder = std::pow(10.0f, (now[hal::kVolume] + restLouder) / 20);
+                tone.Set(hal::Silenced(now, false, silenced)), g_louder = match.race ? 1.0f : std::pow(10.0f, (now[hal::kVolume] + restLouder) / 20);
                 shape = now;
             }
         }
@@ -276,6 +304,30 @@ void Work()
         studio->render(*engine, out, int(kBlock));
         float extra[kBlock];
         extras.Run(hal::Frames(blower, int(kBlock)), 1 / 0.2f, car.throttle, car.top > 0 ? car.rpm / float(car.top) : 0, car.gear, extra, int(kBlock));
+        if ((match.race || match.open) && match.engine != 8) // (its bangs come down with its exhaust)
+            for (float& x : extra)
+                x *= 0.75f;
+        // The gears are under the driver: with the eye in or on the car they are all about it, from behind they are far under the engine
+        inside += (std::clamp((4.2f - g_away.load()) / 1.2f, 0.0f, 1.0f) - inside) * 0.02f;
+        if (gears.On())
+        {
+            float whine[kBlock]{};
+            gears.Run(car.rpm, car.speed, car.throttle, car.gear, kGearsFar + (kGearsNear - kGearsFar) * inside, whine, int(kBlock));
+            // ... and never as loud as the exhaust: that falls with the revs and the throttle, and this with it
+            float sum = 0;
+            for (const float x : whine)
+            {
+                const float k = whineHeard.Run(x);
+                sum += k * k;
+            }
+            whinePow += (sum / float(kBlock) - whinePow) * (sum / float(kBlock) > whinePow ? 0.3f : 0.06f);
+            const float engineHas = std::pow(10.0f, (Loudness(car.top > 0 ? car.rpm / float(car.top) : 0, car.throttle) - kLoud) / 20);
+            const float most = (kMostFar + (kMostNear - kMostFar) * inside) * gears.Grown() * engineHas * (1 + 0.15f * (1 - car.throttle)), is = std::sqrt(whinePow);
+            const float to = is > most ? most / is : 1.0f, was = whineGain;
+            whineGain += (to - whineGain) * (to < whineGain ? 0.5f : 0.02f); // (back slowly: no swell after each gear change)
+            for (uint32_t i = 0; i < kBlock; i++)
+                extra[i] += whine[i] * (was + (whineGain - was) * float(i + 1) / float(kBlock));
+        }
         if (next.valid() && next.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {
             hal::MadeEngine m = next.get(); // the lab's new one, faded in over this block
@@ -305,26 +357,6 @@ void Work()
         g_wrote = at + kBlock;
     }
 }
-
-// Loudness as it is heard: ITU-R BS.1770's weighting at 48 kHz, so an engine with more bass is not taken for a louder one
-struct Heard
-{
-    float a[2]{}, b[2]{};
-    float Run(float x)
-    {
-        float y = 1.53512486f * x + a[0];
-        a[0] = -2.69169619f * x + 1.69065929f * y + a[1], a[1] = 1.19839281f * x - 0.73248077f * y;
-        const float z = y + b[0];
-        b[0] = -2 * y + 1.99004745f * z + b[1], b[1] = y - 0.99007225f * z;
-        return z;
-    }
-};
-
-// How loud the engine is, dB of full scale as heard, in the views a race is driven in. GT4's own recordings are up to 10 dB
-// apart from car to car, and loudest on the grid: all engines here have one loudness and one way of rising with the revs and
-// the throttle, and the parts add to that (g_louder).
-constexpr float kLoud = -19.5f, kView = 0.359f; // (kView: GT4's gain in those views)
-float Loudness(float revs, float gas) { return kLoud - 7 * (1 - std::clamp(revs, 0.0f, 1.0f)) - 4.5f * (1 - gas); }
 
 // The place the engine is heard in: the road, the barriers and the stands give a little of it back. It is what makes an
 // engine sound loud without its being so.
@@ -442,8 +474,8 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         if (dump != INVALID_HANDLE_VALUE)
         {
             const auto s16 = [](float s) { return int16_t(std::clamp(s, -32768.0f, 32767.0f)); };
-            static const bool apart = getenv("GT4_ENGINE_DUMP_EXTRAS") != nullptr; // (the bangs and the turbo in the second's place)
-            const int16_t four[4] = { s16(a), s16(apart ? e * blend : b), s16(u), s16(v) };
+            static const bool apart = getenv("GT4_ENGINE_DUMP_EXTRAS") != nullptr; // (the throttle in the first's place; the bangs, turbo and gears in the second's)
+            const int16_t four[4] = { s16(apart ? g_gas.load() * 30000 : a), s16(apart ? e * blend : b), s16(u), s16(v) };
             DWORD done;
             static std::vector<int16_t> hold;
             hold.insert(hold.end(), four, four + 4);
@@ -459,8 +491,8 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         if (frames >= 48000)
         {
             const auto db = [&](double sum) { return 10 * std::log10(sum / frames / (32768.0 * 32768.0) + 1e-12); };
-            Log("engine synth: GT4's %.1f dB peak %.2f, played %.1f dB peak %.2f, turned down %d, late %d, slowest block %d us of 5000, raw peak %.2f, gains %.3f %.3f gas %.2f rpm %.0f, bangs %d, pops %d, blow-offs %d", db(sumRef), peakRef / 32768,
-                db(sumOut), peakOut / 32768, held, late, g_slow.exchange(0), g_raw.exchange(0), g_near[0].load(), g_near[1].load(), g_gas.load(), g_past[0].rpm, g_bangs.exchange(0), g_pops.exchange(0), g_blows.exchange(0));
+            Log("engine synth: GT4's %.1f dB peak %.2f, played %.1f dB peak %.2f, turned down %d, late %d, slowest block %d us of 5000, raw peak %.2f, gains %.3f %.3f gas %.2f rpm %.0f, bangs %d, pops %d, blow-offs %d, eye %.1f m, %.0f km/h", db(sumRef), peakRef / 32768,
+                db(sumOut), peakOut / 32768, held, late, g_slow.exchange(0), g_raw.exchange(0), g_near[0].load(), g_near[1].load(), g_gas.load(), g_past[0].rpm, g_bangs.exchange(0), g_pops.exchange(0), g_blows.exchange(0), g_away.load(), g_past[0].speed * 3.6f);
             frames = 0, sumRef = sumOut = 0, peakRef = peakOut = 0, held = late = 0;
         }
     }
@@ -474,8 +506,11 @@ extern "C" void GT4_GAME_ABI gt4_engine_bang(int size) { g_bang = std::max(g_ban
 extern "C" unsigned GT4_GAME_ABI gt4_engine_ms() { return unsigned(Now()); }
 extern "C" int GT4_GAME_ABI gt4_engine_on()
 {
-    static const bool forced = getenv("GT4_ENGINE_SYNTH") != nullptr;
-    return forced || GetSettings().engineSynth;
+    static const bool on = [] { // (tests: GT4_ENGINE_SYNTH=0 or 1 goes before the feature)
+        const char* e = getenv("GT4_ENGINE_SYNTH");
+        return e && *e ? *e != '0' : hal::VspecFeature("engine_sounds");
+    }();
+    return on;
 }
 // a test: the car heard is the computer's (hidden races), by its place in the race
 extern "C" int GT4_GAME_ABI gt4_engine_any_driver()
@@ -506,9 +541,9 @@ extern "C" void GT4_GAME_ABI gt4_engine_set(const unsigned* entries, const float
         std::lock_guard lock(g_m);
         for (int i = kPast - 1; i > 0; i--)
             g_past[i] = g_past[i - 1];
-        g_past[0] = { v[0], std::clamp(v[1], 0.0f, 1.0f), int(v[2]), int(v[3]), int(v[4]), int(v[5]), int(v[6]), Seconds() };
+        g_past[0] = { v[0], std::clamp(v[1], 0.0f, 1.0f), std::isfinite(v[9]) ? v[9] : 0.0f, int(v[2]), int(v[3]), int(v[4]), int(v[5]), int(v[6]), Seconds() };
     }
-    g_near[0] = v[7], g_near[1] = v[8];
+    g_near[0] = v[7], g_near[1] = v[8], g_away = std::isfinite(v[10]) ? v[10] : 9.0f;
     g_told = Now();
     static std::once_flag once;
     std::call_once(once, [] {
