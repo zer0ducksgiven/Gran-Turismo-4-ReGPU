@@ -1537,6 +1537,12 @@ struct WorldBehindAside
 // himself where a cabin's own place for the eye is before his. Near enough to touch they are this car's: left out
 static void FiguresAside(hal::GsFrame& f)
 {
+    static const bool trace = getenv("GT4_INSIDE_LOG") != nullptr;
+    if (trace)
+        for (const hal::GsPrim& p : f.prims)
+            if (p.type >= 2 && p.type <= 5 && p.tex >= 0 && size_t(p.tex) < f.textures.size() && f.textures[size_t(p.tex)] && std::max({ p.v[0].q, p.v[1].q, p.v[2].q }) > 0.5f)
+                if (static std::unordered_set<uint64_t> seen; seen.insert(f.textures[size_t(p.tex)]->hash * 8 + uint64_t(p.type)).second)
+                    Log("inside: flat type %d tex %016llx at %.0f %.0f .. %.0f %.0f q %.3f", int(p.type), (unsigned long long)f.textures[size_t(p.tex)]->hash, double(p.v[0].x), double(p.v[0].y), double(p.v[2].x), double(p.v[2].y), double(p.v[0].q));
     static std::vector<uint8_t> is; // (which of the frame's pictures are it: there may be several)
     is.assign(f.textures.size(), 0);
     bool any = false;

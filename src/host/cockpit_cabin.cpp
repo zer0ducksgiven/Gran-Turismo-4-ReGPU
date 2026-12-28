@@ -44,7 +44,7 @@ struct Note // an .ini's
     Cabin::ArmsAt arms;
     std::string driver;
     bool leather = false; // (its seats)
-    float eye[3] = {}, wheelTilt = 0; // (Cabin's)
+    float eye[3] = {}, wheelTilt = 0; bool feet = false; // (Cabin's)
     float gauge[4] = {}; // where a boost gauge stands (metres) and how far it is turned (degrees); all 0: nowhere
     int wheelStyle = 1; // (a racing one's: which of its steering wheels is its standard)
     uint64_t ownLever = 0, ownWheel = 0; // (an open car's racing one's: GT4's own, which the street one may have kept, and which go)
@@ -229,6 +229,8 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                     if (float x = 0; v >> x)
                         q = std::clamp(x, -0.3f, 0.3f);
             }
+            else if (key == "feet") // (on: a cabin without pedals in its model has the driver's legs and feet all the same)
+                n.feet = Plain(value) == "on";
             else if (key == "wheeltilt")
                 n.wheelTilt = std::clamp(float(atof(value.c_str())), -40.0f, 40.0f);
             else if (key == "wheelstyle")
@@ -613,7 +615,7 @@ void SplitPedals(Cabin& c)
     for (int k = 0; k < 3; k++)
         have[k] = pad(kPedalX[k], kPedalZ, &c.pedals.at[k][1]), c.pedals.at[k][0] = w[0] + kPedalX[k], c.pedals.at[k][2] = w[2] + kPedalZ;
     const bool model = have[1] && have[2];
-    if (!model && c.wheelAt.set)
+    if (!model && c.wheelAt.set && !c.feet)
         return;
     for (int k = 0; k < 3 && !model; k++) // (an open car whose footwell is dark: his feet are where pedals would be)
         c.pedals.at[k][1] = w[1] - 0.385f, have[k] = true;
@@ -905,7 +907,7 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
     if (c->outside.empty() && !n.leverAt.set && !n.wheelAt.set) // (an open car's own list, made before "outside_hide": GT4's dashboard alone)
         c->outside = n.hidden;
     c->leverAt = n.leverAt, c->wheelAt = n.wheelAt, c->closed = n.leverAt.set || n.wheelAt.set;
-    c->arms = n.arms, c->wheelTilt = n.wheelTilt;
+    c->arms = n.arms, c->wheelTilt = n.wheelTilt, c->feet = n.feet;
     std::copy(n.eye, n.eye + 3, c->eye);
     c->vintage = Vintage(n);
     std::string error;
