@@ -14,7 +14,10 @@
    mRootWindow__virtual_89) the six rows are rewritten from the runner's notes of every car
    (gt4_grid_note, grid_ext.c), first with the player's row in view, and L1 / R1 or the mouse wheel
    move the list a row (gt4_page_poll, each frame of the page: it is a pointer page, the d-pad and
-   the stick move the pointer). */
+   the stick move the pointer).
+
+   Rygar Edition's lap times (src/hal/rygar/scripts.cpp) stand in the room GT4 gives the names before a
+   race, on a grid of any size: a name that would reach its time is made narrower (fit_name). */
 #include "../include/grid_ext.h"
 
 typedef struct { int len, cap, ref, sel; } Rep;
@@ -34,6 +37,8 @@ void g_gl_309378(void *value, int flags) __asm__("_func_00309378");  /* hValue d
 void g_gl_3069F8(void *obj, int *out, int *sym) __asm__("_func_003069F8"); /* obj's named value */
 void g_gl_245270(void *face, char **str) __asm__("_func_00245270");  /* mTextFace: set the text */
 void g_gl_245658(void *face) __asm__("_func_00245658");              /* mTextFace: abbreviate */
+void g_gl_245408(void *face, float *w, float *h) __asm__("_func_00245408"); /* mTextFace: its text's size, at its own scale */
+float g_gl_getWindowX(void *widget) __asm__("_mWidget__getWindowX");       /* in its parent */
 void g_gl_158A88(void *chip) __asm__("_func_00158A88");              /* mColorChipFace: rebuild */
 void *g_gl_245240(char **out, void *face) __asm__("_func_00245240"); /* mTextFace: its text */
 void g_gl_GetTimeString(int t, char *buf, int size) __asm__("_GranTurismo4__GetTimeString");
@@ -112,6 +117,18 @@ static void set_text(char *face, const char *text)
     *(float *)(face + 0xD0) = *(float *)(face + 0xD8);
 }
 
+/* A name up to its lap time and no further, as mTextFace's adjustScale does it for a box (func_002455C0).
+   The name keeps its box: what GT4 abbreviates in it is the same with and without times. */
+#define NAME_GAP 4.0f
+static void fit_name(char *name, char *time)
+{
+    float w, h, room;
+    if (!gt4_rygar_qualify_asked() || gt4_rygar_qualify_due() || !is(name, TEXT_VT) || !is(time, TEXT_VT)) return;
+    room = g_gl_getWindowX(time) - g_gl_getWindowX(name) - NAME_GAP;
+    g_gl_245408(name, &w, &h);
+    if (room > 0 && w > room) *(float *)(name + 0xCC) = room / w * *(float *)(name + 0xD4);
+}
+
 static void set_color(char *w, const float *c) /* mWidget::setColor (vtable +0x1E0) */
 {
     VEntry *e = (VEntry *)(*(char **)(w + 4) + 0x1E0);
@@ -150,6 +167,7 @@ static struct {
     char *ps[ROWS], *kg[ROWS], *tire[ROWS];     /* Arcade: power, weight, tyres */
     float statColor[4], tireColor[3][4];        /* PS / KG as the page has them; normal, sports, racing tyres */
     int arcade;
+    int before;                 /* the page before a race of GT Mode */
     char *header;               /* Car_text: the column's title, with the rows in view after it */
     char title[48];
     float nameColor[4], numColor[4], timeColor[4], myColor[4];
@@ -245,11 +263,14 @@ static void render(void)
             if (gt4_rygar_qualify_asked() && !(t = gt4_rygar_qualify_time(k + 1)))
                 t = NO_LAP;
             g_gl_GetTimeString(t, buf, 0x40);
-            if (gt4_rygar_qualify_due()) /* Rygar Edition's session is still to come */
+            /* before a race the column is Rygar Edition's: empty while its session is still to come, and in an
+               event without one */
+            if (gt4_rygar_qualify_due() || (g_list.before && !gt4_rygar_qualify_asked()))
                 buf[0] = 0;
             buf[0x3F] = 0;
             set_text(g_list.time[r], buf);
             set_color(g_list.time[r], mine ? g_list.myColor : g_list.timeColor);
+            fit_name(g_list.name[r], g_list.time[r]);
         }
     }
     if (g_list.header) { /* "Car   11-16 / 16" */
@@ -286,6 +307,10 @@ void gt4_page_init(char *root)
     char *work;
     int r, mine, other;
     g_list.root = 0;
+    for (r = 0; gt4_rygar_qualify_asked() && r < ROWS; r++) { /* (six cars or fewer: the script's own rows) */
+        char nm[8] = { 'G', 'r', 'i', 'd', (char)('1' + r), 0 }, *grid = child(root, nm);
+        fit_name(child(grid, "CarName"), child(grid, "Time"));
+    }
     work = gt4_quick_work();
     if (!gt4_grid_on() || !work || gt4_envflag("GT4_GRID_LIST_OFF")) return;
     g_list.n = *(int *)(work + 0x478);
@@ -312,6 +337,7 @@ void gt4_page_init(char *root)
             return;
         }
     }
+    g_list.before = same(page, "RaceEventRoot") || same(page, "ChampionshipRoot");
     g_list.header = child(root, "Car_text");
     keep_title(g_list.header);
     if (!g_list.title[0]) g_list.header = 0;
