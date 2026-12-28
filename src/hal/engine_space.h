@@ -92,7 +92,7 @@ public:
         }
         for (int i = 0; i < frames; i++, at = (at + 1) & (kSize - 1))
         {
-            bass += .022f * (in[i] - bass); // (160 Hz: the bass comes back from nothing here, and would only be mud)
+            bass += .0118f * (in[i] - bass); // (90 Hz: the bass comes back from nothing here, and would only be mud)
             line[at] = in[i] - bass;
             near += (onCar - near) * .0004f, send += (wantSend - send) * .0002f;
 

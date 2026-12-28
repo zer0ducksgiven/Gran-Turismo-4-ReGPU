@@ -247,7 +247,7 @@ class Edge
     Over2k over[2];
 
 public:
-    static constexpr float kLeast = -13; // dB, what is over 2 kHz to the whole as heard: the middle of GT4's is -10 to -15
+    static constexpr float kLeast = -12; // dB, what is over 2 kHz to the whole as heard: the middle of GT4's is -10 to -15, and 2 to 3 dB are lost after this (Soften, EngineBody::Together, EngineSpace)
     void Reset() { *this = {}; } // (another engine)
     float Added() const { return 20 * std::log10(1 + more); }
     void Run(float* out, int frames, float gas)
@@ -403,6 +403,7 @@ inline MadeEngine MakeEngine(const EngineSpec& spec)
 {
     MadeEngine m{ std::make_unique<Engine>(spec), std::make_unique<Studio>() };
     m.engine->warmStart();
+    m.studio->ground(0.09); // (always as late, it made every engine louder about 530 Hz and quieter about 130: a pipe's sound. engine_space.h has the road)
     m.studio->volume = 0.04, m.studio->levelControl = 0; // (clean, and as loud as the engine is: the level is made after)
     return m;
 }

@@ -12,6 +12,7 @@
 #define FIRING_ORDER_NO_APP
 #include "../../third_party/firing-order/firing-order.cpp"
 #include "../../src/hal/engine_shape.h"
+#include "../../src/hal/engine_body.h"
 
 #include <filesystem>
 #include <fstream>
@@ -103,6 +104,7 @@ static float Loudness(const hal::Shaping& v)
     hal::ShapeEngine(s, v);
     hal::MadeEngine m = hal::MakeEngine(s);
     hal::ShapeTone tone;
+    hal::EngineBody body;
     hal::Soften soft;
     hal::Wide wide;
     tone.Set(v);
@@ -113,8 +115,10 @@ static float Loudness(const hal::Shaping& v)
         m.engine->hold(3500 + b * 40, 1, false, true, 0.01);
         m.studio->render(*m.engine, out, 480);
         tone.Run(out, 480);
+        body.Run(out, 480);
         soft.Run(out, 480);
         wide.Run(out, 480);
+        body.Together(out, 480);
         for (int i = 0; b >= 20 && i < 960; i++) // (bass counts for less, as it is heard)
             low += (out[i] - low) * 0.012, sum += (out[i] - 0.8 * low) * (out[i] - 0.8 * low);
     }
@@ -179,6 +183,7 @@ static void Sound()
     hal::Shaping shape{}, measured{}, measuring{};
     hal::ShapeTone tone;
     hal::Edge edge;
+    hal::EngineBody body;
     hal::Soften soft;
     hal::Wide wide;
     double t = 0;
@@ -242,12 +247,14 @@ static void Sound()
                 v.made.studio->render(*v.made.engine, in, kFrames);
                 for (int i = 0; i < kFrames * 2; i++)
                     out[i] += (in[i] - out[i]) * float(i / 2) / kFrames;
-                voice = std::move(v), edge.Reset();
+                voice = std::move(v), edge.Reset(), body = {};
             }
             tone.Run(out, kFrames);
+            body.Run(out, kFrames);
             edge.Run(out, kFrames, gas);
             soft.Run(out, kFrames);
             wide.Run(out, kFrames);
+            body.Together(out, kFrames);
         }
         const float to = play == "stop" ? 0 : level * (even ? 1 : std::pow(10.0f, want[hal::kVolume] / 20));
         for (int i = 0; i < kFrames; i++)
@@ -314,6 +321,7 @@ static int Check() // every slider at both ends, and all together: does the engi
                 Voice voice = Build(v);
                 hal::ShapeTone tone;
                 hal::Edge edge;
+                hal::EngineBody body;
                 hal::Soften soft;
                 hal::Wide wide;
                 tone.Set(v);
@@ -331,9 +339,11 @@ static int Check() // every slider at both ends, and all together: does the engi
                     voice.made.engine->hold(rpm, gas, false, true, 0.01);
                     voice.made.studio->render(*voice.made.engine, out, 480);
                     tone.Run(out, 480);
+                    body.Run(out, 480);
                     edge.Run(out, 480, gas);
                     soft.Run(out, 480);
                     wide.Run(out, 480);
+                    body.Together(out, 480);
                     for (int i = 0; i < 960; i += 2)
                     {
                         const double x = out[i] * level;

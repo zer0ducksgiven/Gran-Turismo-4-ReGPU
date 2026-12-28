@@ -26,6 +26,7 @@
 #include "hal/rygar/gadgets.h"
 #include "hal/mod_switches.h"
 #include "hal/rygar/scope.h"
+#include "hal/engine_body.h"
 #include "hal/engine_space.h"
 #include <array>
 #include <cmath>
@@ -1054,6 +1055,56 @@ static void ModFiles()
     CHECK((ModConflicts(mods) == std::map<size_t, size_t>{ { 1, 0 } }));
 }
 
+// The car around the simulated engine's exhaust (src/hal/engine_body.h)
+static void EngineBodies()
+{
+    constexpr int kRate = 48000, kBlock = 240;
+    // a note, on the left and on the right turned over or not, and what becomes of it: how loud its middle and its side are, dB
+    struct Heard { double middle, side; };
+    const auto note = [&](double hz, float size, bool turned, bool body) {
+        hal::EngineBody b;
+        std::vector<float> x(kRate * 4);
+        for (size_t i = 0; i < x.size() / 2; i++)
+            x[i * 2] = size * std::sin(float(std::fmod(2 * 3.14159265358979 * hz * double(i) / kRate, 2 * 3.14159265358979))), x[i * 2 + 1] = turned ? -x[i * 2] : x[i * 2];
+        for (size_t i = 0; i + kBlock * 2 <= x.size(); i += kBlock * 2)
+            body ? b.Run(&x[i], kBlock) : b.Together(&x[i], kBlock);
+        double m = 0, d = 0, mc = 0, ms = 0;
+        for (size_t i = kRate; i < x.size() / 2; i++) // (the note alone, without what is between: by its own sine and cosine)
+        {
+            const double mid = .5 * (x[i * 2] + x[i * 2 + 1]), side = .5 * (x[i * 2] - x[i * 2 + 1]), at = 2 * 3.14159265358979 * hz * double(i) / kRate;
+            mc += mid * std::cos(at), ms += mid * std::sin(at), m += mid * mid, d += side * side;
+        }
+        const double n = double(x.size() / 2 - kRate);
+        return Heard{ 10 * std::log10((body ? 2 * (mc * mc + ms * ms) / n / n : m / n) / (size * size / 2) + 1e-9), 10 * std::log10(d / n / (size * size / 2) + 1e-9) };
+    };
+    // more body, less of the pipe, by as much for a quiet engine as for a loud one; the rest is left alone
+    const auto body = [&](double hz, float size) { return note(hz, size, false, true).middle; };
+    CHECK(body(165, .1f) > 4 && body(165, .1f) < 7 && body(620, .1f) < -4 && body(620, .1f) > -7 && std::fabs(body(3000, .1f)) < 1 && body(30, .1f) < -8);
+    for (const double hz : { 80., 165., 330., 620., 1500. })
+        CHECK(std::fabs(body(hz, .1f) - body(hz, .002f)) < .2 || printf("body: %.1f and %.1f dB at %.0f Hz\n", body(hz, .1f), body(hz, .002f), hz) < 0);
+    // two banks against each other are heard in the middle again; what is there already stays as it is
+    CHECK(note(300, .1f, true, false).middle > -6 && note(300, .1f, true, false).side < -2);
+    CHECK(std::fabs(note(300, .1f, false, false).middle) < .1 && note(300, .1f, false, false).side < -60 && note(2000, .1f, true, false).middle < -15);
+    // something is between the notes while the engine gives any, and nothing without it
+    hal::EngineBody b;
+    std::vector<float> x(kRate * 2), none(kRate * 2);
+    for (size_t i = 0; i < x.size() / 2; i++)
+        x[i * 2] = x[i * 2 + 1] = .1f * std::sin(2 * 3.14159265f * 300 * float(i) / kRate);
+    for (size_t i = 0; i + kBlock * 2 <= x.size(); i += kBlock * 2)
+        b.Run(&x[i], kBlock);
+    double c = 0, q = 0, all = 0;
+    for (size_t i = kRate / 2; i < size_t(kRate); i++)
+        c += x[i * 2] * std::cos(2 * 3.14159265358979 * 300 * double(i) / kRate), q += x[i * 2] * std::sin(2 * 3.14159265358979 * 300 * double(i) / kRate), all += double(x[i * 2]) * x[i * 2];
+    const double between = 10 * std::log10((all - 4 * (c * c + q * q) / kRate) / all);
+    CHECK((between > -20 && between < -6) || printf("body: %.1f dB between the notes\n", between) < 0);
+    for (int k = 0; k < 40; k++) // (its filters run out)
+    {
+        std::fill(none.begin(), none.end(), 0.0f);
+        b.Run(&none[0], kBlock), b.Together(&none[0], kBlock);
+    }
+    CHECK(std::all_of(none.begin(), none.end(), [](float v) { return std::fabs(v) < 1e-5f; }));
+}
+
 // The place the simulated engine is heard in (src/hal/engine_space.h): what it adds to the engine, and nothing else
 static void EngineSpaces()
 {
@@ -1538,7 +1589,7 @@ static void CloudsBeforeTheSun()
 
 int main(int argc, char** argv)
 {
-    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun(), EngineSpaces();
+    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun(), EngineSpaces(), EngineBodies();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)

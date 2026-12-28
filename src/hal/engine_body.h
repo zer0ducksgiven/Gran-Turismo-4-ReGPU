@@ -1,0 +1,76 @@
+#pragma once
+// The car around the simulated engine's exhaust: 48 kHz, stereo. Firing Order gives what leaves the pipe, and that alone is hollow: clean notes
+// with nothing between them, most of them from 500 to 900 Hz, and little under 250 Hz where a car's body and silencer sound along.
+// Beside GT4's recordings of six cars, all of them had that in common. What is done about it is the same for every engine, so what tells
+// one from another, and one exhaust from the next, stays.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace hal
+{
+class EngineBody
+{
+    struct Pass // (R. Bristow-Johnson)
+    {
+        enum Kind { High, Low, Band, Bell };
+        double b0, b1, b2, a1, a2, z1 = 0, z2 = 0;
+        Pass(Kind kind, double hz, double q, double db = 0)
+        {
+            const double w = 6.283185307179586 * hz / 48000, c = std::cos(w), al = std::sin(w) / (2 * q), A = std::pow(10, db / 40), a0 = kind == Bell ? 1 + al / A : 1 + al;
+            b0 = kind == Bell ? 1 + al * A : kind == Band ? al : (kind == High ? 1 + c : 1 - c) / 2;
+            b1 = kind == Bell ? -2 * c : kind == Band ? 0 : kind == High ? -1 - c : 1 - c;
+            b2 = kind == Bell ? 1 - al * A : kind == Band ? -al : b0;
+            b0 /= a0, b1 /= a0, b2 /= a0, a1 = -2 * c / a0, a2 = (kind == Bell ? 1 - al / A : 1 - al) / a0;
+        }
+        double Run(double x)
+        {
+            const double y = b0 * x + z1;
+            z1 = b1 * x - a1 * y + z2 + 1e-20, z2 = b2 * x - a2 * y;
+            return y;
+        }
+    };
+    struct Tone
+    {
+        Pass deep{ Pass::High, 58, .7 }, body{ Pass::Bell, 165, 1.1, 6 }, pipe{ Pass::Bell, 620, .8, -6 }; // (dB)
+        double Run(double x) { return pipe.Run(body.Run(deep.Run(x))); }
+    } tones[2];
+    // The gas and the shell of the silencer: noise that comes with each pulse, and sounds along where the body does
+    Pass pulses{ Pass::Low, 970, .72 }, shell{ Pass::Band, 196, .9 }, rush{ Pass::Low, 1020, .67 };
+    uint32_t seed = 0x638D37A1;
+    double wind = 0;
+    // The two banks of a V fire in turn, and their low notes come out against each other: in the two ears together there is little left
+    struct Meter
+    {
+        Pass a{ Pass::Band, 293, 2.4 }, b{ Pass::Band, 293, 2.4 };
+        double power = 0;
+        double Run(double x) { x = b.Run(a.Run(x)); return power += .00026 * (x * x - power); }
+    } middles, sides;
+    Pass turn{ Pass::Low, 325, .7 }, thin{ Pass::Band, 295, 1 };
+    double fold = 0;
+
+public:
+    void Run(float* out, int frames)
+    {
+        for (int i = 0; i < frames; i++, out += 2)
+        {
+            const double l = tones[0].Run(out[0]), r = tones[1].Run(out[1]);
+            seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5;
+            wind += .046 * (double(seed) / 2147483648.0 - 1 - wind);
+            const double gas = rush.Run(pulses.Run(.5 * (l + r)) * wind * 11.29), rough = .17 * gas + .41 * shell.Run(gas);
+            out[0] = float(l + rough), out[1] = float(r + rough);
+        }
+    }
+    // After the engine has its width (hal::Wide): low notes that are more in the sides than in the middle are turned into it
+    void Together(float* out, int frames)
+    {
+        for (int i = 0; i < frames; i++, out += 2)
+        {
+            const double side = .5 * (out[0] - out[1]), m = middles.Run(.5 * (out[0] + out[1])), s = sides.Run(side);
+            fold += .00046 * (std::clamp(2.2 * (s - .68 * m) / (s + m + 1e-14), 0., 1.) - fold);
+            const double add = -.85 * fold * turn.Run(side), less = .391 * fold * thin.Run(side);
+            out[0] += float(add - less), out[1] += float(add + less);
+        }
+    }
+};
+}

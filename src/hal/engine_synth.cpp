@@ -27,6 +27,7 @@
 #include "hal/engine_synth.h"
 #include "hal/vspec_features.h"
 #include "hal/engine_extras.h"
+#include "hal/engine_body.h"
 #include "hal/engine_shape.h"
 #include "hal/engine_space.h"
 #include "hal/engine_tune.h"
@@ -159,10 +160,10 @@ using hal::Heard;
 
 // How loud the engine is, dB of full scale as heard, flat out in the views a race is driven in. GT4's own recordings are up to
 // 10 dB apart from car to car, and loudest on the grid: all engines here have one loudness and one way of rising with the revs
-// and the throttle, and the parts add to that (g_louder). It is 2 to 3 dB over the middle of GT4's: the tyres, the
+// and the throttle, and the parts add to that (g_louder). It is 3 to 4 dB over the middle of GT4's: the tyres, the
 // wind, the rain and the other cars are mixed for those, and they have more over 2 kHz to be heard by than these (hal::Edge). On
 // the car (bumper, bonnet) all of that is 8 dB louder than from behind, and GT4's engine is louder too.
-constexpr float kLoudFar = -13.0f, kLoudNear = -11.0f, kView = 0.359f; // (kView: GT4's gain in those views)
+constexpr float kLoudFar = -12.5f, kLoudNear = -10.0f, kView = 0.359f; // (kView: GT4's gain in those views)
 float Fall(float revs, float gas) { return -7 * (1 - std::clamp(revs, 0.0f, 1.0f)) - 4.5f * (1 - gas); } // dB
 // 1 with the eye in or on the car, 0 from behind it
 float Nearness() { return std::clamp((4.2f - g_away.load()) / 1.2f, 0.0f, 1.0f); }
@@ -185,6 +186,7 @@ void Work()
     double silenced = 0; // (hal::Silenced: how much of a car's own silencer is on it)
     hal::Shaping shape{};
     hal::ShapeTone tone;
+    hal::EngineBody body;
     hal::Edge edge;
     hal::Soften soft;
     hal::Wide wide;
@@ -253,7 +255,7 @@ void Work()
             gears.Set(match.gears, car.top, match.seed);
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
-            edge.Reset();
+            body = {}, edge.Reset();
             made = car, gear = car.gear, clock = Seconds() - kBehind;
             Log("engine synth: %s, %.1f l%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms", spec.name.c_str(), spec.litres, match.race ? ", race" : "", car.idle, car.top, car.parts, louder, int(Now() - t0));
         }
@@ -345,10 +347,12 @@ void Work()
         for (float& x : out)
             if (!std::isfinite(x))
                 x = 0;
+        body.Run(out, int(kBlock));
         edge.Run(out, int(kBlock), car.throttle);
         g_edge = edge.Added();
         soft.Run(out, int(kBlock)); // (last: no edge is to hurt)
         wide.Run(out, int(kBlock));
+        body.Together(out, int(kBlock));
         const int us = int(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
         if (us > g_slow)
             g_slow = us;
@@ -433,6 +437,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     static const bool spaced = [] { const char* e = getenv("GT4_ENGINE_SPACE"); return !e || *e != '0'; }(); // (tests: 0 leaves it out)
     static float refPow = 0, revs = 0, gas = 0, near = Nearness(), simPow = 0, sideL = 1, sideR = 1, gainL = 0, gainR = 0, blend = 0, guard = 1;
     static int late = 0, held = 0;
+    static float lowest = 1;
     static const bool log = getenv("GT4_ENGINE_LOG") != nullptr;
     static uint32_t frames = 0;
     static double sumRef = 0, sumOut = 0, sumSpace = 0, highRef = 0, highOut = 0;
@@ -477,7 +482,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         simPow = simPow <= 0 ? ps * inv : simPow + ease(ps * inv > simPow ? 0.08f : 0.35f) * (ps * inv - simPow);
     if (pl + pr > 1.0f * float(n))
         sideL += ease(0.05f) * (std::sqrt(2 * pl / (pl + pr)) - sideL), sideR += ease(0.05f) * (std::sqrt(2 * pr / (pl + pr)) - sideR);
-    constexpr float kCeiling = 20000; // (-4 dB: the tyres, the wind and the other cars go on top)
+    constexpr float kCeiling = 23000; // (-3 dB: the tyres, the wind and the other cars go on top)
     {
         std::lock_guard lock(g_m);
         const Car& car = g_past[0];
@@ -498,7 +503,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     const float most = std::max(wantL, wantR) * peak;
     guard += ease(0.4f) * (1 - guard); // (down at once, back slowly: no flutter)
     if (most * guard > kCeiling)
-        guard = kCeiling / most, held++;
+        guard = kCeiling / most, held++, lowest = std::min(lowest, guard);
     wantL *= guard, wantR *= guard;
     const float to = ok ? 1.0f : 0.0f, step = ok ? 1 / (0.15f * 48000) : 1 / (0.004f * 48000);
     if (!ok && blend >= 1 && g_ready && refPow > 100)
@@ -561,10 +566,10 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         if (frames >= 48000)
         {
             const auto db = [&](double sum) { return 10 * std::log10(sum / frames / (32768.0 * 32768.0) + 1e-12); };
-            Log("engine synth: GT4's %.1f dB peak %.2f, played %.1f dB peak %.2f, turned down %d, late %d, slowest block %d us of 5000, raw peak %.2f, gains %.3f %.3f gas %.2f rpm %.0f, bangs %d, pops %d, blow-offs %d, eye %.1f m, %.0f km/h, over 2 kHz: GT4's %.1f played %.1f dB of the whole, %.1f added; space %.1f dB, walls %.1f m x%.2f and %.1f m x%.2f, roof %.2f, shut %.2f", db(sumRef), peakRef / 32768,
-                db(sumOut), peakOut / 32768, held, late, g_slow.exchange(0), g_raw.exchange(0), g_near[0].load(), g_near[1].load(), g_gas.load(), g_past[0].rpm, g_bangs.exchange(0), g_pops.exchange(0), g_blows.exchange(0), g_away.load(), g_past[0].speed * 3.6f,
+            Log("engine synth: GT4's %.1f dB peak %.2f, played %.1f dB peak %.2f, turned down %d, by %.1f dB, late %d, slowest block %d us of 5000, raw peak %.2f, gains %.3f %.3f gas %.2f rpm %.0f, bangs %d, pops %d, blow-offs %d, eye %.1f m, %.0f km/h, over 2 kHz: GT4's %.1f played %.1f dB of the whole, %.1f added; space %.1f dB, walls %.1f m x%.2f and %.1f m x%.2f, roof %.2f, shut %.2f", db(sumRef), peakRef / 32768,
+                db(sumOut), peakOut / 32768, held, 20 * std::log10(lowest), late, g_slow.exchange(0), g_raw.exchange(0), g_near[0].load(), g_near[1].load(), g_gas.load(), g_past[0].rpm, g_bangs.exchange(0), g_pops.exchange(0), g_blows.exchange(0), g_away.load(), g_past[0].speed * 3.6f,
                 10 * std::log10(highRef / (sumRef + 1) + 1e-9), 10 * std::log10(highOut / (sumOut + 1) + 1e-9), g_edge.load(), db(sumSpace), around.leftAway, around.left, around.rightAway, around.right, around.roof, around.shut);
-            frames = 0, sumSpace = sumRef = sumOut = highRef = highOut = 0, peakRef = peakOut = 0, held = late = 0;
+            frames = 0, sumSpace = sumRef = sumOut = highRef = highOut = 0, peakRef = peakOut = 0, held = late = 0, lowest = 1;
         }
     }
 }
