@@ -621,7 +621,7 @@ bool OwnCarsShown()
 
 bool Off()
 {
-    static const bool off = !getenv("GT4_LIVERY") || atoi(getenv("GT4_LIVERY")) == 0; // (held back in 0.10.13)
+    static const bool off = !getenv("GT4_LIVERY") || atoi(getenv("GT4_LIVERY")) == 0; // (held back in 0.11.0)
     return off;
 }
 

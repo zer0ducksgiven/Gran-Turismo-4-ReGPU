@@ -57,6 +57,7 @@ extern "C" void func_003923D0(char *self, int id, int type) {
         if (force >= 0 && force <= 7) type = force;
     }
     k = gt4_exhaust_sound(buf2, type, id);
+    if (gt4_envint("GT4_ENGINE_LOG") > 0) gt4_dbg("sound: a car's engine is %d, %s", id, D_006213F8[k]);
     if (k != type) gt4_dbg("sound: engine %d has no %s, plays %s", id, D_006213F8[type], D_006213F8[k]);
     func_0057DA20(buf2, D_006A02F0, D_006213F8[k], id);
     pair.fn = func_004627E8;

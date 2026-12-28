@@ -510,7 +510,7 @@ try {
   await js(`$("evo-all").click()`); await wait(400)
   same(await js(`return [test.settings.evoOff, $("evo-count").textContent]`), ["", `All ${all} on`], "and everything on")
   // from a switch on the right, left goes to the groups; from what stands beside another button, to that first
-  // held back in 0.10.13: no cockpit view, no mirrors, and the 3D interiors are never downloaded
+  // held back in 0.11.0: no cockpit view, no mirrors, and the 3D interiors are never downloaded
   await js(`Object.assign(test.interiors, { installed: false, current: false }); change({ vspec: true, evoOff: "", wantInteriors: true })`); await wait(300)
   same(await js(`return [document.querySelectorAll("[data-interiors], [data-cockpit-mirrors], [data-evo=cockpits]").length, interiors, test.calls.filter((c) => c.startsWith("interiors")).length]`), [0, null, 0], "the cockpit view and its interiors are held back")
   await js(`go("ztune/rules"); document.querySelectorAll("[data-evo]")[1].focus()`); await key("ArrowLeft")

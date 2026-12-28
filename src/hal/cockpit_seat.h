@@ -24,7 +24,7 @@ int SeatFraming();
 void SetSeatFraming(int framing);
 
 // Whether the cockpit is the view on screen (paused too)
-// The cockpit view, its 3D cabins and convertibles raced open: held back in 0.10.13, on with GT4_COCKPIT=1 alone
+// The cockpit view, its 3D cabins and convertibles raced open: held back in 0.11.0, on with GT4_COCKPIT=1 alone
 bool Cockpits();
 bool SeatViewShown();
 // The page: opened from the race pause menu (Select / Tab) while the cockpit is the view
