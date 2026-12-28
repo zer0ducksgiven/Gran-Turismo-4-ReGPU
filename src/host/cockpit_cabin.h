@@ -98,6 +98,7 @@ struct Cabin
     float rimBy[72] = {}; // the same every 5 degrees from its top, to the left (a flat bottom, a racing wheel's corners)
     float rimAt = 0; // and how far that is from the wheel's middle, towards the driver
     float rimHalf = 0; // half its thickness
+    bool shaped = false; // a racing car's wheel far from round (cut off below, open above, a yoke): 240 degrees from lock to lock, and the hands never leave their places on it
     std::shared_ptr<const grip::Field> wheelNear; // how near its surfaces are, for the fingers to close on
 };
 // An open car's cabin once GT4 has said where its steering wheel is and how large (metres): with all the driver needs to sit in it

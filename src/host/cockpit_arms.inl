@@ -133,8 +133,15 @@ static void StepHands(float turn, float dt, int away)
         A.h[0] = { rest, true, 0, 0, 0, 0, rest, -35, 142 };
         A.h[1] = { -rest, true, 0, 0, 0, 0, -rest, -142, 35 };
         for (Hand& h : A.h)
-            h.on = h.home - turn;
+            h.on = g_cabin->shaped ? h.home : h.home - turn;
         A.turn = turn, A.set = true;
+    }
+    if (g_cabin->shaped) // (a hand has its place on such a wheel and goes round with it; the other one's stays when it is at the lever)
+    {
+        for (Hand& h : A.h)
+            h.holding = true, h.on = h.home;
+        A.turn = turn;
+        return;
     }
     const float moved = turn - A.turn;
     A.turn = turn;
@@ -416,7 +423,7 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
         {
             if (away > 0 ? away < 0.5f && g_shift.hand < 1 : !mine.holding)
             {
-                if (const float to2 = away > 0 ? mine.home - turn : mine.to; (away > 0 || mine.t > mine.take * 0.4f) && std::fabs(to2 - mine.laidTo) > 0.5f)
+                if (const float to2 = away > 0 ? (g_cabin->shaped ? mine.home : mine.home - turn) : mine.to; (away > 0 || mine.t > mine.take * 0.4f) && std::fabs(to2 - mine.laidTo) > 0.5f)
                     HoldThere(k, to2, mine.held), mine.laidTo = to2, mine.laid = {};
             }
             else if (away <= 0)
