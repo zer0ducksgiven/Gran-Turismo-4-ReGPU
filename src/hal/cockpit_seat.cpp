@@ -185,6 +185,8 @@ SeatSettings Now()
 {
     std::lock_guard lock(g_lock);
     SeatSettings s = g_all;
+    if (float turn, tilt; fit::TourView(turn, tilt)) // (tests)
+        s.turn += turn, s.tilt += tilt;
     if (g_cars.empty())
         return s;
     if (const auto car = g_cars.find(CarKey()); car != g_cars.end())

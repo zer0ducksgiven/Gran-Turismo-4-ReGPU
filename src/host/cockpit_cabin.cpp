@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <sstream>
 #include <thread>
 #include <unordered_set>
@@ -686,25 +688,94 @@ void SplitSeat(Cabin& c)
         ownwheel::Piece own;
         {
             ownwheel::Piece& p = c.model.pieces[i];
-            std::vector<uint16_t> stay;
-            std::vector<int> to(p.vertices.size(), -1);
-            for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+            // (whole parts, their points joined by place: a seat's bolsters reach farther out than the box they are found with, and
+            // torn edges were left of them beside the door)
+            const size_t n = p.vertices.size();
+            std::vector<uint32_t> up(n);
+            std::iota(up.begin(), up.end(), 0u);
+            const auto root = [&](uint32_t k) {
+                while (up[k] != k)
+                    k = up[k] = up[up[k]];
+                return k;
+            };
+            std::map<std::array<int, 3>, uint32_t> places;
+            for (uint32_t k = 0; k < n; k++)
             {
+                const float* q = p.vertices[k].p;
+                const auto [it, added] = places.try_emplace({ int(std::lround(q[0] * 2000)), int(std::lround(q[1] * 2000)), int(std::lround(q[2] * 2000)) }, k);
+                if (!added)
+                    up[root(k)] = root(it->second);
+            }
+            for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+                up[root(p.indices[t])] = root(p.indices[t + 1]), up[root(p.indices[t + 1])] = root(p.indices[t + 2]);
+            struct Part { float low = 9, high = -9; bool in = false; };
+            std::map<uint32_t, Part> parts;
+            const auto behind = [&](const float* q) { return q[1] > over && q[2] > w[2] + 0.20f && q[2] < w[2] + 1.00f; };
+            for (uint32_t k = 0; k < n; k++)
+            {
+                const float* q = p.vertices[k].p;
+                Part& a = parts[root(k)];
+                a.low = std::min(a.low, q[0]), a.high = std::max(a.high, q[0]), a.in |= behind(q) && std::fabs(q[0] - w[0]) < 0.34f;
+            }
+            const auto its = [&](uint32_t k) { // (his: in the middle behind the wheel, no wider than a seat)
+                const Part& a = parts[root(k)];
+                return a.in && std::fabs((a.low + a.high) / 2 - w[0]) < 0.16f && a.high - a.low < 0.80f;
+            };
+            std::vector<uint16_t> stay;
+            std::map<std::pair<uint16_t, uint16_t>, uint16_t> cuts; // (new points on an edge at the cushion's height)
+            const auto cut = [&](uint16_t a, uint16_t b) {
+                const auto key = std::minmax(a, b);
+                const auto at = cuts.find({ key.first, key.second });
+                if (at != cuts.end())
+                    return at->second;
+                ownwheel::Vertex v = p.vertices[a];
+                const ownwheel::Vertex u = p.vertices[b];
+                const float f = (over - v.p[1]) / (u.p[1] - v.p[1]);
+                for (int k = 0; k < 3; k++)
+                    v.p[k] += (u.p[k] - v.p[k]) * f, v.n[k] += (u.n[k] - v.n[k]) * f;
+                for (int k = 0; k < 2; k++)
+                    v.uv[k] += (u.uv[k] - v.uv[k]) * f;
+                p.vertices.push_back(v);
+                return cuts[{ key.first, key.second }] = uint16_t(p.vertices.size() - 1);
+            };
+            std::vector<uint16_t> out;
+            const std::vector<uint16_t> all = p.indices;
+            for (size_t t = 0; t + 2 < all.size(); t += 3)
+            {
+                const uint16_t* q = &all[t];
                 float mid[3] = {};
-                for (size_t q = t; q < t + 3; q++)
+                for (int e = 0; e < 3; e++)
                     for (int k = 0; k < 3; k++)
-                        mid[k] += p.vertices[p.indices[q]].p[k] / 3;
-                const bool mine = std::fabs(mid[0] - w[0]) < 0.34f && mid[1] > over && mid[2] > w[2] + 0.20f && mid[2] < w[2] + 1.00f;
-                for (size_t q = t; q < t + 3; q++)
-                    if (!mine)
-                        stay.push_back(p.indices[q]);
-                    else
-                    {
-                        int& n = to[p.indices[q]];
-                        if (n < 0)
-                            n = int(own.vertices.size()), own.vertices.push_back(p.vertices[p.indices[q]]);
-                        own.indices.push_back(uint16_t(n));
-                    }
+                        mid[k] += p.vertices[q[e]].p[k] / 3;
+                const bool whole = its(q[0]);
+                if (mid[2] <= w[2] + 0.20f || mid[2] >= w[2] + 1.00f || (!whole && std::fabs(mid[0] - w[0]) >= 0.34f))
+                {
+                    stay.insert(stay.end(), q, q + 3);
+                    continue;
+                }
+                const bool above[3] = { p.vertices[q[0]].p[1] > over, p.vertices[q[1]].p[1] > over, p.vertices[q[2]].p[1] > over };
+                const int count = above[0] + above[1] + above[2];
+                if (count == 0 || count == 3 || p.vertices.size() > 65000)
+                {
+                    std::vector<uint16_t>& to = mid[1] > over ? out : stay;
+                    to.insert(to.end(), q, q + 3);
+                    continue;
+                }
+                int one = 0; // (the point alone on its side)
+                while (above[one] != (count == 1))
+                    one++;
+                const uint16_t a = q[one], b = q[(one + 1) % 3], d = q[(one + 2) % 3], ab = cut(a, b), ad = cut(a, d);
+                std::vector<uint16_t>& tip = count == 1 ? out : stay;
+                std::vector<uint16_t>& rest = count == 1 ? stay : out;
+                tip.insert(tip.end(), { a, ab, ad });
+                rest.insert(rest.end(), { ab, b, d, ab, d, ad });
+            }
+            std::vector<int> to(p.vertices.size(), -1);
+            for (const uint16_t q : out)
+            {
+                if (to[q] < 0)
+                    to[q] = int(own.vertices.size()), own.vertices.push_back(p.vertices[q]);
+                own.indices.push_back(uint16_t(to[q]));
             }
             if (own.indices.empty())
                 continue;

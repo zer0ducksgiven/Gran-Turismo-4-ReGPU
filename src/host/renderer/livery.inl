@@ -1232,9 +1232,10 @@ void InsideCar(const hal::GsFrame& f)
     }
     // GT4_BODY_DUMP=file (tests): the car's pieces as triangles in its own space (metres), once, 18 s in (GT4_BODY_DUMP_AT)
     static const char* dump = getenv("GT4_BODY_DUMP");
-    if (dump && hal::GameSeconds() > (getenv("GT4_BODY_DUMP_AT") ? atof(getenv("GT4_BODY_DUMP_AT")) : 18.0))
+    static const bool tour = getenv("GT4_SEAT_TOUR") != nullptr;
+    if (const char* to = tour ? fit::TourDump() : dump && hal::GameSeconds() > (getenv("GT4_BODY_DUMP_AT") ? atof(getenv("GT4_BODY_DUMP_AT")) : 18.0) ? std::exchange(dump, nullptr) : nullptr)
     {
-        if (FILE* o = fopen(std::exchange(dump, nullptr), "w"))
+        if (FILE* o = fopen(to, "w"))
         {
             for (const size_t k : g_insideRun)
             {
