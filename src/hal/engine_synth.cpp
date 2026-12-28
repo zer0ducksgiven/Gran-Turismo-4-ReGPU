@@ -186,6 +186,7 @@ void Work()
     double silenced = 0; // (hal::Silenced: how much of a car's own silencer is on it)
     hal::Shaping shape{};
     hal::ShapeTone tone;
+    hal::Wide wide;
     EngineSpec plain; // before the lab
     hal::Extras extras;
     hal::Gears gears;
@@ -343,6 +344,7 @@ void Work()
         for (float& x : out)
             if (!std::isfinite(x))
                 x = 0;
+        wide.Run(out, int(kBlock));
         const int us = int(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
         if (us > g_slow)
             g_slow = us;
@@ -360,7 +362,7 @@ void Work()
 
 // The place the engine is heard in: the road, the barriers and the stands give a little of it back. It is what makes an
 // engine sound loud without its being so.
-constexpr float kPlace = 0.16f;
+constexpr float kPlace = 0.20f;
 struct Place
 {
     static constexpr int kSize = 8192;
@@ -372,7 +374,7 @@ struct Place
         high += 0.02f * (in - high); // (no bass: it would only be mud)
         float d[4], sum = 0;
         for (int i = 0; i < 4; i++)
-            low[i] += 0.32f * (line[i][(at - kLong[i]) & (kSize - 1)] - low[i]), d[i] = low[i], sum += d[i];
+            low[i] += 0.45f * (line[i][(at - kLong[i]) & (kSize - 1)] - low[i]), d[i] = low[i], sum += d[i];
         for (int i = 0; i < 4; i++)
             line[i][at & (kSize - 1)] = (in - high) + 0.62f * (d[i] - 0.5f * sum);
         at++, l = d[0] - d[3], r = d[1] - d[2];

@@ -103,6 +103,7 @@ static float Loudness(const hal::Shaping& v)
     hal::ShapeEngine(s, v);
     hal::MadeEngine m = hal::MakeEngine(s);
     hal::ShapeTone tone;
+    hal::Wide wide;
     tone.Set(v);
     double sum = 0, low = 0;
     float out[960];
@@ -111,6 +112,7 @@ static float Loudness(const hal::Shaping& v)
         m.engine->hold(3500 + b * 40, 1, false, true, 0.01);
         m.studio->render(*m.engine, out, 480);
         tone.Run(out, 480);
+        wide.Run(out, 480);
         for (int i = 0; b >= 20 && i < 960; i++) // (bass counts for less, as it is heard)
             low += (out[i] - low) * 0.012, sum += (out[i] - 0.8 * low) * (out[i] - 0.8 * low);
     }
@@ -174,6 +176,7 @@ static void Sound()
     std::future<float> measure;
     hal::Shaping shape{}, measured{}, measuring{};
     hal::ShapeTone tone;
+    hal::Wide wide;
     double t = 0;
     float rpm = 800, gas = 0, gain = 0, level = 0;
     int gear = 1, was = 1;
@@ -238,6 +241,7 @@ static void Sound()
                 voice = std::move(v);
             }
             tone.Run(out, kFrames);
+            wide.Run(out, kFrames);
         }
         const float to = play == "stop" ? 0 : level * (even ? 1 : std::pow(10.0f, want[hal::kVolume] / 20));
         for (int i = 0; i < kFrames; i++)
@@ -303,6 +307,7 @@ static int Check() // every slider at both ends, and all together: does the engi
                 const auto& [name, v] = tries[j];
                 Voice voice = Build(v);
                 hal::ShapeTone tone;
+                hal::Wide wide;
                 tone.Set(v);
                 const float level = Loudness(v);
                 double sum[4] = {}, z[3] = {}, top = 0;
@@ -318,6 +323,7 @@ static int Check() // every slider at both ends, and all together: does the engi
                     voice.made.engine->hold(rpm, gas, false, true, 0.01);
                     voice.made.studio->render(*voice.made.engine, out, 480);
                     tone.Run(out, 480);
+                    wide.Run(out, 480);
                     for (int i = 0; i < 960; i += 2)
                     {
                         const double x = out[i] * level;

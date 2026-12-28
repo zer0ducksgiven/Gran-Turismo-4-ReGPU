@@ -7,6 +7,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace hal
 {
@@ -41,8 +42,8 @@ constexpr ShapeInfo kShapeInfo[kShapes] = {
     { "valve", 0, 2, { 1, 1, 1, 2, 2 } }, // none, blow-off, flutter
     { "low", -18, 18, { 0, -2.1f, -3.6f, -5, -5 } },
     { "growl", -18, 18, { 0, 3.36f, 5.76f, 8, 8 } },
-    { "bite", -18, 18, { 0, -1.5f, -3.2f, -5, -5 } },
-    { "air", -18, 18, { 0, -0.6f, -1.3f, -2, -2 } },
+    { "bite", -18, 18, { 0, -0.4f, -1.2f, -2, -2 } },
+    { "air", -18, 18, { 0, 0.6f, 1.3f, 2, 2 } },
     { "grit", 0, 1, { 0, 0.176f, 0.302f, 0.42f, 0.42f } },
     { "volume", -6, 6, { 0, 0.4f, 0.8f, 1.2f, 1.2f } }, // dB over the engine as sold
 };
@@ -178,7 +179,7 @@ class ShapeTone
             return y;
         }
     } bands[4];
-    double power = 0, grit = 0, wantGrit = 0;
+    double power = 0, loud = 0, grit = 0, wantGrit = 0;
 
 public:
     void Set(const Shaping& v)
@@ -201,8 +202,15 @@ public:
             power += (0.5 * (x[0] * x[0] + x[1] * x[1]) - power) * 0.0001;
             grit += (wantGrit - grit) * 0.0005;
             const double size = 4 * std::sqrt(power) + 1e-5, push = 1 + 9 * grit, lean = 0.35 * grit;
+            // (and the tips of the pulses are rounded: with an open exhaust's treble they are what is hard on the ear. Up at once
+            // with the engine, or the first of a pull would be flattened)
+            const double now = 0.5 * (x[0] * x[0] + x[1] * x[1]);
+            loud += (now - loud) * (now > loud ? 0.002 : 0.0002);
+            const double tip = 1.35 * std::sqrt(loud) + 1e-3;
             for (int c = 0; c < 2; c++)
             {
+                if (std::abs(x[c]) > tip)
+                    x[c] = std::copysign(tip + 0.8 * tip * std::tanh((std::abs(x[c]) - tip) / (0.8 * tip)), x[c]);
                 const double hard = (std::tanh(push * x[c] / size + lean) - std::tanh(lean)) * size / std::sqrt(push) * 0.9;
                 out[i * 2 + c] = float(x[c] + (hard - x[c]) * std::min(1.0, grit * 2.5));
             }
@@ -210,13 +218,77 @@ public:
     }
 };
 
-// A sheet's tone (none: flat) with what a silencer takes off the top
+// The engine between the speakers: 48 kHz, stereo. One exhaust comes out of Firing Order in the middle, and two banks that fire
+// in turn come out against each other, which is hollow. Here all have one width: what is short of it is made of the engine's own
+// sound, and goes to one side as it comes off the other, so that the two together are as before. The notes of the engine are a
+// quarter turn away from the middle's: they reach the two ears at other times and as loud, or each would lean to a side of
+// its own and wander as the revs climb. What is over them is spread over some 20 ms.
+class Wide
+{
+    struct Pass
+    {
+        std::vector<float> line;
+        float g;
+        size_t at = 0;
+        Pass(size_t n, float gain) : line(n), g(gain) {}
+        float Run(float x)
+        {
+            const float was = line[at], y = was - g * x;
+            line[at] = x + g * y;
+            if (++at == line.size())
+                at = 0;
+            return y;
+        }
+    } pass[4] = { { 149, 0.6f }, { 271, 0.55f }, { 89, 0.6f }, { 431, 0.5f } };
+    struct Turn // (O. Niemitalo's pair of all-passes, a quarter turn apart from 20 Hz up)
+    {
+        float a[4], x[4][2]{}, y[4][2]{};
+        float Run(float in)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                const float out = a[k] * (in + y[k][1]) - x[k][1];
+                x[k][1] = x[k][0], x[k][0] = in, y[k][1] = y[k][0], y[k][0] = out, in = out;
+            }
+            return in;
+        }
+    } middle{ { 0.479400865f, 0.876218494f, 0.976597590f, 0.997499256f } }, quarter{ { 0.161758498f, 0.733028932f, 0.945349700f, 0.990599156f } },
+        sides{ { 0.479400865f, 0.876218494f, 0.976597590f, 0.997499256f } };
+    float late = 0, lateSide = 0, low = 0, low2 = 0, bass = 0, high = 0, high2 = 0, midPow = 0, sidePow = 0, gain = 1;
+
+public:
+    void Run(float* out, int frames)
+    {
+        constexpr float kSide = 0.40f; // (the sides' power to the middle's)
+        for (int i = 0; i < frames; i++)
+        {
+            const float in = 0.5f * (out[i * 2] + out[i * 2 + 1]), was = 0.5f * (out[i * 2] - out[i * 2 + 1]);
+            const float mid = late, own = lateSide;
+            late = middle.Run(in), lateSide = sides.Run(was);
+            float notes = quarter.Run(in), far = in;
+            bass += 0.0105f * (notes - bass), notes -= bass; // (under 80 Hz it stays in the middle)
+            low += 0.1f * (notes - low), low2 += 0.1f * (low - low2);
+            high += 0.1f * (far - high), far -= high, high2 += 0.1f * (far - high2), far -= high2;
+            for (Pass& p : pass)
+                far = p.Run(far);
+            float side = own + 0.55f * (low2 + far);
+            midPow += (mid * mid - midPow) * 0.0001f, sidePow += (side * side - sidePow) * 0.0001f;
+            const float want = std::clamp(std::sqrt(kSide * (midPow + 1e-12f) / (sidePow + 1e-12f)), 0.4f, 1.6f);
+            gain += (want - gain) * 0.0005f;
+            side *= gain;
+            out[i * 2] = mid + side, out[i * 2 + 1] = mid - side;
+        }
+    }
+};
+
+// A sheet's tone (none: flat) with what a silencer takes off the top. Not much of the air: that is what tells an open sound
+// from a muffled one, and the recordings of real cars have it (28 dB under the whole over 4 kHz). The softness is in the pulses.
 inline Shaping Silenced(Shaping v, bool flat, double much)
 {
     if (flat)
         v = {};
     const float m = float(much);
-    v[kLow] += 3 * m, v[kGrowl] += 1.5f * m, v[kBite] -= 6 * m, v[kAir] -= 5 * m;
+    v[kLow] += 2.2f * m, v[kGrowl] += m, v[kBite] += 0.3f - 3.8f * m, v[kAir] += 1 - m;
     return v;
 }
 
