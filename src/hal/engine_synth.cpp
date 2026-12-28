@@ -186,6 +186,7 @@ void Work()
     double silenced = 0; // (hal::Silenced: how much of a car's own silencer is on it)
     hal::Shaping shape{};
     hal::ShapeTone tone;
+    hal::Soften soft;
     hal::Wide wide;
     EngineSpec plain; // before the lab
     hal::Extras extras;
@@ -344,6 +345,7 @@ void Work()
         for (float& x : out)
             if (!std::isfinite(x))
                 x = 0;
+        soft.Run(out, int(kBlock));
         wide.Run(out, int(kBlock));
         const int us = int(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
         if (us > g_slow)
