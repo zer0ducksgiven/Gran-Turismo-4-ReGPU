@@ -13,6 +13,38 @@ struct EngineParts
     explicit EngineParts(int n) : exhaust(std::min(n % 10, 3)), turbo(std::min(n / 10 % 10, 5)), na(std::min(n / 100 % 10, 3)), blower(n / 1000 % 10 ? 1 : 0), extras(std::min(n / 10000 % 10, 3)) {}
 };
 
+// A car as sold is silenced, and Firing Order's engines are not: its VQ35 is "straight-piped". Its pulses come sharp, with 10 to
+// 20 dB too much over 1 kHz, which is hard on the ear however quiet it is played. This gives an engine its silencer, its
+// lined pipes and its air box, by a recording of a 350Z with its own exhaust. 1: all of it; a tuned exhaust has less.
+// (fitted: an engine whose tuned exhausts have a sheet of their own, engine_shape.h)
+inline double Silenced(const EngineParts& p, bool fitted)
+{
+    constexpr double kLeft[2][4] = { { 1, 0.65, 0.4, 0.2 }, { 1, 0.6, 0.25, 0 } };
+    return kLeft[fitted][p.exhaust];
+}
+inline void SilenceEngine(EngineSpec& s, double much)
+{
+    if (much <= 0)
+        return;
+    double narrow = 1;
+    bool has = false;
+    for (const PipeSpec& q : s.exhaust)
+        narrow = std::min(narrow, q.dia);
+    for (const PipeSpec& q : s.exhaust)
+        has = has || q.dia > narrow * 1.8;
+    if (!has && much > 0.5)
+    {
+        PipeSpec tail = s.exhaust.back();
+        s.exhaust.push_back({ 0.5, std::max(0.17, narrow * 2.6), 2200, 0.93 });
+        tail.len = 0.4, tail.dia = std::min(tail.dia, 0.07), s.exhaust.push_back(tail);
+    }
+    for (PipeSpec& q : s.exhaust)
+        q.lossHz += (std::min(q.lossHz, 5000.0) - q.lossHz) * much;
+    s.steep *= 1 - 0.5 * much, s.crackle *= 1 - 0.7 * much, s.burnVar *= 1 - 0.3 * much;
+    s.exNoise *= 1 - 0.4 * much, s.inLevel *= 1 - 0.45 * much, s.mechLevel *= 1 - 0.4 * much;
+    s.bare *= 1 - much, s.deep *= 1 + 0.6 * much, s.airHz += (std::min(s.airHz, 6000.0) - s.airHz) * much;
+}
+
 // ... and how much louder it is than as sold, in dB
 inline float TuneEngine(EngineSpec& s, const EngineParts& p)
 {

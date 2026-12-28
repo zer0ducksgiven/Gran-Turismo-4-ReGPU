@@ -190,6 +190,7 @@ void Work()
     bool shaped = false, restOn = false;
     hal::EngineParts rest(0);
     float restLouder = 0;
+    double silenced = 0; // (hal::Silenced: how much of a car's own silencer is on it)
     hal::Shaping shape{};
     hal::ShapeTone tone;
     EngineSpec plain; // before the lab
@@ -228,13 +229,15 @@ void Work()
             hal::EngineParts parts(car.parts);
             if (match.engine == 24) // (the 787B's: a race engine with an open exhaust to begin with)
                 parts.exhaust = 0;
+            silenced = match.engine == 24 ? 0 : hal::Silenced(parts, wanted);
+            hal::SilenceEngine(spec, silenced);
             plain = spec, shaped = wanted;
             if (next.valid())
                 next.wait(), next = {};
             float louder;
             if (shaped)
             {
-                shape = lab.sheet.For(parts.exhaust), tone.Set(shape), louder = shape[hal::kVolume];
+                shape = lab.sheet.For(parts.exhaust), louder = shape[hal::kVolume];
                 rest = parts, rest.exhaust = 0; // (the exhaust is the sheet's, the turbo and the rest as other engines')
                 restLouder = 0, restOn = !lab.sheet.follow;
                 hal::ShapeEngine(spec, shape);
@@ -243,6 +246,7 @@ void Work()
             }
             else
                 louder = hal::TuneEngine(spec, parts);
+            tone.Set(hal::Silenced(shape, !shaped, silenced));
             if (match.engine == 24)
                 louder += 1.5f; // (a race car)
             g_louder = std::pow(10.0f, louder / 20);
@@ -267,7 +271,7 @@ void Work()
                     extras.Set(spec);
                     next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
                 }
-                tone.Set(now), g_louder = std::pow(10.0f, (now[hal::kVolume] + restLouder) / 20);
+                tone.Set(hal::Silenced(now, false, silenced)), g_louder = std::pow(10.0f, (now[hal::kVolume] + restLouder) / 20);
                 shape = now;
             }
         }
@@ -313,7 +317,7 @@ void Work()
                 out[i] += (in[i] - out[i]) * float(i / 2) / float(kBlock);
             engine = std::move(m.engine), studio = std::move(m.studio);
         }
-        if (shaped)
+        if (shaped || silenced > 0)
             tone.Run(out, int(kBlock));
         for (float& x : out)
             if (!std::isfinite(x))

@@ -210,6 +210,16 @@ public:
     }
 };
 
+// A sheet's tone (none: flat) with what a silencer takes off the top
+inline Shaping Silenced(Shaping v, bool flat, double much)
+{
+    if (flat)
+        v = {};
+    const float m = float(much);
+    v[kLow] += 3 * m, v[kGrowl] += 1.5f * m, v[kBite] -= 6 * m, v[kAir] -= 5 * m;
+    return v;
+}
+
 struct MadeEngine
 {
     std::unique_ptr<Engine> engine;
