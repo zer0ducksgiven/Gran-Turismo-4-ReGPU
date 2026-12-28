@@ -319,7 +319,8 @@ static inline void rw_front(RygarClimate *c, float from, float gone, float up, f
     c->fronts++;
 }
 /* The fronts of a race of so many milliseconds. The odds are those of the ways before: rw_chance for each four minutes (an hour in the
- * endurance races), none to two fronts in Extreme and the day-long ones; when each begins and ends is a draw of its own */
+ * endurance races), none to two fronts in Extreme and the day-long ones; when each begins and ends is a draw of its own. (One draw a
+ * variable, never two among a call's arguments: each compiler takes those in its own order, and a replay goes from one to the other) */
 static inline void rw_fronts_of(RygarWeatherPlan *p, unsigned *s, float whole, float odds)
 {
     RygarClimate *c = &p->climate;
@@ -349,7 +350,8 @@ static inline void rw_fronts_of(RygarWeatherPlan *p, unsigned *s, float whole, f
         if (rw_random(s) < rw_chance(category, 0, odds))
         {
             const float length = (.45f + 1.1f * rw_random(s)) * whole, from = -length * .75f + rw_random(s) * (whole * .75f + length * .55f);
-            rw_front(c, from, from + length, (40 + 50 * rw_random(s)) * 1000, (60 + 60 * rw_random(s)) * 1000, .06f + .28f * rw_random(s), whole);
+            const float up = (40 + 50 * rw_random(s)) * 1000, down = (60 + 60 * rw_random(s)) * 1000, strong = .06f + .28f * rw_random(s);
+            rw_front(c, from, from + length, up, down, strong, whole);
         }
         return;
     }
@@ -370,7 +372,10 @@ static inline void rw_fronts_of(RygarWeatherPlan *p, unsigned *s, float whole, f
             if (falls)
                 power += light ? .06f + .26f * size : .08f + .92f * size, count++;
             if (!falls && wet)
-                rw_front(c, from, edge, (45 + 60 * rw_random(s)) * 1000 * k, (60 + 90 * rw_random(s)) * 1000 * k, power / count * mild, whole);
+            {
+                const float up = (45 + 60 * rw_random(s)) * 1000 * k, down = (60 + 90 * rw_random(s)) * 1000 * k;
+                rw_front(c, from, edge, up, down, power / count * mild, whole);
+            }
             wet = falls;
             before.rain = falls ? 1 : 0;
         }

@@ -309,7 +309,8 @@ static void OldWays()
                 RygarGrip g;
                 rygar_weather_at(&a, at), rygar_weather_grip(&a, at, &g);
                 const float along = rw_random(&s), v[6] = { a.wet_out, a.wet_in, a.cover_out, a.cover_in, rygar_weather_precip_shower(&a, along), g.wet };
-                const int ground = rygar_weather_ground(&a, &g, along, rw_random(&s), rw_random(&s), 0);
+                const float weight = rw_random(&s), white = rw_random(&s); // (not among the arguments: compilers take those in their own order)
+                const int ground = rygar_weather_ground(&a, &g, along, weight, white, 0);
                 h = Fnv(Fnv(Fnv(Fnv(h, &a.now, 64), v, 24), &ground, 4), &a.lamps, 4);
             }
         }
@@ -360,7 +361,8 @@ Surface Look(const RygarGround& g, float degrees = 15, float speed = 35, float a
         RygarSpot at;
         RygarHold h;
         rygar_ground_cell(&g, rw_random(&s), cell);
-        rygar_climate_spot(cell, rw_random(&s) * 3000, rw_random(&s) * 3000, aside, 1, 7, &at);
+        const float x = rw_random(&s) * 3000, z = rw_random(&s) * 3000;
+        rygar_climate_spot(cell, x, z, aside, 1, 7, &at);
         rygar_climate_hold(&at, degrees, speed, .62f, .45f, &h);
         r.film += at.film / n, r.soaked += float(rygar_climate_soaked(at.film) > .9f) / n, r.puddles += float(at.pool > .5f) / n, r.white += float(at.white > .5f) / n, r.grip += h.left / n;
     }
@@ -395,6 +397,18 @@ static void Climates()
         }
         CHECK(kind != RW_BEGINNER || !fell);
         CHECK(!still); // (the clock goes in every race)
+    }
+    // The same from every compiler: a replay goes from one computer to another
+    {
+        uint32_t h = 2166136261u, w = 31;
+        for (int k = 0; k < 2100; k++)
+        {
+            const uint32_t word = rw_word(&w);
+            const RygarWeatherSeed seed = Seed(k % 7 + 1, word, k % 12 + 1, k % 7 + 1 == RW_ENDURANCE ? 240 : 12);
+            rygar_weather_make(&p, &seed);
+            h = Fnv(Fnv(h, p.climate.front, sizeof p.climate.front), &p.climate.degrees, 4);
+        }
+        SAME(h, 2574576337u);
     }
     // How often: near to what the ways before had, and in most of those races it begins or ends
     const auto often = [&](int kind, unsigned minutes, int least, int most, int turns) {
