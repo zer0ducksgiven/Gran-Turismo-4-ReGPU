@@ -486,7 +486,7 @@ static void BendHand(const Hand3D& h, const HandPose& now, float side, uint8_t* 
 }
 
 // --- a sleeve or a trouser leg, round the two bones of a limb
-constexpr int kAlong = 47, kAround = 26, kHalf = kAlong / 2 + 1; // (its joint is at the middle row; kHalf: the rows of each half)
+constexpr int kAlong = 47, kAround = 26, kHalf = kAlong / 2 + 1, kDome = 6; // (its joint is at the middle row; kHalf: the rows of each half)
 struct Cloth
 {
     float wide[kAlong];           // how thick it is (half), from its root to its end
@@ -553,13 +553,17 @@ static void LayCloth(const Cloth& c, V3 root, V3 joint, V3 end, V3 sideA, V3 sid
         }
         const V3 want = Mix(sideA, sideB, Ramp(0.15f, 0.98f, s)), side = Unit(want - way * Dot(want, way)), up = Cross(way, side);
         const float near2 = std::exp(-d * d / 0.0040f), w = c.wide[k];
+        // its root is closed and round, a shoulder's end: where the wheel is far off, he sits forward and sees it
+        const float dome = k < kDome ? std::max(0.02f, std::sin(0.5f * kPi * float(k) / kDome)) : 1.0f;
+        if (k < kDome)
+            at = root + du * (lu * 2 * float(kDome) / (kAlong - 1) - w * 0.85f * std::sqrt(1 - dome * dome));
         for (int j = 0; j < kAround; j++)
         {
             const V3 dir = side * turn[j][0] + up * turn[j][1];
             const float to = Dot(dir, out2);
             float r = w - c.fold[k][j];
             r += near2 * bent * (std::max(to, 0.0f) * c.elbow - std::max(-to, 0.0f) * 0.004f * (1 + 1.6f * std::cos(d * 260)));
-            p[k][j] = at + dir * r;
+            p[k][j] = at + dir * (r * dome);
         }
     }
     for (int half = 0; half < 2; half++)

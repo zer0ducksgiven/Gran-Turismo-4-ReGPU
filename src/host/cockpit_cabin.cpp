@@ -296,7 +296,7 @@ void FinishOf(const std::string& material, Live& l)
     static const struct { const char* name; float tone, shine; } all[] = {
         { "wheel:rim", 0.80f, 3.2f }, { "wheel:hub", 0.86f, 2.2f }, { "wheel:suede", 1, 0.2f }, { "wheel:dark", 1, 2 }, { "wheel:satin", 1, 3.5f }, { "wheel:bright", 1, 9 },
         { "wheel:metal", 1, 7 }, { "wheel:spoke", 1, 5 }, { "wheel:plate", 1, 4 }, { "wheel:qr", 1, 6 }, { "plastic", 0.88f, 2.6f }, { "satin", 0.80f, 1.0f }, { "black", 1, 1.8f }, { "key", 1, 1.6f }, { "wheel:key", 1, 1.6f }, { "dark", 0.95f, 2 },
-        { "bright", 1.1f, 10 }, { "chrome", 1, 9 }, { "brass", 1, 8 }, { "seal", 0.8f, 0.8f }, { "alu", 1.1f, 6 }, { "mark", 1, 1 }, { "leather", 0.92f, 2.8f }, { "boot", 1, 2.2f }, { "knob", 0.95f, 2.2f }, { "grab", 0.95f, 2.4f }, { "headrest", 1, 0.4f },
+        { "bright", 1.1f, 10 }, { "chrome", 1, 9 }, { "brass", 1, 8 }, { "seal", 0.8f, 0.8f }, { "alu", 0.9f, 1.5f }, { "mark", 1, 1 }, { "leather", 0.92f, 2.8f }, { "boot", 1, 2.2f }, { "knob", 0.95f, 2.2f }, { "grab", 0.95f, 2.4f }, { "headrest", 1, 0.4f },
         { "seat", 1, 0.4f }, { "cushion", 1, 0.3f }, { "rearseat", 1, 0.3f }, { "carpet", 0.9f, 0 }, { "shelf", 0.9f, 0 }, { "lining", 0.94f, 0 }, { "visor", 0.96f, 0.3f }, { "belt", 1, 0.5f }, { "strap", 1, 0.5f },
         { "cage", 1, 3 }, { "cagebar", 1, 3 }, { "pad", 1, 0.4f }, { "panel_wood", 1.05f, 6 }, { "panel_carbon", 1, 6 }, { "panel_x", 1, 3 }, { "lever:rod", 1, 10 }, { "lever:bright", 1.05f, 9 }, { "lever:satin", 1, 2.5f },
         { "lever:knob", 1, 4.5f }, { "lever:black", 1, 4 }, { "lever:wood", 1, 6 }, { "lever:leather", 1, 2.8f }, { "lever:boot", 1, 2.4f }, { "lever:dark", 1, 2.4f }, { "doorskin", 1, 2 }, { "tub", 1, 2.2f } };
@@ -679,11 +679,17 @@ void SplitSeat(Cabin& c)
     const float* w = c.wheelIs.at;
     const float over = (c.pedals.seat ? c.pedals.seat : w[1] - 0.27f) + 0.10f;
     size_t moved = 0;
+    // (first the parts that are his seat's alone; only a seat joined to its neighbour is cut out of a box)
+    for (int pass = 0; pass < 2 && !moved; pass++)
     for (size_t i = 0, all = c.model.pieces.size(); i < all; i++)
     {
         const std::string& m = c.model.pieces[i].material;
         const Live& live = c.live[i];
-        if (live.mine || live.door || live.wheel || live.lever || live.pedal || live.head || (GroupOf(m) != Group::Seats && m.find("strap") == std::string::npos && m.find("pad") == std::string::npos))
+        if (live.mine || live.door || live.wheel || live.lever || live.pedal || live.head)
+            continue;
+        // (of the metal parts the headrest's two posts alone: they stood in the air behind him)
+        const bool posts = m == "bright" || m == "satin" || m == "dark" || m == "gloss";
+        if (posts ? pass != 0 : GroupOf(m) != Group::Seats && m.find("strap") == std::string::npos && m.find("pad") == std::string::npos)
             continue;
         ownwheel::Piece own;
         {
@@ -708,17 +714,20 @@ void SplitSeat(Cabin& c)
             }
             for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
                 up[root(p.indices[t])] = root(p.indices[t + 1]), up[root(p.indices[t + 1])] = root(p.indices[t + 2]);
-            struct Part { float low = 9, high = -9; bool in = false; };
+            struct Part { float low = 9, high = -9, foot = 9, head = -9, front = 9, back = -9; bool in = false; };
             std::map<uint32_t, Part> parts;
             const auto behind = [&](const float* q) { return q[1] > over && q[2] > w[2] + 0.20f && q[2] < w[2] + 1.00f; };
             for (uint32_t k = 0; k < n; k++)
             {
                 const float* q = p.vertices[k].p;
                 Part& a = parts[root(k)];
+                a.foot = std::min(a.foot, q[1]), a.head = std::max(a.head, q[1]), a.front = std::min(a.front, q[2]), a.back = std::max(a.back, q[2]);
                 a.low = std::min(a.low, q[0]), a.high = std::max(a.high, q[0]), a.in |= behind(q) && std::fabs(q[0] - w[0]) < 0.34f;
             }
             const auto its = [&](uint32_t k) { // (his: in the middle behind the wheel, no wider than a seat)
                 const Part& a = parts[root(k)];
+                if (posts && (a.high - a.low > 0.03f || a.back - a.front > 0.06f || a.head - a.foot < 0.04f || a.head - a.foot > 0.20f))
+                    return false;
                 return a.in && std::fabs((a.low + a.high) / 2 - w[0]) < 0.16f && a.high - a.low < 0.80f;
             };
             std::vector<uint16_t> stay;
@@ -748,7 +757,7 @@ void SplitSeat(Cabin& c)
                     for (int k = 0; k < 3; k++)
                         mid[k] += p.vertices[q[e]].p[k] / 3;
                 const bool whole = its(q[0]);
-                if (mid[2] <= w[2] + 0.20f || mid[2] >= w[2] + 1.00f || (!whole && std::fabs(mid[0] - w[0]) >= 0.34f))
+                if (mid[2] <= w[2] + 0.20f || mid[2] >= w[2] + 1.00f || (!whole && (pass == 0 || std::fabs(mid[0] - w[0]) >= 0.34f)))
                 {
                     stay.insert(stay.end(), q, q + 3);
                     continue;
@@ -779,7 +788,7 @@ void SplitSeat(Cabin& c)
             }
             if (own.indices.empty())
                 continue;
-            moved += own.indices.size() / 3;
+            moved += posts ? 0 : own.indices.size() / 3;
             own.picture = p.picture, own.blend = p.blend, own.cut = p.cut, own.repeat = p.repeat, own.flat = p.flat, own.material = p.material;
             std::copy_n(p.color, 3, own.color);
             if (stay.empty())

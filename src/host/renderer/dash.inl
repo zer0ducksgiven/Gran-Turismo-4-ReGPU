@@ -1504,6 +1504,23 @@ struct WorldBehindAside
             now(g_insideCabin);
     }
 };
+// The people in closed cars are flat black figures, a picture turned to the camera: a rally car's co-driver, and the driver
+// himself where a cabin's own place for the eye is before his. Near enough to touch they are this car's: left out
+static void FiguresAside(hal::GsFrame& f)
+{
+    static std::vector<uint8_t> is; // (which of the frame's pictures are it: there may be several)
+    is.assign(f.textures.size(), 0);
+    bool any = false;
+    for (size_t k = 0; k < is.size(); k++)
+        if (f.textures[k] && f.textures[k]->hash == 0x72ecb0da5cea8eaeull)
+            is[k] = 1, any = true;
+    if (!any)
+        return;
+    for (hal::GsPrim& p : f.prims)
+        if ((p.type == 3 || p.type == 4 || p.type == 5) && p.tex >= 0 && size_t(p.tex) < is.size() && is[size_t(p.tex)] &&
+            std::max({ p.v[0].q, p.v[1].q, p.v[2].q }) > 1 / 1.3f) // (q: one over the metres ahead)
+            p.type = kDeadPrim;
+}
 void CockpitDash(hal::GsFrame& f)
 {
     const WorldBehindAside aside(f);
@@ -1512,6 +1529,7 @@ void CockpitDash(hal::GsFrame& f)
     g_insideFor = nullptr;
     if (!SeatViewShown() || !g_meshRing)
         return;
+    FiguresAside(f);
     InsideCar(f);
     // (any of a frame's pictures may be the one shown, the display's buffers being taken in turn: each gets its own cabin)
     std::vector<size_t> from = InsidePictures(f);
