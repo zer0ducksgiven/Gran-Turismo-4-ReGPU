@@ -166,7 +166,7 @@ inline Bangs MakeBangs(EngineSpec spec)
 
 class Extras
 {
-    struct Playing { const std::vector<float>* s = nullptr; double at = 0, step = 1; float loud = 0; } voices[10];
+    struct Playing { const std::vector<float>* s = nullptr; double at = 0, step = 1; float loud = 0; bool valve = false; } voices[10];
     Bangs bangs;
     std::future<Bangs> next;
     std::minstd_rand rng{ 7 };
@@ -174,7 +174,7 @@ class Extras
     int kind = 0, gear = 0;
 
     float Rnd(float a, float b) { return a + (b - a) * float(rng() % 10000) / 9999; }
-    void Play(const std::vector<float>& s, float loud, double step)
+    void Play(const std::vector<float>& s, float loud, double step, bool valve = false)
     {
         if (s.empty())
             return;
@@ -187,7 +187,7 @@ class Extras
             }
             else if (p.at > v->at)
                 v = &p;
-        *v = { &s, 0, step, loud };
+        *v = { &s, 0, step, loud, valve };
     }
 
 public:
@@ -213,8 +213,9 @@ public:
         Play(big ? bangs.big[rng() % 6] : bangs.small[rng() % 8], big ? 1.0f + 0.6f * size : 0.85f + 0.7f * size, Rnd(0.9f, 1.12f));
         pops++;
     }
-    // blower: the running engine's turbo, a value a frame. To out: a value a frame
-    void Run(const std::vector<float>& blower, float blowLoud, float gas, float revs, int inGear, float* out, int frames)
+    // blower: the running engine's turbo, a value a frame. To out, a value a frame, the turbo; to pipe
+    // the bangs
+    void Run(const std::vector<float>& blower, float blowLoud, float gas, float revs, int inGear, float* out, float* pipe, int frames)
     {
         if (next.valid() && next.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {
@@ -231,9 +232,9 @@ public:
         if (kind && rest <= 0 && charge > 0.3f && (most - gas > 0.35f || (up && gas > 0.5f)))
         {
             const float loud = 0.22f + 0.36f * charge; // (heard, and under the exhaust)
-            Play(bangs.valve[1][rng() % 3], kind >= kSoft ? (kind == kPigeon ? 0.3f : 0.5f) * loud : loud, Rnd(0.95f, 1.05f)); // (a flutter begins with a rush too)
+            Play(bangs.valve[1][rng() % 3], kind >= kSoft ? (kind == kPigeon ? 0.3f : 0.5f) * loud : loud, Rnd(0.95f, 1.05f), true); // (a flutter begins with a rush too)
             if (kind >= kSoft)
-                Play(bangs.valve[kind][rng() % 3], 0.85f * loud, Rnd(0.95f, 1.05f));
+                Play(bangs.valve[kind][rng() % 3], 0.85f * loud, Rnd(0.95f, 1.05f), true);
             blows++, rest = 0.6f, most = gas, charge *= 0.35f;
         }
         // Off the throttle with the revs up it crackles for a second or so, less and less
@@ -256,7 +257,7 @@ public:
         {
             // The whistle stays under the engine, and goes as the throttle shuts: alone it is a bare tone
             whistle += ((gas > 0.3f ? 0.35f : 0.06f) - whistle) * (1 / 4800.0f);
-            out[i] = i < int(blower.size()) ? std::tanh(blower[i] * blowLoud * whistle) : 0;
+            out[i] = i < int(blower.size()) ? std::tanh(blower[i] * blowLoud * whistle) : 0, pipe[i] = 0;
         }
         for (Playing& p : voices)
             for (int i = 0; p.s && i < frames; i++, p.at += p.step)
@@ -268,7 +269,7 @@ public:
                     break;
                 }
                 const float f = float(p.at - double(at));
-                out[i] += ((*p.s)[at] + ((*p.s)[at + 1] - (*p.s)[at]) * f) * p.loud;
+                (p.valve ? out : pipe)[i] += ((*p.s)[at] + ((*p.s)[at + 1] - (*p.s)[at]) * f) * p.loud;
             }
     }
 };

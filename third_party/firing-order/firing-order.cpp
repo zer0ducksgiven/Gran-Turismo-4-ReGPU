@@ -2269,11 +2269,12 @@ class Studio {
             L += wet * (f[0] + f[2] - f[3]) * 1.4; R += wet * (f[1] + f[3] - f[2]) * 1.4;
             L = dcOut[0].hp(L); R = dcOut[1].hp(R);
         }
-    } scene, airPath, hissPath;
+    } scene, airPath, hissPath, frontPath, frontHiss;            // GT4 ReGPU: the last two for frontTo
 
 public:
     std::atomic<int> mic{0};
     std::atomic<double> volume{0.8};
+    std::vector<float>* frontTo = nullptr;       // GT4 ReGPU: the intake and the block apart (microphone 0), in the output no more
     std::atomic<double> levelControl{1.0};       // 0 = off: idle is as quiet next to full throttle as it really is
 
     Studio() {
@@ -2314,8 +2315,10 @@ public:
                 int j = pos + i; if (j >= TAPS) j -= TAPS;
                 for (int q = 0; q < 9; ++q) s[q] += fir[i] * hist[q][j];
             }
-            double L, R, wet;
-            if (m == 0)      { L = s[0] + 0.55 * s[2] + 0.8 * s[3]; R = s[1] + 0.55 * s[2] + 0.8 * s[3]; L += roadLevel * s[4]; R += roadLevel * s[4]; wet = 0.16; }
+            double L, R, wet, F = 0;
+            const bool apart = frontTo && m == 0;
+            if (apart)       { L = s[0] + roadLevel * s[4]; R = s[1] + roadLevel * s[4]; F = 0.55 * s[2] + 0.8 * s[3]; wet = 0.16; }
+            else if (m == 0) { L = s[0] + 0.55 * s[2] + 0.8 * s[3]; R = s[1] + 0.55 * s[2] + 0.8 * s[3]; L += roadLevel * s[4]; R += roadLevel * s[4]; wet = 0.16; }
             else if (m == 1) { double x = 1.5 * s[2] + 2.6 * s[3] + roadLevel * s[4]; L = 0.45 * exLp[0].run(s[0]) + x; R = 0.45 * exLp[1].run(s[1]) + x; wet = 0.10; }
             else {
                 double x = 1.2 * inLp.run(s[2]) + 1.2 * meLp.run(s[3]) + 0.10 * s[2] + roadLevel * s[4];
@@ -2323,11 +2326,12 @@ public:
                 wet = 0.05;
             }
             scene.run(L, R, m, wet);
+            if (apart) { double g = F; frontPath.run(F, g, m, wet); F = 0.5 * (F + g); }
             double wl = roadLevel * s[5], wr = wl;
             airPath.run(wl, wr, m, wet);
 
             // A recorder's level control: idle stays audible, full throttle does not clip.
-            const double pk = 0.5 * (L * L + R * R);
+            const double pk = 0.5 * ((L + F) * (L + F) + (R + F) * (R + F));
             env += (pk > env ? 0.0009 : 0.00010) * (pk - env);
             const double lvl = std::sqrt(env) + 1e-4;
             const double g = std::pow(lvl / 0.9, power) * 0.24;
@@ -2335,7 +2339,7 @@ public:
             const bool start = e.startSounds();                              // 3 dB louder until the engine has settled
             lift += ((start ? 1.41 : 1) - lift) * (start ? 0.004 : 0.00003);
             const double fade = (fade0 + (fade1 - fade0) * n / frames) * lift;
-            L *= gain * vol * fade * 1.15; R *= gain * vol * fade * 1.15;
+            L *= gain * vol * fade * 1.15; R *= gain * vol * fade * 1.15; F *= gain * vol * fade * 1.15;
             // Replace only the wind after level control, including its reflections.
             if (stereoWind) {
                 double l, r; e.airflow(m, l, r);
@@ -2348,10 +2352,17 @@ public:
                 if (m == 2) s[i] = 0.85 * hissWall[i - 6].run(s[i]) + 0.05 * s[i];
             }
             const double inlet = m == 0 ? 0.55 * s[8] : m == 1 ? 1.5 * s[8] : 1.2 * hissIn.run(s[8]) + 0.1 * s[8];
-            double dl = s[6] + inlet, dr = s[7] + inlet;
+            double dl = s[6] + (apart ? 0 : inlet), dr = s[7] + (apart ? 0 : inlet);
             hissPath.run(dl, dr, m, wet);
             const double amount = gain * vol * fade * 1.15 * smooth01(e.hissBlend);
             L += dl * amount; R += dr * amount;
+            if (apart) {
+                double fl = inlet, fr = inlet; frontHiss.run(fl, fr, m, wet);
+                F += 0.5 * (fl + fr) * amount;
+                const double both = 0.5 * (L + R) + F, held = std::fabs(both) > 0.6 ? limit(both) / both : 1;
+                L *= held; R *= held; F *= held;
+                frontTo->push_back(static_cast<float>(F));
+            }
             out[2 * n]     = static_cast<float>(limit(L));
             out[2 * n + 1] = static_cast<float>(limit(R));
         }

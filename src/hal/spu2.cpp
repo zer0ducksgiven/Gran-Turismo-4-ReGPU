@@ -803,6 +803,11 @@ void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, in
 }
 
 std::atomic<float> g_room{ 1.0f };
+std::atomic<float> g_hall{ 1.0f };
+void SetHall(float times)
+{
+    g_hall = times;
+}
 void SetRoom(float times)
 {
     g_room = times;
@@ -896,6 +901,8 @@ void Mix(int16_t* out, uint32_t frames)
         const uint32_t n = std::min(kMixChunk, frames - base);
         static Apart engine;
         const bool swap = g_engineSwap && g_engineFor > 0;
+        if (!swap)
+            g_hall = 1;
         if (swap)
             memset(&engine, 0, sizeof engine);
         MixCoreVoices(0, n, clear, sinc, logVoices, dryL[0], dryR[0], wetL[0], wetR[0], swap ? g_engineVoices[0] : 0, engine);
@@ -962,7 +969,7 @@ void Mix(int16_t* out, uint32_t frames)
                     const int32_t dl = c.effDepthL ? c.effDepthL : c.evolL, dr = c.effDepthR ? c.effDepthR : c.evolR;
                     if (logVoices)
                         g_peak[ci][1] = std::max(g_peak[ci][1], std::abs((el * dl) >> 15));
-                    const float room = g_room.load(std::memory_order_relaxed);
+                    const float room = g_room.load(std::memory_order_relaxed) * g_hall.load(std::memory_order_relaxed);
                     dL += int32_t(float((el * dl) >> 15) * room);
                     dR += int32_t(float((er * dr) >> 15) * room);
                 }
