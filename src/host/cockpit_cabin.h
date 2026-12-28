@@ -26,7 +26,7 @@ struct Live
     bool wheel = false; // "wheel" and anything after a colon: turns as GT4's steering wheel does, about its middle
     float tone = 1, shine = 1; // its finish, by its material's name (FinishOf): how light, and how much of the light glances off it
     // What it is made of, by the same: its grain up close (gs.hlsl StuffAt); from kGlossy on it has none
-    enum Stuff : uint8_t { kBare, kLeather, kCloth, kPlastic, kCarpet, kSuede = 6, kLining, kGlossy, kMetal } stuff = kBare;
+    enum Stuff : uint8_t { kBare, kLeather, kCloth, kPlastic, kCarpet, kVinyl, kSuede, kLining, kGlossy, kMetal } stuff = kBare;
     char pedal = 0; // c, b or t: of the clutch, the brake or the throttle (SplitPedals): it turns about its arm's top
     char head = 0; // "...:head:<l, r or i>": a mirror's housing (left, right, inner), "mirror:<which>" its glass: they turn as one (cockpit_mirrors.inl)
     bool mine = false; // the back of the driver's own seat (SplitSeat): from the seat it is not drawn, the eye being nearly in it

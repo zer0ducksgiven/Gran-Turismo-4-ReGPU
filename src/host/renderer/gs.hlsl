@@ -808,12 +808,20 @@ float4 StuffCells(float2 p, float loose) {
 }
 // xy: the lean, z: how light
 float3 StuffAt(uint kind, float2 p, float pixel) {
-    if (kind == 1u) { // leather: pebbles, some larger, with creases between
-        const float2 q = p / 0.0015 + (StuffNoise(p / 0.006) - 0.5) * 1.1;
+    if (kind == 1u) { // leather: pebbles, some larger, with creases between, and longer creases where it has been bent
+        const float2 q = p / 0.0017 + (StuffNoise(p / 0.006) - 0.5) * 1.3;
         const float4 c = StuffCells(q, 0.95);
-        const float crease = smoothstep(0.34, 0.0, c.z) * (0.45 + 0.55 * StuffNoise(p / 0.0042));
-        const float k = saturate(1.4 - pixel / 0.0007);
-        return float3(c.xy * (0.30 + 0.60 * crease) * k, 1.0 - 0.17 * crease * k + (StuffNoise(p / 0.045) - 0.5) * 0.10);
+        const float crease = smoothstep(0.30, 0.0, c.z) * (0.40 + 0.60 * StuffNoise(p / 0.0042));
+        const float k = saturate(1.5 - pixel / 0.0010);
+        const float2 u = p / 0.011 + (float2(StuffNoise(p / 0.008), StuffNoise(p / 0.008 + 19.0)) - 0.5) * 1.5;
+        const float4 g = StuffCells(u, 1.0);
+        const float fold = smoothstep(0.16, 0.0, g.z) * smoothstep(0.35, 0.75, StuffNoise(p / 0.05 + 5.0)) * saturate(1.5 - pixel / 0.0025);
+        return float3(c.xy * (0.22 + 0.55 * crease) * k + g.xy * 0.30 * fold, 1.0 - 0.10 * crease * k - 0.07 * fold);
+    }
+    if (kind == 5u) { // vinyl: leather's look pressed into a skin, finer, shallower and the same all over
+        const float4 c = StuffCells(p / 0.0013 + (StuffNoise(p / 0.005) - 0.5) * 0.8, 0.9);
+        const float k = saturate(1.4 - pixel / 0.0008);
+        return float3(c.xy * 0.34 * k, 1.0 - 0.05 * smoothstep(0.26, 0.0, c.z) * k);
     }
     if (kind == 2u) { // woven cloth: a thread over, a thread under
         const float2 q = p / 0.0014, b = floor(q), f = q - b - 0.5;
@@ -822,12 +830,16 @@ float3 StuffAt(uint kind, float2 p, float pixel) {
         const float2 lean = over ? float2(f.x * 1.5, f.y * 0.5) : float2(f.x * 0.5, f.y * 1.5);
         const float edge = over ? abs(f.x) : abs(f.y);
         const float thread = StuffHash2(over ? float2(b.x, 7.0) : float2(9.0, b.y)).x;
-        return float3(lean * 0.7 * k, 1.0 + (0.07 - 0.36 * edge * edge * 2.0) * k + (thread - 0.5) * 0.12 * k + (StuffNoise(p / 0.05) - 0.5) * 0.07);
+        // (and what is seen from the seat: threads lighter and darker, a few together, and the twill's slanted ribs)
+        const float far = saturate(1.6 - pixel / 0.0022), wide = saturate(1.6 - pixel / 0.0040);
+        const float yarn = StuffNoise(float2(p.x / 0.0019, p.y / 0.0065)) + StuffNoise(float2(p.x / 0.0065 + 31.0, p.y / 0.0019)) - 1.0;
+        const float rib = abs(frac((p.x + p.y) / 0.0046) * 2.0 - 1.0);
+        return float3(lean * 0.7 * k + (rib - 0.5) * 0.25 * wide, 1.0 + (0.07 - 0.36 * edge * edge * 2.0) * k + (thread - 0.5) * 0.12 * k + yarn * 0.26 * far + (rib - 0.5) * 0.13 * wide + (StuffNoise(p / 0.05) - 0.5) * 0.05);
     }
-    if (kind == 3u) { // moulded plastic: a fine even pebble
-        const float4 c = StuffCells(p / 0.0016, 0.75);
-        const float k = saturate(1.35 - pixel / 0.0007);
-        return float3(c.xy * 0.62 * k, 1.0 - 0.15 * smoothstep(0.28, 0.0, c.z) * k + (StuffNoise(p / 0.06) - 0.5) * 0.06);
+    if (kind == 3u) { // moulded plastic: one even colour; what grain it has shows in its shine alone
+        const float4 c = StuffCells(p / 0.0011, 0.8);
+        const float k = saturate(1.35 - pixel / 0.0006);
+        return float3(c.xy * 0.20 * k, 1.0 - 0.02 * smoothstep(0.28, 0.0, c.z) * k);
     }
     if (kind == 4u) { // carpet: tufts leaning all ways
         const float4 c = StuffCells(p / 0.0030, 0.95);
@@ -838,7 +850,7 @@ float3 StuffAt(uint kind, float2 p, float pixel) {
     if (kind == 6u) { // suede: a short nap, brushed this way and that
         const float k = saturate(1.35 - pixel / 0.0008);
         const float a = StuffNoise(p / 0.0011), b = StuffNoise(p / 0.0011 + 37.0);
-        return float3((float2(a, b) - 0.5) * 0.7 * k, 1.0 + (a - 0.5) * 0.18 * k + (StuffNoise(p / 0.016) - 0.5) * 0.18);
+        return float3((float2(a, b) - 0.5) * 0.7 * k, 1.0 + (a - 0.5) * 0.16 * k + (StuffNoise(p / 0.011) - 0.5) * 0.08);
     }
     if (kind == 7u) { // a roof's lining: a flat fine knit
         const float2 q = p / 0.0015, f = q - floor(q) - 0.5;
@@ -846,6 +858,14 @@ float3 StuffAt(uint kind, float2 p, float pixel) {
         return float3(f * 0.45 * k, 1.0 + (0.05 - 0.30 * dot(f, f)) * k + (StuffNoise(p / 0.03) - 0.5) * 0.05);
     }
     return float3(0.0, 0.0, 1.0);
+}
+// How rough each is, and how much of the light it is given comes back as shine (cloth, carpet: none, but a soft edge of light)
+static const float2 kStuffShine[10] = { float2(1, 0), float2(0.42, 1.0), float2(1, 0), float2(0.50, 0.85), float2(1, 0), float2(0.56, 0.70), float2(1, 0), float2(1, 0), float2(0.16, 1.0), float2(0.2, 1.0) };
+// What the way r leads to in a cabin: the sky through the windscreen, less of it through the side windows, else the dark
+float WindowsIn(float3 r, float3 key, float rough) {
+    const float front = smoothstep(0.62 - 0.95 * rough, 0.92 + 0.10 * rough, dot(r, key));
+    const float side = smoothstep(0.55 - 0.60 * rough, 0.95, abs(r.x)) * smoothstep(-0.10 - 0.5 * rough, 0.30, r.y) * 0.55;
+    return min(front + side, 1.0);
 }
 #endif
 #endif
@@ -953,26 +973,30 @@ PO ps(P i) {
             [branch] if (w.z > 0.0) { const float3 a = StuffAt(kind, i.dp.xy, pixel); lean += float3(a.xy, 0.0) * w.z, tone += a.z * w.z; }
             lean -= n * dot(n, lean);
             m = normalize(n + lean * 0.55);
-            i.c.rgb *= tone * (1.0 + 0.55 * (dot(m, key) - dot(n, key)));
-            i.sm.w = i.sm.w > 0.0 ? max(i.sm.w + (dot(m, i.ds) - dot(n, i.ds)) * 0.8, 0.0) * tone : 0.0;
+            const float body = kind == 3u || kind == 5u ? 0.22 : 0.55; // (a grain pressed in plastic is seen in its shine)
+            i.c.rgb *= tone * (1.0 + body * (dot(m, key) - dot(n, key)));
+            i.sm.w = i.sm.w > 0.0 ? max(i.sm.w + (dot(m, i.ds) - dot(n, i.ds)) * 1.45 * body, 0.0) * tone : 0.0;
         }
         // the light of the windscreen and the windows in it: more of it the flatter it is looked along
-        const float gloss = i.dk.w, facing = saturate(dot(m, v)), fresnel = pow(1.0 - facing, 5.0);
+        const float gloss = i.dk.w, facing = saturate(dot(m, v)), graze = pow(1.0 - facing, 5.0);
         const float3 r = reflect(-v, m);
-        const float sky = dot(r, key);
+        const float rough = kStuffShine[min(kind, 9u)].x, give = kStuffShine[min(kind, 9u)].y;
         if (kind >= 9u) { // (metal: what it reflects is most of what it shows)
             // (down in the footwell there is no sky to see: foot plates shone like white paper)
-            const float high = smoothstep(0.12, 0.55, i.dp.y);
+            const float sky = dot(r, key), high = smoothstep(0.12, 0.55, i.dp.y);
             const float seen = lerp(0.42, lerp(0.85, 1.55, high), smoothstep(-0.35, 0.75, sky)) + 0.8 * high * smoothstep(0.86, 0.97, sky);
-            i.c.rgb *= lerp(1.0, seen, saturate(gloss * 0.12)) ;
-        } else {
-            const float wide = kind == 8u ? smoothstep(0.55, 0.92, sky) : smoothstep(-0.1, 1.0, sky) * 0.55;
-            sheen = float3(0.92, 0.97, 1.0) * (bright * open * open * gloss * wide * (0.0075 + 0.05 * fresnel));
-        }
-        [branch] if (i.sm.w > 0.004 && gloss > 0.3) {
+            i.c.rgb *= lerp(1.0, seen, saturate(gloss * 0.12));
+            i.sm.w *= 0.38; // (the sun on it goes off one way, not all ways as from paint: trim was white card in the sun)
+        } else if (give > 0.0) {
+            const float back = 0.04 + (max(1.0 - rough, 0.04) - 0.04) * graze;
+            sheen = float3(0.93, 0.97, 1.0) * (bright * open * open * WindowsIn(r, key, rough) * back * give * saturate(gloss * 0.4) * 1.15);
+        } else // (cloth: its loose fibres catch the light at the edge of what is seen)
+            i.c.rgb *= 1.0 + 0.45 * pow(1.0 - facing, 3.0) * open;
+        [branch] if (i.sm.w > 0.004 && gloss > 0.3 && (give > 0.0 || kind >= 9u)) {
             const float nh = saturate(dot(m, normalize(i.ds + v)));
-            const float tight = kind >= 8u ? 120.0 : 14.0 + 6.0 * gloss;
-            sheen += i.sc.rgb * (SunIn(i.sm.xyz, asuint(i.sc.w)) * pow(nh, tight) * gloss * (kind >= 8u ? 0.14 : 0.035));
+            const float a2 = pow(rough, 4.0), d = nh * nh * (a2 - 1.0) + 1.0;
+            const float spot = kind >= 9u ? pow(nh, 120.0) * gloss * 0.14 : (a2 / d) * (a2 / d) * lerp(0.30, 0.075, saturate((rough - 0.16) / 0.34)) * give * saturate(gloss * 0.4);
+            sheen += i.sc.rgb * (SunIn(i.sm.xyz, asuint(i.sc.w)) * spot);
         }
     }
     [branch] if (i.sm.w > 0.004) {
@@ -1098,9 +1122,17 @@ PO ps(P i) {
         }
         af = mode.y > 0.5 ? a : c.a;
         c = float4(saturate(rgb), mode.y > 0.5 ? saturate(a) : c.a);
+#ifdef SUNNY
+        if (i.de.w > 0.5) c.rgb = rgb; // (rounded off below)
+#endif
     }
 #ifdef SUNNY
-    c.rgb = saturate(c.rgb + min(sheen, 0.5));
+    c.rgb += min(sheen, 0.5);
+    [branch] if (i.de.w > 0.5) { // (a pale trim in the sun: rounded off below white, so that its shape is still seen)
+        const float top = max(c.r, max(c.g, c.b));
+        c.rgb *= top > 0.70 ? (0.70 + 0.25 * (1.0 - exp((0.70 - top) / 0.25))) / top : 1.0;
+    }
+    c.rgb = saturate(c.rgb);
 #endif
 #ifdef LIVERY
     // the livery's decals (livery.h): projected from the sides, top or ends of the car body's box onto its paint

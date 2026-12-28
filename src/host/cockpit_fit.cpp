@@ -184,9 +184,10 @@ const char* TourDump()
 {
     static const char* to = getenv("GT4_BODY_DUMP");
     static std::string back = to ? std::string(to) + ".back" : "";
+    static const int second = getenv("GT4_BODY_DUMP_WAY") ? atoi(getenv("GT4_BODY_DUMP_WAY")) : kWays - 1;
     static int same = 0, last = -1;
     const int n = g_tour;
-    if (!to || (n != 0 && n != kWays - 1) || !dash::CabinThere())
+    if (!to || (n != 0 && n != second) || !dash::CabinThere())
         return nullptr;
     same = n == last ? same + 1 : 0, last = n;
     bool& done = g_tourDumped[n != 0];
