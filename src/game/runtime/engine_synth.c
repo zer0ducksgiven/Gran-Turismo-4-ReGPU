@@ -7,7 +7,10 @@ typedef unsigned short u16;
 
 extern int gt4_engine_on(void);
 extern int gt4_engine_any_driver(void);
-extern int gt4_engine_for(const char *car);
+extern int gt4_engine_for(const char *car, const char *layout, const char *size, const char *valves, const char *breath, int race_and_top);
+extern void SPEC_DATABASE__DatabaseStorage__getRow(void *database, long long id, void *row);
+extern const char *func_00449CD8(int texts, int index); /* one of the database's texts */
+extern int func_00448820(long long id, void *info); /* the car's general row: +0x11 is 1 for a race car */
 extern void gt4_engine_set(const unsigned *entries, const float *v);
 extern const char *func_00443E60(void *database, long long id); /* a car's label */
 extern char D_006235A8[];
@@ -49,6 +52,21 @@ static char *g_simulated;
 int gt4_engine_heard(void);  /* src/hal/engine_synth.cpp */
 int gt4_engine_simulated(void) { return g_engine_car && g_engine_car == g_simulated && gt4_engine_heard(); }
 
+/* Its engine's row, at +0x38 of the set-up, starts with the numbers of four texts: size, layout, valves, breathing */
+static int engine_of(char *setup, int top)
+{
+    long long row[32], info[8];
+    const long long id = *(const long long *)setup, engine = *(const long long *)(setup + 0x38);
+    const char *text[4] = { 0, 0, 0, 0 };
+    int i, race;
+    if (engine != -1) {
+        SPEC_DATABASE__DatabaseStorage__getRow(D_006235A8, engine, row);
+        for (i = 0; i < 4; i++) text[i] = func_00449CD8(*(const int *)(D_006235A8 + 0x1E0), ((const int *)row)[i]);
+    }
+    race = func_00448820(id, info) && ((const u8 *)info)[0x11] == 1;
+    return gt4_engine_for(func_00443E60(D_006235A8, id), text[1], text[0], text[2], text[3], race ? -top : top);
+}
+
 /* gain: GT4's, at the engine and (the third) the exhaust: the view, the distance, the sound settings and the fades */
 void gt4_engine_voices(char *first, char *second, char *exhaust, const float *gain)
 {
@@ -75,7 +93,7 @@ void gt4_engine_voices(char *first, char *second, char *exhaust, const float *ga
     }
     id = *(const long long *)(car + 0x20); /* (its set-up in use, which starts with its row) */
     if (id != last)
-        last = id, engine = gt4_engine_for(func_00443E60(D_006235A8, id));
+        last = id, engine = engine_of(car + 0x20, *(const u16 *)(*(const u8 **)(source + 0x10) + 0x200));
     if (!engine) {
         if (g_simulated == car) g_simulated = 0;
         return;

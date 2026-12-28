@@ -48,7 +48,14 @@ inline void SilenceEngine(EngineSpec& s, double much)
 // ... and how much louder it is than as sold, in dB
 inline float TuneEngine(EngineSpec& s, const EngineParts& p)
 {
-    const double open = p.exhaust / 3.0, big = p.turbo / 5.0, cam = p.na / 3.0;
+    // Pipes of very different lengths throw some pulses together and leave others on their own, and those open up into cracks
+    // as hard as shots: the more they differ, the less edge the exhaust may have (a muscle V8's, a boxer four's). With few
+    // cylinders there is nothing between them either, and more of the silencer stays.
+    double least = 9, most = 0;
+    for (const CylSpec& c : s.cyl)
+        least = std::min(least, c.headerLen), most = std::max(most, c.headerLen);
+    const double uneven = s.cyl.size() > 1 ? std::clamp((most / least - 1.1) / 0.6, 0.0, 1.0) : 0;
+    const double open = p.exhaust / 3.0 * (s.kind == Kind::FourStroke && s.cyl.size() <= 4 ? 1 - 0.6 * uneven : 1), big = p.turbo / 5.0, cam = p.na / 3.0;
     if (p.exhaust)
     {
         // Silencers are the wide chambers between two pipes, lined to eat the high notes. A sports one is narrower and less
@@ -99,6 +106,8 @@ inline float TuneEngine(EngineSpec& s, const EngineParts& p)
     if (p.blower && s.blown == Blown::None)
         s.blown = Blown::Roots, s.boostBar = 0.55, s.whistle = 0.7, s.inLevel *= 1.2;
     s.crackle = std::max(s.crackle, std::min(s.crackle + 0.05 * p.extras, 1.0));
-    return float(1.2 * open + 0.3 * big + 0.3 * cam + 0.3 * p.blower);
+    if (p.exhaust && s.kind == Kind::FourStroke)
+        s.steep = std::min(s.steep, 1.5 - 0.75 * uneven);
+    return float(1.2 * p.exhaust / 3.0 + 0.3 * big + 0.3 * cam + 0.3 * p.blower);
 }
 }

@@ -1,5 +1,5 @@
 // The simulated engine (gt4.ini engine_synth, off): the player's car heard through Firing Order (third_party/firing-order,
-// MIT), an engine simulated as it runs, in place of GT4's recorded loops. Cars it has no like engine for keep GT4's.
+// MIT), an engine simulated as it runs, in place of GT4's recorded loops. Which engine a car has: engine_match.h.
 //
 // How loud it is, is GT4's business: the mixer (spu2.cpp) takes the car's own engine voices out of the mix and hands them
 // here, as they would have been heard. The simulated engine is held to their loudness and side, moment by moment, so the
@@ -16,6 +16,7 @@
 #include "../../third_party/firing-order/firing-order.cpp"
 
 #include <bit>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -29,54 +30,19 @@
 #include "hal/memory.h"
 #include "hal/spu2.h"
 #include "hal/vspec_engines.h"
+#include "hal/engine_match.h"
 #include "host/log.h"
 #include "host/settings.h"
 
 namespace
 {
-// Firing Order's engines (from 1, as its --list has them) for GT4's, by the maker's name for the engine (vspec_engines.h)
-struct Match
+// The engines of the cars there have been, a car's from 1 (gt4_engine_for); never changed once there
+std::mutex g_choiceM;
+std::deque<hal::EngineChoice> g_choices;
+hal::EngineChoice ChoiceOf(int n)
 {
-    int engine;
-    float litres; // 0: as Firing Order has it
-    bool blown;   // false: its turbo is taken off
-    const char* codes; // with a | between
-};
-constexpr Match kMatches[] = {
-    { 1, 0, true, "L48|L46|DZ 302|Chevrolet 327|LS6|LT1|LT4|L98|426 Hemi|440 Magnum|440 Six Pack|Chrysler 440 RB|390 FE|427 FE|289 HiPo K-code|302 Windsor|Pontiac 389" },
-    { 8, 2.0f, true, "RB20DET|RB20DET-R" },
-    { 8, 2.5f, true, "RB25DET|1JZ-GTE" },
-    { 8, 2.6f, true, "RB26DETT|RB-X GT2" },
-    { 8, 3.0f, true, "2JZ-GTE|7M-GTEU" },
-    { 8, 2.0f, false, "S20|G7" },
-    { 8, 2.5f, false, "RB25DE|L24" },
-    { 8, 3.0f, false, "2JZ-GE|L28E" },
-    { 11, 0, true, "EJ20|EJ207|EJ208|EJ20G|EJ20K|EJ20R|EJ20Y|EJ22G" },
-    { 12, 0, true, "13B-REW|13B-T|13B-MSP" },
-    { 24, 0, true, "R26B" },
-    { 26, 0, true, "VQ35DE" },
-    { 26, 3.0f, true, "VQ30DD" },
-};
-
-bool Has(std::string_view list, std::string_view word, char between)
-{
-    for (size_t at = 0; at <= list.size();)
-    {
-        const size_t end = std::min(list.find(between, at), list.size());
-        if (list.substr(at, end - at) == word)
-            return true;
-        at = end + 1;
-    }
-    return false;
-}
-int EngineFor(std::string_view car) // its place in kMatches, from 1; 0: none
-{
-    for (const CarEngine& e : kEngines)
-        if (Has(e.cars, car, ' '))
-            for (const Match& m : kMatches)
-                if (Has(m.codes, e.code, '|'))
-                    return int(&m - kMatches) + 1;
-    return 0;
+    std::lock_guard lock(g_choiceM);
+    return n > 0 && size_t(n) <= g_choices.size() ? g_choices[size_t(n) - 1] : hal::EngineChoice{};
 }
 
 // What the game says of the car, once a frame
@@ -199,6 +165,7 @@ void Work()
     std::vector<float> blower;
     std::future<hal::MadeEngine> next;
     Car made;
+    hal::EngineChoice match;
     int gear = 0;
     double clock = 0; // the time the next block is of
     constexpr double kBehind = 0.018; // (one frame, so that there is one on each side)
@@ -215,22 +182,21 @@ void Work()
             clock = due;
         Car car = At(clock);
         lab.Look();
-        const bool wanted = car.engine && kMatches[car.engine - 1].engine == 8;
+        if (!engine || car.engine != made.engine)
+            match = ChoiceOf(car.engine);
+        const bool wanted = match.engine == 8;
         if (!engine || wanted != shaped || car.engine != made.engine || car.idle != made.idle || car.top != made.top || car.parts != made.parts)
         {
             g_ready = false;
             const int64_t t0 = Now();
-            const Match& match = kMatches[car.engine - 1];
-            EngineSpec spec = specs.at(size_t(match.engine) - 1);
-            if (match.litres > 0)
-                spec.litres = match.litres;
-            if (!match.blown)
-                spec.blown = Blown::None, spec.boostBar = 0, spec.bov = Valve::None;
+            EngineSpec spec = hal::DescribeEngine(match, specs);
             spec.idle = car.idle, spec.redline = car.top;
             hal::EngineParts parts(car.parts);
-            if (match.engine == 24) // (the 787B's: a race engine with an open exhaust to begin with)
+            if (match.open) // (the 787B's: a race engine with an open exhaust to begin with)
                 parts.exhaust = 0;
-            silenced = match.engine == 24 ? 0 : hal::Silenced(parts, wanted);
+            else if (match.race)
+                parts.exhaust = 3;
+            silenced = match.engine == 24 ? 0 : match.open ? 0.2 : hal::Silenced(parts, wanted);
             hal::SilenceEngine(spec, silenced);
             plain = spec, shaped = wanted;
             if (next.valid())
@@ -248,7 +214,7 @@ void Work()
             else
                 louder = hal::TuneEngine(spec, parts);
             tone.Set(hal::Silenced(shape, !shaped, silenced));
-            if (match.engine == 24)
+            if (match.open)
                 louder += 1.5f; // (a race car)
             g_louder = std::pow(10.0f, louder / 20);
             const int stage = car.parts / 10 % 10, chosen = GetSettings().turboFlutter;
@@ -257,7 +223,7 @@ void Work()
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             made = car, gear = car.gear, clock = Seconds() - kBehind;
-            Log("engine synth: %s, %.1f l%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms", spec.name.c_str(), spec.litres, match.blown ? "" : " without its turbo", car.idle, car.top, car.parts, louder, int(Now() - t0));
+            Log("engine synth: %s, %.1f l%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms", spec.name.c_str(), spec.litres, match.race ? ", race" : "", car.idle, car.top, car.parts, louder, int(Now() - t0));
         }
         if (shaped)
         {
@@ -517,12 +483,19 @@ extern "C" int GT4_GAME_ABI gt4_engine_any_driver()
     static const bool any = getenv("GT4_ENGINE_ANY") != nullptr;
     return any;
 }
-// The engine for a car (its place in kMatches), 0: none is like it
-extern "C" int GT4_GAME_ABI gt4_engine_for(const char* car)
+// The engine for a car (its place in g_choices), 0: none is like it. The words are its row's in GT4's tables, any may be null
+extern "C" int GT4_GAME_ABI gt4_engine_for(const char* car, const char* layout, const char* size, const char* valves, const char* breath, int raceAndTop)
 {
-    const int engine = car ? EngineFor(car) : 0;
-    Log("engine synth: %s: %s", car ? car : "?", engine ? "simulated" : "GT4's own sound");
-    return engine;
+    const auto text = [](const char* s) { return std::string(s ? s : ""); };
+    const bool race = raceAndTop < 0;
+    const hal::EngineChoice c = hal::ChooseEngine(text(car), text(layout), text(size), text(valves), text(breath), race, std::abs(raceAndTop));
+    Log("engine synth: %s (%s %s %s %s%s): %s", text(car).c_str(), text(size).c_str(), text(layout).c_str(), text(valves).c_str(), text(breath).c_str(), race ? ", race" : "",
+        c.engine ? "simulated" : "GT4's own sound");
+    if (!c.engine)
+        return 0;
+    std::lock_guard lock(g_choiceM);
+    g_choices.push_back(c);
+    return int(g_choices.size());
 }
 // Once a frame: the three entries of GT4's sound pool the car's engine plays on (game addresses), and what the engine is doing
 extern "C" void GT4_GAME_ABI gt4_engine_set(const unsigned* entries, const float* v)
