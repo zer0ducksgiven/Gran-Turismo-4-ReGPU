@@ -524,21 +524,23 @@ float Sunny(float3 w, float3 N)
     }
     return 1;
 }
-// How much of the sky a place under a roof sees (RoofMap::open), 1 out in the open. A tunnel sees none but at its ends, a bridge's road much
-float UnderRoof(float3 w, float3 N)
+// How much of the sky a place under a roof sees (RoofMap::open), 1 out in the open. A tunnel sees none but at its ends, a bridge's road much.
+// And how near the lamps of a tunnel are there (RoofMap::lit)
+float2 UnderRoof(float3 w, float3 N)
 {
     if (!roofOpen)
-        return 1;
+        return float2(1, 0);
     const float2 q = w.xz + N.xz * 1.2 - roofAt - .5, a = floor(q), f = q - a; // (from a wall or a ceiling into the room before it)
     const float y = w.y + N.y * .6 + .3;
-    float sum = 0, all = 0;
+    float2 sum = 0;
+    float all = 0;
     [unroll] for (int k = 0; k < 4; k++)
     {
         const float2 at = a + float2(k & 1, k >> 1);
         const uint2 c = uint2(clamp(at, 0, float2(roofX, roofZ) * 16 - 1));
-        const uint i = (RoofTile((c.y >> 4) * roofX + (c.x >> 4)) * 16 + (c.y & 15)) * 16 + (c.x & 15), v = RoofTop(i);
+        const uint i = (RoofTile((c.y >> 4) * roofX + (c.x >> 4)) * 16 + (c.y & 15)) * 16 + (c.x & 15), v = RoofTop(i), has = v > 1 && roofLow + v * .05 > y ? RoofTop(roofOpen + i) : 255;
         const float part = (k & 1 ? f.x : 1 - f.x) * (k >> 1 ? f.y : 1 - f.y) * (v == 1 ? .001 : 1); // (1: the wall itself)
-        sum += part * (v > 1 && roofLow + v * .05 > y ? RoofTop(roofOpen + i) / 255.0 : 1), all += part;
+        sum += part * float2(has & 255, has >> 8) / 255.0, all += part;
     }
     return sum / all;
 }
@@ -1179,6 +1181,11 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
     }
     if (part > 0)
     {
+        // in a tunnel GT4 has painted what its lamps light, at any hour: none of it is the day's
+        // (what is painted bright and has no lamp's colour is daylight all the same: the ground by its mouths, a rock seen past its pillars)
+        const float2 roof_ = flat_ ? float2(1, 0) : UnderRoof(PW, NW);
+        const float bright = max(day.r, max(day.g, day.b)), room = roof_.x;
+        const float within = roof_.y * (1 - smoothstep(.03, .22, room)) * (1 - smoothstep(.12, .35, bright) * smoothstep(.35, .7, min(day.r, min(day.g, day.b)) / max(bright, 1e-4)));
         // the sun's shadows. GT4's walls are painted brighter where its own sun is; ours is somewhere else
         float3 sunny = 1;
         float S = 1;
@@ -1203,10 +1210,9 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
                     up_ = SkySeen(PW, NW, 3.5);
                 sunny *= lerp(1, lerp(.55, 1, up_), shaded);
             }
-            // A tunnel is painted dark all over, and what drives in it GT4 darkens: no shadow there but the painted one. At night not even the
-            // sky's light gets in
-            const float room = UnderRoof(PW, NW), outside = smoothstep(.015, .06, room);
-            sunny = lerp(1 - .5 * night * (1 - own) * (1 - smoothstep(.01, .04, room)), sunny, outside);
+            // A tunnel is painted dark all over, and what drives in it GT4 darkens: no shadow there but the painted one
+            const float outside = smoothstep(.015, .06, room);
+            sunny = lerp(1, sunny, outside);
             const float dry = !any(roadShine) ? 0 : on.a * shineMap.SampleLevel(smooth_, (PW.xz - shineAt) / (shineCell * shineSize), 0) * (1 - max(on.r, on.g)) * (car ? 0 : 1) * (1 - night) * sun_ * outside;
             [branch] if (dry > 0)
                 day = Lin(raw + roadShine * (.5 + .5 * min(raw.g / .11, 2)) * lerp(float3(1.15, .9, .62), 1, smoothstep(.05, .4, sun.y)) * (dry * Shine(dirW) * lerp(.12, 1, S)));
@@ -1241,10 +1247,12 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
             light_ = lerp(light_, 1, night * smoothstep(.12, .45, max(day.r, max(day.g, day.b))));
         if (moonOn > 0) // (moonlight comes from somewhere: Fill has added what it makes of a level road)
             light_ *= lerp(1, .55 + .75 * saturate(dot(NW, moon)), night * moonOn);
-        light_ *= sunny;
+        light_ = lerp(light_, 1, within) * sunny; // (a tunnel's lamps burn at night as they do by day)
         c = base * light_;
         // (GT4's asphalt is painted for the sun, nearly black: lifted as a share of itself, so that its grain, its patches and its lines stay)
-        const float3 rough = base * albedo * (lerp(1.15, 1.7, wetness) + .034 * (1 - cover) / (dot(base, float3(.3, .59, .11)) + .022));
+        // (under a tunnel's roof the painting has little light in it, not a black road: beams show it as they show the one outside)
+        const float3 bare_ = base * lerp(1, max(.07 / (dot(base, float3(.3, .59, .11)) + .008), 1), within);
+        const float3 rough = bare_ * albedo * (lerp(1.15, 1.7, wetness) + .034 * (1 - cover) / (dot(bare_, float3(.3, .59, .11)) + .022));
         c += sum * rough + shine;
         if (gloss > .01)
         {
@@ -1255,7 +1263,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
             const float3 RW = WorldDir(R);
             float3 mirror = Sky(normalize(float3(RW.x, max(RW.y, 0) + .02, RW.z)), skyDay) * lerp(1, .35, smoothstep(.02, -.18, RW.y)); // (below the horizon: some land)
             if (ThroughCar(P, R, at))
-                mirror = ambient * .012;
+                mirror = lerp(ambient, 1, within) * .012;
             if (quality > 0)
             {
                 const uint steps = quality > 1 ? 32 : 18;
@@ -1304,7 +1312,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
                         if (thick > .01)
                         {
                             const float3 sc = Lin(scene.Load(int3(bestP, 0)).rgb);
-                            const float3 m = sc * ambient;
+                            const float3 m = sc * lerp(ambient, 1, within);
                             const float edgeY = saturate(min(bestP.y - area.y, area.y + area.w - bestP.y) / (area.w * .06));
                             const float edgeX = 1 - smoothstep(area.z * .04, area.z * .22, max(area.x - p.x, p.x - (area.x + area.z - 1)));
                             const float3 ml = (bare > 0 ? 0 : nearLit.Load(int3(bestP / 2, 0)).rgb) * sc * albedo;
@@ -1321,7 +1329,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         c = Through(c, fog * (painted ? 900 * exp(-max(dirW.y, 0) * 9) : max(dist - 2, 0)), veil);
         c += flash * day * .8;
         if (!most && debug > 6.5) // (where the sun gets to, how open it is above, and how much of the sky is seen from under a roof)
-            return float4(flat_ ? float3(0, 0, .3) : float3(S, SkySeen(PW, NW, 3.5), UnderRoof(PW, NW)), 1);
+            return float4(flat_ ? float3(0, 0, .3) : float3(S, SkySeen(PW, NW, 3.5), room), 1);
         if (!most && debug > 5.5)
             return float4(sum * .5, 1);
         if (!most && debug > .5)

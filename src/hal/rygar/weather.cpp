@@ -205,15 +205,16 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
         ground->casters = rygar::MakeCasters(file, bodies ? rygar::LampPicturesGone() : std::vector<uint32_t>());
         ground->blocks.Make(ground->casters);
         rygar::OpenUnder(ground->roofs, ground->blocks, low);
-        ground->lights = rygar::MakeCourseLights(file, ground->places.course);
+        ground->lights = rygar::MakeCourseLights(file, ground->places.course, &ground->roofs);
+        rygar::LitUnder(ground->roofs, ground->lights);
         if (bodies)
             rygar::GlassOf(*bodies, ground->lights);
         int covered = 0;
         for (rygar::RoadPlace& p : ground->places.places)
             if (ground->roofs.Under(p.x, p.y, p.z))
                 p.roofed |= RYGAR_ROOF, covered += p.road;
-        Log("rygar: weather: course %s %08x, %.0f m, %d triangles, %d of its road under a roof, %zu pictures of painted shadows, %zu lights with %zu lamps (%.0f ms)", course ? course : "?", ground->places.course, ground->places.lap, m.triangleCount, covered, ground->casters.paintedTextures,
-            ground->lights.lights.size(), ground->lights.heads.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
+        Log("rygar: weather: course %s %08x, %.0f m, %d triangles, %d of its road under a roof, %zu pictures of painted shadows, %zu lights with %zu lamps, %d of them of tunnels (%.0f ms)", course ? course : "?", ground->places.course, ground->places.lap, m.triangleCount, covered, ground->casters.paintedTextures,
+            ground->lights.lights.size(), ground->lights.heads.size(), int(std::count_if(ground->lights.lights.begin(), ground->lights.lights.end(), [](const rygar::CourseLight& l) { return l.tunnel; })), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
     }
     {
         std::lock_guard guard(g_lock);
