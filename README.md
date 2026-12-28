@@ -8,9 +8,8 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.11.0 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.0-beta)**
-(28 December 2026), which simulates your car's engine sound as you drive, adds scratches to car damage, and fixes wheel setup.
-The cockpit view described below isn't finished and isn't in 0.11.0.
+**Latest release: [0.11.1 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.1-beta)**
+(29 December 2026), which places the engine sound on the car, lets you choose how your turbo sounds, and fixes big grids and slow PCs.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -85,11 +84,6 @@ the ones you like and leave the rest.
   break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Sliding along a wall or
   another car leaves scratches down that side, and cars leave their paint on each other. Every car in the race can
   be damaged, and a pit stop mends yours. It only changes how cars look, unless you turn on **Damage affects driving**.
-- **Cockpit view** (not in a release yet), by braaap-stututu: drive from the driver's seat, with live dials, a driver who steers, shifts and works
-  the pedals, and working mirrors if you turn them on. The launcher downloads the cars' **3D interiors** (303 MB) by
-  itself when Z-tune is on; you can stop or remove them in Z-tune, **Races**. Without them, the view shows a steering
-  wheel and dials. **Camera** in the
-  pause menu changes the seat, the field of view and how much the view moves.
 - **Modern controller layout:** R2 accelerates, L2 brakes, Cross shifts up and Square shifts down. Buttons you set up
   yourself stay as they are.
 - **Simulated engine sounds:** your car's engine is worked out as you drive, not played from a recording. Exhausts, turbos and
@@ -246,7 +240,6 @@ the ones you like and leave the rest.
 | Feature | What it does |
 |---|---|
 | Modern controller layout | Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself stays as it is. |
-| Cockpit view | Drive from the driver's seat: change view goes there after the bonnet. Convertibles race with their roofs down. By braaap-stututu. |
 | Simulated engine sounds | Your car's engine is simulated as you drive, not played from a recording. Exhausts, turbos and other tuning parts change its sound, and race cars' gearboxes whine. The other cars keep GT4's sounds. Made with Firing Order, by Meenic. |
 | New exhaust flames | Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs. |
 | New backfire sounds | A bang for every flash of the new exhaust flames, and a different one for each kind of car. |
@@ -525,7 +518,6 @@ new card, and the Spec II one is left as it was.
 - **[zer0ducksgiven](https://github.com/zer0ducksgiven)**: creator and sole developer of this PC port, and a
   [contributor to gt4-decomp](https://github.com/gustavocanepa/gt4-decomp/pulls?q=is%3Apr+author%3Azer0ducksgiven+is%3Amerged).
 - **Car damage** by [Aiden-Piercee](https://github.com/Aiden-Piercee).
-- **Cockpit view** and its interiors by braaap-stututu.
 - **[Rygar Edition](#rygar-edition)** and the [launcher's](#launcher) new design by [RygarNelson](https://github.com/RygarNelson).
 - **[gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)** by Gustavo Canepa and contributors (MIT).
   This port exists because of their work: a matching decompilation of GT4's engine, 98% of its functions,
@@ -678,8 +670,6 @@ The main game settings (the launcher's Options write them):
 | `evo_off` | feature keys, separated by commas (default none) | the Z-tune features to turn off, such as `car_damage,random_lots`; the launcher's Z-tune page writes it |
 | `turbo_flutter` | `auto` (default), `soft`, `deep`, `pigeon`, `rapid`, `chirp`, `falling` | with Z-tune's simulated engine sounds: how the turbo of a tuned car flutters; `auto` goes by the size of the turbo kit. The wrench on the game's Turbine Kit row chooses for one car, and goes before this. A turbo as the factory fitted it does not flutter |
 | `damage_driving` | `true`, `false` (default) | with Z-tune's car damage: it also acts on how cars drive |
-| `cockpit_head` | `100` (default), 0 to 200 | with Z-tune's cockpit view: how much the driver's head moves with the car, in percent; `0` or `off` keeps it still. Not in VR |
-| `cockpit_mirrors` | `off` (default), `on`, `follow` | with Z-tune's cockpit view: its mirrors show the road behind, at the cost of some frame rate; `follow` turns them with your head (VR) |
 | `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: every prize car, and the events' tracks, dealt out again by the seed |
 | `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |
 | `gt3_camera` | `true`, `false` (default) | GT4's own chase view follows the car as loosely as GT3's did |
@@ -797,7 +787,7 @@ lights, windows, trim and wheels stay as they are. The computer's cars and the u
 | Driving | W / Up accelerate, S / Down brake, A / D or Left / Right steer, Space handbrake, E or Shift shift up, Q or Ctrl shift down, R reverse, C look back, V or Tab change view | Left stick; with Z-tune RT accelerates, LT brakes (analogue), A shifts up, X shifts down. GT4's own layout has A and X for the pedals and the triggers for the gears |
 | Look around; turn a showroom car (click to zoom) | | Right stick |
 | Pause | Esc, P or Pause; then the mouse picks an option | Start |
-| Camera settings | In the pause menu: Camera, then Ultracam or Cockpit Cam; Up/Down choose, Left/Right change, OK goes back | The same, with the d-pad or left stick |
+| Camera settings | In the pause menu: Camera; Up/Down choose, Left/Right change, OK goes back | The same, with the d-pad or left stick |
 
 Any XInput controller, a DualShock 4 or a DualSense works as a DualShock 2. The PlayStation ones need no other
 program, by USB or Bluetooth; with Steam or DS4Windows running they work through it as before, without the trigger
