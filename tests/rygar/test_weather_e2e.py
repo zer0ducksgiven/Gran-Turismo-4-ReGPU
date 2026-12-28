@@ -583,6 +583,125 @@ class TestShadowsOfTheSun(Race):
         self.assertGreater(sides[12], 1.0, sides)  # (1.1)
 
 
+class SunOf(Race):
+    """A course with the hour of its picture set as the test wants it."""
+    cars, COURSE, START = 1, "", 720
+
+    @classmethod
+    def setUpClass(cls):
+        if not cls.COURSE:
+            raise unittest.SkipTest("for others")
+        cls.settings = {"course": cls.COURSE}
+        cls.WHEN = ROOT / "build" / "rygar" / "weather" / f"minute_{cls.__name__}.txt"
+        cls.env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(cls.WHEN))
+        cls.minute(cls.START)
+        super().setUpClass()
+
+    @classmethod
+    def minute(cls, m):
+        cls.WHEN.parent.mkdir(parents=True, exist_ok=True)
+        cls.WHEN.write_text(f"{m} 0 0 0 0")
+
+    def setUp(self):
+        self.shaders()
+        self.g.step(120)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+
+    def road(self, name, d, m, high=2.5, ahead=25):
+        """The course from over its road, its car far away."""
+        self.minute(m)
+        self.track.put(d + 400)
+        self.g.step(4)
+        (x, y, z, _), to = self.track.at(d), self.track.at(d + ahead)
+        self.track.put(d - 8)
+        self.g.set_camera((x, y + high, z), (to[0], to[1] + .5, to[2]), fov=65)
+        self.g.step(6)
+        path = SHOTS / f"{type(self).__name__}_{name}.png"
+        self.g.screenshot(str(path))
+        return path
+
+
+class TestTheSunIsBehindTheHills(SunOf):
+    """Mid-Field's hills are painted on its sky: a low sun shone in front of them, disc and rays (the player's: through the mountains)."""
+    COURSE, START = "midfield", 386
+
+    def at_the_sun(self, m):
+        def word(at):
+            return int.from_bytes(self.g.read_mem(at, 4), "little")
+        self.minute(m)
+        self.track.put(self.track.length * .5)
+        self.g.step(4)
+        up, round_ = (math.radians(a) for a in struct.unpack("<2f", self.g.read_mem(word(word(word(0x6D6060) + 4) + 0x80) + 0x9DC, 8)))
+        x, y, z = self.g.get_race_state()["cars"][0]["pos"]
+        eye = x, y + 60, z
+        self.g.set_camera(eye, (x - math.sin(round_) * math.cos(up) * 100, eye[1] + math.sin(up) * 100, z + math.cos(round_) * math.cos(up) * 100), fov=30)
+        self.g.set_speed(1)  # (as in TestSunByDay)
+        self.g.resume()
+        time.sleep(.7)
+        path = SHOTS / f"hills_{m}.png"
+        self.g.screenshot(str(path))
+        self.g.pause()
+        return mean(path, (308, 212, 332, 236))[0]
+
+    def test_no_sun_before_them(self):
+        seen = {m: self.at_the_sun(m) for m in (386, 1088, 430)}
+        self.assertLess(max(seen[386], seen[1088]), 130, seen)  # (58 and 67; 250 through them)
+        self.assertGreater(seen[430], 220, seen)  # (over them it is there)
+
+
+class TestTheMountainsKeepTheSunAway(SunOf):
+    """El Capitan's valley lies in the shade of its mountains, which stand beyond the course, until the sun is over them: at 07:25 it was as
+    light, with long shadows of its trees."""
+    COURSE, START = "yosemite", 445
+
+    def test_the_valley(self):
+        early, late = (mean(self.road(m, 2000, m), (60, 330, 580, 400))[0] for m in (445, 720))
+        self.assertLess(early / late, .9, (early, late))  # (.80; 1.04 in a sun that shone through them)
+
+
+class TestACarIsInTheSunItself(SunOf):
+    """A car's light and its shadow go by the sun that is in the sky, not by the shade that GT4 has painted on the road for its own: at
+    Seattle at noon it was dark in the sun and bright in the shade."""
+    COURSE = "seattle"
+
+    def shadow(self, d):
+        """How strong its shadow is: .5 in the shade, 1.5 in the sun there."""
+        self.g.clear_camera()
+        self.track.put(d)
+        self.g.step(30)
+        return struct.unpack("<f", self.g.read_mem(0x8465C0, 4))[0]
+
+    def test_1_its_shadow(self):
+        seen = {d: self.shadow(d) for d in (900, 3300, 3440, 3500)}
+        self.assertGreater(min(seen[900], seen[3300]), 1.3, seen)  # (900 was .5)
+        self.assertLess(max(seen[3440], seen[3500]), .7, seen)  # (3440 was 1.28)
+
+    def light(self, name, d, m):
+        """How light its tail is."""
+        self.minute(m)
+        self.g.clear_camera()
+        self.track.put(d)
+        self.g.step(30)
+        self.g.screenshot(str(SHOTS / f"{name}.png"))
+        return mean(SHOTS / f"{name}.png", (270, 345, 370, 365))[0]
+
+    def test_2_its_light(self):
+        """In the sun, and under a bridge by night, where no sun is that it could be in the shade of."""
+        self.assertGreater(self.light("car_in_the_sun", 900, 720), 39)  # (43; 35)
+        self.assertGreater(self.light("car_by_night", 640, 1380), 2.5)  # (4.6; .7)
+
+
+class TestATunnelIsAsPainted(SunOf):
+    """GT4 has painted Trial Mountain's tunnels dark, with their lamps' light on road and walls: no shade of the sun's comes on top of
+    that (the road had less than half its light left)."""
+    COURSE = "trialmt"
+
+    def test_the_road(self):
+        seen = {d: mean(self.road(f"tunnel_{d}", d, 720), (120, 330, 520, 400))[0] for d in (1700, 1438)}
+        self.assertGreater(seen[1700], 27, seen)  # (38; it was 16)
+        self.assertGreater(seen[1438], 14, seen)  # (20; it was 7)
+
+
 class TestShadowsKeepTheirLight(Race):
     """A stretch of road in New York's shade is as bright from 26 m nearer: how dark the shadows are goes by the shade around the camera,
     and jumped with every crossing (a sort of flicker, all over the picture)."""

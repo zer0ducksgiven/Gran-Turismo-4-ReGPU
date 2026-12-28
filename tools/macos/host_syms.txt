@@ -264,12 +264,14 @@ gt4_rygar_course_models
 gt4_rygar_course_paint
 gt4_rygar_env_begin
 gt4_rygar_env_car
+gt4_rygar_env_car_sun
 gt4_rygar_env_day
 gt4_rygar_env_drawn
 gt4_rygar_env_flame
 gt4_rygar_env_lit
 gt4_rygar_env_sun
 gt4_rygar_env_sunlight
+gt4_rygar_env_sunseen
 gt4_rygar_feature
 gt4_rygar_lamps_course
 gt4_rygar_lamps_place

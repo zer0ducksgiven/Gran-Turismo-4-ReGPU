@@ -12,6 +12,7 @@
 #include "hal/rygar/lamp_heads.h"
 #include "hal/rygar/lamp_models.h"
 #include "hal/rygar/sun.h"
+#include "hal/rygar/sunlight.h"
 #include "hal/rygar/dealer_list.h"
 #include "hal/rygar/forecast.h"
 #include "hal/rygar/icons.h"
@@ -1178,6 +1179,95 @@ static void Shadows(const std::string& folder)
     }
 }
 
+// What the sun is behind: the hills painted on Mid-Field's sky, El Capitan's mountains, which stand beyond the course; and how much of the
+// sky is seen from under a roof, which tells a tunnel from a bridge
+static void BehindTheSun(const std::string& folder)
+{
+    using namespace hal::rygar;
+    SunBlocks none;
+    none.Make({});
+    const float up[3] = { 0, 1, 0 }, down[3] = { 0, -1, 0 }, middle[3] = {};
+    CHECK(!none.Any() && !none.Blocked(middle, up, true) && SunSeen(none, middle, up, true, 8, .01f) == 1 && OverHills({}, up) == 1);
+    {
+        Casters one; // a plate 10 m up, and a leaf 20 m up with a hole in its half
+        one.solid = { { -5, 10, -5 }, { 5, 10, -5 }, { 5, 10, 5 }, { -5, 10, -5 }, { 5, 10, 5 }, { -5, 10, 5 } };
+        one.pictureCount = 1, one.pictures.assign(size_t(Casters::kSide) * Casters::kSide, 0);
+        for (int k = 0; k < Casters::kSide * Casters::kSide / 2; k++)
+            one.pictures[size_t(k)] = 255; // (its upper half is there)
+        const auto leaf = [](float x, float z, float u, float v) { Casters::Leaf l{}; l.x = x, l.y = 20, l.z = z, l.u = u, l.v = v; return l; };
+        one.leaves = { leaf(20, 0, 0, 0), leaf(30, 0, 1, 0), leaf(30, 10, 1, 1), leaf(20, 0, 0, 0), leaf(30, 10, 1, 1), leaf(20, 10, 0, 1) };
+        SunBlocks b;
+        b.Make(one);
+        const auto at = [&](float x, float y, float z, const float* to, bool leaves) { const float from[3] = { x, y, z }; return b.Blocked(from, to, leaves); };
+        CHECK(at(0, 0, 0, up, false) && !at(0, 11, 0, up, false) && at(0, 11, 0, down, false) && !at(6, 0, 0, up, false));
+        CHECK(at(25, 0, 2, up, true) && !at(25, 0, 2, up, false) && !at(25, 0, 8, up, true)); // (through the hole)
+        CHECK(b.Blocked(middle, up, false, .05f, 11) && !b.Blocked(middle, up, false, .05f, 9));
+        const float edge[3] = { 5, 0, 0 };
+        const float part = SunSeen(b, edge, up, false, 32, .2f);
+        CHECK(part > .2f && part < .8f);
+    }
+    for (const std::string name : { "midfield", "yosemite", "tsukuba", "highspeedring", "trialmt", "seattle" })
+    {
+        const std::vector<uint8_t> d = File(folder + "/whole_" + name);
+        const uint8_t* p = d.data() + std::string_view(reinterpret_cast<const char*>(d.data()), d.size()).find("RNW4");
+        const auto u16 = [&](int o) { uint16_t v; memcpy(&v, p + o, 2); return int(v); };
+        const auto u32 = [&](int o) { uint32_t v; memcpy(&v, p + o, 4); return v; };
+        std::vector<float> v(size_t(u16(0x46)) * 4);
+        memcpy(v.data(), p + u32(0x74), v.size() * 4);
+        const RoadMesh m{ p + u32(0x60), u16(0x3C), v.data(), u16(0x46), p + u32(0x78), u16(0x48), nullptr };
+        std::vector<roofs::Triangle> ground;
+        for (int i = 0; i < m.triangleCount; i++)
+        {
+            uint16_t k[3];
+            memcpy(k, m.triangles + i * 12, 6);
+            const auto corner = [&](int c) { const float* q = &v[size_t(k[c]) * 4]; return roofs::Point{ q[0], q[1], q[2] }; };
+            ground.push_back({ { corner(0), corner(1), corner(2) } });
+        }
+        const Casters c = MakeCasters(d);
+        SunBlocks b;
+        b.Make(c);
+        RoofMap map = MakeRoofMap(d, ground);
+        OpenUnder(map, b, ground);
+        const RoadPlaces places = MakeRoadPlaces(m);
+        // the part of the road that the sun reaches, in the open
+        const auto lit = [&](float minute) {
+            RygarWeatherRow now{};
+            now.minute = minute;
+            const SunPlace sun = SunAt(c.sun, now);
+            int all = 0, in = 0;
+            for (size_t i = 0; i < places.places.size(); i += 3)
+                if (const RoadPlace& t = places.places[i]; t.road)
+                {
+                    const float from[3] = { t.x, t.y + .5f, t.z };
+                    all++, in += !b.Blocked(from, sun.to, true);
+                }
+            return float(in) / float(std::max(all, 1));
+        };
+        const auto over = [&](float minute) { RygarWeatherRow now{}; now.minute = minute; return OverHills(c, SunAt(c.sun, now).to); };
+        CHECK((name == "midfield" || name == "seattle" || name == "highspeedring") == !c.hills.empty() || printf("%s: hills %zu\n", name.c_str(), c.hills.size()) < 0);
+        CHECK(over(720) == 1);
+        if (name == "midfield") // (from 3.6 to 5.1 degrees up)
+            CHECK(over(382) == 0 && over(386) == 0 && over(1088) == 0 && over(420) == 1 && over(1050) == 1);
+        if (name == "yosemite")
+            CHECK((lit(445) < .3f && lit(1060) < .15f && lit(720) > .6f) || printf("yosemite: %.2f %.2f %.2f of the road in the sun\n", lit(445), lit(1060), lit(720)) < 0);
+        if (name == "tsukuba")
+            CHECK(lit(720) > .9f || printf("tsukuba: %.2f\n", lit(720)) < 0);
+        // (where, and how open it is there at the least and at the most)
+        struct Stretch { const char* course; float from, to, least, most; };
+        for (const Stretch& s : { Stretch{ "highspeedring", 2600, 2760, 0, .015f }, Stretch{ "trialmt", 1600, 1840, 0, .03f }, Stretch{ "trialmt", 580, 610, .1f, 1 }, Stretch{ "seattle", 520, 740, .06f, .5f }, Stretch{ "seattle", 3380, 3660, .06f, .6f } })
+            if (name == s.course)
+            {
+                float sum = 0;
+                int n = 0;
+                for (const RoadPlace& t : places.places)
+                    if (const float metres = t.along * places.lap; t.road && metres > s.from && metres < s.to && map.Under(t.x, t.y, t.z))
+                        sum += map.Open(t.x, t.y, t.z), n++;
+                CHECK((n > 3 && sum / n >= s.least && sum / n <= s.most) || printf("%s from %.0f m: %.3f open, %d places\n", s.course, s.from, sum / std::max(n, 1), n) < 0);
+            }
+        CHECK(map.Open(1e6f, 0, 1e6f) == 1); // (in the open)
+    }
+}
+
 // What shines beside a track are the lamps the course is drawn with, not the places its author's list has
 static void Lamps(const std::string& folder)
 {
@@ -1418,7 +1508,7 @@ int main(int argc, char** argv)
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)
-        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]), Lamps(argv[2]), LampBodies(argv[2]), CarLamps(argv[2]);
+        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]), BehindTheSun(argv[2]), Lamps(argv[2]), LampBodies(argv[2]), CarLamps(argv[2]);
     printf("%d checks, %d failed\n", g_done, g_bad);
     return g_bad != 0;
 }

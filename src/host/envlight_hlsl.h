@@ -40,7 +40,7 @@ cbuffer C : register(b0)
     float2 fieldAt; float fieldCell, fieldSide; // where on the course it rains how hard: fieldSide squared places; 0: the same everywhere
     float3 aside; float bare;         // the camera's right and where it looks, in the view: a side screen's is turned. bare: no lamp shines and nothing hangs in the air (no AirPS then)
     float3 onward; float cloudSun;    // how much of the sun there is on the clouds: sunOn without the one that is before it
-    float4 cast[12];                  // a place in the world to each map of castMap: three rows each (src/host/castshadow.h)
+    float4 cast[15];                  // a place in the world to each map of castMap: three rows each (src/host/castshadow.h)
     float4 castTexel;                 // metres along u
     float4 castTexelV;                // metres along v
     float3 sun; float sunOn;          // towards the sun, in the world; how much of its light there is, 0..1
@@ -49,7 +49,8 @@ cbuffer C : register(b0)
     float2 shineAt, shineSize;        // its corner, how many places
     float3 shadeAt; float shadeNew;   // the middle of the sun's maps; how much of what ShadePS finds there is new
     float wetOut, wetIn, coverOut, coverIn; // way >= 4: pre-existing vs shower-driven ground shares
-    float way4, snowMost, pad0, pad1;       // way4: 1 for way >= 4; snowMost: peak snowfall on the course
+    float way4, snowMost; float2 castWide;  // way4: 1 for way >= 4; snowMost: peak snowfall on the course; castWide: castTexel and castTexelV of the last map
+    uint roofOpen; float3 pad;        // where in roofTop RoofMap::open is, 0: nowhere
 };
 #ifdef DRY // (nothing falls and nothing lies on the ground: Dry in envlight.cpp. Code for it costs time even where it isn't run)
 #define wet 0.0
@@ -438,26 +439,29 @@ float3 Sky(float3 dir, float3 day)
 }
 
 // --- the sun's shadows ---
-static const float CAST_DEPTH = 1200, SUN_WIDE = .0093; // metres a map is deep; the sun's own width: a shadow's edge grows softer by it
+static const float SUN_WIDE = .0093; // the sun's own width: a shadow's edge grows softer by it
 static const float2 AROUND[16] = { float2(.25, 0), float2(-.319, .292), float2(.049, -.557), float2(.402, .525), float2(-.739, -.13), float2(.7, -.444), float2(-.234, .87), float2(-.447, -.859),
     float2(.95, .32), float2(-.95, .5), float2(.4, -.98), float2(.35, 1.02), float2(-1.05, -.5), float2(1.12, -.2), float2(-.62, .98), float2(-.12, -1.16) };
 float CastSide() { return quality > 0 ? 2048 : 1024; }
+static const int SKY = 3, WIDE = 4; // the maps from above and of the whole course (castshadow.h)
+float DepthOf(int k) { return k == WIDE ? 8000 : 1200; } // metres a map is deep
 float3 CastAt(int k, float3 w) { const float4 q = float4(w, 1); return float3(dot(cast[k * 3], q), dot(cast[k * 3 + 1], q), dot(cast[k * 3 + 2], q)); }
 // How much of a map's light gets to a place on a surface that looks to N; wide: how soft, texels (0: by what throws the shadow)
 float CastOne(int k, float3 w, float3 N, float wide)
 {
-    const float2 texel = float2(castTexel[k], castTexelV[k]);
+    const float2 texel = k == WIDE ? castWide : float2(castTexel[min(k, 3)], castTexelV[min(k, 3)]);
+    const float CAST_DEPTH = DepthOf(k);
     const float step_ = 1 / CastSide();
     float2 slopeZ = 0;
     float3 offset = N * (texel.x * 1.6);
     float bias = (.02 + texel.x * .5) / CAST_DEPTH;
-    if (k < 3)
+    if (k != SKY)
     {
         const float3 uAxis = normalize(cast[k * 3].xyz), vAxis = normalize(cast[k * 3 + 1].xyz);
         const float nl = max(dot(N, sun), .15);
         const float nu = dot(N, uAxis), nv = dot(N, vAxis);
         const float texelN = abs(nu) * texel.x + abs(nv) * texel.y;
-        offset = N * min(texelN * .65 + .015, .07);
+        offset = N * min(texelN * .65 + .015, k == WIDE ? 1.5 : .07);
         bias = (.025 + min(texel.x, texel.y) * .35) / CAST_DEPTH;
         slopeZ = clamp(float2(nu * texel.x, nv * texel.y) / (CAST_DEPTH * nl), -.0025, .0025);
     }
@@ -506,8 +510,9 @@ float CastOne(int k, float3 w, float3 N, float wide)
 }
 float Sunny(float3 w, float3 N)
 {
-    [loop] for (int k = 0; k < 3; k++)
+    [loop] for (int i = 0; i < 4; i++)
     {
+        const int k = i < 3 ? i : WIDE;
         const float3 q = abs(CastAt(k, w) - .5);
         const float edge = saturate((.47 - max(q.x, q.y)) / .06);
         if (edge <= 0)
@@ -515,9 +520,27 @@ float Sunny(float3 w, float3 N)
         const float here = CastOne(k, w, N, 0);
         if (edge >= 1)
             return here;
-        return lerp(k < 2 ? CastOne(k + 1, w, N, 0) : 1, here, edge);
+        return lerp(i < 3 ? CastOne(i < 2 ? i + 1 : WIDE, w, N, 0) : 1, here, edge);
     }
     return 1;
+}
+// How much of the sky a place under a roof sees (RoofMap::open), 1 out in the open. A tunnel sees none but at its ends, a bridge's road much
+float UnderRoof(float3 w, float3 N)
+{
+    if (!roofOpen)
+        return 1;
+    const float2 q = w.xz + N.xz * 1.2 - roofAt - .5, a = floor(q), f = q - a; // (from a wall or a ceiling into the room before it)
+    const float y = w.y + N.y * .6 + .3;
+    float sum = 0, all = 0;
+    [unroll] for (int k = 0; k < 4; k++)
+    {
+        const float2 at = a + float2(k & 1, k >> 1);
+        const uint2 c = uint2(clamp(at, 0, float2(roofX, roofZ) * 16 - 1));
+        const uint i = (RoofTile((c.y >> 4) * roofX + (c.x >> 4)) * 16 + (c.y & 15)) * 16 + (c.x & 15), v = RoofTop(i);
+        const float part = (k & 1 ? f.x : 1 - f.x) * (k >> 1 ? f.y : 1 - f.y) * (v == 1 ? .001 : 1); // (1: the wall itself)
+        sum += part * (v > 1 && roofLow + v * .05 > y ? RoofTop(roofOpen + i) / 255.0 : 1), all += part;
+    }
+    return sum / all;
 }
 float SkySeen(float3 w, float3 N, float wide) // how open it is above, that many metres round
 {
@@ -1170,7 +1193,9 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
             const float now_ = S * (car ? 1 : smoothstep(-.05, .22, dot(NW, sun))), was_ = car || !any(sunOwn) ? 1 : smoothstep(-.12, .25, dot(NW, sunOwn));
             const float3 shade_ = car ? lerp(SHADE * 1.7, .7, shut) : SHADE;
             sunny = lerp(1, min(lerp(shade_, 1, now_) / lerp(shade_, 1, was_), 1.3), sun_); // (a side that is dark in the painting isn't darkened twice)
-            const float shaded = saturate(NW.y * 2.5 - .75) * (1 - sun_ * now_); // (what looks down or aside has it painted in)
+            // By day the sky throws a shadow of its own under a bridge or a tree. At night it has no light to keep off: what is dark there is
+            // what no lamp reaches
+            const float shaded = saturate(NW.y * 2.5 - .75) * (1 - sun_ * now_) * (1 - night); // (what looks down or aside has it painted in)
             [branch] if (shaded > .004 && !car)
             {
                 float up_ = above; // (no ?: here, it works both out)
@@ -1178,9 +1203,11 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
                     up_ = SkySeen(PW, NW, 3.5);
                 sunny *= lerp(1, lerp(.55, 1, up_), shaded);
             }
-            [branch] if (S < .5 && !car) // (a tunnel is painted dark all over)
-                sunny = lerp(1, sunny, smoothstep(0, .2, SkySeen(PW, NW, 13)));
-            const float dry = !any(roadShine) ? 0 : on.a * shineMap.SampleLevel(smooth_, (PW.xz - shineAt) / (shineCell * shineSize), 0) * (1 - max(on.r, on.g)) * (car ? 0 : 1) * (1 - night) * sun_;
+            // A tunnel is painted dark all over, and what drives in it GT4 darkens: no shadow there but the painted one. At night not even the
+            // sky's light gets in
+            const float room = UnderRoof(PW, NW), outside = smoothstep(.015, .06, room);
+            sunny = lerp(1 - .5 * night * (1 - own) * (1 - smoothstep(.01, .04, room)), sunny, outside);
+            const float dry = !any(roadShine) ? 0 : on.a * shineMap.SampleLevel(smooth_, (PW.xz - shineAt) / (shineCell * shineSize), 0) * (1 - max(on.r, on.g)) * (car ? 0 : 1) * (1 - night) * sun_ * outside;
             [branch] if (dry > 0)
                 day = Lin(raw + roadShine * (.5 + .5 * min(raw.g / .11, 2)) * lerp(float3(1.15, .9, .62), 1, smoothstep(.05, .4, sun.y)) * (dry * Shine(dirW) * lerp(.12, 1, S)));
         }
@@ -1293,6 +1320,8 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         }
         c = Through(c, fog * (painted ? 900 * exp(-max(dirW.y, 0) * 9) : max(dist - 2, 0)), veil);
         c += flash * day * .8;
+        if (!most && debug > 6.5) // (where the sun gets to, how open it is above, and how much of the sky is seen from under a roof)
+            return float4(flat_ ? float3(0, 0, .3) : float3(S, SkySeen(PW, NW, 3.5), UnderRoof(PW, NW)), 1);
         if (!most && debug > 5.5)
             return float4(sum * .5, 1);
         if (!most && debug > .5)

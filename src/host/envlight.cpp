@@ -104,6 +104,7 @@ struct Picture
     float flash = 0;
     hal::rygar::SunPlace sun;
     float cloudy = 0; // how much of the sun's light a single cloud before it keeps away
+    float risen = 1;  // how much of it is over the hills painted on the sky
     // How grey the day's light is: by all the clouds, and under one that is before the sun nearly as under a closed sky
     float Grey() const
     {
@@ -119,6 +120,11 @@ std::atomic<bool> g_notDry{ false }; // (GT4_ENV_LIVE: Dry says no)
 std::map<uint32_t, std::shared_ptr<Picture>> g_pictures; // the last ones
 std::shared_ptr<Picture> g_now;                          // (the game's thread's)
 
+float Smooth(float from, float to, float x)
+{
+    x = std::clamp((x - from) / (to - from), 0.0f, 1.0f);
+    return x * x * (3 - 2 * x);
+}
 double Seconds()
 {
     static LARGE_INTEGER f = [] { LARGE_INTEGER v; QueryPerformanceFrequency(&v); return v; }();
@@ -303,6 +309,7 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
     }
     p->flash = g_flash;
     p->sun = hal::rygar::SunAt(p->ground ? p->ground->casters.sun : Vec{}.Data(), now, p->shown.plan.way);
+    p->risen = p->ground ? hal::rygar::OverHills(p->ground->casters, p->sun.to) : 1;
     p->cloudy = p->sun.strength > 0 ? hal::rygar::CloudBefore(p->sun.to, now.clouds, p->cloudAt) : 0;
     p->clock = float(std::fmod(t, 1000.0));
     p->quality = int(hal::ModuleOptionValue("rygar", "weather_quality"));
@@ -375,8 +382,63 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_lit(float metres)
     const float gone = 1 - gt4_rygar_env_day();
     return gone > .03f ? int(std::clamp(gone * 128 * std::exp(-HazeOf(*g_now) * metres), 0.0f, 255.0f)) : 0;
 }
-// How much of the sun's light the clouds that pass before it let through (the weather's own amount of them: rygar_weather_sun)
-extern "C" float GT4_GAME_ABI gt4_rygar_env_sunlight() { return g_now ? 1 - g_now->cloudy : 1; }
+// How much of the sun's light the hills on the course's sky and the clouds that pass before it let through (the weather's own amount of
+// them: rygar_weather_sun)
+extern "C" float GT4_GAME_ABI gt4_rygar_env_sunlight() { return g_now ? (1 - g_now->cloudy) * g_now->risen : 1; }
+
+// How much of the sun is seen from the camera, by what stands on the course and round it. GT4's own test of it (src/hal/gs.cpp, FlareHold)
+// says so some pictures late, and knows only what has left a depth. Leaves are left to that one
+extern "C" float GT4_GAME_ABI gt4_rygar_env_sunseen()
+{
+    if (!g_now || !g_now->ground)
+        return 1;
+    const float seen = std::min(hal::rygar::SunSeen(g_now->ground->blocks, g_now->eye.Data(), g_now->sun.to, false, 8, .008f) * 2.5f, 1.0f);
+    return seen * seen * (3 - 2 * seen);
+}
+
+// How far a car is out of the shade, 0 to 1: its shadow goes by it. shade: what GT4 has painted on the road there for a sun that never
+// moves, which still counts in its tunnels and by the lamps of its night courses. light: the same for the light on the car, which gets the
+// sun's shadows with the rest of the picture (ShadeStep) and none of them here
+extern "C" float GT4_GAME_ABI gt4_rygar_env_car_sun(const void* car, const float* at, float shade, float* light)
+{
+    if (!g_now || !g_now->ground || !g_now->ground->blocks.Any() || g_now->ground->casters.sun[1] <= 0)
+        return shade;
+    const auto& ground = *g_now->ground;
+    struct Known
+    {
+        uint32_t ground = 0, picture = 0;
+        double when = 0;
+        float at[3]{}, seen = 1, now = 1;
+    };
+    static std::map<const void*, Known> known;
+    if (known.size() > 64)
+        known.clear();
+    Known& k = known[car];
+    if (k.picture != g_now->id || k.ground != ground.serial)
+    {
+        const double t = Seconds();
+        const float moved = std::hypot(at[0] - k.at[0], at[1] - k.at[1], at[2] - k.at[2]);
+        const bool new_ = k.ground != ground.serial || moved > 15 || t - k.when > .5;
+        if (new_ || moved > .2f || g_now->id % 32 == 0)
+        {
+            static constexpr float kPlaces[5][2] = { { 0, 0 }, { 1.3f, .9f }, { -1.3f, -.9f }, { -.9f, 1.3f }, { .9f, -1.3f } };
+            float seen = 0;
+            for (const auto& p : kPlaces)
+            {
+                const float from[3] = { at[0] + p[0], at[1] + .7f, at[2] + p[1] };
+                seen += !ground.blocks.Blocked(from, g_now->sun.to, true, .3f) * .2f;
+            }
+            k.seen = seen, std::copy_n(at, 3, k.at);
+        }
+        k.now = new_ ? k.seen : k.now + (k.seen - k.now) * float(1 - std::exp(-std::clamp(t - k.when, 0.0, .1) / .06)); // (it drives into a shadow, not from one picture to the next)
+        k.when = t, k.picture = g_now->id, k.ground = ground.serial;
+    }
+    const float sun = g_now->sun.strength * g_now->risen * (1 - g_now->cloudy) * k.now, room = ground.roofs.Open(at[0], at[1] + .3f, at[2]);
+    const float ours = Smooth(.015f, .06f, room) * (1 - g_now->own);
+    // (the sky's own shade under a bridge, as the road has it there)
+    *light = shade + (1 - .5f * (1 - sun) * (1 - Smooth(0, .6f, room)) * (1 - NightOf(g_now->shown.plan)) - shade) * ours;
+    return shade + (1 - g_now->sun.strength * g_now->risen * (1 - g_now->cloudy) * (1 - k.now) - shade) * ours;
+}
 
 // Where its sun stands: x, y, z towards it, and in GT4's degrees (func_00398438). 0: no picture of ours
 extern "C" int GT4_GAME_ABI gt4_rygar_env_sun(float* to)
@@ -461,9 +523,10 @@ struct Constants // the shader's C
     float shineAt[2], shineSize[2];
     Vec shadeAt; float shadeNew;
     float wetOut, wetIn, coverOut, coverIn;
-    float way4, snowMost, pad0, pad1;
+    float way4, snowMost, castWide[2];
+    uint32_t roofOpen; float pad[3];
 };
-static_assert(sizeof(Constants) == 48 * 16);
+static_assert(sizeof(Constants) == 52 * 16);
 
 struct Pass
 {
@@ -919,7 +982,7 @@ void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal:
     if (!n)
         return;
     const hal::rygar::RoofMap& roofs = ground->roofs;
-    const UINT64 size = n * sizeof(Corner), tiles = roofs.tiles.size() * 4, blank = hal::rygar::RoofMap::kSide * hal::rygar::RoofMap::kSide * 2, all = roofs.Any() ? tiles + blank + roofs.tops.size() * 2 : 0;
+    const UINT64 size = n * sizeof(Corner), tiles = roofs.tiles.size() * 4, blank = hal::rygar::RoofMap::kSide * hal::rygar::RoofMap::kSide * 2, tops = blank + roofs.tops.size() * 2, all = roofs.Any() ? tiles + tops * (roofs.open.empty() ? 1 : 2) : 0;
     g.corners = Buffer(device, size, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
     g.staging = Buffer(device, size + all, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
     Corner* to = nullptr;
@@ -939,6 +1002,9 @@ void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal:
         memcpy(reinterpret_cast<uint8_t*>(to) + size, roofs.tiles.data(), tiles);
         memset(reinterpret_cast<uint8_t*>(to) + size + tiles, 0, blank);
         memcpy(reinterpret_cast<uint8_t*>(to) + size + tiles + blank, roofs.tops.data(), roofs.tops.size() * 2);
+        uint16_t* open = reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(to) + size + tiles + tops); // (as many places as the tops have)
+        if (!roofs.open.empty())
+            std::fill_n(open, blank / 2, uint16_t(255)), std::copy(roofs.open.begin(), roofs.open.end(), open + blank / 2);
     }
     g.staging->Unmap(0, nullptr);
     if (g.roofs)
@@ -1295,7 +1361,7 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     if (p.ground && g.roofTops && p.ground->serial == g.course)
     {
         const hal::rygar::RoofMap& r = p.ground->roofs;
-        c.roofAt[0] = r.x0, c.roofAt[1] = r.z0, c.roofLow = r.low, c.roofX = uint32_t(r.nx), c.roofZ = uint32_t(r.nz);
+        c.roofAt[0] = r.x0, c.roofAt[1] = r.z0, c.roofLow = r.low, c.roofX = uint32_t(r.nx), c.roofZ = uint32_t(r.nz), c.roofOpen = r.open.empty() ? 0 : uint32_t(g.roofTops / 2);
     }
     // a metre up, how far back to where a drop or a flake was
     if (p.fall.y < -.01f) // (else nothing comes down)
@@ -1329,8 +1395,9 @@ void Shadows(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Pictur
     if (!castshadow::Draw(device, list, *p.ground, centre.Data(), (!p.mirror && !longLens) ? p.forward.Data() : nullptr, p.mirror, p.sun.to, p.sun.strength > 0, int(c.quality), maps))
         return;
     memcpy(c.cast, maps.map, sizeof c.cast), memcpy(c.castTexel, maps.texel, sizeof c.castTexel), memcpy(c.castTexelV, maps.texelV, sizeof c.castTexelV);
+    c.castWide[0] = maps.texel[castshadow::kWide], c.castWide[1] = maps.texelV[castshadow::kWide];
     const float* own = p.ground->casters.sun;
-    c.sun = { p.sun.to[0], p.sun.to[1], p.sun.to[2] }, c.sunOn = p.sun.strength * (1 - p.cloudy), c.cloudSun = p.sun.strength, c.sunOwn = { own[0], own[1], own[2] }, c.castOn = 1;
+    c.sun = { p.sun.to[0], p.sun.to[1], p.sun.to[2] }, c.sunOn = p.sun.strength * p.risen * (1 - p.cloudy), c.cloudSun = p.sun.strength, c.sunOwn = { own[0], own[1], own[2] }, c.castOn = 1;
     c.shadeAt = centre;
     const float* shine = p.ground->casters.shine;
     if (g.shine)
