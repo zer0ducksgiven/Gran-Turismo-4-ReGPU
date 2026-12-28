@@ -5810,7 +5810,7 @@ void GsRendererFrame()
         g_own.clear(), g_wheels = false;
         // (what comes before the renderer's own state is asked for: done ahead for a race's pictures)
         // (one frame at a time: the passes keep things from picture to picture)
-        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), MirrorPrims(q), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q); }), true);
+        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), MirrorPrims(q), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q), OwnWheels(q); }), true);
         (void)ahead;
         if (!f.prepared)
         {
@@ -5871,16 +5871,15 @@ void GsRendererFrame()
         if (!f.prepared)
         {
             std::lock_guard one(passing);
-            OwnReflections(f);
+            OwnReflections(f), OwnWheels(f);
         }
-        g_own = std::move(f.own);
+        g_own = std::move(f.own), g_wheels = f.wheels;
         // (the picture's new meshes first: what is near the driver's eye is told by its size, and a mesh not here yet was
         // measured as what lay there before: a panel of the sky, whose middle is the eye, was hidden the first time it was drawn)
         PullMeshes();
         MirrorOwnCar(f);
         CockpitDash(f);
         SmoothDrivers(f);
-        OwnWheels(f);
         CarBox(f);
         FoldLampTests(f); // (asks for the renderer's targets: not done ahead)
         PhaseMark("fold");

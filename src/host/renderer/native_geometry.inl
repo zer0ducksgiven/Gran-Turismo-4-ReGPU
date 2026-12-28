@@ -85,7 +85,11 @@ void PullMeshes()
             memcpy(g_meshMirror + u.at, data.data() + u.from, u.bytes);
         u.from += base, g_meshUps.push_back(u);
     }
-    g_meshUpData.insert(g_meshUpData.end(), data.begin(), data.end());
+    // (nothing waits as a rule: these are all there are, and go on without another copy)
+    if (g_meshUpData.empty())
+        g_meshUpData.swap(data);
+    else
+        g_meshUpData.insert(g_meshUpData.end(), data.begin(), data.end());
 }
 #include "cabin_sun.inl"
 void UploadMeshes(ID3D12GraphicsCommandList* list)

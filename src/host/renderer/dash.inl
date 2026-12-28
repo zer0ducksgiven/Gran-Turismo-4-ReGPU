@@ -905,6 +905,8 @@ static void OwnCarAside(hal::GsFrame& f, uint64_t mark)
 }
 void MirrorPrims(hal::GsFrame& f)
 {
+    if (!Cockpits()) // (here and below: each looks at every one of a picture's prims, 5 % of a race's frame rate in all on an old PC)
+        return;
     using namespace mirrors;
     constexpr uint64_t mark = uint64_t(kLeft) | uint64_t(kLeft + kWide - 1) << 16 | uint64_t(kTop) << 32 | uint64_t(kTop + kHigh - 1) << 48;
     // A frame can close amid the picture (its rest is then the first thing in the next) and can hold the start of another after
@@ -945,6 +947,8 @@ void MirrorPrims(hal::GsFrame& f)
 // (apart from it: MirrorPrims may run ahead on a thread of its own, GsPrepareWith, and this uses what the renderer draws with)
 void MirrorOwnCar(hal::GsFrame& f)
 {
+    if (!Cockpits())
+        return;
     using namespace mirrors;
     OwnCarAside(f, uint64_t(kLeft) | uint64_t(kLeft + kWide - 1) << 16 | uint64_t(kTop) << 32 | uint64_t(kTop + kHigh - 1) << 48);
 }
@@ -1564,6 +1568,8 @@ static void FiguresAside(hal::GsFrame& f)
 }
 void CockpitDash(hal::GsFrame& f)
 {
+    if (!Cockpits())
+        return;
     const WorldBehindAside aside(f);
     OutsideCabins(f);
     g_sunOf.clear(), g_sunLit.clear(), g_sunDraws.clear();
