@@ -168,7 +168,7 @@ constexpr float kLoud = -19.5f, kView = 0.359f; // (kView: GT4's gain in those v
 float Loudness(float revs, float gas) { return kLoud - 7 * (1 - std::clamp(revs, 0.0f, 1.0f)) - 4.5f * (1 - gas); }
 
 // The gears' loudness to the engine's, from behind the car and in it, and the most it may be of what the engine has at the time
-constexpr float kGearsFar = 0.55f, kGearsNear = 1.70f, kMostFar = 0.40f, kMostNear = 0.90f; // (-8 and -1 dB at most, flat out)
+constexpr float kGearsFar = 0.70f, kGearsNear = 2.15f, kMostFar = 0.50f, kMostNear = 1.10f; // (-6 and +1 dB at most, flat out at top speed)
 
 void Work()
 {
@@ -321,7 +321,7 @@ void Work()
             }
             whinePow += (sum / float(kBlock) - whinePow) * (sum / float(kBlock) > whinePow ? 0.3f : 0.06f);
             const float engineHas = std::pow(10.0f, (Loudness(car.top > 0 ? car.rpm / float(car.top) : 0, car.throttle) - kLoud) / 20);
-            const float most = (kMostFar + (kMostNear - kMostFar) * inside) * gears.Grown() * engineHas, is = std::sqrt(whinePow);
+            const float most = (kMostFar + (kMostNear - kMostFar) * inside) * gears.Grown() * engineHas * (1 + 0.15f * (1 - car.throttle)), is = std::sqrt(whinePow);
             const float to = is > most ? most / is : 1.0f, was = whineGain;
             whineGain += (to - whineGain) * (to < whineGain ? 0.5f : 0.02f); // (back slowly: no swell after each gear change)
             for (uint32_t i = 0; i < kBlock; i++)
@@ -473,8 +473,8 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         if (dump != INVALID_HANDLE_VALUE)
         {
             const auto s16 = [](float s) { return int16_t(std::clamp(s, -32768.0f, 32767.0f)); };
-            static const bool apart = getenv("GT4_ENGINE_DUMP_EXTRAS") != nullptr; // (the bangs and the turbo in the second's place)
-            const int16_t four[4] = { s16(a), s16(apart ? e * blend : b), s16(u), s16(v) };
+            static const bool apart = getenv("GT4_ENGINE_DUMP_EXTRAS") != nullptr; // (the throttle in the first's place; the bangs, turbo and gears in the second's)
+            const int16_t four[4] = { s16(apart ? g_gas.load() * 30000 : a), s16(apart ? e * blend : b), s16(u), s16(v) };
             DWORD done;
             static std::vector<int16_t> hold;
             hold.insert(hold.end(), four, four + 4);
