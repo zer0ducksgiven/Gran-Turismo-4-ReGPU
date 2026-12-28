@@ -5,6 +5,7 @@
 #include "game/include/rygar_rules.h"
 #include "hal/rygar/road_map.h"
 #include "hal/rygar/road_place.h"
+#include "hal/rygar/ground_map.h"
 #include "hal/rygar/roofs.h"
 #include "hal/rygar/casters.h"
 #include "hal/rygar/head_lamps.h"
@@ -284,6 +285,256 @@ static void Plans()
         SAME(h, theirs[kind - 1]);
     }
 }
+// The ways before 5 stay what they were, down to the last bit: a replay made with one has only its seed. Check values from the header as
+// it was before way 5, 400 races a way and kind
+static void OldWays()
+{
+    static const uint32_t were[] = { 0xB83184CBu, 0x73FD434Bu, 0xEB4AD01Du, 0x89D2F16Cu };
+    static RygarWeatherPlan a;
+    for (int way = 1; way < 5; way++)
+    {
+        uint32_t h = 2166136261u, s = 77;
+        for (int k = 0; k < 2800; k++)
+        {
+            const uint32_t seed = rw_word(&s), ms = rw_word(&s) % 5600000u;
+            const int month = int(rw_word(&s) % 12) + 1, day = int(rw_word(&s) % 28) + 1, time = k % 9 ? 0 : int(k % 6), sky = k % 11 ? 0 : int(k % 7);
+            rygar_weather_plan(&a, "", k % 7 + 1, seed, 2005, month, day, ms, 1);
+            a.way = way;
+            if (way >= 3)
+                rygar_weather_clear(&a);
+            rygar_weather_choose(&a, time, sky);
+            for (int j = 0; j < 4; j++)
+            {
+                const uint32_t at = rw_word(&s) % (ms + 60000);
+                RygarGrip g;
+                rygar_weather_at(&a, at), rygar_weather_grip(&a, at, &g);
+                const float along = rw_random(&s), v[6] = { a.wet_out, a.wet_in, a.cover_out, a.cover_in, rygar_weather_precip_shower(&a, along), g.wet };
+                const int ground = rygar_weather_ground(&a, &g, along, rw_random(&s), rw_random(&s), 0);
+                h = Fnv(Fnv(Fnv(Fnv(h, &a.now, 64), v, 24), &ground, 4), &a.lamps, 4);
+            }
+        }
+        SAME(h, were[way - 1]);
+    }
+}
+
+// Way 5 (rygar_climate.h): a sky without steps, and a ground that fills and dries
+namespace climate
+{
+constexpr float kLap = 5000;
+struct Course // a round one
+{
+    float x[RW_CELLS], z[RW_CELLS];
+    Course()
+    {
+        for (int i = 0; i < RW_CELLS; i++)
+            x[i] = kLap / 6.2831853f * std::cos((float(i) + .5f) / RW_CELLS * 6.2831853f), z[i] = kLap / 6.2831853f * std::sin((float(i) + .5f) / RW_CELLS * 6.2831853f);
+    }
+} const course;
+RygarWeatherSeed Seed(int kind, uint32_t seed, int month = 7, unsigned minutes = 14, int time = 0, int sky = 0)
+{
+    RygarWeatherSeed s{};
+    s.seed = seed, s.duration_ms = minutes * 60000, s.year = 2005, s.category = uint8_t(kind), s.month = uint8_t(month), s.day = 5, s.odds = 10, s.time = uint8_t(time), s.sky = uint8_t(sky), s.way = 5;
+    return s;
+}
+RygarWeatherPlan Steady(float falls, float degrees, float scatter = 0) // as if it had begun with the race, everywhere alike
+{
+    static RygarWeatherPlan p;
+    const RygarWeatherSeed s = Seed(RW_EXTREME, 9, 7, 60, RW_TIME_NIGHT, RW_SKY_RAIN);
+    rygar_weather_make(&p, &s);
+    RygarClimate& c = p.climate;
+    c.front[0] = { 0, 1, 3e8f, 3.1e8f, falls }, c.degrees = degrees, c.swing = 0, c.scatter = scatter, c.size = 850, c.gaps = .3f, c.shower_seed = 5;
+    return p;
+}
+struct Surface // of so many places all over the road, how many are how
+{
+    float film = 0, soaked = 0, puddles = 0, white = 0, grip = 0; // means and shares
+};
+Surface Look(const RygarGround& g, float degrees = 15, float speed = 35, float aside = 4)
+{
+    Surface r;
+    uint32_t s = 3;
+    constexpr int n = 4000;
+    for (int i = 0; i < n; i++)
+    {
+        float cell[5];
+        RygarSpot at;
+        RygarHold h;
+        rygar_ground_cell(&g, rw_random(&s), cell);
+        rygar_climate_spot(cell, rw_random(&s) * 3000, rw_random(&s) * 3000, aside, 1, 7, &at);
+        rygar_climate_hold(&at, degrees, speed, .62f, .45f, &h);
+        r.film += at.film / n, r.soaked += float(rygar_climate_soaked(at.film) > .9f) / n, r.puddles += float(at.pool > .5f) / n, r.white += float(at.white > .5f) / n, r.grip += h.left / n;
+    }
+    return r;
+}
+}
+static void Climates()
+{
+    using namespace climate;
+    static RygarWeatherPlan p;
+    static RygarGround g, other;
+    const auto go = [](RygarGround& to, const RygarWeatherPlan& of, uint32_t ms) { rygar_ground_go(&to, &of, ms, course.x, course.z); };
+    // Every race, all through it: nothing jumps, and nothing leaves its range
+    uint32_t s = 12;
+    for (int k = 0; k < 350; k++)
+    {
+        const int kind = k % 7 + 1, month = int(rw_word(&s) % 12) + 1;
+        const RygarWeatherSeed seed = Seed(kind, rw_word(&s), month, kind == RW_ENDURANCE ? 240 : 12);
+        rygar_weather_make(&p, &seed);
+        const bool slow = kind == RW_ENDURANCE;
+        RygarWeatherRow was = p.now;
+        bool fell = false, still = true;
+        for (uint32_t ms = 0; ms <= seed.duration_ms; ms += slow ? 1000 : 200)
+        {
+            rygar_weather_at(&p, ms);
+            const RygarWeatherRow& r = p.now;
+            CHECK(r.clouds >= 0 && r.clouds <= 2 && r.rain >= 0 && r.snow >= 0 && r.rain + r.snow <= 1.0001f && r.fog >= 0 && r.fog <= 1);
+            CHECK(std::abs(r.rain - was.rain) + std::abs(r.snow - was.snow) < .02f && std::abs(r.clouds - was.clouds) < .02f && std::abs(r.fog - was.fog) < .01f && std::abs(r.minute - was.minute) < .25f);
+            CHECK(!(r.rain + r.snow > .05f) || r.clouds > 1); // (it falls from clouds)
+            fell |= r.rain + r.snow > 0, still &= r.minute == was.minute || ms == 0;
+            was = r;
+        }
+        CHECK(kind != RW_BEGINNER || !fell);
+        CHECK(!still); // (the clock goes in every race)
+    }
+    // How often: near to what the ways before had, and in most of those races it begins or ends
+    const auto often = [&](int kind, unsigned minutes, int least, int most, int turns) {
+        int falls = 0, turn = 0;
+        uint32_t s = 5;
+        for (int k = 0; k < 1500; k++)
+        {
+            const RygarWeatherSeed seed = Seed(kind, rw_word(&s), 7, minutes);
+            rygar_weather_make(&p, &seed);
+            int wet = 0;
+            for (uint32_t i = 0; i <= 60; i++)
+                rygar_weather_at(&p, seed.duration_ms / 60 * i), wet += p.now.rain > .005f;
+            falls += wet > 0, turn += wet > 0 && wet < 61;
+        }
+        const int percent = falls * 100 / 1500, changes = turn * 100 / std::max(falls, 1);
+        CHECK((percent >= least && percent <= most && changes >= turns) || printf("kind %d: it rains in %d%% of the races, and changes in %d%% of those\n", kind, percent, changes) < 0);
+    };
+    often(RW_LIGHT, 6, 31, 43, 80), often(RW_LIGHT_A, 8, 48, 62, 80), often(RW_LIGHT_IB, 8, 72, 90, 50), often(RW_LIGHT_IA, 12, 88, 99, 65), often(RW_EXTREME, 14, 57, 73, 90), often(RW_ENDURANCE, 1440, 57, 73, 90);
+    // The ground is the same however the frames fall
+    for (const uint32_t seed : { 13u, 58u, 100u })
+    {
+        const RygarWeatherSeed one = Seed(RW_EXTREME, seed, seed == 100 ? 1 : 7);
+        rygar_weather_make(&p, &one);
+        g = {}, other = {};
+        for (uint32_t ms = 0; ms <= 300000; ms += 17)
+            go(g, p, ms);
+        go(other, p, 299999);
+        go(g, p, 299999);
+        CHECK(!memcmp(&g, &other, sizeof g) && g.most_wet > 0);
+        go(g, p, 100000), go(other = {}, p, 100000); // (and one that goes back begins again)
+        CHECK(!memcmp(&g, &other, sizeof g));
+    }
+    // It never floods in seconds, and a drizzle not at all
+    const auto after = [&](float falls, float degrees, uint32_t seconds) {
+        const RygarWeatherPlan of = Steady(falls, degrees);
+        g = {}, go(g, of, seconds * 1000);
+        return Look(g, degrees);
+    };
+    CHECK(after(.3f, 15, 10).soaked < .01f && after(.3f, 15, 10).film > .05f);
+    CHECK(after(1, 15, 10).soaked < .10f);
+    CHECK(after(.10f, 15, 1800).soaked < .02f && after(.10f, 15, 1800).puddles < .03f);
+    CHECK(after(.30f, 15, 60).puddles < .03f && after(.30f, 15, 1800).puddles < .15f);
+    CHECK(after(.95f, 15, 600).soaked > .95f && after(.95f, 15, 600).puddles > .35f);
+    {
+        float last = 1.01f;
+        int kinds = 0;
+        for (const float falls : { .05f, .10f, .15f, .2f, .3f, .4f, .55f, .75f, 1.0f }) // each worse than the one before
+        {
+            const Surface r = after(falls, 15, 900);
+            CHECK(r.grip < last);
+            kinds += last - r.grip > .01f, last = r.grip;
+        }
+        CHECK(kinds >= 8);
+    }
+    CHECK(after(.10f, 15, 900).grip > .85f); // light rain is easier than it was (a wet road all over: .67)
+    CHECK(after(.95f, 15, 900).grip > .50f && after(.95f, 15, 900).grip < .62f); // a storm about as hard (.58)
+    // It dries again, the racing line first where cars drive, the hollows last
+    {
+        RygarWeatherPlan of = Steady(.5f, 15);
+        of.climate.front[0].ease = 300000, of.climate.front[0].gone = 360000;
+        g = {};
+        for (uint32_t ms = 0; ms <= 560000; ms += 500)
+        {
+            for (int i = 0; ms > 0 && ms % 20000 == 0 && i < RW_CELLS / 2; i++) // six cars every 20 s, over half of the lap
+                g.passed[i] = 6;
+            go(g, of, ms);
+        }
+        CHECK(g.line[50] < .6f * g.wet[50] && g.line[200] > .85f * g.wet[200] && g.pool[200] > g.wet[200]);
+        go(g, of, 1500000);
+        CHECK(g.most_wet == 0 && g.most_snow == 0 && Look(g).grip > .9999f); // and is as if nothing had been
+    }
+    // Showers: soft at their edges (they went from nothing to all in 1.5 % of a lap), dry between, and they come along
+    {
+        const RygarWeatherPlan of = Steady(.6f, 15, 1);
+        int dry = 0, hard = 0, moves = 0;
+        for (int i = 0; i < 20000; i++)
+        {
+            const float x = float(i % 200) * 40, z = float(i / 200) * 80, a = rygar_climate_shower(&of.climate, x, z, 0), b = rygar_climate_shower(&of.climate, x + 10, z, 0);
+            CHECK(a >= 0 && a <= RW_SHOWER_MOST && std::abs(a - b) < .10f);
+            dry += a == 0, hard += a > 1, moves += std::abs(a - rygar_climate_shower(&of.climate, x, z, 120000)) > .1f;
+        }
+        CHECK(dry > 1000 && hard > 1000 && moves > 6000);
+    }
+    // By how cold it is: rain, sleet, snow. Snow lies beside the road first, then on it, and more of it all the time
+    {
+        const auto share = [](float degrees) { static RygarWeatherPlan of; of = Steady(.6f, degrees); rygar_weather_at(&of, 60000); return of.now.snow / (of.now.rain + of.now.snow); };
+        CHECK(share(5) == 0 && share(-3) == 1 && share(1) > .2f && share(1) < .8f);
+        const float beside = (after(.4f, -3, 60), g.mean_beside), road = g.mean_snow;
+        CHECK(beside > 1.3f * road && road > .01f);
+        const float a = after(.4f, -3, 60).white, b = after(.4f, -3, 120).white, c = after(.4f, -3, 400).white;
+        CHECK(a < .10f && b > .2f && b < .9f && c > .95f);
+        CHECK(after(.12f, -3, 300).white < .7f); // (and a little snow takes its time)
+        CHECK(after(.4f, 1.6f, 900).white < .1f && g.mean_wet > .2f); // (sleet melts on the road: a wet one)
+        CHECK(after(.4f, -8, 400).grip < after(.4f, -2, 400).grip && after(.4f, -2, 400).grip < .5f);
+    }
+    // A wheel that goes from any ground to any other: what is left of its grip changes little by little
+    {
+        const float dry = 1;
+        for (int kind = 0; kind < 3; kind++) // film, puddle, snow
+        {
+            float last = dry;
+            int ground = RYGAR_DRY;
+            for (int i = 0; i <= 1000; i++)
+            {
+                const float a = float(i) / 1000;
+                RygarSpot at{ kind == 0 ? a * 3 : kind == 1 ? .5f : .3f * a, kind == 1 ? a : 0, kind == 2 ? a : 0 };
+                RygarHold h;
+                rygar_climate_hold(&at, -8, 60, .62f, .45f, &h);
+                CHECK(h.left > .15f && h.left <= 1 && h.loose >= 0 && h.loose <= 1 && (i == 0 || std::abs(h.left - last) < .006f));
+                CHECK(h.ground >= ground); // (dry, wet, white: each once)
+                last = h.left, ground = h.ground;
+            }
+            CHECK(kind != 2 || ground == RYGAR_ICE), CHECK(kind != 0 || ground == RYGAR_WET);
+        }
+    }
+    // The first Sunday Cup is as it was: a dry one, a dry one, and rain that is hard on the second half of the lap. Its road is full of it
+    for (int race = 1; race <= 3; race++)
+    {
+        RygarWeatherSeed one = Seed(RW_BEGINNER, 5);
+        one.sunday = uint8_t(race);
+        rygar_weather_make(&p, &one);
+        rygar_weather_at(&p, 1000);
+        g = {}, go(g, p, 1000);
+        CHECK(int(p.now.minute) / 60 == (race == 1 ? 5 : race == 2 ? 19 : 12) && (p.now.rain > 0) == (race == 3) && (g.most_wet > 0) == (race == 3));
+        CHECK(race != 3 || (g.wet[200] > 2 && g.wet[60] < .8f && g.wet[60] > .3f));
+    }
+    // Arcade's choices: that sky from the grid, and it stays
+    for (int sky = 1; sky < RW_SKIES; sky++)
+    {
+        const RygarWeatherSeed one = Seed(RW_EXTREME, 99, 7, 22, RW_TIME_NOON, sky);
+        rygar_weather_make(&p, &one);
+        for (const uint32_t ms : { 0u, 700000u })
+        {
+            rygar_weather_at(&p, ms), go(g = {}, p, ms);
+            CHECK((p.now.rain > 0) == (sky == RW_SKY_RAIN || sky == RW_SKY_STORM) && (p.now.snow > 0) == (sky == RW_SKY_SNOW) && (p.now.fog > .4f) == (sky == RW_SKY_FOG) && p.now.minute == 750);
+            CHECK((g.most_wet > 0) == (sky == RW_SKY_RAIN || sky == RW_SKY_STORM) && (g.mean_snow > .5f) == (sky == RW_SKY_SNOW) && (p.now.clouds < .1f) == (sky == RW_SKY_CLEAR));
+        }
+        CHECK(rygar_climate_noises(&p) == (sky == RW_SKY_RAIN || sky == RW_SKY_STORM ? 4 : sky == RW_SKY_SNOW ? 12 : 0));
+    }
+}
 // The odds, what a plan never does, the seasons, Arcade's choices
 static void Weathers()
 {
@@ -556,6 +807,37 @@ static void Places()
     }
     SAME(far, 0);
     SAME(road, 200);
+    // the corners' own places, with a racing line 2 m inside the middle: the tyres' and the picture's
+    std::vector<float> corners;
+    std::vector<uint32_t> index;
+    for (int i = 0; i < 400; i++)
+        corners.insert(corners.end(), v.begin() + i * 4, v.begin() + i * 4 + 3);
+    for (int i = 0; i < 400; i++)
+        for (int k = 0; k < 3; k++)
+        {
+            uint16_t c1;
+            memcpy(&c1, &t[size_t(i * 12 + k * 2)], 2);
+            index.push_back(c1);
+        }
+    rygar::LinePoints line;
+    for (int i = 0; i < 250; i++)
+        line.push_back({ float((radius - 2) * std::cos(i * 6.283185307 / 250)), 3, float((radius - 2) * std::sin(i * 6.283185307 / 250)) });
+    const rygar::GroundMap map = rygar::MakeGroundMap(p, corners, index, line, RW_CELLS);
+    int wrong = 0, seen = 0;
+    for (size_t i = 0; i < p.places.size(); i++)
+        if (p.places[i].road)
+        {
+            const float x = p.places[i].x, z = p.places[i].z;
+            float along = 0, aside = 0, up = 0;
+            double at = std::atan2(z, x) / 6.283185307;
+            const bool found = map.At(corners, index, i, x, z, along, aside, up);
+            at -= along, at -= std::floor(at + .5);
+            const double beside = std::hypot(double(x), double(z)) - (radius - 2);
+            wrong += !found || std::abs(at) > .004 || std::abs(std::abs(aside) - std::abs(beside)) > .1 || up < .9999f, seen++;
+        }
+    SAME(wrong, 0);
+    SAME(seen, 200);
+    CHECK(map.lapAt.size() == RW_CELLS && std::abs(std::atan2(map.lapAt[63][1], map.lapAt[63][0]) / 6.283185307 - .248) < .006);
 }
 
 // The storm's sound: silent when it should be, as loud as it should be, thunder when its sound is here
@@ -630,6 +912,23 @@ static void Forecasts()
     CHECK(say({ fair, fair, row(0, 2, 0, .5f), row(0, 2, 0, .5f) }) == "12:00 clear road_dry snow");
     CHECK(say({ wet, wet, fair }) == "10:00 rain road_wet clouds_maybe");
     CHECK(say({ wet, wet }) == "10:00 rain road_wet ");
+    // since way 5 there are no rows: the sky itself is looked at
+    const auto of = [](int month, std::initializer_list<RygarFront> fronts, float degrees) {
+        RygarWeatherPlan p{};
+        p.way = 5, p.count = 1, p.month = month, p.day = 5, p.rows[0].minute = 720;
+        RygarClimate& c = p.climate;
+        c.whole = 600000, c.minute = 720, c.slow = 1, c.steady = 1, c.lead = 75000, c.degrees = degrees;
+        for (const RygarFront& f : fronts)
+            c.front[c.fronts++] = f;
+        const hal::rygar::ForecastShown f = hal::rygar::Forecast(p);
+        return f.sky + " " + f.later;
+    };
+    CHECK(of(7, {}, 20) == "clear ");
+    CHECK(of(7, { { 200000, 250000, 500000, 600000, .3f } }, 20) == "clear rain");
+    CHECK(of(7, { { 400000, 430000, 440000, 480000, .3f } }, 20) == "clear rain_maybe");
+    CHECK(of(1, { { 200000, 250000, 500000, 600000, .3f } }, -4) == "clear snow");
+    CHECK(of(7, { { -200000, -150000, 200000, 300000, .3f } }, 20) == "rain clouds_maybe");
+    CHECK(of(1, { { -200000, -150000, 900000, 999000, .3f } }, -4) == "snow ");
 }
 
 // The used car dealer's list
@@ -1414,7 +1713,7 @@ static void CloudsBeforeTheSun()
 
 int main(int argc, char** argv)
 {
-    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
+    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), OldWays(), Climates(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)
