@@ -161,7 +161,7 @@ void Work()
     hal::ShapeTone tone;
     EngineSpec plain; // before the lab
     hal::Extras extras;
-    int flutter = hal::kSoft;
+    int flutter = hal::kSoft, exhaust = 0; // (the stage it sounds like: a race car's is open whatever its parts say)
     std::vector<float> blower;
     std::future<hal::MadeEngine> next;
     Car made;
@@ -196,6 +196,7 @@ void Work()
                 parts.exhaust = 0;
             else if (match.race)
                 parts.exhaust = 3;
+            exhaust = parts.exhaust;
             silenced = match.engine == 24 ? 0 : match.open ? 0.2 : hal::Silenced(parts, wanted);
             hal::SilenceEngine(spec, silenced);
             plain = spec, shaped = wanted;
@@ -227,8 +228,7 @@ void Work()
         }
         if (shaped)
         {
-            const hal::EngineParts parts(car.parts);
-            const hal::Shaping& now = lab.sheet.For(parts.exhaust);
+            const hal::Shaping& now = lab.sheet.For(exhaust);
             const bool same = hal::SameEngine(now, shape) && restOn == !lab.sheet.follow;
             if ((now != shape || !same) && (same || !next.valid())) // (while one is being made, the next change waits for it)
             {

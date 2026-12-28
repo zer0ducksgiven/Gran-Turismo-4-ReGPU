@@ -23,7 +23,7 @@ $SSH "$GT4_MAC" "rm -rf $OUT/launcher && mkdir -p $OUT/launcher $REPO && cd $REP
 tar cf - -C "$L" . | $SSH "$GT4_MAC" "tar xmf - -C $OUT/launcher"
 tar cf - CMakeLists.txt README.md LICENSE ./*.example licences docs/MODS.md docs/sample-mod assets src/hal src/host src/native src/disc \
     src/main.cpp src/platform src/game/runtime src/game/include tools/*.py tools/macos third_party/xxhash third_party/regpu \
-    third_party/silent-cheats third_party/libchdr | $SSH "$GT4_MAC" "tar xmf - -C $REPO"
+    third_party/silent-cheats third_party/libchdr third_party/firing-order | $SSH "$GT4_MAC" "tar xmf - -C $REPO"
 GT4_SYNC_GAME=1 GT4_MAC_LINK=1 bash tools/macos/build_wsl.sh
 py -3 tools/macos/check_game.py
 $SSH "$GT4_MAC" "set -e; cd $REPO; export PATH=/opt/homebrew/bin:\$PATH

@@ -313,13 +313,20 @@ enum { dAPF1, dAPF2, vIIR, vCOMB1, vCOMB2, vCOMB3, vCOMB4, vWALL, vAPF1, vAPF2, 
     dLSAME, dRSAME, mLDIFF, mRDIFF, mLCOMB3, mRCOMB3, mLCOMB4, mRCOMB4, dLDIFF, dRDIFF, mLAPF1, mRAPF1, mLAPF2, mRAPF2, vLIN, vRIN };
 
 // The whole mix into 16 bits. Several loud sounds at once go over: they are turned down together just before the peak, and
-// let up again over a tenth of a second or two. (The PS2 cuts the peaks off, which crackles.)
-void Fit(const int32_t* in, int16_t* out, uint32_t frames)
+// let up again over a tenth of a second or two. (The PS2 cuts the peaks off, which crackles; so does this without a simulated
+// engine: soft false.)
+void Fit(const int32_t* in, int16_t* out, uint32_t frames, bool soft)
 {
     constexpr float kMost = 31500;
     static float gain = 1;
     uint32_t top = 0;
     float peak = 0;
+    if (!soft && gain == 1)
+    {
+        for (uint32_t i = 0; i < frames * 2; i++)
+            out[i] = int16_t(std::clamp(in[i], -32768, 32767));
+        return;
+    }
     for (uint32_t f = 0; f < frames; f++)
         if (const float p = float(std::max(std::abs(in[f * 2]), std::abs(in[f * 2 + 1]))); p > peak)
             peak = p;
@@ -338,7 +345,7 @@ void Fit(const int32_t* in, int16_t* out, uint32_t frames)
     {
         if (need < gain)
             gain = f < top ? std::max(need, gain + down) : need;
-        else if (need == 1 && (gain += (1.0f - gain) * (1 / 7200.0f)) > 0.9995f)
+        else if ((gain += (need - gain) * (1 / 7200.0f)) > 0.9995f && need == 1)
             gain = 1;
         for (int c = 0; c < 2; c++)
             out[f * 2 + c] = int16_t(std::clamp(float(in[f * 2 + c]) * gain, -32767.0f, 32767.0f));
@@ -965,7 +972,7 @@ void Mix(int16_t* out, uint32_t frames)
             }
             all[f * 2] = L, all[f * 2 + 1] = R;
         }
-        Fit(all, out + base * 2, n);
+        Fit(all, out + base * 2, n, swap);
     }
 }
 }

@@ -81,6 +81,8 @@ inline EngineChoice ChooseEngine(std::string_view car, std::string layout, const
         if (InList(m.codes, code, '|'))
         {
             c.engine = m.engine, c.litres = m.litres, c.air = m.air, c.open = m.engine == 24;
+            if (m.engine == 26 && breath.rfind("TU", 0) == 0) // (a tuner's, with a turbo and more litres)
+                c.air = kTurbo, c.litres = std::atof(size.c_str()) > 0 ? float(std::atof(size.c_str())) / 1000 : m.litres;
             return c;
         }
     if (car == "nike_one_04") // (no engine that burns anything)
