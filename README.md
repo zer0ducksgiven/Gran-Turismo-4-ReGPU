@@ -8,8 +8,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.10.12 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.12-beta)**
-(27 December 2026), which fixes broken textures, a crash at Valencia, and wheel setup.
+**Latest release: [0.11.0 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.0-beta)**
+(28 December 2026), which simulates your car's engine sound as you drive, adds scratches to car damage, and fixes wheel setup.
+The cockpit view described below isn't finished and isn't in 0.11.0.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -84,7 +85,7 @@ the ones you like and leave the rest.
   break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Sliding along a wall or
   another car leaves scratches down that side, and cars leave their paint on each other. Every car in the race can
   be damaged, and a pit stop mends yours. It only changes how cars look, unless you turn on **Damage affects driving**.
-- **Cockpit view,** by braaap-stututu: drive from the driver's seat, with live dials, a driver who steers, shifts and works
+- **Cockpit view** (not in a release yet), by braaap-stututu: drive from the driver's seat, with live dials, a driver who steers, shifts and works
   the pedals, and working mirrors if you turn them on. The launcher downloads the cars' **3D interiors** (444 MB) by
   itself when Z-tune is on; you can stop or remove them in Z-tune, **Races**. Without them, the view shows a steering
   wheel and dials. **Camera** in the
