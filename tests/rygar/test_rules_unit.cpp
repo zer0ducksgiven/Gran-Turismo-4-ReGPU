@@ -1,6 +1,7 @@
 // Rygar Edition's rules without the game: src/game/include/rygar_rules.h, src/hal/event_info.h, src/hal/rygar/scope.h,
 // src/hal/rygar/road_map.h. tests/rygar/run_unit.sh builds and runs it; with a file of RACE's names (tools/specdb.py) as its
 // argument it also checks what every event of the disc is.
+#include "game/include/race_options.h"
 #include "game/include/rygar_rules.h"
 #include "hal/rygar/road_map.h"
 #include "hal/rygar/road_place.h"
@@ -164,8 +165,14 @@ static void Events()
     CHECK(rygar::PayoutFor(of("en_nur24h_0001")) && !rygar::PayoutFor(of("de_audi_tt_0001")) && rygar::PayoutFor(of("am_zzcb05x_0002")) && rygar::PayoutFor(of("am_zzsynthx_0001")) && !rygar::PayoutFor(of("am_zzmy_cupx_0001")) && !rygar::PayoutFor(of("sample_entry_6")));
     CHECK(rygar::PenaltiesFor(of("de_audi_tt_0001")) && rygar::PenaltiesFor(of("sample_entry_6")) && rygar::PenaltiesFor(of("am_zzsynthx_0001")) && !rygar::PenaltiesFor(of("rh_icerace_e_0001")) && !rygar::PenaltiesFor(of("usl0m0034")));
     CHECK(rygar::QualifyingFor(of("pr_na_0001")) && !rygar::QualifyingFor(of("jp_honda_civic_0001")) && !rygar::QualifyingFor(of("am_zzmy_cupx_0001")) && rygar::QualifyingFor(of("am_zzsynthx_0001")) && rygar::QualifyingFor(of("am_zzcb05x_0002")) && rygar::QualifyingFor(of("am_zzcbe03x_0001")));
-    CHECK(rygar::TwoFilesFor(of("am_zzsynthx_0001"), false) && rygar::TwoFilesFor(of("am_zzcb05x_0002"), false) && !rygar::TwoFilesFor(of("pr_na_0001"), false) && rygar::TwoFilesFor(of("pr_na_0001"), true));
-    CHECK(!rygar::TwoFilesFor(of("rh_icerace_e_0001"), true) && !rygar::TwoFilesFor(of("usl0a0001"), true));
+    for (const char* race : { "am_spider_0001", "pr_clubman_0002", "ex_gtallstar_1001", "en_nur24h_0001", "jprjapan_0502", "usrmuscle_0001", "eur1000mile_0400", "de_audi_tt_0303", "rh_capri_e_0001", "sample_entry_6", "sample_entry_2", "family", "am_zzsynthx_0001",
+             "am_zzcb05x_0002", "am_zzmy_cupx_0001", "am_zzs2sixcylx_0001" })
+        CHECK(rygar::TwoFilesFor(race) || printf("%s\n", race) < 0);
+    CHECK(!rygar::TwoFilesFor("usl0a0001") && !rygar::TwoFilesFor("usl0m0034") && !rygar::TwoFilesFor(""));
+    // whether it rolls: the player's or the cup's choice, else the course's; on Spec II's Valencia never
+    CHECK(gt4_start_rolls(GT4_START_GAME, 1, 0, 1) && !gt4_start_rolls(GT4_START_GAME, 0, 0, 1) && gt4_start_rolls(GT4_START_ROLLING, 0, 0, 1) && !gt4_start_rolls(GT4_START_STANDING, 1, 0, 1));
+    CHECK(!gt4_start_rolls(GT4_START_ROLLING, 0, 0, 0) && gt4_start_rolls(GT4_START_STANDING, 1, 0, 0) && !gt4_start_rolls(GT4_START_ROLLING, 1, 1, 1) && !gt4_start_rolls(GT4_START_GAME, 1, 1, 0));
+    CHECK(gt4_start_free(2, 2, 0) && !gt4_start_free(2, 1, 0) && !gt4_start_free(2, 2, 1) && !gt4_start_free(1, 6, 0));
     CHECK(rygar::WearOffFor(of("am_zzs2wagonx_0001")) && !rygar::WearOffFor(of("pr_na_0001")) && !rygar::WearOffFor(of("am_zzmy_cupx_0001")));
     SAME(rygar::StartFor(of("am_sunday_0001")), 2);
     SAME(rygar::StartFor(of("am_zzs2fourcylx_0001")), 2);

@@ -261,6 +261,7 @@ class GTModeSession:
             if self.on_map(ui):
                 self.log("on the GT Mode map")
                 self.screenshot("map")
+                self.look(1.0)  # (it is on screen a moment before it listens)
                 return
             if page in ("MovieRoot", "LoadRoot") and f == "MovieRoot":
                 self.press("cross")
