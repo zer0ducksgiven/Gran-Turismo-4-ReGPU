@@ -64,7 +64,6 @@ static struct
 static RygarWeatherSeed g_none;
 static Gt4RygarRules g_replay; /* the rules the replay last loaded was driven with */
 static int g_replay_cones;     /* and whether a cone cost time only once in it: in an older one, every time it was hit */
-static int g_replay_roll_legacy; /* 1: an older replay whose rolling start forced full throttle past autopilot TCS */
 
 static int g_test_reason; /* (read by the automation: the last reason, kept) */
 int gt4_rygar_state(int what)
@@ -134,6 +133,31 @@ int gt4_rygar_start(void *conductor) /* the cup's */
         return 0; /* (a replay has its own: gt4port_start_used) */
     rules(conductor, &r);
     return r.start;
+}
+
+extern long long func_00443E00(void *db, int name, int table); /* a row's id, -1: none */
+extern const char *func_00447F08(long long course);            /* its start code: 0 first, it stands */
+extern const char *func_00443E60(void *db, long long id);      /* a row's name */
+/* What gt4_choose_start (DynamicsConductor__initialize.cpp) will answer, from the rows it works with */
+int gt4_rygar_start_of(const char *label)
+{
+    unsigned char row[256] __attribute__((aligned(8))), course[32] __attribute__((aligned(8)));
+    const long long id = func_00443E00(D_006235A8, (int)label, 35);
+    Gt4RygarRules r;
+    const char *code;
+    int i, own = 0, free, rolls;
+    if (id == -1 || !SPEC_DATABASE__DatabaseStorage__getRow_2(D_006235A8, (int)id, 35, row) || !SPEC_DATABASE__DatabaseStorage__getRow_2(D_006235A8, I(row, 0), 0x22, course))
+        return 0;
+    for (i = 0; i < 6; i++) /* a car with a place, a speed or a wait of its own */
+        own |= row[0x8C + i] | (i ? U16(row, 0x2C + i * 2) | row[0x7F + i] : (u16)I(row, 0x14) | row[0x42]);
+    code = func_00447F08(0x2200000000LL | (unsigned)I(row, 0));
+    free = !own && gt4_start_free(row[0x40], row[0x3E], course[18]);
+    rolls = !own && code[0] && code[0] != '0';
+    gt4_rygar_rules(label, &r);
+    i = gt4_start_type();
+    if (i == GT4_START_GAME)
+        i = r.start;
+    return gt4_start_rolls(i, rolls, gt4_course_never_rolls(func_00443E60(D_006235A8, 0x2200000000LL | (unsigned)I(row, 0))), free) ? GT4_START_ROLLING : GT4_START_STANDING;
 }
 
 extern void func_00360348(void *conductor);
@@ -286,7 +310,7 @@ const char *gt4_rygar_under(void *message) { return message == g.message && g.un
 typedef struct Tag /* fits in 0x108..0x147 (64 bytes) */
 {
     char magic[8];
-    u8 version, penalties, dq, rolling, room[2]; /* rolling: the start in two files, and the room they had when it began */
+    u8 version, penalties, dq, rolling, room[2]; /* rolling: the start in two files (g_replay_surveyed), and the room they had when it began */
     u8 fresh, cones; /* cones: g_replay_cones */
     RygarWeatherSeed weather;
     int check;
@@ -294,6 +318,7 @@ typedef struct Tag /* fits in 0x108..0x147 (64 bytes) */
 typedef char gt4_rygar_tag_fits[REPLAY_TAG_OFFSET + sizeof(Tag) <= 0x148 ? 1 : -1];
 static const char kMagic[8] = { 'G', 'T', '4', 'P', 'C', 'R', 'Y', 0 };
 static u8 g_room[2], g_replay_room[2];
+static int g_replay_surveyed; /* tag.rolling 2: its files went by the road as it is measured; 1, from before that: by g_room alone, and its cars went at full throttle past TCS */
 static int check_of(const Tag *t)
 {
     unsigned h = 2166136261u;
@@ -319,7 +344,6 @@ void gt4_rygar_replay_load(const char *replay)
     if (!t)
         t = read_tag(replay + REPLAY_TAG_LEGACY_OFFSET);
     g_replay = none;
-    g_replay_roll_legacy = 0;
     if (t)
     {
         g_replay.penalties = t->penalties;
@@ -327,9 +351,9 @@ void gt4_rygar_replay_load(const char *replay)
         g_replay.fresh = t->fresh;
         g_replay_cones = t->cones;
         g_replay.start = t->rolling ? GT4_START_ROLLING : GT4_START_GAME;
-        g_replay_roll_legacy = t->rolling == 1;
         g_replay_room[0] = t->room[0];
         g_replay_room[1] = t->room[1];
+        g_replay_surveyed = t->rolling == 2;
         gt4_rygar_weather_replay(&t->weather);
     }
     else
@@ -341,7 +365,7 @@ void gt4_rygar_replay_save(char *replay)
     Tag *t = (Tag *)(replay + REPLAY_TAG_OFFSET), tag = none;
     u8 room[2];
     int i;
-    tag.rolling = gt4_rygar_roll_room(room) ? (u8)(g.replay && g_replay_roll_legacy ? 1 : 2) : 0;
+    tag.rolling = (u8)gt4_rygar_roll_room(room);
     if (!g.rules.penalties && !g.rules.dq && !g.rules.fresh && !tag.rolling && !gt4_rygar_weather_kept())
         return;
     for (i = 0; i < 8; i++)
@@ -368,15 +392,15 @@ void gt4_rygar_start_chosen(void *conductor, int rolls)
     if (ours(conductor))
         rules(conductor, &r);
     r.start = P(conductor, 0x10140) == DynamicsConductorSinglePlayer__vtable && rolls
-        && (r.start == GT4_START_ROLLING || (r.files && !loose(conductor))) ? GT4_START_ROLLING : GT4_START_GAME;
-    gt4_rygar_roll_begin(r.start == GT4_START_ROLLING ? conductor : 0, again ? g_replay_room : 0, again ? g_replay_roll_legacy : 0);
+        && (r.start == GT4_START_ROLLING || r.files) ? GT4_START_ROLLING : GT4_START_GAME;
+    gt4_rygar_roll_begin(r.start == GT4_START_ROLLING ? conductor : 0, again ? g_replay_room : 0, g_replay_surveyed);
     gt4_rygar_roll_room(g_room); /* (as it begins: a wall met on the way changes it) */
     if (!again) /* the race just driven is shown again from memory: nothing is loaded then */
     {
         g_replay = r;
         g_replay_cones = 1;
-        g_replay_roll_legacy = 0;
         g_replay_room[0] = g_room[0];
         g_replay_room[1] = g_room[1];
+        g_replay_surveyed = 1;
     }
 }

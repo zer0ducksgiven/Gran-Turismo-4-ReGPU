@@ -311,7 +311,7 @@ class TestReplay(Game):
         self.sunday_cup()
         s.press("cross", settle=0.5)
         s.c.wait_for_race(timeout=60, min_cars=6)
-        starts = len(s.logged("two files"))
+        starts = len(s.logged("rolling start in two files"))
         self.assertGreater(starts, 0)
         s.c.set_speed(4)
         s.c.set_input(buttons=["cross"])  # (by the pad: what GT4 records)
@@ -331,7 +331,7 @@ class TestReplay(Game):
         s.move_focus_to("Replay")
         s.press("cross", settle=0.2)
         shown = self.watch(2, max(driven) - 1000)
-        self.assertGreater(len(s.logged("two files")), starts)
+        self.assertGreater(len(s.logged("rolling start in two files")), starts)
         both = sorted(k for k in set(driven) & set(shown) if 0 < k < max(driven) - 1000)
         self.assertGreater(len(both), 30)
         away = [(k, i, a, b) for k in both for i, (a, b) in enumerate(zip(driven[k][0], shown[k][0])) if a[0] != b[0] or abs(a[1] - b[1]) > 0.05 or abs(a[2] - b[2]) > 0.05]
@@ -421,7 +421,7 @@ class TestReplayAfterDemoAndSave(Game):
             except gt4_auto.GT4AutoError:
                 print("no race yet:", s.page(s.ui()), s.focus(s.ui()), flush=True)
         s.c.wait_for_race(timeout=10, min_cars=6)
-        self.assertTrue(s.logged("two files"))
+        self.assertTrue(s.logged("rolling start in two files"))
         self.assertTrue(s.logged("damage: acts on driving"))
         s.c.set_speed(4)
         s.c.set_input(buttons=["cross"])
@@ -460,7 +460,7 @@ class TestReplayAfterDemoAndSave(Game):
             s.press("cross", settle=1.5)
         s.press("triangle", settle=1.5)
         s.wait_page("AfterRoot", timeout=30)
-        kept = ROOT / "build" / "rygar_card_replay_accuracy"
+        kept = ROOT / "build" / f"rygar_card_{type(self).__name__}"
         shutil.rmtree(kept, ignore_errors=True)
         s.save_card(kept)
         self.addCleanup(lambda: shutil.rmtree(kept, ignore_errors=True))
@@ -471,7 +471,7 @@ class TestReplayAfterDemoAndSave(Game):
             ("mods", "ztune", ("rygar = true", "damage_driving = true")),
             ("mods_gone", "original", ("rygar = false", "vspec = false", "damage_driving = false")),
         ):
-            self.s = s = Career.start(f"TestReplayAfterDemoAndSave_{label}", variant, ini=ini, card=kept, autodrive=False)
+            self.s = s = Career.start(f"{type(self).__name__}_{label}", variant, ini=ini, card=kept, autodrive=False)
             s.boot_to_map()
             s.press("triangle", settle=1.5)
             s.wait_page("ConfirmDialog", focus="Yes")
@@ -492,7 +492,7 @@ class TestReplayAfterDemoAndSave(Game):
             s.press("cross", settle=0.3)
             reloaded = self.watch(2, max(driven) - 1000)
             self.assertTrue(s.logged("damage: acts on driving (a replay, as its race)"), (label, s.logged("damage:")))
-            self.assertTrue(s.logged("two files"), (label, s.logged("rygar")))
+            self.assertTrue(s.logged("rolling start in two files"), (label, s.logged("rygar")))
             self.assertTrue(s.logged("physics: replay at 360 Hz"), (label, s.logged("physics:")))
             if label == "mods":
                 self.assertFalse(s.logged("from before Vspec"), "saved replay missing GT4PCVC tag")
@@ -501,6 +501,27 @@ class TestReplayAfterDemoAndSave(Game):
                 self.assertFalse(s.logged("rygar_active=1"), "mods_gone must have Rygar Edition off")
                 self.assertGreater(len(reloaded), 30)
             s.close(False)
+
+
+class TestReplayOfTheClubmanCup(TestReplayAfterDemoAndSave):
+    """The same of the Clubman Cup's second race, whose course makes it roll and no rule of the cup's: in two files all the same, from
+    memory, from the card, and from the card with the mods gone."""
+    env = {k: v for k, v in TestReplayAfterDemoAndSave.env.items() if k != "GT4_RYGAR_START"}
+    card = staticmethod(rich)
+
+    def sunday_cup(self):
+        s = self.s
+        s.open_map_icon("ProfessionalHall", "EventHallRoot")
+        s.press("cross", settle=1.5)
+        s.wait_page("EventInfoDialog", focus="OK")
+        s.press("cross", settle=1.5)
+        s.wait_page("EventCourseRoot", focus="CourseItem")
+        s.press("right", settle=1.0)
+        s.press("cross", settle=1.5)
+        s.wait_page("EventCourseRoot", focus="ModeItem")
+        s.press("cross", settle=2.0)
+        s.wait_page("RaceEventRoot", focus="Start", timeout=60)
+        s.look(1.0)
 
 
 class TestReplayNoMods(Game):
@@ -516,7 +537,7 @@ class TestReplayNoMods(Game):
         s.move_focus_to("Spectator")
         s.press("cross", settle=0.5)
         s.c.wait_for_race(timeout=60, min_cars=6)
-        self.assertFalse(s.logged("two files"))
+        self.assertFalse(s.logged("rolling start in two files"))
         s.c.set_speed(8)
         driven = self.watch(1, 25000)
         s.c.set_speed(16)
