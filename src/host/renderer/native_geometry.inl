@@ -147,13 +147,30 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
             if ((atlas ? av : tv) == seen)
                 continue;
             seen = atlas ? av : tv;
-            const size_t start = atlas ? livery::kHeaderBytes : 0, bytes = atlas ? livery::kBytes - livery::kHeaderBytes : livery::kHeaderBytes;
+            const size_t start = atlas ? livery::kHeaderBytes : 0, bytes = atlas ? livery::kBlobBytes - livery::kHeaderBytes : livery::kHeaderBytes;
             uint8_t* at;
             const auto [from, off] = RingAlloc(bytes, at);
             livery::Copy(at, start, bytes);
             to(D3D12_RESOURCE_STATE_COPY_DEST);
             g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + start, from, off, bytes);
         }
+    // the cars' scratches: those that changed since the last picture (16 KB a car), and the cars' colours
+    static uint32_t scratchSeen[scratches::kCars] = {}, scratchHead = 0;
+    if (static bool ever = false; ever |= scratches::Any())
+    {
+        static std::vector<uint8_t> made(scratches::kCarBytes);
+        for (int car = -1; car < scratches::kCars; car++)
+        {
+            if (car < 0 ? !scratches::TakeHead(scratchHead, made.data()) : !scratches::Take(car, scratchSeen[car], made.data()))
+                continue;
+            const size_t start = car < 0 ? 0 : scratches::kHeadBytes + size_t(car) * scratches::kCarBytes, bytes = car < 0 ? scratches::kHeadBytes : scratches::kCarBytes;
+            uint8_t* at;
+            const auto [from, off] = RingAlloc(bytes, at);
+            memcpy(at, made.data(), bytes);
+            to(D3D12_RESOURCE_STATE_COPY_DEST);
+            g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + livery::kScratchOffset + start, from, off, bytes);
+        }
+    }
     // the cockpit dashboard's meshes
     static uint32_t dashMade = 0;
     static std::vector<uint8_t> dashMeshes;
@@ -311,7 +328,7 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
             eye[i] = det != 0 ? -(k[3][0] * bd[i] + k[3][1] * da[i] + k[3][3] * ab[i]) / det : 0, k[28][i] = float((eye[i] - box[i]) * k[27][3]);
         const bool normals = (s.light >= 1 && s.light <= 4) || (s.light >= 11 && s.light <= 13);
         const float l[3] = { k[7][0], k[8][0], k[9][0] }, len = normals ? std::sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]) : 0.0f;
-        k[28][3] = normals, k[29][3] = len > 1e-3f;
+        k[28][3] = normals, k[29][3] = float(len > 1e-3f) + 2.0f * float(g_liveryCar[size_t(body)] + 1); // (and whose scratches it has: 0 none, 1 + the car)
         for (int i = 0; i < 3; i++)
             k[29][i] = len > 1e-3f ? l[i] / len : 0.0f;
     }

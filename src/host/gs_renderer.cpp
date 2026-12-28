@@ -3940,6 +3940,7 @@ std::pair<ID3D12Resource*, UINT64> RingAlloc(UINT64 bytes, uint8_t*& at)
 std::vector<int32_t> g_liveryBody;  // by GsFrame::shapes' index: -1, or the body's number
 std::vector<float> g_liveryBoxes;   // 8 a body: its middle and livery, half its size (GT4's units)
 std::vector<uint8_t> g_insideSkip; // by GsFrame::shapes' index: 1: not drawn, 2: the car's own, solid (the shaders with LIVERY: smooth window frames, the cabin's light); empty: no view from inside
+std::vector<int> g_liveryCar;       // by body: the race's car whose scratches are on it (scratches.h), -1 none
 bool LiveryOn(size_t shape) { return (shape < g_liveryBody.size() && g_liveryBody[shape] >= 0) || (shape < g_insideSkip.size() && g_insideSkip[shape] >= 2); } // (a car body's, with a livery on it)
 // (the sun in the cabin the eye is in: cabin_sun.inl)
 struct SunLit { float at[3][4] = {}, colour[3] = {}, key[3] = {}, stuff = 0, gloss = 0; };  // the part's points to the map (0 .. 1, away from the sun), its colour in the sun; the way to the windscreen's light (as long as it is bright), what it is made of, how glossy
@@ -6304,7 +6305,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     uint32_t* mergedMem = nullptr;
     UINT64 mergedCap = 0, mergedUsed = 0;
     D3D12_GPU_VIRTUAL_ADDRESS mergedGpu = 0;
-    if (shapeMem && mergeMode && !livery::On() && g_insideRun.empty() && (mergeMode != 2 || (int(hal::GameSeconds()) & 1)) && f.shapes.size() < 65536 && g_meshMirror)
+    if (shapeMem && mergeMode && !livery::On() && !scratches::Any() && g_insideRun.empty() && (mergeMode != 2 || (int(hal::GameSeconds()) & 1)) && f.shapes.size() < 65536 && g_meshMirror)
     {
         for (const native::ShapeDraw& sd : f.shapes)
             mergedCap += sd.indices;

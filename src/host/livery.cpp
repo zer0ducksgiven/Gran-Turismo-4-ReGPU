@@ -193,8 +193,8 @@ std::vector<std::string> PictureFiles()
 // The table (and the atlas when its pictures changed) from g_liveries
 void Build()
 {
-    if (g_blob.size() != kBytes)
-        g_blob.assign(kBytes, 0);
+    if (g_blob.size() != kBlobBytes)
+        g_blob.assign(kBlobBytes, 0);
     // the atlas: every picture a decal uses, on shelves, at most 1024 on its longer side, 2 pixels apart
     bool newPictures = false;
     for (const Livery& l : g_liveries)
@@ -382,9 +382,9 @@ void LoadAll()
         FindClose(h);
     }
     // the painted liveries' paint, into the blob's slots
-    if (g_blob.size() != kBytes)
-        g_blob.assign(kBytes, 0);
-    memset(g_blob.data() + kPaintOffset, 0, kBytes - kPaintOffset);
+    if (g_blob.size() != kBlobBytes)
+        g_blob.assign(kBlobBytes, 0);
+    memset(g_blob.data() + kPaintOffset, 0, kBlobBytes - kPaintOffset);
     int slots = 0;
     for (Livery& l : g_liveries)
     {
@@ -670,7 +670,7 @@ float Random() // 0..1
 void Stamp(Livery& l, int face, float u, float v)
 {
     const int s = PaintSlot(l);
-    if (s < 0 || g_blob.size() != kBytes)
+    if (s < 0 || g_blob.size() != kBlobBytes)
         return;
     float hu, hv;
     FaceHalf(l, face, hu, hv);
@@ -775,7 +775,7 @@ const uint8_t* Blob(uint32_t& tableVersion, uint32_t& atlasVersion)
 bool HeadlightTint(int livery, float rgb[3])
 {
     std::lock_guard lock(g_m);
-    if (livery < 0 || livery >= int(g_liveries.size()) || g_liveries[size_t(livery)].paintSlot < 0 || g_blob.size() != kBytes)
+    if (livery < 0 || livery >= int(g_liveries.size()) || g_liveries[size_t(livery)].paintSlot < 0 || g_blob.size() != kBlobBytes)
         return false;
     // (kept until the paint changes: the face is a quarter of a million pixels)
     static uint64_t seenDirty = ~0ull;

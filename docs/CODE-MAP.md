@@ -60,7 +60,7 @@ function of a native address (a crash in `gt4.log`).
 | Rygar Edition | `src/hal/rygar` (the host's side), `src/game/runtime/rygar_*.c` (the race's), `src/game/include/rygar*.h` between them ([RYGAR-EDITION-PLAN.md](RYGAR-EDITION-PLAN.md)) |
 | The computer's drivers | `src/game/include/ai_driver.h`, `src/game/runtime/ai_driver.c`, `src/hal/ai_road.cpp` ([AI-DRIVERS.md](AI-DRIVERS.md)) |
 | Which built-in mod is on, their switches | `src/hal/modules.cpp` |
-| Car damage | `src/game/runtime/damage.c`, `damage_model.c` |
+| Car damage | `src/game/runtime/damage.c`, `damage_model.c`; scratches: `src/host/scratches.cpp`, `Scratches` in `src/host/renderer/gs.hlsl` |
 | Grids of more than six | `src/game/runtime/grid_ext.c`, `grid_list.c`, `results_list.c` |
 | Automation of a running game | `src/host/automation.cpp`, `src/game/runtime/auto_race.c`, `tools/gt4_auto.py` ([AUTOMATED-TESTING.md](AUTOMATED-TESTING.md)) |
 | Launcher | `launcher/GT4Launcher`: C# (`Bridge.cs` answers the pages) and the pages in `wwwroot` |

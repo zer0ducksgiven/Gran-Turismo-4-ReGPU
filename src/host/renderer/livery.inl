@@ -226,10 +226,10 @@ static bool Invert4(const float (*m)[4], double out[4][4])
 // most: 3 m at 80 km/h): of the last steps, the one whose cars' places fit all the picture's bodies best is its own, and
 // the body at the player's place then is the player's. -1: it is not in the picture (or no race runs). off: each body's
 // distance from the player's place, if it is that car (a wet road's reflection of the car is as near as the car)
-static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<size_t, std::array<float, 3>>>& bodies, const std::vector<livery::Places>& places, float& error, std::vector<float>& off)
+static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<size_t, std::array<float, 3>>>& bodies, const std::vector<livery::Places>& places, float& error, std::vector<float>& off, std::vector<int>& who)
 {
     error = 1e30f;
-    off.assign(bodies.size(), 1e30f);
+    off.assign(bodies.size(), 1e30f), who.assign(bodies.size(), -1); // (who: which of the race's cars each is)
     if (bodies.empty() || places.empty() || !places[0].count)
         return -1;
     std::unordered_map<std::string, std::pair<int, size_t>> counts;
@@ -351,6 +351,7 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
             if (const float e = std::hypot(d[0], d[2]); std::fabs(d[1]) < 2.5f && e < nearest)
                 nearest = e, which = c;
         }
+        who[b] = which;
         if (which == player)
         {
             off[b] = nearest;
@@ -1102,8 +1103,9 @@ void LiveryBodies(const hal::GsFrame& f)
 {
     g_liveryBody.assign(f.shapes.size(), -1);
     g_liveryClass.assign(f.shapes.size(), 0), g_liveryPaint.assign(f.shapes.size(), 0.0f);
-    g_liveryBoxes.clear();
-    if (!g_meshMirror || !livery::On())
+    g_liveryBoxes.clear(), g_liveryCar.clear();
+    const bool scratched = scratches::Any();
+    if (!g_meshMirror || !(scratched || livery::On()))
         return;
     static const int only = getenv("GT4_LIVERY_CAR") ? atoi(getenv("GT4_LIVERY_CAR")) : -1;
     const bool editing = livery::EditorOpen();
@@ -1203,7 +1205,8 @@ void LiveryBodies(const hal::GsFrame& f)
     livery::RacePlaces(race);
     const bool placeKnown = !race.empty();
     std::vector<float> off;
-    const int player = LiveryPlayerBody(f, places, race, error, off);
+    std::vector<int> who;
+    const int player = LiveryPlayerBody(f, places, race, error, off, who);
     int playerLivery = -1;
     // GT4_LIVERY_LOG=1 (tests): which body is the player's, every 2 s
     static const bool log = getenv("GT4_LIVERY_LOG") != nullptr;
@@ -1226,18 +1229,34 @@ void LiveryBodies(const hal::GsFrame& f)
         const int id = livery::Match(dims, !placeKnown ? 2 : player >= 0 && off[i] < 1.5f ? 1 : 0);
         if (int(i) == player)
             playerLivery = id;
-        if (id < 0 || (only >= 0 && only != int(i)))
+        const int car = scratched && scratches::Has(who[i]) ? who[i] : -1;
+        if ((id < 0 && car < 0) || (only >= 0 && only != int(i)))
             continue;
+        constexpr int kNone = 60; // (no livery, scratches alone: more than there are decals)
+        const int shown = id < 0 ? kNone : id;
+        g_liveryCar.push_back(car);
         const int32_t slot = int32_t(g_liveryBoxes.size() / 8);
         for (int c = 0; c < 3; c++)
             g_liveryBoxes.push_back((b.lo[c] + b.hi[c]) * 0.5f);
-        g_liveryBoxes.push_back(float(id));
+        g_liveryBoxes.push_back(float(shown));
         for (int c = 0; c < 3; c++)
             g_liveryBoxes.push_back((b.hi[c] - b.lo[c]) * 0.5f);
         g_liveryBoxes.push_back(b.metre);
+        // (a dent or a bumper gone changes the box: the scratches stay where they were on the car, by the box it first had)
+        if (id < 0)
+        {
+            static std::array<float, 6> first[scratches::kCars];
+            static uint32_t firstOf[scratches::kCars] = {};
+            float* box = &g_liveryBoxes[size_t(slot) * 8];
+            std::array<float, 6>& was = first[car];
+            if (firstOf[car] != scratches::Race())
+                firstOf[car] = scratches::Race(), was = { box[0], box[1], box[2], box[4], box[5], box[6] };
+            for (int c = 0; c < 3; c++)
+                box[c] = was[size_t(c)], box[4 + c] = was[size_t(c) + 3];
+        }
         // (worked out once for a car at each of its levels of detail, known by its shapes' meshes, textures and lighting: it
         // took a tenth of a millisecond a car each picture)
-        struct Sorted { std::vector<std::pair<uint8_t, float>> shapes; float box; };
+        struct Sorted { std::vector<std::pair<uint8_t, float>> shapes; float box, rgb[3]; }; // (rgb: its paint's colour, under 0 not known)
         static std::unordered_map<uint64_t, Sorted> sorted;
         uint64_t look = 14695981039346656037ull;
         {
@@ -1263,7 +1282,9 @@ void LiveryBodies(const hal::GsFrame& f)
         static const bool tests = getenv("GT4_LIVERY_WHY") || getenv("GT4_LIVERY_DUMP");
         if (const auto known = sorted.find(look); known != sorted.end() && known->second.shapes.size() == b.run.size() && !tests)
         {
-            g_liveryBoxes[size_t(slot) * 8 + 3] = float(id) + known->second.box;
+            g_liveryBoxes[size_t(slot) * 8 + 3] = float(shown) + known->second.box;
+            if (known->second.rgb[0] >= 0)
+                scratches::SetPaint(car, known->second.rgb);
             for (size_t k = 0; k < b.run.size(); k++)
             {
                 const size_t shape = f.prims[b.run[k]].shapeIndex;
@@ -1491,7 +1512,7 @@ void LiveryBodies(const hal::GsFrame& f)
         };
         // (the paint's own brightness, for lighting the livery as the paint is lit: in the box's livery number's fraction)
         if (main && main->rgb[0] >= 0)
-            g_liveryBoxes[size_t(slot) * 8 + 3] = float(id) + std::clamp(std::max({ main->rgb[0], main->rgb[1], main->rgb[2] }), 0.004f, 0.98f);
+            g_liveryBoxes[size_t(slot) * 8 + 3] = float(shown) + std::clamp(std::max({ main->rgb[0], main->rgb[1], main->rgb[2] }), 0.004f, 0.98f);
         // Body parts drawn with the windows (pillars, a window's surround, a closed car's roof panel): see-through shapes
         // whose solid texels are smooth and of the main colour, next to a window's black edge; or large and smooth. Their
         // solid texels are paint, the rest glass (kind 5). A lamp has neither (busy, or no black in it).
@@ -1676,7 +1697,11 @@ void LiveryBodies(const hal::GsFrame& f)
         if (sorted.size() > 512)
             sorted.clear();
         Sorted& keep = sorted[look];
-        keep.box = g_liveryBoxes[size_t(slot) * 8 + 3] - float(id), keep.shapes.clear();
+        keep.box = g_liveryBoxes[size_t(slot) * 8 + 3] - float(shown), keep.shapes.clear();
+        for (int c = 0; c < 3; c++)
+            keep.rgb[c] = main ? main->rgb[c] : -1.0f;
+        if (keep.rgb[0] >= 0)
+            scratches::SetPaint(car, keep.rgb);
         for (const size_t k : b.run)
             keep.shapes.push_back({ g_liveryClass[f.prims[k].shapeIndex], g_liveryPaint[f.prims[k].shapeIndex] });
     }

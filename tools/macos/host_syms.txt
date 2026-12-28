@@ -256,6 +256,9 @@ gt4_rygar_weather_log
 gt4_rygar_weather_road
 gt4_rygar_weather_seed
 gt4_rygar_weather_shown
+gt4_scratch_heal
+gt4_scratch_reset
+gt4_scratch_rub
 gt4_scripted_char
 gt4_showroom_fov
 gt4_showroom_stick
