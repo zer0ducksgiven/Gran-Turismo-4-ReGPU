@@ -85,6 +85,8 @@ gt4_div_cache
 gt4_div_counts
 gt4_div_slots
 gt4_dma_nudge
+gt4_dma_stuck
+gt4_dma_tries
 gt4_dmac_readback_seq
 gt4_dmac_wait_readback
 gt4_dmac_wait_refs
