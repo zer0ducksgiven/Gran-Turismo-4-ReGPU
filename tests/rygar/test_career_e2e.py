@@ -442,8 +442,11 @@ class TestReplayAfterDemoAndSave(Game):
         self.assertGreater(len(driven), 40)
         if s.c.get_race_state().get("in_race") and not s.c.get_race_state()["rygar"]["out"]:
             s.c.pause()
-            Track(s.c).put(300, 0, 55, turn=1.5)
-            run(s.c, 240, lambda q: q["rygar"]["out"], step=1)
+            for d, speed in ((300, 55), (300, 70), (500, 70), (700, 80)):  # (a crash in the two seconds after another car shoved this one is let off)
+                Track(s.c).put(d, 0, speed, turn=1.5)
+                if run(s.c, 240, lambda q: q["rygar"]["out"], step=1)["rygar"]["out"]:
+                    break
+                print("not out yet, at", s.c.get_race_state()["rygar"]["peak_cg"] / 100, "g", flush=True)
             s.c.resume()
         s.wait_page("AfterRoot", timeout=30, focus="Start")
         s.look(1.0)
