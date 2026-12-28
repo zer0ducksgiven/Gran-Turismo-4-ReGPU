@@ -499,7 +499,9 @@ extern "C" void GT4_GAME_ABI gt4_dma_nudge(void) { hal::DmacNudge(); }
 // long wait only), and with the clock sped up 12 times those two seconds are 0.17. The game then took the channel for
 // stopped and started its next chain while the DMA thread still walked the last: that one's end stopped the new one, and
 // from there on every picture waited its 120 wake-ups out, two race steps a second to the end of the race.
-// So once they are over the transfers must also have stood still for two real seconds.
+// So once they are over the transfers must also have stood still for two real seconds, and the GS have nothing left to
+// draw: a chain stops for the FINISH of the drawing before it, which a renderer making its shaders (the first start of a
+// new version: 12 s on an FX-8350) or behind for another reason gives late. A minute of that is the end all the same.
 extern "C" int GT4_GAME_ABI gt4_dma_tries(void)
 {
     static const int n = getenv("GT4_DMA_TRIES") ? atoi(getenv("GT4_DMA_TRIES")) : 120; // (fewer: the wait's end, tested at the clock's own speed)
@@ -511,14 +513,15 @@ extern "C" int GT4_GAME_ABI gt4_dma_stuck(int ch)
     if (!ask)
         return 1;
     const int64_t still = NowNs() - g_movedAt.load(std::memory_order_relaxed);
-    if (still < 2000000000)
+    const uint32_t behind = hal::GsVblanksBehind(); // (one or two are on their way at any time)
+    if (still < 2000000000 || (behind > 2 && still < 60000000000))
     {
         static std::atomic<bool> told{ false };
         if (!told.exchange(true))
             Log("dmac: channel %d still at work after the game's %d wake-ups; it waits on", ch, gt4_dma_tries());
         return 0;
     }
-    Log("dmac: channel %d stuck: nothing moved for %.1f s (VIF1 %s)", ch, double(still) * 1e-9, g_vifStalled.load() ? "stopped at an interrupt" : "not at an interrupt");
+    Log("dmac: channel %d stuck: nothing moved for %.1f s (VIF1 %s, the GS %u VBLANKs behind)", ch, double(still) * 1e-9, g_vifStalled.load() ? "stopped at an interrupt" : "not at an interrupt", behind);
     return 1;
 }
 namespace hal
