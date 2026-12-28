@@ -1352,6 +1352,35 @@ void InsideCar(const hal::GsFrame& f)
         }
     }
 }
+// From the seat the car's pillars and window frames are lit as the inside they are seen from (native_geometry.inl), not as a body
+// with scratches or a livery: a shape's constants have room for one of the two, and GT4's black print on them then stayed black
+// slivers beside our pillars and door tops. What is lower, the bonnet and the wings, keeps its livery.
+static void InsideOverLivery(const hal::GsFrame& f)
+{
+    static const bool off = getenv("GT4_INSIDE_FIRST") && !atoi(getenv("GT4_INSIDE_FIRST")); // (tests)
+    if (off || g_insideSkip.empty())
+        return;
+    for (const hal::GsPrim& p : f.prims) // (all: pieces in parts are more than g_insideRun knows)
+    {
+        const uint32_t at = p.shapeIndex;
+        if (at >= f.shapes.size() || at >= g_insideSkip.size() || at >= g_liveryBody.size() || g_insideSkip[at] < 2 || g_liveryBody[at] < 0)
+            continue;
+        const native::ShapeDraw& sd = f.shapes[at];
+        const float to = sd.pre >= 1 && sd.pre <= 3 ? 1.0f / g_insideUnit : 1.0f;
+        for (uint32_t v = 0; v < sd.verts; v++)
+        {
+            float q[3];
+            ShapePoint(sd, v, q);
+            const float up = q[1] * to - g_insideEye[1], along = q[2] * (g_insideSkip[at] == 3 ? -to : to) - g_insideEye[2];
+            if (up > -0.05f || (up > -0.32f && std::fabs(along) < 0.85f)) // (and the door tops beside the driver)
+            {
+                g_liveryBody[at] = -1;
+                break;
+            }
+        }
+    }
+}
+
 void LiveryBodies(const hal::GsFrame& f)
 {
     g_liveryBody.assign(f.shapes.size(), -1);
