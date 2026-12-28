@@ -1450,6 +1450,77 @@ class TestReplayOfAStorm(menus.TestReplay):
     env = {"GT4_RYGAR_START": "1", **sky(DUSK, STORM)}
 
 
+class TestReplayOfAFront(menus.TestReplay):
+    """The rain that begins as they drive, on the ground it finds: worked out again from the seed, and every car is where it was."""
+    env = {"GT4_RYGAR_START": "1", **sky(NOON, seed=503, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="7", GT4_RYGAR_DAY="5")}
+
+    def watch(self, mode, until=10 ** 9):
+        seen = super().watch(mode, until)
+        if mode == 0:
+            w = self.s.c.get_race_state()["weather"]
+            self.assertGreater(w["film"], 100, w)  # (it did rain)
+        return seen
+
+
+class TestReplayFromBefore(menus.TestReplayAfterDemoAndSave):
+    """A replay on the card from a race with the weather before version 5: read back without being told, it has that weather and that ground."""
+    env = {**menus.TestReplayAfterDemoAndSave.env, "GT4_RYGAR_WAY": "4"}
+
+    def watch(self, mode, until=10 ** 9):
+        seen = super().watch(mode, until)
+        if self.s.logged("rygar: weather of "):  # (with the mods gone there is none)
+            self.assertRegex(self.s.logged("rygar: weather of ")[-1], r", \d+ rows; ")
+        return seen
+
+
+class TestFrontWithMods(unittest.TestCase):
+    """The weather beside everything else that can be on (Z-tune with Spec II's content, an installed mod), then on that same card with all of it
+    gone: the mod's event is lost, the money stays, and the road is GT4's own dry one."""
+    env = sky(NOON, seed=503, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="7", GT4_RYGAR_DAY="5")
+
+    def race(self, s):
+        s.enter_sunday_cup()
+        s.press("cross", settle=0.5)
+        return s.c.wait_for_race(timeout=60, min_cars=2)
+
+    def test_with_and_without(self):
+        import shutil
+        import tempfile
+        from test_mods_e2e import SAMPLE, Game as Mods
+        mods = Path(tempfile.mkdtemp(prefix="gt4_rygar_front."))
+        self.addCleanup(shutil.rmtree, mods, True)
+        shutil.copytree(SAMPLE, mods / "mods" / "Longer Sundays")
+        (mods / "options.ini").write_text("")
+        env = {**self.env, "GT4_MODS_DIR": to_wine_path(mods / "mods"), "GT4_MODS_OPTIONS": to_wine_path(mods / "options.ini"), "GT4_PATCHES_LOG": "1"}
+        variant = "ztune_specii" if career.gtmode.specii_image() else "ztune"
+        self.s = s = career.Career.start("TestFrontWithMods", variant, ini=("rygar = true", "rygar_off = qualifying,penalties,disqualification"), env=env)
+        self.addCleanup(lambda: self.s.close(career.gone_wrong(self)))
+        s.boot_to_map()
+        self.assertIn("Sunday Sprint", Mods.hall(self))
+        self.assertEqual(self.race(s)["weather"]["on"], 1)
+        s.c.set_speed(16)
+        end = time.monotonic() + 60
+        while (w := s.c.get_race_state()["weather"])["ms"] < 90000 and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertGreater(w["film"], 200, w)
+        s.c.set_speed(s.speed)
+        s.leave_session()
+        s.back_to_map()
+        had = s.credits()
+        card = s.save_card(s.artifacts / "card")
+        s.close(False)
+
+        self.s = s = career.Career.start("TestFrontWithoutMods", "original", ini=("rygar = false",), card=card, env=self.env)
+        s.boot_to_map()
+        self.assertEqual(s.credits(), had)
+        self.assertNotIn("Sunday Sprint", Mods.hall(self))  # (what the mod brought is gone)
+        self.race(s)
+        s.look(5.0)
+        w = s.c.get_race_state()["weather"]
+        self.assertFalse(any(w.values()), w)
+        s.leave_session()
+
+
 class TestQualifyingIsDry(menus.Game):
     """The session has the start's weather, standing still."""
     env = sky(NIGHT, STORM)
