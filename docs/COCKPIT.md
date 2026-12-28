@@ -180,6 +180,12 @@ GT4's open cars have their dashboard as a few dozen triangles with a small pictu
 its place, with its instruments live (`src/host/cockpit_cabin.cpp`): a folder `cabins` beside the game holds an `.ini` and a
 `.glb` for it. `cockpit_cabins = false` in gt4.ini leaves them out.
 
+Players get them all as one file, `cabins.pak` beside the game, which the launcher downloads by itself when Z-tune is on (`Interiors.cs`;
+Z-tune, Races, 3D interiors stops or removes it, and `launcher_interiors = false` in gt4.ini remembers that).
+`tools/cabin_pack.py` makes it from the `cabins` folder and the game reads it where it lies (`src/host/cabin_pack.cpp`); a file in the folder
+goes before the same one in the pack. New interiors: make the pack, attach it to the release, and put that release, its size and its SHA-256
+in `Interiors.cs`: the launcher takes no other file.
+
 ```
 model = s2000_left.glb
 cars = Honda S2000 '99; Honda S2000 '01      (as GT4 shows their names; only letters and figures count)
@@ -210,10 +216,35 @@ shows:
 of its triangles (counted from 0, in the order `GT4_BODY_DUMP` writes them). So the shell goes and what shares its picture
 outside, a door mirror say, stays.
 
+`eye = <up> <ahead> <right>` (metres) moves the driver's eye in that car; `wheel_tilt = <degrees>` leans its steering wheel's top
+further forward. A model may have up to 200 pictures.
+
+The cabins are for the view from the seat alone: from outside, in the showrooms and in replays GT4's own cars are drawn as they
+are. (One exception: a car raced open that GT4 has with a roof, `open = always`: the Hyundai HCD6.) From the seat:
+
+- GT4 draws only the outer side of its bodywork. The inner side is drawn too then, dark about the cabin and in the car's paint
+  ahead of the windscreen, so the road does not show through wings and bonnet (`GT4_BODY_BACKS=0` leaves it out, to compare).
+- The pillars GT4 has painted on its window glass are left out, and the posts it has there as black cut-out pictures; the cabin has
+  its own (`GT4_INSIDE_POSTS=0` leaves the posts in, to compare).
+- With car damage on, a crash pushed the bodywork in by up to 45 cm, through doors and dashboard. The player's car has a rigid room
+  inside its cabin now, found from the door trims (`dash::Room`): dents stop there, whichever view they are seen in, and what is
+  in it anyway (an open car's own seats) stays as it is (`game/runtime/damage_model.c` `keep_out`; `GT4_INSIDE_ROOM=0` leaves it
+  out, to compare). Only what is drawn: the driving is the same.
+- The back of the driver's own seat is not drawn (but in VR it is): the eye is just ahead of it, and with the head turned it was
+  most of the view.
+- The ghost of a lap, or a free run's second car, is not drawn while it is in the same place as the player's car.
+
 GT4 draws other pieces of the body, with the same triangles, while the car's lamps are lit (at night, and at each touch of the
 brakes). `hide_tri` and `outside_tri` name the hidden triangles by a number made of where their corners are, in the body's own
 units (4295, 4539, 5461 or 5705 to the metre, by the car), so they go from those too. `interiors/tools/units.py` finds each
 car's units, `hidetri.py` writes the two lines after the cabins are made.
+
+A car's textures are others in some of its paint colours, so `hide` alone can miss there: the white and silver Mira's cabin was
+black, GT4's shell standing in it. The triangles are the same in every colour, so what `hide_tri` names is taken away even when
+no texture of `hide` is known (`GT4_INSIDE_BYSHAPE=0` leaves it, to compare). Some cars' numbers were made with another car's
+units: they are looked up in all four (`GT4_INSIDE_RESCALE=0`: only in the car's own). A cabin with no `hide_tri` has its unknown
+textures matched to those in `hide` by how many triangles and points each has. `GT4_PAINT=2` puts every car in its third colour,
+to look for such faults.
 
 A closed car has no inside in GT4: a black shell (a slab at the windows' height, the roof, the windows' frames, the seats as flat
 shapes, the mirror), in textures of their own, so `hide` takes it away. The model is then the whole cabin, with its roof, pillars and
@@ -239,6 +270,10 @@ The seat's page (Options, or F-keys as for the seat) has "Interior ...": what a 
   with a six-point harness, a wheel without an airbag, a sequential lever, a bulkhead where the rear seats were. The car's own dashboard and dials stay.
 - **Steering wheel, roll cage, seats, gear lever**: each by itself as well, so a street cabin can have a half cage and one racing seat.
 - **Colours** of the seats, belts, cage, bare metal and dashboard: twelve, or the car's own paint.
+  A racing interior's bare metal (floor, pillars, door skins) is the car's own paint unless another colour is chosen. That is the
+  paint most of GT4's body has below its windows (`BodyTint` in `renderer/dash.inl`), learnt while the whole car is seen from
+  outside, before the race and in the other views (`LearnPaint`), as from the seat GT4 draws only a part of it. It shines as the body does, GT4's
+  own reflection layer over it.
 - **Boost gauge**: on top of the dashboard, by itself once the car has a turbo or supercharger kit it did not leave the factory with; or always; or never.
   It shows the pressure over the open air (GT4's own figure for a turbo, in kgf/cm2; GT4 has none for a supercharger, so that is worked out from revs and throttle).
 
@@ -308,6 +343,10 @@ The car the eye is in is known by its shapes' own matrices: the eye, taken back 
 
 - **The windscreen's posts.** Where GT4 only prints a black edge on the glass, a cabin has it lined in its own trim.
   `GT4_INSIDE_TRIM=0` leaves those black.
+  In a racing interior that trim is the car's own paint, as the pillars are. What lies low and far ahead, such as a bonnet's vent,
+  keeps its black.
+- **A racing interior's sills.** The painted door skin and the feet of the painted pillars are moved down under the dark sill when
+  the interior is loaded (`TuckUnderSills`): they came through it in shreds. Open cars keep theirs as they are.
 
 `GT4_INSIDE_PLAIN=1` draws it as GT4 does; `GT4_INSIDE_LOG=1` logs the shapes; `GT4_MOUNT=21` starts a race in it.
 

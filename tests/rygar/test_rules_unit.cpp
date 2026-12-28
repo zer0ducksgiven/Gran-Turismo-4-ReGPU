@@ -1,18 +1,22 @@
 // Rygar Edition's rules without the game: src/game/include/rygar_rules.h, src/hal/event_info.h, src/hal/rygar/scope.h,
 // src/hal/rygar/road_map.h. tests/rygar/run_unit.sh builds and runs it; with a file of RACE's names (tools/specdb.py) as its
 // argument it also checks what every event of the disc is.
+#include "game/include/race_options.h"
 #include "game/include/rygar_rules.h"
 #include "hal/rygar/road_map.h"
 #include "hal/rygar/road_place.h"
 #include "hal/rygar/roofs.h"
 #include "hal/rygar/casters.h"
 #include "hal/rygar/head_lamps.h"
+#include "hal/rygar/car_lamps.h"
 #include "hal/rygar/lamp_heads.h"
+#include "hal/rygar/lamp_models.h"
 #include "hal/rygar/sun.h"
 #include "hal/rygar/dealer_list.h"
 #include "hal/rygar/forecast.h"
 #include "hal/rygar/icons.h"
 #include "hal/rygar/storm_sound.h"
+#include "hal/rygar/circuit_prize.h"
 #include "hal/rygar/circuit_data.h"
 #include "hal/rygar/circuit_gates.h"
 #include "hal/rygar/circuit_hall.h"
@@ -161,8 +165,14 @@ static void Events()
     CHECK(rygar::PayoutFor(of("en_nur24h_0001")) && !rygar::PayoutFor(of("de_audi_tt_0001")) && rygar::PayoutFor(of("am_zzcb05x_0002")) && rygar::PayoutFor(of("am_zzsynthx_0001")) && !rygar::PayoutFor(of("am_zzmy_cupx_0001")) && !rygar::PayoutFor(of("sample_entry_6")));
     CHECK(rygar::PenaltiesFor(of("de_audi_tt_0001")) && rygar::PenaltiesFor(of("sample_entry_6")) && rygar::PenaltiesFor(of("am_zzsynthx_0001")) && !rygar::PenaltiesFor(of("rh_icerace_e_0001")) && !rygar::PenaltiesFor(of("usl0m0034")));
     CHECK(rygar::QualifyingFor(of("pr_na_0001")) && !rygar::QualifyingFor(of("jp_honda_civic_0001")) && !rygar::QualifyingFor(of("am_zzmy_cupx_0001")) && rygar::QualifyingFor(of("am_zzsynthx_0001")) && rygar::QualifyingFor(of("am_zzcb05x_0002")) && rygar::QualifyingFor(of("am_zzcbe03x_0001")));
-    CHECK(rygar::TwoFilesFor(of("am_zzsynthx_0001"), false) && rygar::TwoFilesFor(of("am_zzcb05x_0002"), false) && !rygar::TwoFilesFor(of("pr_na_0001"), false) && rygar::TwoFilesFor(of("pr_na_0001"), true));
-    CHECK(!rygar::TwoFilesFor(of("rh_icerace_e_0001"), true) && !rygar::TwoFilesFor(of("usl0a0001"), true));
+    for (const char* race : { "am_spider_0001", "pr_clubman_0002", "ex_gtallstar_1001", "en_nur24h_0001", "jprjapan_0502", "usrmuscle_0001", "eur1000mile_0400", "de_audi_tt_0303", "rh_capri_e_0001", "sample_entry_6", "sample_entry_2", "family", "am_zzsynthx_0001",
+             "am_zzcb05x_0002", "am_zzmy_cupx_0001", "am_zzs2sixcylx_0001" })
+        CHECK(rygar::TwoFilesFor(race) || printf("%s\n", race) < 0);
+    CHECK(!rygar::TwoFilesFor("usl0a0001") && !rygar::TwoFilesFor("usl0m0034") && !rygar::TwoFilesFor(""));
+    // whether it rolls: the player's or the cup's choice, else the course's; on Spec II's Valencia never
+    CHECK(gt4_start_rolls(GT4_START_GAME, 1, 0, 1) && !gt4_start_rolls(GT4_START_GAME, 0, 0, 1) && gt4_start_rolls(GT4_START_ROLLING, 0, 0, 1) && !gt4_start_rolls(GT4_START_STANDING, 1, 0, 1));
+    CHECK(!gt4_start_rolls(GT4_START_ROLLING, 0, 0, 0) && gt4_start_rolls(GT4_START_STANDING, 1, 0, 0) && !gt4_start_rolls(GT4_START_ROLLING, 1, 1, 1) && !gt4_start_rolls(GT4_START_GAME, 1, 1, 0));
+    CHECK(gt4_start_free(2, 2, 0) && !gt4_start_free(2, 1, 0) && !gt4_start_free(2, 2, 1) && !gt4_start_free(1, 6, 0));
     CHECK(rygar::WearOffFor(of("am_zzs2wagonx_0001")) && !rygar::WearOffFor(of("pr_na_0001")) && !rygar::WearOffFor(of("am_zzmy_cupx_0001")));
     SAME(rygar::StartFor(of("am_sunday_0001")), 2);
     SAME(rygar::StartFor(of("am_zzs2fourcylx_0001")), 2);
@@ -747,6 +757,43 @@ static void Dealer()
 }
 
 // ---- the Circuit Experience
+static void Prizes() // the credits of a trial's cups go over as a race's do: tens, and ten times as many or more with a button held
+{
+    using hal::rygar::PrizeCount;
+    PrizeCount c{ 900 };
+    int steps = 0;
+    while (c.left)
+        c.Step(), steps++;
+    SAME(steps, 90);
+    c = { 3500 };
+    SAME(c.Step(), 3490);
+    c.Fast();
+    SAME(c.Step(), 2490);
+    SAME(c.Step(), 1490);
+    SAME(c.Step(), 490);
+    SAME(c.Step(), 390); // hundreds when there is no thousand left
+    c.Slow();
+    SAME(c.Step(), 380);
+    c.Fast();
+    for (steps = 0; c.left; steps++)
+        c.Step();
+    SAME(steps, 3 + 8);
+    for (int credits : { 0, 5, 125, 875, 99999 }) // to nothing and no further, whatever is pressed on the way
+        for (int press = 0; press < 3; press++)
+        {
+            c = { credits };
+            for (steps = 0; c.left && steps < 100000; steps++)
+            {
+                if (press && steps % 3 == press)
+                    c.Fast();
+                else if (press)
+                    c.Slow();
+                const int was = c.left;
+                CHECK(c.Step() < was && c.left >= 0);
+            }
+            SAME(c.left, 0);
+        }
+}
 static void Circuits() // the table made from the author's data and the disc
 {
     using namespace hal::rygar;
@@ -938,6 +985,20 @@ static void Models(const std::string& folder)
     CHECK(!*four.AddAzure() && four.f().size() > cup.size() && four.f()[0x2C] == 4);
     CHECK(*four.AddAzure()); // only once
     CHECK(*CupModel({}).AddAzure() && *CupModel({ cup.begin(), cup.begin() + 0x9100 }).AddAzure());
+    // the silver one of the prize page: another colour in the same file, but for its wooden foot
+    const std::vector<uint8_t> silver = File(folder + "/silver.mdl");
+    PrizeCupModel azure(silver);
+    CHECK(!*azure.MakeAzure() && azure.f().size() == silver.size());
+    const size_t colours = 0x2B100 + 0x180 + 64 * 64 * 4; // rows of 64: the rims' sixteen at 0, 0, the wood's at 0, 2, the bowl's from 8, 0
+    int blue = 0, wood = 0;
+    for (size_t i = 0; i < 16; i++)
+    {
+        const size_t metal = colours + (i / 8 * 64 + i % 8) * 4, foot = metal + 2 * 64 * 4;
+        blue += azure.f()[metal + 2] > azure.f()[metal] + 20;
+        wood += !memcmp(&azure.f()[foot], &silver[foot], 4);
+    }
+    CHECK(blue == 16 && wood == 16);
+    CHECK(*PrizeCupModel({}).MakeAzure() && *PrizeCupModel({ silver.begin(), silver.begin() + 0x2B200 }).MakeAzure() && *PrizeCupModel(cup).MakeAzure());
 }
 
 // A mod's mod.ini with switches and options, and what the player chose of them
@@ -1129,8 +1190,9 @@ static void Lamps(const std::string& folder)
         size_t lights, heads;
         int dark, alone; // lights that others' lamps stand for; lights whose lamp isn't known: they shine where they are
     };
-    // (kashiwa's list has lights on loudspeakers and at the feet of masts; grandvalley's street lamps are right as they are)
-    for (const Has& h : { Has{ "tsukuba", 0x9DABF0C7u, 44, 107, 0, 0 }, Has{ "kashiwa", 0x879E99CAu, 67, 42, 42, 0 }, Has{ "fisco", 0x1EDF87BBu, 14, 14, 0, 0 }, Has{ "grandvalley", 0xC4C04908u, 65, 432, 0, 33 }, Has{ "highspeedring", 0x114F534Eu, 10, 135, 0, 0 } })
+    // (kashiwa's list has lights on loudspeakers and at the feet of masts, suzuka's on loudspeakers)
+    for (const Has& h : { Has{ "tsukuba", 0x9DABF0C7u, 44, 107, 0, 0 }, Has{ "kashiwa", 0x879E99CAu, 67, 42, 42, 0 }, Has{ "fisco", 0x1EDF87BBu, 14, 14, 0, 0 }, Has{ "grandvalley", 0xC4C04908u, 65, 487, 0, 0 }, Has{ "highspeedring", 0x114F534Eu, 10, 135, 0, 0 },
+             Has{ "seattle", 0x37A93EE9u, 277, 430, 0, 1 }, Has{ "suzuka", 0x37FE2BD7u, 272, 255, 17, 0 }, Has{ "capri", 0xFB8A9ADCu, 40, 40, 0, 0 } })
     {
         const std::vector<uint8_t> d = File(folder + "/whole_" + h.name);
         const CourseLights c = MakeCourseLights(d, h.course);
@@ -1163,8 +1225,20 @@ static void Lamps(const std::string& folder)
                 for (roofs::Point& p : all[i].p)
                     p = s.at.At(p);
         }
+        const uint32_t shapes = roofs::Read<uint16_t>(roofs::CourseModels(d), 0x18), models = roofs::Read<uint16_t>(roofs::CourseModels(d), 0x16);
         for (const LampHead& head : c.heads)
         {
+            // each has its glass, on a shape of the course's, around where it is
+            CHECK(head.panes && size_t(head.glass) + head.panes <= c.glass.size());
+            float middle = 1e9f;
+            for (uint32_t k = head.glass; k < head.glass + head.panes; k++)
+            {
+                const LampPane& t = c.glass[k];
+                CHECK(t.shape < shapes && t.model < models);
+                for (const auto& q : t.c)
+                    middle = std::min(middle, std::hypot(q.p.x - head.at.x, q.p.y - head.at.y, q.p.z - head.at.z));
+            }
+            CHECK(middle < 4);
             float nearest = 1e9f;
             for (const roofs::Triangle& t : all)
                 for (const roofs::Point& p : t.p)
@@ -1175,6 +1249,119 @@ static void Lamps(const std::string& folder)
             MakeCourseLights(std::span(d).first(cut), h.course);
         printf("%s: %zu lights, %zu lamps\n", h.name, c.lights.size(), c.heads.size());
     }
+}
+
+// Lamps that are flat pictures get a shape: packets that GT4 can draw in the place of its own
+static void LampBodies(const std::string& folder)
+{
+    using namespace hal::rygar;
+    CHECK(MakeLampModels({}).shapes.empty());
+    struct Has
+    {
+        const char* name;
+        int lamps;
+        uint32_t course;
+    };
+    for (const Has& h : { Has{ "suzuka", 36, 0x37FE2BD7u }, Has{ "capri", 40, 0xFB8A9ADCu }, Has{ "r_autumn", 60, 0xF9FA1388u }, Has{ "tsukuba", 0, 0 }, Has{ "grandvalley", 0, 0 } })
+    {
+        const std::vector<uint8_t> d = File(folder + "/whole_" + h.name);
+        const std::span<const uint8_t> own = roofs::CourseModels(d);
+        const LampModels m = MakeLampModels(d);
+        SAME(m.lamps, h.lamps), SAME(m.glass.size(), size_t(h.lamps)), SAME(m.shapes.empty(), !h.lamps), SAME(m.packets.size() % 16, 0);
+        CHECK(!memcmp(&d[m.scene], "Env0", 4));
+        for (const LampModels::Shape& s : m.shapes)
+        {
+            const uint32_t was = roofs::Read<uint32_t>(own, roofs::Read<uint32_t>(own, 0x3C) + s.number * 4);
+            CHECK(!memcmp(&own[was], s.was.data(), 16));
+            // the course's own packets are there once, or a lamp is in their place
+            int before = -1, ours = 0;
+            float low[3] = { 1e9f, 1e9f, 1e9f }, high[3] = { -1e9f, -1e9f, -1e9f };
+            roofs::ShapePackets(own, was, [&](const roofs::Packet& p) {
+                for (const auto& v : p.v)
+                    low[0] = std::min(low[0], v.x), low[1] = std::min(low[1], v.y), low[2] = std::min(low[2], v.z), high[0] = std::max(high[0], v.x), high[1] = std::max(high[1], v.y), high[2] = std::max(high[2], v.z);
+            });
+            // read as GT4 would: a shape whose packets are ours
+            std::vector<uint8_t> file(16);
+            memcpy(file.data(), s.was.data(), 16);
+            for (const LampModels::Part& p : s.parts)
+            {
+                if (p.old >= 0)
+                    CHECK(p.old > before && p.old < roofs::Read<uint16_t>(own, was + 10)), before = p.old;
+                else
+                    ours++;
+            }
+            const uint16_t count = uint16_t(ours);
+            memcpy(&file[10], &count, 2);
+            const size_t packets = 16 + size_t(ours) * 8;
+            for (const LampModels::Part& p : s.parts)
+                if (p.old < 0)
+                {
+                    const uint32_t at = uint32_t(packets + p.from);
+                    file.insert(file.end(), reinterpret_cast<const uint8_t*>(&at), reinterpret_cast<const uint8_t*>(&at) + 4);
+                    file.insert(file.end(), reinterpret_cast<const uint8_t*>(&p.qwords), reinterpret_cast<const uint8_t*>(&p.qwords) + 2);
+                    file.insert(file.end(), reinterpret_cast<const uint8_t*>(&p.texture), reinterpret_cast<const uint8_t*>(&p.texture) + 2);
+                }
+            file.insert(file.end(), m.packets.begin(), m.packets.end());
+            size_t corners = 0, triangles = 0;
+            int read = 0;
+            roofs::ShapePackets(file, 0, [&](const roofs::Packet& p) {
+                read++;
+                size_t all = 0;
+                for (const size_t n : p.strips)
+                    all += n, triangles += n - 2;
+                CHECK(!p.v.empty() && p.v.size() <= 64 && all == p.v.size() && p.texture && p.colours && p.colourSize == 4 && p.uv && p.uvWhole);
+                corners += p.v.size();
+                for (size_t i = 0; i < p.v.size(); i++)
+                {
+                    const int16_t u = roofs::Read<int16_t>(file, p.uv + i * 4), v = roofs::Read<int16_t>(file, p.uv + i * 4 + 2);
+                    CHECK(u >= 0 && u <= 4096 && v >= 0 && v <= 4096 && file[p.colours + i * 4 + 3] == 0x80);
+                    // where the picture was
+                    CHECK(p.v[i].x > low[0] - .6f && p.v[i].x < high[0] + .6f && p.v[i].y > low[1] - .6f && p.v[i].y < high[1] + .6f && p.v[i].z > low[2] - .6f && p.v[i].z < high[2] + .6f);
+                }
+            });
+            SAME(read, ours);
+            CHECK(s.corners == corners && s.triangles == triangles && ours > 0);
+        }
+        if (h.lamps)
+        {
+            CourseLights c = MakeCourseLights(d, h.course);
+            const size_t glass = c.glass.size();
+            GlassOf(m, c);
+            size_t those = 0;
+            for (const LampHead& head : c.heads)
+                those += head.glass >= glass;
+            SAME(those, size_t(h.lamps)); // each of them shines from its new glass
+            CHECK(LampPicturesGone().size() == 8);
+        }
+        for (size_t cut = 0; cut < d.size(); cut += d.size() / 25 + 1)
+            MakeLampModels(std::span(d).first(cut));
+        printf("%s: %d lamps with a body, %zu bytes\n", h.name, m.lamps, m.packets.size());
+    }
+}
+
+// What of a car shines when it is lit: its lamps, ahead and behind, and nothing of its body
+static void CarLamps(const std::string& folder)
+{
+    using namespace hal::rygar;
+    const std::vector<uint8_t> car = File(folder + "/car");
+    const std::span<const uint8_t> d = std::span(car).subspan(roofs::Read<uint32_t>(car, 0x18));
+    const uint32_t shapes = roofs::Read<uint32_t>(d, 0x3C), count = roofs::Read<uint16_t>(d, 0x18), program = roofs::Read<uint32_t>(d, roofs::Read<uint32_t>(d, 0x38) + 0x18);
+    const auto at = [&](uint32_t k) { return k < count ? roofs::Read<uint32_t>(d, shapes + k * 4) : 0u; };
+    const LitShapeMap lit = LitShapes(d, program, at);
+    int ahead = 0, behind = 0;
+    for (const auto& [shape, pictures] : lit)
+        roofs::ShapePackets(d, at(shape), [&](const roofs::Packet& p) {
+            if (!pictures.count(p.texture & 0x1FF) || p.v.empty())
+                return;
+            const bool front = p.v[0].z < 0;
+            front ? ahead++ : behind++;
+            for (const auto& v : p.v)
+                CHECK(front ? v.z < -1.7f : v.z > 1.6f);
+        });
+    CHECK(ahead > 0 && behind > 0 && lit.size() < count / 4);
+    for (size_t cut = 0; cut < d.size(); cut += d.size() / 25 + 1)
+        LitShapes(d.first(cut), program, [&](uint32_t k) { return k < count ? roofs::Read<uint32_t>(d.first(cut), shapes + k * 4) : 0u; });
+    printf("a car: %zu of %u shapes shine, %d packets ahead, %d behind\n", lit.size(), count, ahead, behind);
 }
 
 // Where a car's beams come from: lamps as the cars' files have them (half of each, the other side is the same)
@@ -1227,11 +1414,11 @@ static void CloudsBeforeTheSun()
 
 int main(int argc, char** argv)
 {
-    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
+    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)
-        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]), Lamps(argv[2]);
+        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]), Lamps(argv[2]), LampBodies(argv[2]), CarLamps(argv[2]);
     printf("%d checks, %d failed\n", g_done, g_bad);
     return g_bad != 0;
 }

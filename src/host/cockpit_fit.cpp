@@ -1,14 +1,22 @@
 // The 3D cabins' fittings: what is chosen, its page's rows and gt4.ini's lines (cockpit_fit.h).
 #include "cockpit_fit.h"
 
+#include <windows.h>
+
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <sstream>
 
+#include "cockpit_cabin.h"
+#include "cockpit_dash.h"
+#include "hal/cockpit_seat.h"
 #include "hal/chase_camera.h"
 #include "livery.h"
+#include "log.h"
 
 namespace fit
 {
@@ -88,8 +96,86 @@ Fit Shown(const std::string& car)
 }
 }
 
+// (the tour's ways: degrees round and up)
+static const struct { float turn, tilt; } kTour[] = { { 0, 0 }, { -42, -6 }, { 42, -6 }, { -100, -8 }, { 100, -8 }, { 0, 28 }, { 0, -32 }, { 155, -10 } };
+constexpr int kWays = int(std::size(kTour));
+static std::atomic<int> g_tour{ getenv("GT4_SEAT_TOUR") ? 0 : -1 }; // the one now
+static bool g_tourDumped[2] = {};
+bool TourView(float& turn, float& tilt)
+{
+    const int n = g_tour;
+    if (n < 0)
+        return false;
+    turn = kTour[n % kWays].turn, tilt = kTour[n % kWays].tilt;
+    return true;
+}
+int TourShot()
+{
+    if (g_tour < 0)
+        return 0;
+    static ULONGLONG away = 0, waits = 0, from = 0; // (since when it is not the view, waits for the racing interior, looks this way)
+    static int settled = 0, tour = 0;
+    static bool first = true, over = false;
+    const ULONGLONG now = GetTickCount64();
+    const auto end = [&](const char* why) { Log("seat tour: over %d%s", tour, why), over = true; };
+    if (!SeatViewShown()) // (between two races)
+    {
+        if (!away)
+            away = now;
+        if (now - away > 300 && (over || g_tour != 0))
+            over = false, first = true, settled = 0, waits = 0, tour++, g_tourDumped[0] = g_tourDumped[1] = false, g_tour = 0;
+        return 0;
+    }
+    away = 0;
+    if (over)
+        return 0;
+    const int n = g_tour;
+    const auto c = cabin::Now();
+    if (!dash::CabinThere() || !c || c->stripped != (n >= kWays))
+    {
+        settled = 0;
+        if (n == kWays && !waits)
+            waits = now;
+        if (n == kWays && now - waits > 2500)
+            end(", no racing interior");
+        return 0;
+    }
+    if (settled++ == 0)
+        from = now;
+    const bool wait = first || n == kWays; // (its light and paint are still coming)
+    if (settled < (wait ? 50 : 14) || now - from < (wait ? 1200u : 250u))
+        return 0;
+    first = false, settled = 0;
+    if (n == 2 * kWays - 1)
+        end("");
+    else
+        g_tour = n + 1;
+    return tour * 1000 + (n < kWays ? n + 1 : 101 + n - kWays);
+}
+const char* TourDump()
+{
+    static const char* to = getenv("GT4_BODY_DUMP");
+    static std::string back = to ? std::string(to) + ".back" : "";
+    static int same = 0, last = -1;
+    const int n = g_tour;
+    if (!to || (n != 0 && n != kWays - 1) || !dash::CabinThere())
+        return nullptr;
+    same = n == last ? same + 1 : 0, last = n;
+    bool& done = g_tourDumped[n != 0];
+    if (done || same < 10)
+        return nullptr;
+    done = true;
+    return n ? back.c_str() : to;
+}
+
 Fit For(const std::string& car)
 {
+    if (const int n = g_tour; n >= 0) // (each as its maker left it)
+    {
+        Fit f;
+        f.of[kInterior] = n < kWays ? kStreet : kRacing;
+        return f;
+    }
     std::lock_guard lock(g_lock);
     const auto at = g_cars.find(car);
     return at == g_cars.end() ? g_all : at->second;

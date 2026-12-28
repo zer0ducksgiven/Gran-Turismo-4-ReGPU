@@ -91,4 +91,43 @@ public:
     }
     std::vector<uint8_t>& f() { return f_; }
 };
+
+// The silver cup of the page a race's prize is paid on (piece/prize/2nd.mdl) in azure, its wooden foot as it is
+class PrizeCupModel : ModelFile
+{
+public:
+    explicit PrizeCupModel(std::vector<uint8_t> file) : ModelFile(std::move(file)) {}
+    // "": f() is the azure one; or what is not as expected
+    const char* MakeAzure()
+    {
+        if (!Fits(0, 0x250) || memcmp(f_.data(), "MDLS", 4))
+            return "not a model";
+        const uint32_t list = At(0x44), tex = Fits(list, 4) ? At(At(list)) : 0, pixels = tex + 0x180;
+        if (!tex || !Fits(tex, 0x180 + 64 * 96 * 4) || memcmp(&f_[tex], "Tex1", 4))
+            return "no pictures";
+        if (At(0x1A0) != 0x1B0 || Half(tex + 0x12) != 111 || Half(tex + 0x16) != 5 || At(tex + 0x1C) != 0xD0 || At(tex + 0xD0) != 0x180 || At(tex + 0xD8) != 0x600040)
+            return "other pictures";
+        // the colours, in the third page of the first upload: four times sixteen (the rims', the wood's, the handles', none) and the bowl's 256
+        const auto palette = [&](uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+            for (uint32_t i = 0; i < w * h; i++)
+            {
+                uint8_t* const rgb = &f_[pixels + ((64 + y + i / w) * 64 + x + i % w) * 4];
+                Azure(rgb, Light(rgb) / 255);
+            }
+        };
+        palette(0, 0, 8, 2), palette(0, 4, 8, 2);
+        palette(8, 0, 8, 8), palette(0, 8, 16, 8), palette(16, 0, 8, 8);
+        for (const uint32_t material : { 0x1B0u, 0x200u }) // the metal's: ambient, diffuse and shine
+            for (uint32_t part = 0; part < 3; part++)
+            {
+                float c[3];
+                memcpy(c, &f_[material + part * 16], sizeof c);
+                const float light = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+                c[0] = light * 0.45f, c[1] = std::min(1.0f, light * 1.05f), c[2] = std::min(1.0f, light * 1.9f);
+                memcpy(&f_[material + part * 16], c, sizeof c);
+            }
+        return "";
+    }
+    std::vector<uint8_t>& f() { return f_; }
+};
 }

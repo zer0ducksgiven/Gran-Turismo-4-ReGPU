@@ -3,9 +3,10 @@ const MODULES = [
   {"id": "rygar", "name": "Rygar Edition", "author": "Rygar Nelson", "version": "1.3.3", "about": "Time of day and weather that change as you race, qualifying, penalties, higher payouts, a used car dealer and the Circuit Experience.",
     "features": [
       {"key": "weather", "group": "Time and weather", "name": "Dynamic time and weather", "about": "Day turns to night and the weather changes as you race: rain, storms, snow, fog and grip. Needs the native renderer.", "when": "start"},
+      {"key": "lamps_3d", "group": "Time and weather", "name": "3D track lamps", "about": "The flat street lamps and floodlights of Suzuka, Capri and Autumn Ring get a real shape.", "when": "race"},
       {"key": "gearbox", "group": "Driving", "name": "Real clutch and gearbox", "about": "With a clutch pedal and an H-shifter: each car is driven with the gearbox it really has, stalls, and grinds its gears.", "when": "race", "normal": false},
       {"key": "qualifying", "group": "Race weekend", "name": "Qualifying", "about": "A session alone on the track sets the grid. Without a time you start last.", "when": "race"},
-      {"key": "start_types", "group": "Race weekend", "name": "Cup start types", "about": "Beginner cups stand on the grid; open cars and wagons roll off at 30 km/h.", "when": "race"},
+      {"key": "start_types", "group": "Race weekend", "name": "Start types", "about": "Every rolling start is in two files at 30 km/h. Most Beginner cups stand on the grid.", "when": "race"},
       {"key": "penalties", "group": "Rules", "name": "Penalties", "about": "Time lost for contact, walls, cones and leaving the track with all four wheels.", "when": "race"},
       {"key": "disqualification", "group": "Rules", "name": "Disqualification", "about": "A very hard impact ends your race.", "when": "race"},
       {"key": "payouts", "group": "Economy", "name": "Higher payouts", "about": "The top three are paid more, the others nothing.", "when": "race"},

@@ -58,6 +58,11 @@ void SetAmbience(bool (*pull)(int16_t* out, uint32_t frames));
 void SetShots(void (*pull)(int16_t* out, uint32_t frames));
 // The gearbox of the player's car (rygar/gearbox.cpp), mixed as the shots are. false: silent
 void SetGearbox(bool (*pull)(int16_t* out, uint32_t frames));
+// One car's engine, by the voices it is on (a bit each, core 0's and core 1's; none: 0): they are left out of the mix and handed
+// to swap, n frames of each side, which leaves there what is played in their place. KeepEngine: for the next quarter of a second.
+void SetEngineVoices(uint32_t core0, uint32_t core1);
+void KeepEngine();
+void SetEngine(void (*swap)(int32_t* l, int32_t* r, uint32_t n));
 void SetPageSounds(void (*pull)(int16_t* out, uint32_t frames)); // the same, for a menu page's (the Auction's)
 
 // One 16-byte SPU2 ADPCM block: 28 samples, with the decoder's two history samples carried in s1, s2.

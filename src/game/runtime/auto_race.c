@@ -55,6 +55,7 @@ typedef struct Gt4AutoCarState
     int tcs_state;
     unsigned lap_start_ms;
     unsigned current_lap_ms;
+    unsigned best_lap_ms; /* 0: none yet */
     float pos[3];
     float vel[3];
     float speed;
@@ -304,6 +305,7 @@ static void fill_car_state(const char *conductor, const u8 *car, const char *car
     t->tcs_state = (int)U8(car, 0x6FD);
     t->lap_start_ms = (unsigned)I(car, 0x718);
     t->current_lap_ms = clockMs >= t->lap_start_ms ? clockMs - t->lap_start_ms : 0u;
+    t->best_lap_ms = (unsigned)I(car, 0x71C) < 0x157529FFu ? (unsigned)I(car, 0x71C) : 0u;
     for (i = 0; i < 3; i++)
     {
         t->pos[i] = F(car, 0x888 + i * 4);

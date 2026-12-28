@@ -248,6 +248,8 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "driving_aids") s.drivingAids = value == "tcs" ? 1 : value == "off" ? 2 : 0;
         else if (key == "sharp_ui") s.sharpHud = ParseBool(value);
         else if (key == "debug_panel") s.debugPanel = ParseBool(value);
+        else if (key == "engine_synth") s.engineSynth = ParseBool(value);
+        else if (key == "turbo_flutter") s.turboFlutter = value == "soft" ? 1 : value == "deep" ? 2 : value == "pigeon" ? 3 : 0;
         else if (key == "damage_driving") s.damageDriving = ParseBool(value);
         else if (key == "race_gauge") s.raceGauge = ParseRaceGauge(value);
         else if (key == "render_scale") s.renderScale = value == "native" || value == "auto" || std::atof(value.c_str()) <= 0.0 ? 0.0f : std::clamp(float(std::atof(value.c_str())), 0.25f, 8.0f);
@@ -264,7 +266,6 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "look_camera") s.lookCamera = ParseBool(value);
         else if (key == "showroom_rotate") s.showroomRotate = ParseBool(value);
         else if (key == "roofs_down") s.roofsDown = ParseBool(value);
-        else if (key == "cabins_others") s.cabinsOthers = value == "off" || value == "false" ? 0.0f : ParseFloat(value, 0.0f, 200.0f, 12.0f);
         else if (key == "driver_smooth") s.driverSmooth = ParseBool(value);
         else if (key == "driver_arms") s.driverArms = ParseBool(value);
         else if (key == "cockpit_sun") s.cockpitSun = ParseBool(value);

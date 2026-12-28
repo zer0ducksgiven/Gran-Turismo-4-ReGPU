@@ -42,6 +42,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include "scratches.h"
 
 struct ChasePageRow;
 
@@ -62,7 +63,10 @@ constexpr size_t kPaintOffset = kHeaderBytes + kAtlas * kAtlas * 4;
 // (and after all of them, how metallic each point of them is: a byte a point, 0 solid, 255 heavy flake)
 constexpr uint32_t kMetalFaceBytes = kPaintSide * kPaintSide;
 constexpr size_t kMetalOffset = kPaintOffset + size_t(kPaintSlots) * kPaintFaces * kPaintFaceBytes;
-constexpr size_t kBytes = kMetalOffset + size_t(kPaintSlots) * kPaintFaces * kMetalFaceBytes;
+constexpr size_t kBlobBytes = kMetalOffset + size_t(kPaintSlots) * kPaintFaces * kMetalFaceBytes;
+// (and after them in the mesh buffer, not in the blob, the cars' scratches: scratches.h)
+constexpr size_t kScratchOffset = kBlobBytes;
+constexpr size_t kBytes = kBlobBytes + scratches::kBytes;
 constexpr float kUnitsPerMetre = 4096.0f;
 
 // The decal table and the atlas as the shader reads them (kBytes): null when there are no decals. tableVersion

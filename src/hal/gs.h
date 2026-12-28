@@ -63,6 +63,7 @@ struct GsPrim
     uint8_t regBits = 0;
     bool darken = false;
     uint16_t tilePage = 0; // BatchTiles, in GS pages
+    uint8_t shine = 0;     // a car's lamp that is lit: how much of the light the night takes from it, 128: all (gs.cpp, LampShape)
     // the VU1 batch that drew it (hal::GsBatch, 0: not VU1: PATH2/3) and the index of its completing
     // vertex within the batch: the same object's primitive in the next frame has the same pair
     uint64_t batch = 0;
@@ -96,8 +97,9 @@ struct GsPrim
     // nothing: what it says and the picture's number, or 0
     // the race's world begins, is drawn (but for the mirror), the mirror's is; the course is, in either: what follows stands on it;
     // the sky and what is painted on it are, and nothing of the course yet
+    // (kMarkLamps, kMarkLampPicture: a car's lamps, which the GS's back thread keeps to itself: gs.cpp, LampShape)
     // (kMarkWide: an ultrawide picture's world begins, its factor's bits in the number's place: src/hal/ultrawide.h)
-    enum : uint32_t { kMarkScene = 1, kMarkWorldDrawn = 2, kMarkMirrorDrawn = 3, kMarkCourseDrawn = 4, kMarkSkyDrawn = 5, kMarkWide = 6 };
+    enum : uint32_t { kMarkScene = 1, kMarkWorldDrawn = 2, kMarkMirrorDrawn = 3, kMarkCourseDrawn = 4, kMarkSkyDrawn = 5, kMarkWide = 6, kMarkLamps = 7, kMarkLampPicture = 8 };
     static constexpr uint64_t kMark = 0x5259ull << 48;
     uint32_t Mark() const { return type == kLocalCopy && test >> 48 == 0x5259 ? uint32_t(test >> 32) & 0xFFFF : 0; }
     uint32_t MarkId() const { return uint32_t(test); }

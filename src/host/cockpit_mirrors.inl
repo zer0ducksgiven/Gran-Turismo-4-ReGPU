@@ -8,6 +8,7 @@ struct MirrorTurn
     bool set = false;
     float at[3][4] = {};       // its pieces' place in the car
     V3 eye, normal, middle;    // this eye, the glass as it is turned
+    V3 aim;                    // and the way it reflects by: its normal, or beyond it where its housing holds it short of its aim
     float bend = 0;            // 1 / its radius
     V3 across, up;             // its own ways, and its edge by them (a door's: the car's side is drawn on it, within that)
     std::vector<std::array<float, 2>> edge;
@@ -34,8 +35,10 @@ static V3 MirrorEye(V3 eye, const void* car, bool follow)
     }
     static V3 set;
     static const void* of = nullptr;
-    static ULONGLONG last = 0, nearAt = 0;
+    static ULONGLONG last = 0, nearAt = 0, cameAt = 0;
     const ULONGLONG now = GetTickCount64();
+    if (of != car) // (the first second in a car: the eye may still be on its way there, and a mirror set by that showed the road for a while)
+        cameAt = now;
     if (last && now == last && of == car) // (a VR pair's other eye: one setting for both)
         return set;
     const float t = float(now - last) / 1000.0f;
@@ -43,7 +46,7 @@ static V3 MirrorEye(V3 eye, const void* car, bool follow)
     const V3 off = eye - set;
     if (Dot(off, off) < 0.10f * 0.10f) // (elsewhere for a second: he sits there now)
         nearAt = now;
-    if (of != car || t >= 0.5f || (!follow && now - nearAt > 1000 && !MultiviewVr()))
+    if (of != car || t >= 0.5f || (!follow && !MultiviewVr() && now - cameAt < 1000) || (!follow && now - nearAt > 1000 && !MultiviewVr()))
     {
         // (a headset's wearer sets them sitting as GT4's driver does, though they may lean just now)
         const V3 lean = eye - g_car.eye;
@@ -121,26 +124,53 @@ static void TurnMirrors(const float eyeNow[3], bool turned, bool on)
         const V3 to = Unit(door != 0 ? V3{ door * std::tan(out), -0.045f, 1 } : V3{ 0, -0.012f, 1 });
         const V3 want = Unit(to - Unit(mid - seat));
         // from as it was made to there about its joint, no further than one turns
-        const V3 pivot = mid - n * (door != 0 ? 0.004f : 0.028f);
+        // (a door's housing leaves it 2 cm for that; some are flat, a Vanquish's: there it stands still, a little before its back plate,
+        // which was a black board over half of it)
+        struct Hollow { const void* of = nullptr; float deep = 0; };
+        static Hollow hollows[2];
+        Hollow& room = hollows[door > 0];
+        if (door != 0 && room.of != g_cabin.get())
+        {
+            room = { g_cabin.get(), 0.03f };
+            const V3 wx = Unit(V3{ 1, 0, 0 } - n * n.x), wy = Cross(n, wx);
+            for (size_t q = 0; q < g_cabin->model.pieces.size(); q++)
+                if (const ownwheel::Piece& shell = g_cabin->model.pieces[q]; g_cabin->live[q].door && shell.material.rfind("mirror", 0) != 0)
+                    for (const ownwheel::Vertex& v : shell.vertices)
+                    {
+                        const V3 off = V3{ v.p[0], v.p[1], v.p[2] } - mid;
+                        const float across = Dot(off, wx) / std::max((hi.x - lo.x) * 0.5f, 0.01f), up = Dot(off, wy) / std::max((hi.y - lo.y) * 0.5f, 0.01f), deep = -Dot(off, n);
+                        if (across * across + up * up < 0.9f * 0.9f && deep > -0.012f)
+                            room.deep = std::min(room.deep, deep);
+                    }
+        }
+        const float sinks = std::min(std::max(room.deep - 0.002f, 0.0f) / std::max((hi.x - lo.x) * 0.5f, 0.02f), 0.99f);
+        if (door != 0)
+            mid = mid + n * std::max(0.002f - room.deep, 0.0f);
+        const V3 pivot = mid - n * (door != 0 ? 0.0f : 0.028f);
         V3 axis = Cross(n, want);
-        const float s = std::sqrt(Dot(axis, axis)), most = (door != 0 ? 15.0f : 50.0f) * kPi / 180;
+        const float s = std::sqrt(Dot(axis, axis)), most = door != 0 ? std::min(std::asin(sinks), 15.0f * kPi / 180) : 50.0f * kPi / 180;
         const float a = std::min(std::atan2(s, Dot(n, want)), most), c = std::cos(a), d = std::sin(a);
         axis = s > 1e-5f ? axis * (1 / s) : V3{ 0, 1, 0 };
         const auto turn = [&](V3 v) { return v * c + Cross(axis, v) * d + axis * (Dot(axis, v) * (1 - c)); };
         const V3 x = turn({ 1, 0, 0 }), y = turn({ 0, 1, 0 }), z = turn({ 0, 0, 1 });
-        const V3 at = pivot - (x * pivot.x + y * pivot.y + z * pivot.z);
+        const V3 was = door != 0 ? pivot - n * std::max(0.002f - room.deep, 0.0f) : pivot; // (where the model has it)
+        const V3 at = pivot - (x * was.x + y * was.y + z * was.z);
         const float place[3] = { at.x, at.y, at.z };
         float rows[3][4], most_ = 0;
         Rows(rows, x, y, z, place);
         for (int i = 0; i < 12; i++)
             most_ = std::max(most_, std::fabs(rows[i / 4][i % 4] - t.at[i / 4][i % 4]));
+        const float all = std::min(std::atan2(s, Dot(n, want)), 45.0f * kPi / 180), ac = std::cos(all), ad = std::sin(all);
+        const V3 aim = door != 0 ? Unit(n * ac + Cross(axis, n) * ad + axis * (Dot(axis, n) * (1 - ac))) : turn(n);
+        const V3 more = aim - t.aim;
         t.set = true, t.eye = eye;
-        if (t.of == g_cabin.get() && most_ < 0.0004f) // (as good as it stands: what was worked out for it holds)
+        if (t.of == g_cabin.get() && most_ < 0.0004f && Dot(more, more) < 1e-6f) // (as good as it stands: what was worked out for it holds)
         {
             mirrors::Wanted();
             continue;
         }
         std::memcpy(t.at, rows, sizeof t.at), t.of = g_cabin.get(), t.serial++;
+        t.aim = aim;
         t.normal = turn(n), t.middle = pivot + turn(mid - pivot), t.bend = door != 0 ? kBend : 0.0f;
         t.across = turn({ 1, 0, 0 }), t.across = Unit(t.across - t.normal * Dot(t.across, t.normal)), t.up = Unit(Cross(t.normal, t.across));
         t.told[0] = a * 180 / kPi, t.told[1] = std::atan2(s, Dot(n, want)) * 180 / kPi, t.told[2] = out * 180 / kPi, t.told[3] = edge * 180 / kPi;
@@ -149,7 +179,7 @@ static void TurnMirrors(const float eyeNow[3], bool turned, bool on)
             for (size_t i = from.vertices.size() - 36; i < from.vertices.size(); i++)
             {
                 const float* p = from.vertices[i].p;
-                const V3 off = pivot + turn(V3{ p[0], p[1], p[2] } - pivot) - t.middle;
+                const V3 off = pivot + turn(V3{ p[0], p[1], p[2] } - was) - t.middle;
                 t.edge.push_back({ Dot(off, t.across), Dot(off, t.up) });
             }
         mirrors::Wanted();
@@ -169,7 +199,7 @@ static bool GlassPart(std::vector<dash::Part>& out, const ownwheel::Piece& from,
     for (const ownwheel::Vertex& v : from.vertices)
     {
         const auto row = [&](int k) { return t.at[k][0] * v.p[0] + t.at[k][1] * v.p[1] + t.at[k][2] * v.p[2] + t.at[k][3]; };
-        const V3 p{ row(0), row(1), row(2) }, off = p - t.middle, n = Unit(t.normal + (off - t.normal * Dot(off, t.normal)) * t.bend), d = Unit(p - t.eye);
+        const V3 p{ row(0), row(1), row(2) }, off = p - t.middle, n = Unit(t.aim + (off - t.normal * Dot(off, t.normal)) * t.bend), d = Unit(p - t.eye);
         V3 r = d - n * (2 * Dot(d, n));
         // (the world behind was drawn from the driver's place, not the glass': where this ray meets the road, or 14 m on, from there)
         r = r * (1 / std::max(r.z, 0.05f));
@@ -202,7 +232,7 @@ static void SeenAt(Seen& s, const MirrorTurn& t, float eyeOut)
     for (int step = 0; step < 6; step++)
     {
         const float bx = std::clamp(s.x, -0.2f, 0.2f), by = std::clamp(s.y, -0.2f, 0.2f);
-        const V3 at = t.middle + t.across * bx + t.up * by, n = Unit(t.normal + (at - t.middle) * t.bend);
+        const V3 at = t.middle + t.across * bx + t.up * by, n = Unit(t.aim + (at - t.middle) * t.bend);
         const V3 way = s.at - n * (2 * Dot(s.at - at, n)) - t.eye;
         const float down = std::max(-Dot(way, t.normal), eyeOut * 1.01f);
         const V3 hit = t.eye + way * (eyeOut / down) - t.middle;
@@ -251,7 +281,7 @@ struct Flank { V3 eye; uint32_t turn = 0; const void* of = nullptr; uint64_t las
 static void FlankOf(FlankPiece& made, const dash::CarPiece& from, const MirrorTurn& t, V3 eye, float eyeOut, float round, const float lo[2], const float hi[2])
 {
     MirrorTurn here;
-    here.eye = eye, here.normal = t.normal, here.middle = t.middle, here.bend = t.bend, here.across = t.across, here.up = t.up;
+    here.eye = eye, here.normal = t.normal, here.aim = t.aim, here.middle = t.middle, here.bend = t.bend, here.across = t.across, here.up = t.up;
     static std::vector<Seen> poly, first;
     struct Todo { Seen v[3]; int deep; };
     static std::vector<Todo> todo;
@@ -280,6 +310,13 @@ static void FlankOf(FlankPiece& made, const dash::CarPiece& from, const MirrorTu
     for (size_t i = 0; i + 2 < from.order.size(); i += 3)
     {
         first.clear(), corner = &from.order[i];
+        // (the mirror's own housing and GT4's glass in it: a Vanquish's stood as a black board in the outer half of ours)
+        if (std::all_of(corner, corner + 3, [&](uint16_t n) {
+                const float* q = from.points[n].p;
+                const V3 off = V3{ q[0], q[1], q[2] } - t.middle;
+                return std::fabs(q[0]) > std::fabs(t.middle.x) - 0.13f && Dot(off, off) < 0.3f * 0.3f;
+            }))
+            continue;
         bool any = false, all = true, away = from.oneSided;
         for (int c = 0; c < 3; c++)
         {

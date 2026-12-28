@@ -617,10 +617,17 @@ class TestSound(unittest.TestCase):
     """What is heard, from the game's own mix written to a file (src/hal/rygar/gearbox_sound.h, gt4_gearbox_play)."""
 
     def test_heard(self):
+        self.listen()
+
+    def test_heard_simulated(self):
+        """With the simulated engine (engine_synth) in place of GT4's: that one dies as well."""
+        self.listen("engine_synth = true")
+
+    def listen(self, *ini):
         with tempfile.TemporaryDirectory(prefix="gt4-gear-") as at:
             wav = Path(at) / "race.wav"
             parts = {}
-            with alone(S2000, env={"GT4_AUDIO_WAV": gt4_auto.to_wine_path(wav), "GT4_NO_MUSIC": "1"}) as g:
+            with alone(S2000, *ini, env={"GT4_AUDIO_WAV": gt4_auto.to_wine_path(wav), "GT4_NO_MUSIC": "1"}) as g:
                 ready(g, 1)
 
                 def box():

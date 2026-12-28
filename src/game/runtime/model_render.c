@@ -37,6 +37,9 @@ void game_4A79B0(float deg) __asm__("_func_004A79B0");
 void game_4A79D8(float deg) __asm__("_func_004A79D8");
 
 float gt4_popup_open(int car, int on); /* hal/mod_cars.cpp */
+int gt4_rygar_scene_model(const void *set, int index, const void *callback); /* rygar_scene.c: a car's lit lamps */
+int gt4_rygar_scene_lit(int model, int shape);
+void gt4_rygar_scene_unlit(void);
 
 /* compiled from the decomp */
 void func_004AB040(u32);
@@ -584,6 +587,32 @@ static int Visible(const u8 *points, u32 n)
     return any ? 2 : 1;
 }
 
+/* Port: whether a box of the current matrix's space, lo to hi, lies outside the picture for sure: all of it past one of its
+ * sides, or behind the eye */
+int gt4_box_hidden(const float *lo, const float *hi)
+{
+    int past[5] = { 1, 1, 1, 1, 1 }, i;
+    model_49E3E0();
+    for (i = 0; i < 8; i++)
+    {
+        const float p[3] = { i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2] };
+        float v[4];
+        ToScreen(v, (const u8 *)p);
+        past[0] &= v[0] > v[3], past[1] &= -v[0] > v[3], past[2] &= v[1] > v[3], past[3] &= -v[1] > v[3], past[4] &= v[3] < 0.0f;
+    }
+    return past[0] | past[1] | past[2] | past[3] | past[4];
+}
+
+/* Port: how large a metre at a point of the current matrix's space is in the picture, in halves of its height (0: behind the eye) */
+float gt4_metre_seen(const float *at)
+{
+    float a[4], b[4];
+    const float up[3] = { at[0], at[1] + 1.0f, at[2] };
+    model_49E3E0();
+    ToScreen(a, (const u8 *)at), ToScreen(b, (const u8 *)up);
+    return a[3] > 0.01f ? fabsf(b[1] - a[1]) / a[3] : 0.0f;
+}
+
 /* a gcc 2.96 virtual call: table entries are { short delta; short pad; function } */
 static int VCallI(u8 *obj, int slot, int arg)
 {
@@ -658,7 +687,7 @@ int model_render(u8 *self, int index, u8 *arg)
 {
     u8 *model, *pc, *vars, *cb;
     const float *f;
-    int inside = 0, hostDone = 0, lod = 0, colour, n, v;
+    int inside = 0, hostDone = 0, lod = 0, colour, lamps, n, v;
 
     gt4_dmg_tick();
 
@@ -697,6 +726,7 @@ int model_render(u8 *self, int index, u8 *arg)
         lod = *(u16 *)(self + 0x1E) - 1;
     colour = func_004A7C00();
     vars = *(u8 **)(arg + 4);
+    lamps = gt4_rygar_scene_model(self, index, *(void **)(arg + 0x14));
 
     for (;;)
     {
@@ -713,7 +743,10 @@ int model_render(u8 *self, int index, u8 *arg)
         case 5:
             if (op == 4) { v = pc[0]; pc += 1; }
             else { v = RdU16(pc); pc += 2; }
+            n = lamps && gt4_rygar_scene_lit(lamps, v);
             Draw308((*(s32 **)(self + 0x3C))[v]);
+            if (n)
+                gt4_rygar_scene_unlit();
             GI(0x006238BC)++;
             break;
         case 53:

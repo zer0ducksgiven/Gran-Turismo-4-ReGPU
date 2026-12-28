@@ -135,6 +135,8 @@ struct Settings
     std::string padLayout, padButtons, wheelButtons;
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
+    int turboFlutter = 0;     // turbo_flutter: of a simulated engine: auto (by the turbo's size), soft, deep, pigeon
+    bool engineSynth = false; // engine_synth: the player's engine is simulated (src/hal/engine_synth.cpp) for the cars it can be
     bool damageDriving = false; // damage_driving: Z-tune's car damage (car_damage) also acts on driving; read once, at the first race
     std::string evoOff; // evo_off: the Z-tune features turned off, comma-separated keys (src/hal/vspec_features.h)
     // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other
@@ -212,9 +214,6 @@ struct Settings
     // roofs_down: convertibles race with their roofs down, where GT4 has such a body (77 cars); false: as GT4, with two
     // cars on the track at most
     bool roofsDown = true;
-    // cabins_others: our 3D cabins are drawn in the other views too (through the windows, open cars): on the player's car always,
-    // on the computer's cars when the camera is this near (metres); 0: on the player's alone (renderer/dash.inl OutsideCabins)
-    float cabinsOthers = 12.0f;
     // driver_smooth: the drivers' arms and hands drawn rounder, each triangle cut and bent along its normals
     // (renderer/driver.inl); false: as GT4
     bool driverSmooth = true;

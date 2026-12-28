@@ -130,6 +130,7 @@ typedef struct Gt4AutoCarState
     int tcs_state;      // car+0x6FD (state->m5F9)
     unsigned lap_start_ms;
     unsigned current_lap_ms;
+    unsigned best_lap_ms; /* 0: none yet */
     float pos[3];
     float vel[3];
     float speed;

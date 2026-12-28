@@ -29,6 +29,7 @@ struct Part
     float own = 0;                // above 0: shown at this much of its own brightness, not lit
     bool paint = false;           // in the car's own paint: the renderer gives it the body's colour
     bool body = false;            // (with paint: the very colour GT4's textures give the body, its picture over it)
+    uint32_t coat = 0;            // (with body: its points again for what the paint reflects, their colour how open they lie; 0 none)
     bool door = false;            // a door mirror of ours: the cockpit view's alone
     bool mirror = false;          // a mirror's glass: the world behind (hal/mirrors.h)
     int car = -1;                 // a piece of the car itself as a door mirror shows it: which of OwnCar's
@@ -46,11 +47,19 @@ std::shared_ptr<const hal::GsTexture> Picture(int n); // (null: there are no mor
 // Whether this place in the car (metres) is its own steering wheel's, one of ours being drawn in its stead
 bool Replacing();
 bool Replaced(const float at[3]);
+// how much higher, further ahead and further right this car's cabin has its driver's eye (metres)
+bool CabinEye(float at[3]);
 // What to draw this picture, for an eye at this place of the car (metres); light: 0 night .. 1 a sunny day. None: not for
 // this car, or the eye is too near the wheel. turned: that space is the car's turned half round
 void Parts(std::vector<Part>& out, const float eye[3], float light, bool& turned);
 // the lining's colour in the light of the last Parts, as its key light has it (1: the brightest); false: none
-bool Lining(float out[3]);
+bool Lining(float out[3], bool& painted);
+// The room inside this car's cabin, where none of the bodywork is unless a crash has pushed it in (metres, the car's space): half
+// its width at the door trims' top, that top's height, how far ahead it goes there (z); false: not known. turned: as Parts has it
+bool Room(float out[3], bool turned);
+// The same for the damage's code, which keeps the dents out of it (game/runtime/damage_model.c): in tenths of a millimetre, 3: 1
+// for a car turned half round, 4 to 7: DoorMirrorsAt's (7: 0 without). 0 all: not known (GT4_INSIDE_ROOM=0, tests)
+int RoomPart(int which);
 bool LooksTurned(const float eye[3]); // whether the eye, as the pieces give it, is that of the car turned half round
 // The cabin's parts for the views from outside (renderer/dash.inl OutsideCabins): as Parts' own, but none that moves by a piece
 // of GT4's (an open car's wheel and lever: GT4 draws its own there)
@@ -62,11 +71,16 @@ bool OtherParts(const cabin::Cabin* c, std::vector<Part>& out, float light);
 // The driver's arms' meshes, made anew each picture (Parts' figure parts point at them, in the last 4 MB of the room): taken once
 constexpr uint32_t kFigureAt = kBytes - (4u << 20);
 void TakeFigure(std::vector<uint8_t>& into); // (into: the last picture's, whose room is used again)
+void MakeHands(); // the driver's hands' model (0.15 to 0.3 s), on a thread as the program starts: a race's first picture did
 bool OwnFigure(); // the car the cockpit view is in is open, its driver modelled
+// Whether this car's 3D cabin is what the view from the seat has
+bool CabinThere();
 // Whether the car's own pieces with this texture are gone, its 3D dashboard being drawn in their place
 bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* first, std::vector<std::pair<uint32_t, uint32_t>>* only = nullptr); // (only these of its triangles, from and to; none: all)
 // Which of GT4's pieces the player's car's door mirrors' colour is read from, at which points of its texture (their number; 0: none)
 int MirrorPaint(uint32_t& triangles, uint32_t& points, float at[3], float uv[7][2]);
+// Where its door mirrors of ours are, either side: from how far out, their middle's height and place along the car, and how far they reach from it (metres; false: none)
+bool DoorMirrorsAt(float at[4]);
 // The car's own body and wheels, as GT4 drew them last for its mirror (once a race step; metres, in the car), each point with its
 // light on it (GS colours) and its place on its texture: the door mirrors show its side
 struct CarPoint { float p[3], n[3], s, t; int32_t c[4]; };

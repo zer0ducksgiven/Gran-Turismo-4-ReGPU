@@ -38,6 +38,7 @@ function builtIn(def) {
     off: new Set([...keys("Off"), ...[...normalOff].filter((k) => !keys("On").includes(k))]), values: set[id + "Values"] || {},
     note: (f) => {
       if (said[f.key]) return ["Not applied the last time: " + said[f.key], true]
+      if (f.key === "start_types" && set.startType === "rolling") return ["Every race rolls, in two files: the start type is set to rolling (Enhancements)", false]
       if (f.key === "start_types" && set.startType !== "original") return [`Overridden: the start type is set to ${set.startType} (Enhancements)`, false]
       if (f.key === "start_types" && !(set.vspec && set.useSpecIIImage)) return ["Super Wagon and Six Cylinder need Z-tune with a Spec II image", false]
       return null

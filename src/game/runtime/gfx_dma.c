@@ -23,6 +23,8 @@ int func_004A5DA0(float x);
 int func_005ADB90(void);  /* GetThreadId */
 void func_005ADBC0(void); /* SleepThread */
 void gt4_dma_nudge(void); /* src/hal/dmac.cpp: the DMA thread looks for started transfers now */
+int gt4_dma_tries(void); /* src/hal/dmac.cpp: how many wake-ups the wait below lasts */
+int gt4_dma_stuck(int ch); /* src/hal/dmac.cpp: no transfer has moved for as long as a PS2 would wait */
 int func_005ADBF0(int tid);
 signed char func_004AA858(unsigned char *st, int pages);
 void func_004AAAF0(unsigned char *st);
@@ -74,7 +76,8 @@ void game_4A0080(unsigned char *c)
 }
 
 /* 0x004A0F68: wait for channel ch's transfer to finish: sleep on its waiter list, woken by the
- * DMA and VBLANK handlers; after 120 wake-ups give up, stop the channel and return -1. */
+ * DMA and VBLANK handlers; after 120 wake-ups give up, stop the channel and return -1. Not while the
+ * transfers still move: the chain cannot be stopped here, and the next one started over it (gt4_dma_stuck). */
 int game_4A0F68(int ch) __asm__("_func_004A0F68");
 int game_4A0F68(int ch)
 {
@@ -88,9 +91,9 @@ int game_4A0F68(int ch)
     node[0] = (unsigned)*list;
     *list = node;
     gt4_dma_nudge();
-    for (int tries = 0x77; *busy; tries--)
+    for (int tries = gt4_dma_tries() - 1; *busy; tries--)
     {
-        if (tries < 0)
+        if (tries < 0 && gt4_dma_stuck(ch))
         {
             {
                 char m[200];

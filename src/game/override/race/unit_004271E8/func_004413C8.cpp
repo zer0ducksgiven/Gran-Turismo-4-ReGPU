@@ -208,6 +208,16 @@ extern "C" void gt4_mend_stood_in(char *car, const long long *sheet) {
     gt4_dbg("car %08X: it has its rows now, built again as its own", (unsigned)id);
 }
 
+/* GT4 port: a test aid. GT4_TEST_CAR=its row's number, with GT4_TEST_MUFFLER, _TURBO and _NATUNE=the rows' numbers
+ * (tools/specdb.py), fits a car with those parts, as the shop would. */
+extern "C" int gt4_envint(const char *name);
+static void test_parts(long long *q) {
+    int row;
+    if ((row = gt4_envint("GT4_TEST_MUFFLER")) > 0) q[26] = 20LL << 32 | row;
+    if ((row = gt4_envint("GT4_TEST_TURBO")) > 0) q[22] = 14LL << 32 | row;
+    if ((row = gt4_envint("GT4_TEST_NATUNE")) > 0) q[21] = 13LL << 32 | row;
+}
+
 extern "C" void func_004413C8(Src *a, Dst *d) {
     Rows rows;
     long long sheet[47];
@@ -216,6 +226,7 @@ extern "C" void func_004413C8(Src *a, Dst *d) {
         Src *other = stand_in(a, sheet);
         if (other) a = other;
     }
+    if (gt4_envint("GT4_TEST_CAR") == (int)a->f0) test_parts((long long *)a);
     d->f10A = 1000;
     d->f10C = 100;
     d->f113 = 0;

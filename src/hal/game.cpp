@@ -39,6 +39,7 @@ extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<a
 #include "hal/kernel.h"
 #include "hal/memory.h"
 #include "host/automation.h"
+#include "host/cockpit_dash.h"
 #include "host/log.h"
 
 #include <tlhelp32.h>
@@ -598,6 +599,8 @@ extern "C" int GT4_GAME_ABI gt4_damage_param_host(int which)
         return scale;
     return which == 2 ? steer : which ? radius : depth;
 }
+// The room inside the player's car's cabin (dash::RoomPart), which its dents stay out of
+extern "C" int GT4_GAME_ABI gt4_damage_room_host(int which) { return dash::RoomPart(which); }
 extern "C" unsigned GT4_GAME_ABI gt4_damage_vsync_host(void) { return unsigned(hal::VsyncCount()); }
 
 // Extended Grid's lap multiplier for career races (gt4_career_laps), in hundredths: gt4.ini lap_multiplier or the

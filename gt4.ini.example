@@ -83,7 +83,7 @@ random_tracks = false
 random_seed =
 # Rygar Edition: time of day and weather that change as you race, qualifying, penalties, payouts, a used car dealer and the
 # Circuit Experience (README.md). Off unless it is turned on here, on the launcher's Mods page or on the game's Options screen.
-# rygar_off lists the features that are off, with commas between: weather, qualifying, start_types, penalties,
+# rygar_off lists the features that are off, with commas between: weather, lamps_3d, qualifying, start_types, penalties,
 # disqualification, payouts, beginner_wear, dealer, circuit
 # rygar_on lists those that are off as shipped and switched on: gearbox (with a clutch pedal and an H-shifter each car is driven
 # with the gearbox it really has: docs/GEARBOX.md)
@@ -246,8 +246,10 @@ native_lines = true
 # anti-aliasing of the race's 3D scene: 0 (off), 2, 4 or 8 samples; 2 costs about 15-25 % of the frame rate, 4 about 30-35 %
 msaa = 0
 # the launcher itself: the loudness of its music and of its menus' sounds (0 to 100), its window (auto: the whole screen
-# in Steam's Big Picture and on a Steam Deck; full; window), and whether the questions of the first start were answered
+# in Steam's Big Picture and on a Steam Deck; full; window), whether the questions of the first start were answered,
+# and whether Z-tune's 3D interiors are downloaded by themselves
 launcher_music = 60
 launcher_sounds = 80
 launcher_window = auto
 launcher_setup = false
+launcher_interiors = true
