@@ -55,10 +55,10 @@ inline void SilenceEngine(EngineSpec& s, double much)
         tail.len = 0.4, tail.dia = std::min(tail.dia, 0.07), s.exhaust.push_back(tail);
     }
     for (PipeSpec& q : s.exhaust)
-        q.lossHz += (std::min(q.lossHz, 5000.0) - q.lossHz) * much;
+        q.lossHz += (std::min(q.lossHz, 6000.0) - q.lossHz) * much;
     s.steep *= 1 - 0.5 * much, s.crackle *= 1 - 0.7 * much, s.burnVar *= 1 - 0.3 * much;
     s.exNoise *= 1 - 0.4 * much, s.inLevel *= 1 - 0.45 * much, s.mechLevel *= 1 - 0.4 * much;
-    s.bare *= 1 - much, s.deep *= 1 + 0.6 * much, s.airHz += (std::min(s.airHz, 6000.0) - s.airHz) * much;
+    s.bare *= 1 - much, s.deep *= 1 + 0.6 * much, s.airHz += (std::min(s.airHz, 8500.0) - s.airHz) * much;
 }
 
 // ... and how much louder it is than as sold, in dB
