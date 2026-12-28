@@ -362,6 +362,26 @@ static void Fields(int only)
             past += r.cars[i].went > r.cars[0].went;
         CHECK(past >= 4, "a slow player (%d): passed by %d of 5", kind, past);
     }
+    // a player on the line who is a tenth slower in the corners and as fast on the straights: they get by, and hardly touch them for it
+    if (!only || only == 16)
+    {
+        int past = 0, all = 0, touched = 0;
+        for (int track = 0; track < 12; track++)
+        {
+            const Track t(500 + track * 60.0f, 45 + track * 9.0f, 12.0f + track % 3);
+            Race r(t);
+            r.Add(260, 0, 55 / .9f, true).pace = .9f;
+            for (int i = 0; i < 4; i++)
+                r.Add(244 - i * 16.0f, 0, 55);
+            r.Start(25);
+            r.Run(100);
+            for (size_t i = 1; i < r.cars.size(); i++)
+                all++, past += r.cars[i].went > r.cars[0].went;
+            touched += r.touches > 0;
+        }
+        CHECK(past >= all * 5 / 6, "only %d of %d got by a player who is a little slower", past, all);
+        CHECK(touched <= 4, "%d races with a touch", touched);
+    }
     // a wide road whose one side ends within 40 m, as in a town: whoever is there comes over in time, one, two or three abreast (the
     // third is the player, who holds their way)
     if (!only || only == 9)

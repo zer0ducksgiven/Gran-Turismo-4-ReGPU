@@ -8,6 +8,7 @@ With `ai_drivers = modern` (or `auto`, which is that with Rygar Edition on) the 
 
 - they know how wide the road is, up to the first wall, and use it;
 - they see every car near them, the player's above all: they leave room beside them, stop behind them, and go by where there is room;
+- they want to get by a player who is slower than they are, and keep at it;
 - they leave the room there is on the road, and don't leave the road for it: at its edge they keep their place, or fall in behind;
 - they brake and corner for the ground there is, wet, white or dry, corner by corner;
 - whoever runs into another car has the penalty, not the one who was hit.
@@ -70,7 +71,14 @@ their own and vary a little from lap to lap. What the brakes can do comes from t
 **Keeping to it.** A car comes a third of a second after the point it steers for, and cuts bends. So it aims beyond its place by 1.3 m for each metre
 it is beside it, and in from the edge when it is about to be over it (`gt4_ai_aim`); carried wide, it lifts.
 
-The player gets 30 cm more room, a longer gap and more patience than another computer's car: nobody can tell what they will do.
+**Getting by the player.** A driver that is held up by a slower player for a second or two goes for it. It follows closer (`ai_chase`), since nobody
+gets alongside from far back; a gap counts that is wide enough between the player and the road's edge for the next seconds (`ai_beside`), not only one
+where it could hold one and the same place all the way; it goes for the inside of the corner to come; and once it has begun it stays on its side
+instead of going back to the line before each bend. On the inside, with its nose no more than a metre behind the player's, the place is its own;
+further back, or on the outside, it is the one to give way, by as much as it takes to fall in and no more. For 15 s it doesn't
+move over for the one it has just passed.
+
+The player gets 30 cm more room than another computer's car, and a longer gap as long as nobody wants to get by: nobody can tell what they will do.
 A car about to be lapped — or clearly outpaced on a straight or gentle bend — moves smoothly off the racing line and holds a
 predictable side until the faster car is past.
 

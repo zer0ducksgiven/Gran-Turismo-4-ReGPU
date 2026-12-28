@@ -284,8 +284,8 @@ class TestStaysOnTheRoadNoMods(TestStaysOnTheRoad):
     ini = ("rygar = false", "vspec = false", "ai_drivers = modern")
 
 
-class TestStaysOnTheRoadMods(TestStaysOnTheRoad):
-    """And with all of them: Rygar Edition, Z-tune with Spec II's content, and an installed mod."""
+class WithMods:
+    """With all of them: Rygar Edition, Z-tune with Spec II's content, and an installed mod."""
 
     def setUp(self):
         image = gt4_env.specii()[0]
@@ -302,6 +302,58 @@ class TestStaysOnTheRoadMods(TestStaysOnTheRoad):
 
     def env(self):
         return {"GT4_MODS_DIR": gt4_auto.to_wine_path(self.mods)}
+
+
+class TestStaysOnTheRoadMods(WithMods, TestStaysOnTheRoad):
+    """And with every mod."""
+
+
+class TestOvertakes(unittest.TestCase):
+    """Four faster cars behind a player who holds the racing line of Suzuka at 85 % of a good pace, from five places of the course: within a minute
+    most of them are by, without running into the player. Of 0.10.12's drivers 4 of the 20 were."""
+    ini = ("rygar = true", "rygar_off = weather,disqualification")
+
+    def env(self):
+        return {}
+
+    def test_a_slower_player(self):
+        with game(5, "suzuka", laps=99, ini=self.ini, env=self.env()) as g:
+            still(g, 5)
+            g.step(60 * 5)
+            length = g.get_race_state()["course_length"]
+            spline = g.sample_course_spline(lane=6, step_m=5.0)["points"]
+            past, hits = [], 0
+            for start in range(5):
+                g.clear_spline(0)
+                for i in range(5):
+                    put_lane6(g, spline, spline, length, 300 + start * length / 5 - 16 * i, 0, 22, car=i)
+                g.set_spline(spline, car=0, max_speed=75 * .85, max_lat_accel=8.5 * .85, max_brake_decel=7 * .85)
+                g.step(1)
+                state = g.get_race_state()
+                touches = state["ai"]["contact_count"]
+                where = [car["course_v"] for car in state["cars"]]
+                ahead = [(v - where[0] + length / 2) % length - length / 2 for v in where]  # of the player, in metres
+                for _ in range(60):
+                    g.step(60)
+                    state = g.get_race_state()
+                    now = [car["course_v"] for car in state["cars"]]
+                    went = [(a - b + length / 2) % length - length / 2 for a, b in zip(now, where)]
+                    ahead, where = [a + w - went[0] for a, w in zip(ahead, went)], now
+                past.append(sum(a > 0 for a in ahead[1:]))
+                new = state["ai"]["contact_count"] - touches
+                hits += sum(0 in (c["a"], c["b"]) for c in state["ai"]["contacts"][-new:]) if new else 0
+            print(f"by after a minute: {past} of 4 each, {hits} touches with the player")
+            self.assertGreaterEqual(sum(past), 8)
+            self.assertLessEqual(hits, 4)
+
+
+class TestOvertakesNoMods(TestOvertakes):
+    """The same with no mod but these drivers."""
+    ini = ("rygar = false", "vspec = false", "ai_drivers = modern")
+
+
+class TestOvertakesMods(WithMods, TestOvertakes):
+    """And with every mod."""
 
 
 class TestOldReplays(unittest.TestCase):
