@@ -138,6 +138,7 @@ struct Device
     int32_t rest[8] = {}, first[8] = {};
     bool moved[8] = {}, seen = false, reported = false;
     uint32_t axes = 0; // which of kAxisOfs it has (bit n)
+    uint32_t motors = 0; // and which of them its forces move
     int buttons = 0, povs = 0;
 };
 
@@ -449,6 +450,8 @@ bool OpenDevice(const DevInfo& info, bool wheel)
     if (info.id == "fake")
     {
         d.axes = 0xFF, d.acquired = true; // no DirectInput device behind it
+        if (const char* m = getenv("GT4_WHEEL_FAKE_MOTORS"))
+            d.motors = uint32_t(std::strtoul(m, nullptr, 0));
         g.devs.push_back(d);
         return true;
     }
@@ -472,7 +475,7 @@ bool OpenDevice(const DevInfo& info, bool wheel)
     {
         DIDEVICEOBJECTINSTANCEW oi{ sizeof oi };
         if (SUCCEEDED(d.dev->GetObjectInfo(&oi, DWORD(kAxisOfs[i]), DIPH_BYOFFSET)))
-            d.axes |= 1u << i;
+            d.axes |= 1u << i, d.motors |= (oi.dwFlags & DIDOI_FFACTUATOR) ? 1u << i : 0;
     }
     g.devs.push_back(d);
     return true;
@@ -480,6 +483,40 @@ bool OpenDevice(const DevInfo& info, bool wheel)
 
 // the wheel gt4.ini names (auto: a wheel with force feedback, else any wheel, else anything with force
 // feedback), then the devices the bindings name
+// The axis a wheel steers with when none is bound: X, unless its forces move another and not X. Not every wheel steers on
+// X (a MOZA R9 doesn't, reports 134 and 140: its X stands at an end, full lock, and takes no force).
+int SteerAxis(const Device& d)
+{
+    if (!d.motors || (d.motors & 1))
+        return 0;
+    int i = 0;
+    while (!(d.motors & (1u << i)))
+        i++;
+    return i;
+}
+
+// The steering axis of the wheel g.devs[at], which its forces go along: bound, gt4.ini's, or the wheel's own
+void PickSteer(int at)
+{
+    const Device& w = g.devs[at];
+    const std::string set = Lower(GetSettings().wheel.steer);
+    g.steer = ParseAxis(GetSettings().wheel.steer, "x");
+    const char* from = "gt4.ini";
+    if (set.empty() || set == "x")
+        g.steer.offset = kAxisOfs[SteerAxis(w)], from = "its own";
+    for (const Source& s : g.bound[tSteer])
+        if (s.kind == 'a' && s.devId == w.info.id)
+        {
+            // the forces turn round with it
+            g.steer.offset = kAxisOfs[s.index];
+            g.steer.sign = s.reversed ? -1 : 1;
+            from = "bound";
+            break;
+        }
+    const int axis = int(std::find(std::begin(kAxisOfs), std::end(kAxisOfs), g.steer.offset) - std::begin(kAxisOfs));
+    Log("wheel: steers on a%d%s (%s), axes %02X, forces on %02X", axis, g.steer.sign < 0 ? "-" : "", from, w.axes, w.motors);
+}
+
 bool Open()
 {
     const WheelSettings& ws = GetSettings().wheel;
@@ -517,7 +554,6 @@ bool Open()
     {
         g.wheel = 0;
         const Device& w = g.devs[0];
-        g.steer = ParseAxis(ws.steer, "x");
         g.throttle = ParseAxis(ws.throttle, "y");
         g.brake = ParseAxis(ws.brake, "rz");
         g.clutch = ParseAxis(ws.clutch, "s0");
@@ -546,15 +582,8 @@ bool Open()
                     if (g.devs[i].info.id == s.devId)
                         s.dev = int(i);
             }
-    // steering bound to an axis of the wheel itself: the forces go along that axis, turned round with it
     if (g.wheel >= 0)
-        for (const Source& s : g.bound[tSteer])
-            if (s.kind == 'a' && s.dev == g.wheel)
-            {
-                g.steer.offset = kAxisOfs[s.index];
-                g.steer.sign = s.reversed ? -1 : 1;
-                break;
-            }
+        PickSteer(g.wheel);
     return g.wheel >= 0;
 }
 
@@ -873,11 +902,11 @@ void ApplyEffects()
             continue;
         if (!f.di)
         {
-            if (FAILED(w.dev->CreateEffect(guid, &de, &f.di, nullptr)))
+            if (const HRESULT hr = w.dev->CreateEffect(guid, &de, &f.di, nullptr); FAILED(hr))
             {
                 static int told;
                 if (told++ < 4)
-                    Log("wheel: the wheel refused a type %d effect", e.type);
+                    Log("wheel: the wheel refused a type %d effect (%08lX)", e.type, (unsigned long)hr);
                 f.di = nullptr;
                 continue;
             }
@@ -1246,7 +1275,7 @@ std::string DeviceJson(const DevInfo& d, const Device* open)
         for (int i = 0; i < 8; i++)
             if (open->axes & (1u << i))
                 json += std::string(first ? "" : ",") + std::to_string(i), first = false;
-        json += "],\"buttons\":" + std::to_string(open->buttons) + ",\"hats\":" + std::to_string(open->povs);
+        json += "],\"steer\":" + std::to_string(SteerAxis(*open)) + ",\"buttons\":" + std::to_string(open->buttons) + ",\"hats\":" + std::to_string(open->povs);
     }
     return json + "}";
 }
@@ -1325,7 +1354,8 @@ int WheelPull(const wchar_t* device)
     if (!pick || !OpenDevice(*pick, true))
         return 2;
     const WheelSettings& ws = GetSettings().wheel;
-    g.steer = ParseAxis(ws.steer, "x");
+    LoadBindings();
+    PickSteer(0);
     IDirectInputDevice8W* dev = g.devs[0].dev;
     // DirectInput gives a device's forces to a window of the program's own only
     HWND hwnd = CreateWindowExW(0, L"STATIC", L"gt4pc wheel pull", WS_OVERLAPPED, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);

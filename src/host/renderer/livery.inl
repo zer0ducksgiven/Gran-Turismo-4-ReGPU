@@ -396,6 +396,7 @@ struct InsideTrim { size_t prim; std::vector<std::pair<uint32_t, uint32_t>> runs
 uint32_t g_insideLever = UINT32_MAX; // the shape of the car's gear lever that the 3D dashboard's own takes its movement from
 uint32_t g_insideWheel = UINT32_MAX; // and of its steering wheel
 std::vector<InsideTrim> g_insideTrim; // pieces of which only these triangles are drawn (CockpitDash does it)
+size_t g_insideAny = SIZE_MAX;   // one of the car's pieces not turned half round, whatever it is (CockpitPicture's last way out)
 size_t g_insideCabin = SIZE_MAX; // the first of the car's pieces that its 3D dashboard replaces (dash::Hides)
 float g_insideBright = 0.6f; // how light it is outside: 0 .. 1
 float g_insideLight = -1; // how light it is outside: 1 a sunny day; below 0: the cabin stays black, as GT4 has it
@@ -511,7 +512,7 @@ static const std::vector<uint8_t>& LampPiece(const std::shared_ptr<const cabin::
     if (known.size() > 20000)
         known.clear();
     const auto mix = [](uint64_t h, uint64_t v) { return (h ^ v) * 0x100000001B3ull; };
-    uint64_t key = mix(mix(mix(0xCBF29CE484222325ull, texture), uint64_t(sd.indices) << 32 | sd.verts), std::hash<std::string>{}(c->name) * 2 + (&list == &c->hiddenTri));
+    uint64_t key = mix(mix(mix(0xCBF29CE484222325ull, texture), uint64_t(sd.indices) << 32 | sd.verts), std::hash<std::string>{}(c->name) * 2 + (&list == &c->hiddenTri) + list.size() * 1024); // (its size: a racing interior has more than the street one)
     const uint8_t* mesh = g_meshMirror + sd.mesh;
     for (const uint32_t v : { 0u, uint32_t(sd.verts) / 2, uint32_t(sd.verts) - 1 })
     {
@@ -753,7 +754,7 @@ static std::vector<size_t> InsidePictures(const hal::GsFrame& f)
 void InsideCar(const hal::GsFrame& f)
 {
     g_insideAll.clear(), g_insidePart = false;
-    g_insideRun.clear(), g_insideSkip.clear(), g_insideTrim.clear(); // (a picture without the car must not find the last one's)
+    g_insideRun.clear(), g_insideAny = SIZE_MAX, g_insideSkip.clear(), g_insideTrim.clear(); // (a picture without the car must not find the last one's)
     if (!g_meshMirror)
         return;
     // (most pieces with the eye at one place of their space; a car's are often drawn a few at a time, and a side
@@ -853,12 +854,14 @@ void InsideCar(const hal::GsFrame& f)
             nearest = off, g_insideRun.assign(1, p.first), g_insideUnit = last.unit;
             g_insideEye[0] = float(x) * way, g_insideEye[1] = float(y) + last.eye[1], g_insideEye[2] = float(z) * way;
         }
+        if (!g_insideRun.empty()) // (looking up, only a few of a car's pieces can be in the picture, for as long as the driver does)
+            last.at = GetTickCount64();
     }
     if (g_insideRun.empty())
         return;
     // (some cars' pieces are drawn between with the car turned half round: the same eye, x and z the other way)
     std::vector<uint8_t> turned(f.prims.size(), 0);
-    g_insideRun.clear();
+    g_insideRun.clear(), g_insideAny = SIZE_MAX;
     const float reach = (std::fabs(g_insideEye[0]) + std::fabs(g_insideEye[1]) + std::fabs(g_insideEye[2]) + 0.5f) * g_insideUnit;
     for (size_t k = 0; k < f.prims.size(); k++)
         if (Gt4Shape(f, f.prims[k]))
@@ -884,7 +887,10 @@ void InsideCar(const hal::GsFrame& f)
             const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
             double eye[3];
             const double unit = sd.pre >= 1 && sd.pre <= 3 ? 4096.0 : 1.0;
-            if (EyeFar(sd, float(1.4 * unit)) || !EyeOf(sd, eye) || std::fabs(eye[0]) + std::fabs(eye[1]) + std::fabs(eye[2]) > 1.2 * unit)
+            // (nor is the co-driver always a picture: from the second race on a black figure with a place of its own, unlit and cut out,
+            // its middle the car's or its own)
+            const bool figure = sd.pre == 1 && sd.light == 0 && (f.prims[k].test & 0xF) == 0xD && std::find(g_insideAll.begin(), g_insideAll.end(), k) == g_insideAll.end();
+            if (EyeFar(sd, float((figure ? 3.0 : 1.4) * unit)) || !EyeOf(sd, eye) || std::fabs(eye[0]) + std::fabs(eye[1]) + std::fabs(eye[2]) > (figure ? 3.0 : 1.2) * unit)
                 continue;
             float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
             for (uint32_t v = 0; v < sd.verts; v++)
@@ -904,7 +910,7 @@ void InsideCar(const hal::GsFrame& f)
             // (that flat figure is a picture turned to the camera, four points in its space; a rally car's co-driver is one too, an
             // arm's length to the side, and a cabin's own place for the eye may be well before the driver's)
             const bool picture = sd.pre == 0 && sd.light == 0 && sd.verts == 4 && std::fabs(eye[0]) + std::fabs(eye[1]) + std::fabs(eye[2]) < 1e-3;
-            if (small_ && d2 < (picture ? 1.3 * 1.3 : 0.30 * 0.30))
+            if (small_ && d2 < (picture ? 1.3 * 1.3 : figure ? 1.0 : 0.30 * 0.30))
                 g_insideSkip[f.prims[k].shapeIndex] = 1;
         }
     GhostInside(f);
@@ -915,7 +921,7 @@ void InsideCar(const hal::GsFrame& f)
     {
         const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
         if (!plain && (!((f.prims[k].prim >> 6) & 1) || (sd.light != 6 && sd.light != 7 && sd.light != 9 && sd.light != 14 && f.prims[k].tex >= 0))) // (the solid, and frames drawn with their glass)
-            g_insideSkip[f.prims[k].shapeIndex] = turned[k] ? 3 : 2;
+            g_insideSkip[f.prims[k].shapeIndex] = turned[k] ? 3 : 2, g_insideAny = turned[k] ? g_insideAny : std::min(g_insideAny, k);
         if (sd.light == 4 || sd.light == 3) // (its ambient and first light: 20 and 64 on a sunny day, 10 and 30 under street lamps; a few shapes' ambient is their own glow)
         {
             const auto lum = [&](int row) { return 0.299f * sd.k[row][0] + 0.587f * sd.k[row][1] + 0.114f * sd.k[row][2]; };
@@ -1346,6 +1352,35 @@ void InsideCar(const hal::GsFrame& f)
         }
     }
 }
+// From the seat the car's pillars and window frames are lit as the inside they are seen from (native_geometry.inl), not as a body
+// with scratches or a livery: a shape's constants have room for one of the two, and GT4's black print on them then stayed black
+// slivers beside our pillars and door tops. What is lower, the bonnet and the wings, keeps its livery.
+static void InsideOverLivery(const hal::GsFrame& f)
+{
+    static const bool off = getenv("GT4_INSIDE_FIRST") && !atoi(getenv("GT4_INSIDE_FIRST")); // (tests)
+    if (off || g_insideSkip.empty())
+        return;
+    for (const hal::GsPrim& p : f.prims) // (all: pieces in parts are more than g_insideRun knows)
+    {
+        const uint32_t at = p.shapeIndex;
+        if (at >= f.shapes.size() || at >= g_insideSkip.size() || at >= g_liveryBody.size() || g_insideSkip[at] < 2 || g_liveryBody[at] < 0)
+            continue;
+        const native::ShapeDraw& sd = f.shapes[at];
+        const float to = sd.pre >= 1 && sd.pre <= 3 ? 1.0f / g_insideUnit : 1.0f;
+        for (uint32_t v = 0; v < sd.verts; v++)
+        {
+            float q[3];
+            ShapePoint(sd, v, q);
+            const float up = q[1] * to - g_insideEye[1], along = q[2] * (g_insideSkip[at] == 3 ? -to : to) - g_insideEye[2];
+            if (up > -0.05f || (up > -0.32f && std::fabs(along) < 0.85f)) // (and the door tops beside the driver)
+            {
+                g_liveryBody[at] = -1;
+                break;
+            }
+        }
+    }
+}
+
 void LiveryBodies(const hal::GsFrame& f)
 {
     g_liveryBody.assign(f.shapes.size(), -1);

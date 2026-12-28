@@ -35,6 +35,7 @@ struct Note // an .ini's
     std::filesystem::path model, openModel;
     std::vector<std::string> cars; // (Plain's)
     std::vector<Cabin::Hidden> hidden, openHidden, roof, outside, squash;
+    std::vector<Cabin::Hidden> hiddenToo; // (a closed car's racing one: what goes besides the street one's. An open car's racing one has its own "hide")
     std::vector<uint32_t> hiddenTri, outsideTri;
     float squashLine[5] = { 0, 0, 1, 0, 0.05f };
     bool openAlways = false;
@@ -43,7 +44,7 @@ struct Note // an .ini's
     Cabin::ArmsAt arms;
     std::string driver;
     bool leather = false; // (its seats)
-    float eye[3] = {}, wheelTilt = 0; // (Cabin's)
+    float eye[3] = {}, wheelTilt = 0; bool feet = false; // (Cabin's)
     float gauge[4] = {}; // where a boost gauge stands (metres) and how far it is turned (degrees); all 0: nowhere
     int wheelStyle = 1; // (a racing one's: which of its steering wheels is its standard)
     uint64_t ownLever = 0, ownWheel = 0; // (an open car's racing one's: GT4's own, which the street one may have kept, and which go)
@@ -228,6 +229,8 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                     if (float x = 0; v >> x)
                         q = std::clamp(x, -0.3f, 0.3f);
             }
+            else if (key == "feet") // (on: a cabin without pedals in its model has the driver's legs and feet all the same)
+                n.feet = Plain(value) == "on";
             else if (key == "wheeltilt")
                 n.wheelTilt = std::clamp(float(atof(value.c_str())), -40.0f, 40.0f);
             else if (key == "wheelstyle")
@@ -261,9 +264,9 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                     into.push_back(uint32_t(strtoul(h.c_str(), nullptr, 16)));
                 std::sort(into.begin(), into.end());
             }
-            else if (key == "hide" || key == "openhide" || key == "roof" || key == "outsidehide" || key == "squash")
+            else if (key == "hide" || key == "hidetoo" || key == "openhide" || key == "roof" || key == "outsidehide" || key == "squash")
             {
-                std::vector<Cabin::Hidden>& into = key == "hide" ? n.hidden : key == "roof" ? n.roof : key == "outsidehide" ? n.outside : key == "squash" ? n.squash : n.openHidden;
+                std::vector<Cabin::Hidden>& into = key == "hide" ? n.hidden : key == "hidetoo" ? n.hiddenToo : key == "roof" ? n.roof : key == "outsidehide" ? n.outside : key == "squash" ? n.squash : n.openHidden;
                 HiddenOf(value, into);
             }
         }
@@ -555,6 +558,12 @@ void Fitted(Cabin& c, const Note* racing, const fit::Fit& f)
             if ((race || wheel) && racing->ownWheel)
                 c.wheel = racing->ownWheel;
             c.stripped = race;
+            if (race)
+            {
+                c.hidden.insert(c.hidden.end(), racing->hiddenToo.begin(), racing->hiddenToo.end());
+                c.hiddenTri.insert(c.hiddenTri.end(), racing->hiddenTri.begin(), racing->hiddenTri.end());
+                std::sort(c.hiddenTri.begin(), c.hiddenTri.end());
+            }
             if (race && !racing->hidden.empty())
             {
                 c.hidden.insert(c.hidden.end(), racing->hidden.begin(), racing->hidden.end());
@@ -606,7 +615,7 @@ void SplitPedals(Cabin& c)
     for (int k = 0; k < 3; k++)
         have[k] = pad(kPedalX[k], kPedalZ, &c.pedals.at[k][1]), c.pedals.at[k][0] = w[0] + kPedalX[k], c.pedals.at[k][2] = w[2] + kPedalZ;
     const bool model = have[1] && have[2];
-    if (!model && c.wheelAt.set)
+    if (!model && c.wheelAt.set && !c.feet)
         return;
     for (int k = 0; k < 3 && !model; k++) // (an open car whose footwell is dark: his feet are where pedals would be)
         c.pedals.at[k][1] = w[1] - 0.385f, have[k] = true;
@@ -726,7 +735,9 @@ void SplitSeat(Cabin& c)
             }
             const auto its = [&](uint32_t k) { // (his: in the middle behind the wheel, no wider than a seat)
                 const Part& a = parts[root(k)];
-                if (posts && (a.high - a.low > 0.03f || a.back - a.front > 0.06f || a.head - a.foot < 0.04f || a.head - a.foot > 0.20f))
+                // (or a flat badge on the headrest: a black disc hung in the air behind him)
+                const bool badge = a.back - a.front < 0.02f && a.high - a.low < 0.12f && a.head - a.foot < 0.12f && a.foot > over + 0.10f && a.head < w[1] + 0.40f;
+                if (posts && !badge && (a.high - a.low > 0.03f || a.back - a.front > 0.06f || a.head - a.foot < 0.04f || a.head - a.foot > 0.20f))
                     return false;
                 return a.in && std::fabs((a.low + a.high) / 2 - w[0]) < 0.16f && a.high - a.low < 0.80f;
             };
@@ -865,6 +876,9 @@ void MeasureWheel(Cabin& c)
                     c.rimBy[k] = std::max(c.rimBy[k], out - half);
                 }
             }
+    // (a GT wheel's flat bottom is at 0.76 to 0.85 of its radius, a prototype's further in; a road car's merely flattened one at 0.90 up)
+    static const bool allRound = [] { const char* v = std::getenv("GT4_GT_WHEEL"); return v && *v == '0'; }(); // (tests: as it was)
+    c.shaped = c.rim > 0 && !allRound && (*std::min_element(std::begin(c.rimBy), std::end(c.rimBy)) + half) / most < 0.87f;
     for (float& r : c.rimBy) // (nothing there, or a spoke alone: as if it were round)
         r = r > c.rim * 0.6f ? r : c.rim;
     if (c.rim > 0)
@@ -878,7 +892,7 @@ void MeasureWheel(Cabin& c)
         nearby->End();
         c.wheelNear = nearby;
     }
-    Log("cabin: %s: wheel rim %.3f m (outer %.3f)", c.name.c_str(), c.rim, most);
+    Log("cabin: %s: wheel rim %.3f m (outer %.3f)%s", c.name.c_str(), c.rim, most, c.shaped ? ", a GT wheel: 240 degrees" : "");
 }
 
 std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, const fit::Fit& f = {})
@@ -898,7 +912,7 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
     if (c->outside.empty() && !n.leverAt.set && !n.wheelAt.set) // (an open car's own list, made before "outside_hide": GT4's dashboard alone)
         c->outside = n.hidden;
     c->leverAt = n.leverAt, c->wheelAt = n.wheelAt, c->closed = n.leverAt.set || n.wheelAt.set;
-    c->arms = n.arms, c->wheelTilt = n.wheelTilt;
+    c->arms = n.arms, c->wheelTilt = n.wheelTilt, c->feet = n.feet;
     std::copy(n.eye, n.eye + 3, c->eye);
     c->vintage = Vintage(n);
     std::string error;

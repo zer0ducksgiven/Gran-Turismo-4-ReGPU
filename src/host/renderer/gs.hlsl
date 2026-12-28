@@ -719,7 +719,10 @@ NV vsn(uint vid : SV_VertexID) {
         const float4 b0 = sk[26], b1 = sk[27];
 #endif
         const float3 at = (pre == SH_PRE_NONE ? asfloat(p) : float3(asint(p))) * b0.w;
-        o.v.c.rgb *= saturate((at.z * sign(b1.x) - b0.z) * 8.0) * saturate((b0.y - at.y) * 12.0);
+        const float ahead = at.z * sign(b1.x) - b0.z, painted = saturate(ahead * 8.0) * saturate((b0.y - at.y) * 12.0);
+        // (a rear wing, from 1.5 m behind the eye: in shadow, not a black board; about the cabin a trace of its colour, or it is a hole. The paint's shine goes with its black, or it was one)
+        o.v.c.rgb *= max(max(painted, 0.10), 0.45 * saturate((-ahead - 2.45) * 4.0) * saturate((at.y - b0.y) * 12.0));
+        if (((flags >> 8) & 63u) == 6u) o.v.c.a *= painted;
         if (abs(at.x) > b0.x && abs(at.y - b1.y) < b1.w && abs(at.z - b1.z) < b1.w) // (the door mirrors' shells: no triangle with a corner here)
             o.v.p = asfloat(0x7fc00000u | (flags & 1u));
         if (abs(b1.x) > 1.5 && at.y > b0.y) // (a window's frame only painted on a piece, cut out by its picture: ragged from in here)
@@ -958,7 +961,9 @@ PO ps(P i) {
         const float3 r = reflect(-v, m);
         const float sky = dot(r, key);
         if (kind >= 9u) { // (metal: what it reflects is most of what it shows)
-            const float seen = lerp(0.42, 1.55, smoothstep(-0.35, 0.75, sky)) + 0.8 * smoothstep(0.86, 0.97, sky);
+            // (down in the footwell there is no sky to see: foot plates shone like white paper)
+            const float high = smoothstep(0.12, 0.55, i.dp.y);
+            const float seen = lerp(0.42, lerp(0.85, 1.55, high), smoothstep(-0.35, 0.75, sky)) + 0.8 * high * smoothstep(0.86, 0.97, sky);
             i.c.rgb *= lerp(1.0, seen, saturate(gloss * 0.12)) ;
         } else {
             const float wide = kind == 8u ? smoothstep(0.55, 0.92, sky) : smoothstep(-0.1, 1.0, sky) * 0.55;

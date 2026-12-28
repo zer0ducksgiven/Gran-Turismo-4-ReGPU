@@ -694,9 +694,12 @@ bool CabinEye(float at[3])
     return true;
 }
 
-// How the steering wheel is turned now (radians, to the left +): as the player's own wheel is, or as the car steers
+// How the steering wheel is turned now (radians, to the left +): as the player's own wheel is, or as the car steers. A GT wheel
+// (Cabin::shaped) turns 120 degrees each way and no further
+constexpr float kGtLock = 120 * kPi / 180;
 static float WheelTurn(const ownwheel::Settings& set)
 {
+    const bool gt = g_cabin && g_cabin->shaped && !g_own;
     if (g_cabin && g_cabin->gt4s) // (GT4 turns it: the hands go with it)
         return g_seating.turn;
     // GT4_TURN_TEST=<degrees>[,<degrees a second>] (tests): to and fro this far each way, from 15 s in
@@ -705,13 +708,20 @@ static float WheelTurn(const ownwheel::Settings& set)
     {
         const char* rate = strchr(test, ',');
         if (rate && atof(rate + 1) == 0) // (a rate of 0: there, and held)
-            return float(std::copysign(std::min(std::fabs(atof(test)), std::max(hal::GameSeconds() - 15.0, 0.0) * 300), atof(test))) * kPi / 180;
-        const double most = atof(test), t = std::max(hal::GameSeconds() - 15.0, 0.0) * (rate ? atof(rate + 1) : 180.0) / std::max(most, 1.0);
+            return float(std::copysign(std::min({ std::fabs(atof(test)), std::max(hal::GameSeconds() - 15.0, 0.0) * 300, gt ? 120.0 : 1e9 }), atof(test))) * kPi / 180;
+        const double most = gt ? std::min(atof(test), 120.0) : atof(test), t = std::max(hal::GameSeconds() - 15.0, 0.0) * (rate ? atof(rate + 1) : 180.0) / std::max(most, 1.0);
         const double w = std::fmod(t + 1, 4.0); // (0 to 1, back through 0 to -1, and up again)
         return float((w < 2 ? w - 1 : 3 - w) * most) * kPi / 180;
     }
     if (WheelInput in; !set.withCar && WheelRead(in))
-        return -float(in.steer) / 32767.0f * 450.0f * kPi / 180; // (900 degrees from end to end: wheel.h)
+    {
+        const float turn = -float(in.steer) / 32767.0f * 450.0f * kPi / 180; // (900 degrees from end to end: wheel.h)
+        // (a GT wheel goes with the player's for the first 60 degrees, then less and less, up to its lock)
+        constexpr float kWith = kGtLock / 2;
+        if (const float far2 = std::fabs(turn) - kWith; gt && far2 > 0)
+            return std::copysign(kWith + (kGtLock - kWith) * (1 - std::exp(-far2 / (kGtLock - kWith))), turn);
+        return turn;
+    }
     // (the steering is told once a race step, and jumps: led there by the clock, once a picture)
     static WheelEase ease;
     static ULONGLONG of = 0;
@@ -727,7 +737,7 @@ static float WheelTurn(const ownwheel::Settings& set)
     last = now;
     static const bool raw = std::getenv("GT4_WHEEL_RAW") != nullptr; // (tests: as it was)
     // (a corner taken with a tenth of the lock is a quarter of a turn or so for the hands, as in a real car)
-    return at = raw ? -g_steer * 2.1f : ease.To(-2.6f * g_steer * (1.7f - 0.7f * std::fabs(g_steer)), dt);
+    return at = raw ? -g_steer * 2.1f : ease.To(-(gt ? kGtLock : 2.6f) * g_steer * (1.7f - 0.7f * std::fabs(g_steer)), dt);
 }
 static void Rows(float (&at)[3][4], V3 x, V3 y, V3 z, const float* place)
 {
@@ -876,6 +886,17 @@ bool Room(float out[3], bool turned)
     return room[0] > 0;
 }
 // A piece's picture, all of it mixed (1 without one), as the shader takes it times a colour
+// How much lighter a plain black part is drawn: most were modelled so dark that they came out as nothing at all, a belt across a
+// window or a cage's padding a hole in the picture (what is meant to be a hole stays one)
+static float BlackLift(const ownwheel::Piece& from, float tone)
+{
+    const float most = std::max({ from.color[0], from.color[1], from.color[2] }) * tone;
+    const auto is = [&](const char* s) { return from.material.rfind(s, 0) == 0; };
+    if (from.picture >= 0 || from.blend || most <= 0 || from.material.find("hole") != std::string::npos || is("pit") || is("mirror") || is("lamp") || is("wheel"))
+        return 1.0f;
+    const float least = is("belt") || is("strap") || is("pad") ? 0.12f : 0.06f;
+    return std::max(1.0f, least / most);
+}
 static void LiningMean(const ownwheel::Piece& from, float mean[3])
 {
     static const hal::GsTexture* of = nullptr;
@@ -1014,8 +1035,9 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
                     g_lining[c] = 150 * most * live.tone * from.color[c] * mean[c] / 255; // (as the shader has a lit colour)
                 g_lining[3] = live.body ? 2.0f : 1.0f;
             }
+            const float tone = live.tone * BlackLift(from, live.tone);
             for (int c = 0; c < 3; c++)
-                p.dark[c] = 30 * most * live.tone * from.color[c], p.key[c] = 150 * most * live.tone * from.color[c], p.fill[c] = 62 * most * live.tone * from.color[c], p.shine[c] = 9 * most * live.shine;
+                p.dark[c] = 30 * most * tone * from.color[c], p.key[c] = 150 * most * tone * from.color[c], p.fill[c] = 62 * most * tone * from.color[c], p.shine[c] = 9 * most * live.shine;
             // (a mirror that shows nothing: pale silver, whichever way it faces; lit as the cabin is, it was a black hole)
             if (!mirrorsOn && live.head && from.material.rfind("mirror", 0) == 0)
                 for (int c = 0; c < 3; c++)

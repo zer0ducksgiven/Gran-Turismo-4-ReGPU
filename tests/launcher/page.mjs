@@ -349,6 +349,20 @@ try {
     await r9(turned(-12000), rest); await r9(turned(12000), rest); await r9(turned(100), rest); await wait(60)
     same(await js(`return [$("wz-ask").textContent, test.bindings.steer]`), ["Your wheel turns the right way", ["046d_c24f/a2"]], "steering on another axis, X at " + end)
   }
+  // the same wheel not straight when it is first moved: the game's rest (SettleRest) goes out with it, which is still a turn (reports 135, 140, 141)
+  for (const from of [-6000, 6000]) {
+    let rest = 0
+    const r9 = (v) => { if (!rest) rest = v; else if (v > 0 === rest > 0 && Math.abs(v) > Math.abs(rest)) rest = v; const a = [32767, 0, v, 0, 0, 0, 0, 0]
+      return js(`tell("wheel", ${JSON.stringify({ state: { [G29.id]: { a, r: [32767, 0, rest, 0, 0, 0, 0, 0], b: "0".repeat(25), h: [-1] } } })})`).then(() => wait(20)) }
+    const off = () => js(`tell("wheel", ${JSON.stringify({ state: { [G29.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "0".repeat(25), h: [-1] } } })})`).then(() => wait(20))
+    const turn = async (a, b) => { for (let k = 0; k <= 10; k++) await r9(Math.round(a + (b - a) * k / 10)) }
+    await js(`test.bindings.steer = []; go("drive/wheel/1")`); await js(`go("drive/wheel/2")`); await off()
+    await turn(from, -30000); await turn(-30000, 30000); await turn(30000, 100); await wait(60)
+    same(await js(`return [$("wz-ask").textContent, test.bindings.steer]`), ["Your wheel turns the right way", ["046d_c24f/a2"]], "a wheel first moved from " + from)
+    rest = 0; await js(`wmBindings.steer = []; await wmSave(); go("options/controls/bindings")`); await wait(60); await off()
+    await js(`wmStartListen(wmTarget("steer"), false)`); await turn(from, 30000); await wait(60)
+    same(await js(`return [!!wmListen, test.bindings.steer]`), [false, ["046d_c24f/a2"]], "Bind, first moved from " + from)
+  }
   await js(`wmBindings.steer = []; await wmSave(); go("drive/wheel/1")`); await js(`go("drive/wheel/2")`)
   await js(`wz.id = null`); await wheel({ a: { 0: 16384 } })
   same(await js(`return [wz.id, Math.round(parseFloat($("wz-rim").style.transform.slice(7)))]`), [G29.id, 225], "a wheel found after the page was opened")
