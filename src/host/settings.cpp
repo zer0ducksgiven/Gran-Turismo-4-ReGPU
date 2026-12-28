@@ -247,7 +247,6 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "driving_aids") s.drivingAids = value == "tcs" ? 1 : value == "off" ? 2 : 0;
         else if (key == "sharp_ui") s.sharpHud = ParseBool(value);
         else if (key == "debug_panel") s.debugPanel = ParseBool(value);
-        else if (key == "engine_synth") s.engineSynth = ParseBool(value);
         else if (key == "turbo_flutter") s.turboFlutter = value == "soft" ? 1 : value == "deep" ? 2 : value == "pigeon" ? 3 : 0;
         else if (key == "damage_driving") s.damageDriving = ParseBool(value);
         else if (key == "race_gauge") s.raceGauge = ParseRaceGauge(value);
@@ -291,7 +290,6 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "telemetry_format") s.telemetryHorizon = value == "horizon" || value == "fh" || value == "fh4" || value == "fh5";
         else if (key == "memory_card") s.memoryCard = value;
         else if (key == "specii_image") s.specIIImage = value;
-        else if (key == "specii_sounds") s.specIISounds = ParseBool(value);
         else if (key == "specii_event_changes") s.specIIEventChanges = ParseBool(value);
         else if (key == "gt3_camera") s.gt3Camera = ParseBool(value);
         else if (key == "chase_camera") s.chase.inCycle = ParseBool(value);

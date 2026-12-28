@@ -69,7 +69,7 @@ your own GT4 disc and your existing GT4 save.
 ![The title screen with Z-tune on](docs/screenshots/ztune-title.jpg)
 
 **To turn it on,** choose **Z-Tune** when the launcher first starts (it is the recommended choice), or use the switch on the
-launcher's **Z-tune** page or under ReGPU, Enhancements on the game's own Options screen. Each of its 64 features has its own switch on that page, so you can keep
+launcher's **Z-tune** page or under ReGPU, Enhancements on the game's own Options screen. Each of its 66 features has its own switch on that page, so you can keep
 the ones you like and leave the rest.
 
 ### On the track
@@ -89,6 +89,9 @@ the ones you like and leave the rest.
   pause menu changes the seat, the field of view and how much the view moves.
 - **Modern controller layout:** R2 accelerates, L2 brakes, Cross shifts up and Square shifts down. Buttons you set up
   yourself stay as they are.
+- **Simulated engine sounds:** your car's engine is worked out as you drive, not played from a recording. Exhausts, turbos and
+  other tuning parts change how it sounds, turbos flutter and blow off, and race cars' gearboxes whine. The other cars keep
+  GT4's sounds. Made with [Firing Order](https://github.com/Meenic/firing-order) by Meenic.
 - **Backfires that suit the car:** small blue pops, turbo fireballs, V8 and V12 jets, rotary flashes and rally anti-lag
   bangs. They light up the road, and each kind of car has its own sounds.
 
@@ -148,7 +151,7 @@ the ones you like and leave the rest.
 ### Every feature
 
 <details>
-<summary><b>All 64 features, as they are on the launcher's Z-tune page</b></summary>
+<summary><b>All 66 features, as they are on the launcher's Z-tune page</b></summary>
 
 **GT Mode rules**
 
@@ -165,6 +168,7 @@ the ones you like and leave the rest.
 | Dirt and snow tyres for rally cars | Race cars that can take dirt tyres own a set of each. |
 | More older used cars | Some everyday used cars make room for older ones, week by week. |
 | Random used car lots | Each card gets its own used cars each week; some come tuned or with high mileage. |
+| The Auction | A World Map place with six cars a week, race cars among them, won by bidding against rivals. |
 | Trade-in at the dealers | Part-exchange the car you are in: what it sells for comes off the new one's price. |
 | Dealership sales | Each week three makers sell their cars for 20% less. |
 | Cheat codes at any time | GT4's button codes for money, gold results and licences work from the first day, not after 365. |
@@ -240,6 +244,7 @@ the ones you like and leave the rest.
 |---|---|
 | Modern controller layout | Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself stays as it is. |
 | Cockpit view | Drive from the driver's seat: change view goes there after the bonnet. Convertibles race with their roofs down. By braaap-stututu. |
+| Simulated engine sounds | Your car's engine is simulated as you drive, not played from a recording. Exhausts, turbos and other tuning parts change its sound, and race cars' gearboxes whine. The other cars keep GT4's sounds. Made with Firing Order, by Meenic. |
 | New exhaust flames | Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs. |
 | New backfire sounds | A bang for every flash of the new exhaust flames, and a different one for each kind of car. |
 | Car damage | Crashes dent the bodywork, scrapes scratch the paint, hard hits break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee. |
@@ -259,7 +264,7 @@ choose it on the launcher's Z-tune page, under **Spec II content**, and the game
 - Ten more cars at the dealers and in Arcade, and more paints for 13 of GT4's cars.
 - 21 more events, and Spec II's changes to GT4's own.
 - Circuit de la Comunitat Valenciana.
-- Its engine and exhaust sounds, turbo kits, AWD conversions and supercharger.
+- Its turbo kits, AWD conversions and supercharger. (Its engine sounds are no longer used.)
 
 ## Rygar Edition
 
@@ -462,7 +467,7 @@ longer supported, and it is gone from 0.9.10 on: [Z-tune](#z-tune) replaces it. 
 for you, it stays on your PC, and the launcher's Options still have it.
 
 If you have your own Spec II 1.10 disc image, Z-tune can still
-[add its cars, events and engine sounds](#spec-ii-content-from-your-own-copy).
+[add its cars and events](#spec-ii-content-from-your-own-copy).
 
 ### Bring your Spec II career to Z-tune
 
@@ -538,6 +543,8 @@ new card, and the Spec II one is left as it was.
 - [xxHash](https://github.com/Cyan4973/xxHash) by Yann Collet (BSD 2-Clause, [third_party/xxhash](third_party/xxhash)).
 - [libchdr](https://github.com/rtissera/libchdr) by Romain Tisserand (BSD 3-Clause, with miniz, Zstandard and the
   LZMA SDK; [third_party/libchdr/NOTICE.txt](third_party/libchdr/NOTICE.txt)) for CHD disc images.
+- **[Firing Order](https://github.com/Meenic/firing-order)** by Meenic (MIT, [third_party/firing-order](third_party/firing-order)):
+  the engine simulation behind Z-tune's engine sounds.
 - [zlib](https://zlib.net/) (zlib licence), [Photino.NET](https://www.tryphotino.io/) (Apache 2.0) for
   the launcher.
 - **[Fredrik Johansson](https://fredrikj.net)**: the Auction's music, "maybe", from his
@@ -666,6 +673,7 @@ The main game settings (the launcher's Options write them):
 | `driving_aids` | `original` (default), `tcs`, `off` | ASM and TCS in GT Mode for every car, without changing the cars' settings |
 | `vspec` | `true`, `false` (default) | [Z-tune](#z-tune), the GT Mode overhaul |
 | `evo_off` | feature keys, separated by commas (default none) | the Z-tune features to turn off, such as `car_damage,random_lots`; the launcher's Z-tune page writes it |
+| `turbo_flutter` | `auto` (default), `soft`, `deep`, `pigeon` | with Z-tune's simulated engine sounds: how a turbo flutters; `auto` goes by the size of the turbo kit |
 | `damage_driving` | `true`, `false` (default) | with Z-tune's car damage: it also acts on how cars drive |
 | `cockpit_head` | `100` (default), 0 to 200 | with Z-tune's cockpit view: how much the driver's head moves with the car, in percent; `0` or `off` keeps it still. Not in VR |
 | `cockpit_mirrors` | `off` (default), `on`, `follow` | with Z-tune's cockpit view: its mirrors show the road behind, at the cost of some frame rate; `follow` turns them with your head (VR) |

@@ -1,4 +1,4 @@
-/* The simulated engine (gt4.ini engine_synth; src/hal/engine_synth.cpp): which of GT4's sounds are the player's engine, and
+/* The simulated engine (Z-tune's feature engine_sounds; src/hal/engine_synth.cpp): which of GT4's sounds are the player's engine, and
  * what the engine is doing, once a frame. Nothing of the game's is written: GT4 plays its engine as ever, and the mixer
  * swaps the sound of those voices for the simulated one, at their level. */
 typedef unsigned char u8;

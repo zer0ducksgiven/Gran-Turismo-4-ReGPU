@@ -196,8 +196,6 @@ public sealed class GameSettings
     public Dictionary<string, string> RygarValues { get; set; } = [];
     /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
     public bool UseSpecIIImage { get; set; }
-    /// <summary>With the image: the disc's cars take Spec II's engine sounds (specii_sounds).</summary>
-    public bool SpecIISounds { get; set; } = true;
     /// <summary>With the image: GT4's own events as Spec II changed them (specii_event_changes).</summary>
     public bool SpecIIEventChanges { get; set; } = true;
     public bool RandomPrizes { get; set; }
@@ -421,7 +419,6 @@ public sealed class GameSettings
                 case "rygar_off": s.RygarOff = EvoOffOf(v); break;
                 case var o when o.StartsWith("rygar_") && ModuleValue(o, v): s.RygarValues[o["rygar_".Length..]] = v; break;
                 case "use_specii_image": s.UseSpecIIImage = Bool(v); break;
-                case "specii_sounds": s.SpecIISounds = Bool(v); break;
                 case "specii_event_changes": s.SpecIIEventChanges = Bool(v); break;
                 case "random_prizes": s.RandomPrizes = Bool(v); break;
                 case "random_tracks": s.RandomTracks = Bool(v); break;
@@ -550,7 +547,6 @@ public sealed class GameSettings
             ("rygar", B(Rygar)),
             ("rygar_off", EvoOffOf(RygarOff)),
             ("use_specii_image", B(UseSpecIIImage)),
-            ("specii_sounds", B(SpecIISounds)),
             ("specii_event_changes", B(SpecIIEventChanges)),
             // the checked image, for the game (the game cuts a line at '#'; Spec II's own exe is not given it: SpecII.Launch)
             ("specii_image", UseSpecIIImage && SpecII.Disc is { } image && !image.Contains('#') && !image.Any(char.IsControl) ? image : ""),

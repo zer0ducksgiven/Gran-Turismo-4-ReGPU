@@ -1,4 +1,4 @@
-// The simulated engine (gt4.ini engine_synth, off): the player's car heard through Firing Order (third_party/firing-order,
+// The simulated engine (Z-tune's feature engine_sounds): the player's car heard through Firing Order (third_party/firing-order,
 // MIT), an engine simulated as it runs, in place of GT4's recorded loops. Which engine a car has: engine_match.h.
 //
 // How loud it is, is GT4's business: the mixer (spu2.cpp) takes the car's own engine voices out of the mix and hands them
@@ -23,6 +23,7 @@
 #include <thread>
 
 #include "hal/engine_synth.h"
+#include "hal/vspec_features.h"
 #include "hal/engine_extras.h"
 #include "hal/engine_shape.h"
 #include "hal/engine_tune.h"
@@ -505,8 +506,11 @@ extern "C" void GT4_GAME_ABI gt4_engine_bang(int size) { g_bang = std::max(g_ban
 extern "C" unsigned GT4_GAME_ABI gt4_engine_ms() { return unsigned(Now()); }
 extern "C" int GT4_GAME_ABI gt4_engine_on()
 {
-    static const bool forced = getenv("GT4_ENGINE_SYNTH") != nullptr;
-    return forced || GetSettings().engineSynth;
+    static const bool on = [] { // (tests: GT4_ENGINE_SYNTH=0 or 1 goes before the feature)
+        const char* e = getenv("GT4_ENGINE_SYNTH");
+        return e && *e ? *e != '0' : hal::VspecFeature("engine_sounds");
+    }();
+    return on;
 }
 // a test: the car heard is the computer's (hidden races), by its place in the race
 extern "C" int GT4_GAME_ABI gt4_engine_any_driver()
