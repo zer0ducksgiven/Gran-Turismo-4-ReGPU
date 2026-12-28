@@ -215,7 +215,7 @@ public:
     }
     // blower: the running engine's turbo, a value a frame. To out, a value a frame, the turbo; to pipe
     // the bangs
-    void Run(const std::vector<float>& blower, float blowLoud, float gas, float revs, int inGear, float* out, float* pipe, int frames)
+    void Run(const std::vector<float>& blower, float blowLoud, float gas, float revs, int inGear, float* out, float* pipe, float* valve, int frames)
     {
         if (next.valid() && next.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {
@@ -257,7 +257,7 @@ public:
         {
             // The whistle stays under the engine, and goes as the throttle shuts: alone it is a bare tone
             whistle += ((gas > 0.3f ? 0.35f : 0.06f) - whistle) * (1 / 4800.0f);
-            out[i] = i < int(blower.size()) ? std::tanh(blower[i] * blowLoud * whistle) : 0, pipe[i] = 0;
+            out[i] = i < int(blower.size()) ? std::tanh(blower[i] * blowLoud * whistle) : 0, pipe[i] = valve[i] = 0;
         }
         for (Playing& p : voices)
             for (int i = 0; p.s && i < frames; i++, p.at += p.step)
@@ -269,7 +269,7 @@ public:
                     break;
                 }
                 const float f = float(p.at - double(at));
-                (p.valve ? out : pipe)[i] += ((*p.s)[at] + ((*p.s)[at + 1] - (*p.s)[at]) * f) * p.loud;
+                (p.valve ? valve : pipe)[i] += ((*p.s)[at] + ((*p.s)[at + 1] - (*p.s)[at]) * f) * p.loud;
             }
     }
 };

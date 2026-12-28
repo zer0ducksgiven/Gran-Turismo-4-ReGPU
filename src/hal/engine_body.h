@@ -40,7 +40,7 @@ class EngineBody
     };
     struct Tone
     {
-        Pass deep{ Pass::High, 58, .7 }, body{ Pass::Bell, 165, 1.1, 6 }, pipe{ Pass::Bell, 620, .8, -6 }; // (dB)
+        Pass deep{ Pass::High, 58, .7 }, body{ Pass::Bell, 165, 1.1, 4 }, pipe{ Pass::Bell, 620, .8, -4 }; // (dB; with 6 a big exhaust was one deep note, and little else was heard from behind the car)
         double Run(double x) { return pipe.Run(body.Run(deep.Run(x))); }
     } tones[3]; // (left, right, and a part of the sound)
     // The gas and the shell of the silencer: noise that comes with each pulse, and sounds along where the body does
@@ -59,6 +59,7 @@ class EngineBody
     // What is turned into the middle is the sides' own sound, and one ear would have more of it than the other: that is taken off again
     Pass low{ Pass::Low, 325, .7 }, lowSide{ Pass::Low, 325, .7 };
     double both = 0, one = 0;
+    Pass bodyOff{ Pass::Bell, 165, 1.1, -4 }, pipeOff{ Pass::Bell, 620, .8, 4 };
 
 public:
     // part: a part of the sound (one channel) that has the same tone. The noise is not its own: it is the rest's, the exhaust's
@@ -76,6 +77,15 @@ public:
             const double gas = rush.Run(pulses.Run(.5 * (l + r)) * wind * 11.29), rough = .17 * gas + .41 * shell.Run(gas);
             out[0] = float(l + rough), out[1] = float(r + rough);
         }
+    }
+    // The engine's own part, once it is by itself: a block and an intake have no silencer about them. So it keeps the middle, where the
+    // exhaust now leaves room for it, and the deep notes stay the exhaust's
+    void Bare(float* part, int frames)
+    {
+        if (!BodyOn())
+            return;
+        for (int i = 0; i < frames; i++)
+            part[i] = float(pipeOff.Run(bodyOff.Run(part[i])));
     }
     // After the engine has its width (hal::Wide): low notes that are more in the sides than in the middle are turned into it
     // part: what of the sound is not in out (one channel, in the middle)

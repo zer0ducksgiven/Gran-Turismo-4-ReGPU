@@ -2,7 +2,8 @@
 // Where the parts of the simulated engine's sound come from (engine_synth.cpp). GT4 plays all of a car from its middle. Here the
 // exhaust and its bangs are at the ends of its pipes, the engine, its intake and the turbo where the engine sits, the gears
 // between the two, and each goes by the picture's camera: its side, how far it is (which also gives the shift in pitch as a car
-// goes by), and which end of the car faces the camera. Seen from behind, where a race is driven, it is as it was mixed. Then
+// goes by), and which end of the car faces the camera. Seen from behind, where a race is driven, it is as it was mixed, but for
+// the engine and the turbo's whistle, which are brought up from under the exhaust (EngineLift). Then
 // what the sound comes back from: the place about a loud car, and tunnels. 48 kHz.
 #include <algorithm>
 #include <array>
@@ -48,6 +49,19 @@ inline Aim AimOf(const Where& w, Part part)
     a.far_ = std::min(d, 110.0f), a.spread = std::min(1.0f, 7 / std::max(d, 1.0f)); // (a far car is a point)
     return a;
 }
+
+// Some engines are 6 dB under their exhaust as they are made and some 20, and from behind the car the second kind was all exhaust. So
+// one that is far under is brought up some, the same for every view; and from behind the car, where the exhaust is nearest and all of
+// it is to be heard, the engine is brought up to a few dB under it. From beside it, and from in it, the place alone tells them apart.
+// ratio: the engine's power to the exhaust's, as made. What to make it louder by, dB
+inline float Behind(const Where& w) { return (1 - Inside(w)) * std::clamp(1 - 2 * Fronted(w, w.engine), 0.0f, 1.0f); }
+inline float EngineLift(const Where& w, float ratio)
+{
+    const float is = 10 * std::log10(std::max(ratio, 1e-6f)), up = std::clamp(-12 - is, 0.0f, 10.0f);
+    return up + Behind(w) * std::clamp(-6 - (is + up), 0.0f, 6.0f);
+}
+// The turbo's whistle, from behind: louder while the throttle is open, dB. (Not its valve, which has nothing to be heard over)
+inline float WhistleLift(const Where& w, float gas) { return 5 * Behind(w) * std::clamp(gas, 0.0f, 1.0f); }
 
 // A part of the sound on its way from there. What is wide of its middle (an exhaust's two sides) goes along with it
 class Source

@@ -93,7 +93,8 @@ constexpr uint32_t kRing = 8192, kBlock = 240; // frames
 std::atomic<uint32_t> g_ahead{ 1440 }; // how much is kept ready: 30 ms, and 10 more each time it was not enough, up to 100
 float g_ring[kRing * 2];
 float g_front[kRing];                              // what of it is the engine's own and its intake's: the rest is the exhaust's
-float g_turbo[kRing], g_bangs_[kRing], g_gears[kRing]; // over it (engine_extras.h, engine_gears.h), 1: as loud as the engine under power
+std::atomic<uint32_t> g_engines{0}; // made so far
+float g_turbo[kRing], g_valve[kRing], g_bangs_[kRing], g_gears[kRing]; // over it (engine_extras.h, engine_gears.h), 1: as loud as the engine under power
 std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
 std::atomic<bool> g_ready{ false }; // it is this car's
 std::atomic<uint32_t> g_entries[3]{};
@@ -260,7 +261,7 @@ void Work()
             gears.Set(match.gears, car.top, match.seed);
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
-            body = {}, edge.Reset();
+            body = {}, edge.Reset(), g_engines++;
             made = car, gear = car.gear, clock = Seconds() - kBehind;
             Log("engine synth: %s, %.1f l%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms", spec.name.c_str(), spec.litres, match.race ? ", race" : "", car.idle, car.top, car.parts, louder, int(Now() - t0));
         }
@@ -313,8 +314,8 @@ void Work()
         blower.clear(), engine->blowerTo = &blower;
         front.clear(), studio->frontTo = &front;
         studio->render(*engine, out, int(kBlock));
-        float extra[kBlock], bangs[kBlock], whine[kBlock]{}; // (the turbo's, the exhaust's, the gears')
-        extras.Run(hal::Frames(blower, int(kBlock)), 1 / 0.2f, car.throttle, car.top > 0 ? car.rpm / float(car.top) : 0, car.gear, extra, bangs, int(kBlock));
+        float extra[kBlock], valve[kBlock], bangs[kBlock], whine[kBlock]{}; // (the turbo's, its valve's, the exhaust's, the gears')
+        extras.Run(hal::Frames(blower, int(kBlock)), 1 / 0.2f, car.throttle, car.top > 0 ? car.rpm / float(car.top) : 0, car.gear, extra, bangs, valve, int(kBlock));
         if ((match.race || match.open) && match.engine != 8) // (its bangs come down with its exhaust)
             for (float& x : bangs)
                 x *= 0.75f;
@@ -371,7 +372,7 @@ void Work()
         for (uint32_t i = 0; i < kBlock; i++)
             out[i * 2] -= front[i], out[i * 2 + 1] -= front[i];
         wide.Run(out, int(kBlock)), wide.Same(front.data(), int(kBlock));
-        body.Together(out, int(kBlock), front.data());
+        body.Together(out, int(kBlock), front.data()), body.Bare(front.data(), int(kBlock));
         const int us = int(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
         if (us > g_slow)
             g_slow = us;
@@ -384,7 +385,7 @@ void Work()
         for (uint32_t i = 0; i < kBlock; i++)
         {
             const uint32_t k = (at + i) & (kRing - 1);
-            g_front[k] = front[i] * 32768, g_turbo[k] = extra[i], g_bangs_[k] = bangs[i], g_gears[k] = whine[i];
+            g_front[k] = front[i] * 32768, g_turbo[k] = extra[i], g_valve[k] = valve[i], g_bangs_[k] = bangs[i], g_gears[k] = whine[i];
         }
         g_wrote = at + kBlock;
     }
@@ -473,7 +474,9 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     const float level = simPow > 1 ? std::min(1.12f * want / std::sqrt(simPow), 60.0f) : 0; // (1.12: simPow rises faster than it falls, so it reads 1 dB high)
     // Where each part is heard from. The parts move apart, and the car is as loud as it was, a little less so from ahead of it
     static const bool still = [] { const char* e = getenv("GT4_ENGINE_PLACE"); return e && *e == '0'; }(); // (a test: all as from behind)
-    static float weight = 0, rear = 0;
+    static float weight = 0, rear = 0, engineSlow = 0, exhaustSlow = 0, whistle = 1;
+    static uint32_t engines = 0;
+    float wantWhistle = 1;
     const bool seen = Now() - g_placed.load() < 250;
     hal::Aim aims[hal::kParts];
     {
@@ -489,7 +492,20 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         const bool changed = cut != cuts;
         cuts = cut;
         for (int i = 0; i < hal::kParts; i++)
-            aims[i] = hal::AimOf(w, hal::Part(i)), places[i].Go(aims[i], changed);
+            aims[i] = hal::AimOf(w, hal::Part(i));
+        const uint32_t engine = g_engines;
+        if (std::exchange(engines, engine) != engine)
+            engineSlow = exhaustSlow = 0; // (another car's)
+        if (ok)
+        {
+            const float k = exhaustSlow > 0 ? ease(0.8f) : 1.0f;
+            engineSlow += k * (pf * inv - engineSlow), exhaustSlow += k * (px * inv - exhaustSlow);
+        }
+        if (exhaustSlow > 1)
+            aims[hal::kFromEngine].loud *= std::pow(10.0f, hal::EngineLift(w, engineSlow / exhaustSlow) / 20);
+        wantWhistle = std::pow(10.0f, hal::WhistleLift(w, gas) / 20);
+        for (int i = 0; i < hal::kParts; i++)
+            places[i].Go(aims[i], changed);
         rear = hal::Inside(w) > 0.5f ? 0.0f : hal::Fronted(w, w.exhaust);
     }
     if (ok)
@@ -536,7 +552,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         float part[hal::kParts][2];
         places[hal::kFromExhaust].Run((0.5f * (xl + xr) * made + crack(ge * g_bangs_[k])), 0.5f * (xl - xr) * made, part[0][0], part[0][1]);
         places[hal::kFromEngine].Run(front * made, 0, part[1][0], part[1][1]);
-        places[hal::kFromTurbo].Run(crack(ge * g_turbo[k]), 0, part[2][0], part[2][1]);
+        places[hal::kFromTurbo].Run(crack(ge * (g_turbo[k] * (whistle + (wantWhistle - whistle) * t) + g_valve[k])), 0, part[2][0], part[2][1]);
         places[hal::kFromGears].Run(crack(ge * g_gears[k]), 0, part[3][0], part[3][1]);
         const float x = part[0][0] + part[1][0] + part[2][0] + part[3][0], y = part[0][1] + part[1][1] + part[2][1] + part[3][1];
         const auto fit = [](float s) { return std::abs(s) > 20000 ? std::copysign(20000 + 9000 * std::tanh((std::abs(s) - 20000) / 9000), s) : s; };
@@ -562,7 +578,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         {
             const auto s16 = [](float s) { return int16_t(std::clamp(s, -32768.0f, 32767.0f)); };
             static const bool apart = getenv("GT4_ENGINE_DUMP_EXTRAS") != nullptr; // (the throttle in the first's place; the bangs, turbo and gears in the second's)
-            const int16_t four[4] = { s16(apart ? g_gas.load() * 30000 : a), s16(apart ? ge * (g_turbo[k] + g_bangs_[k] + g_gears[k]) * blend : b), s16(u), s16(v) };
+            const int16_t four[4] = { s16(apart ? g_gas.load() * 30000 : a), s16(apart ? ge * (g_turbo[k] + g_valve[k] + g_bangs_[k] + g_gears[k]) * blend : b), s16(u), s16(v) };
             DWORD done;
             static std::vector<int16_t> hold;
             hold.insert(hold.end(), four, four + 4);
@@ -570,7 +586,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
                 WriteFile(dump, hold.data(), DWORD(hold.size() * 2), &done, nullptr), hold.clear();
         }
     }
-    gainL = wantL, gainR = wantR, extraGain = wantExtra;
+    gainL = wantL, gainR = wantR, extraGain = wantExtra, whistle = wantWhistle;
     if (!filling || blend > 0)
         g_read = read + std::min(have, n);
     if (log)
