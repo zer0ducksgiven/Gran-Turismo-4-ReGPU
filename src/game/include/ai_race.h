@@ -28,7 +28,7 @@ int gt4_ai_drivers(const char *label);
 void gt4_ai_driving(const void *car);             /* the car whose driver this thread is thinking for (they think on several), 0 none */
 const char *gt4_ai_driving_now(void);
 struct AiStation;
-void gt4_ai_road(const void *runway, struct AiStation *at, int count);
+void gt4_ai_road(const void *runway, struct AiStation *at, int count, int limits); /* limits: paved ground beyond the track's limits is no road */
 #ifdef __cplusplus
 }
 #endif

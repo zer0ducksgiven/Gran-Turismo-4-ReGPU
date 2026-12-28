@@ -96,8 +96,10 @@ inline float WallAcross(const rygar::RoadMesh& m, int triangle, float x, float z
     return best;
 }
 
-inline void MeasureRoad(const rygar::RoadMesh& m, AiStation* at, int count)
+// legal: the track's limits, a byte a triangle: paved ground outside them (a cut, an escape road) is no road, unless the line itself is on it
+inline void MeasureRoad(const rygar::RoadMesh& m, AiStation* at, int count, const uint8_t* legal = nullptr)
 {
+    const auto cut = [&](int i) { return legal && (m.triangles[i * 12 + 6] & 31) == 0 && !legal[i]; };
     constexpr float kStep = .25f, kFar = 15, kGap = .6f, kWall = .4f; // (narrower than that is a painted line's or a gutter's)
     const RoadUnder under(m);
     float above = 0; // the road over the line: the line's own height is rough, metres off in a dip or on a crest
@@ -114,6 +116,7 @@ inline void MeasureRoad(const rygar::RoadMesh& m, AiStation* at, int count)
             above = here - s.z;
         s.triangle = middle < 0 ? 0xFFFF : uint16_t(middle);
         s.surface = middle < 0 ? 0 : uint8_t(under.Surface(middle));
+        const bool judged = middle >= 0 && !cut(middle);
         for (int side = -1; side <= 1; side += 2)
         {
             float height = here, reached = 0;
@@ -121,7 +124,7 @@ inline void MeasureRoad(const rygar::RoadMesh& m, AiStation* at, int count)
             {
                 float h = height;
                 const int i = under.Find(s.x + side * d * c, -(s.y + side * d * k), height, &h);
-                if (i < 0 || !(rygar_weather_road(unsigned(under.Surface(i))) || under.Surface(i) == s.surface))
+                if (i < 0 || !(rygar_weather_road(unsigned(under.Surface(i))) || under.Surface(i) == s.surface) || (judged && cut(i)))
                     continue;
                 height = h, reached = d;
                 if (const float wall = WallAcross(m, i, s.x, -s.y, side * d * c, -side * d * k); wall < 1)
