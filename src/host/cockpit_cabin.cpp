@@ -35,6 +35,7 @@ struct Note // an .ini's
     std::filesystem::path model, openModel;
     std::vector<std::string> cars; // (Plain's)
     std::vector<Cabin::Hidden> hidden, openHidden, roof, outside, squash;
+    std::vector<Cabin::Hidden> hiddenToo; // (a closed car's racing one: what goes besides the street one's. An open car's racing one has its own "hide")
     std::vector<uint32_t> hiddenTri, outsideTri;
     float squashLine[5] = { 0, 0, 1, 0, 0.05f };
     bool openAlways = false;
@@ -261,9 +262,9 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                     into.push_back(uint32_t(strtoul(h.c_str(), nullptr, 16)));
                 std::sort(into.begin(), into.end());
             }
-            else if (key == "hide" || key == "openhide" || key == "roof" || key == "outsidehide" || key == "squash")
+            else if (key == "hide" || key == "hidetoo" || key == "openhide" || key == "roof" || key == "outsidehide" || key == "squash")
             {
-                std::vector<Cabin::Hidden>& into = key == "hide" ? n.hidden : key == "roof" ? n.roof : key == "outsidehide" ? n.outside : key == "squash" ? n.squash : n.openHidden;
+                std::vector<Cabin::Hidden>& into = key == "hide" ? n.hidden : key == "hidetoo" ? n.hiddenToo : key == "roof" ? n.roof : key == "outsidehide" ? n.outside : key == "squash" ? n.squash : n.openHidden;
                 HiddenOf(value, into);
             }
         }
@@ -555,6 +556,12 @@ void Fitted(Cabin& c, const Note* racing, const fit::Fit& f)
             if ((race || wheel) && racing->ownWheel)
                 c.wheel = racing->ownWheel;
             c.stripped = race;
+            if (race)
+            {
+                c.hidden.insert(c.hidden.end(), racing->hiddenToo.begin(), racing->hiddenToo.end());
+                c.hiddenTri.insert(c.hiddenTri.end(), racing->hiddenTri.begin(), racing->hiddenTri.end());
+                std::sort(c.hiddenTri.begin(), c.hiddenTri.end());
+            }
             if (race && !racing->hidden.empty())
             {
                 c.hidden.insert(c.hidden.end(), racing->hidden.begin(), racing->hidden.end());
