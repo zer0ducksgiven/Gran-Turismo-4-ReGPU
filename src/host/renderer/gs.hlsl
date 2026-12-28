@@ -752,13 +752,14 @@ NV vsn(uint vid : SV_VertexID) {
 #ifdef SUNNY
     // (its points are ours: metres and normals as they are; a little off the surface, against the map's grain)
     {
-        const float3 n = asfloat(c.xyz), away = sk[28].xyz, sun = dot(away, away) > 1e-12 ? -normalize(away) : float3(0.0, 1.0, 0.0);
+        const bool ours = pre == SH_PRE_NONE; // (a window's piece is GT4's: whole numbers)
+        const float3 at = ours ? asfloat(p) : float3(asint(p)), n = pre == SH_PRE_INT_NORMAL ? float3(asint(c.xyz)) / 127.0 : asfloat(c.xyz), away = sk[28].xyz, sun = dot(away, away) > 1e-12 ? -normalize(away) : float3(0.0, 1.0, 0.0);
         const float l = max(length(n), 1e-5);
-        const float4 q = float4(asfloat(p) + n / l * 0.006, 1.0);
+        const float4 q = float4(at + n / l * (ours ? 0.006 : 0.0), 1.0);
         // (its soft shadows' share, the normal's length, counts for less in the sun)
         o.v.sm = float4(dot(sk[26], q), dot(sk[27], q), dot(sk[28], q), dot(n, sun) / l * lerp(1.0, min(l, 1.0), 0.5));
         o.v.sc = sk[29];
-        o.v.dp = asfloat(p), o.v.dn = n, o.v.de = sk[30], o.v.dk = sk[31], o.v.ds = sun;
+        o.v.dp = at, o.v.dn = n, o.v.de = sk[30], o.v.dk = sk[31], o.v.ds = sun;
         if (dot(sk[29].xyz, 1.0) <= 0.0) o.v.sm.w = 0.0; // (no sun: no map either)
     }
 #endif
@@ -861,6 +862,58 @@ float3 StuffAt(uint kind, float2 p, float pixel) {
 }
 // How rough each is, and how much of the light it is given comes back as shine (cloth, carpet: none, but a soft edge of light)
 static const float2 kStuffShine[10] = { float2(1, 0), float2(0.42, 1.0), float2(1, 0), float2(0.50, 0.85), float2(1, 0), float2(0.56, 0.70), float2(1, 0), float2(1, 0), float2(0.16, 1.0), float2(0.2, 1.0) };
+// The windscreen and the windows, seen from inside (dash.inl PanePictures; metres, the car's space: x right, y up, the front at
+// -z). What there is to see of clear glass is faint: the top of the dashboard mirrored low in the windscreen, with the sun's
+// patches on it, a little of the far side's sky in a side window, a haze of fine dust when the sun stands ahead, a trace of
+// green. Comes back as a colour to lay over the picture and how much of it. the picture: that top from above
+float4 PaneLight(P i, float2 px) {
+    const float3 way = float3(i.dk.w, abs(i.dk.w), i.dk.w); // (the piece's units to metres, turned as the car is)
+    const float3 p = i.dp * way, eye = i.de.xyz * way, to = normalize(p - eye), turn = sign(way);
+    float3 n = i.dn * turn;
+    n = dot(n, n) > 0.01 ? normalize(n) : normalize(cross(ddx(p), ddy(p)) + 1e-12);
+    if (dot(n, to) > 0.0) n = -n;
+    const float3 sun = normalize(i.ds * turn);
+    const float much = i.c.a * 6.4; // (1; the tests' more)
+    const float c = saturate(-dot(n, to)), once = 0.04 + 0.96 * pow(1.0 - c, 5.0), back = min(2.0 * once / (1.0 + once), 0.45);
+    const float3 r = reflect(to, n);
+    const float bright = i.c.g, deck = i.c.r;
+    float3 light = 0.0;
+    // the dashboard's top, where the way back down meets it
+    [branch] if (r.y < -0.02) {
+        const float along = max(p.y - i.dk.x, 0.0) / -r.y;
+        const float3 at = p + r * along;
+        const float2 q = float2(at.x / 1.6 + 0.5, (at.z - i.dk.z) / max(i.dk.y - i.dk.z, 0.05)), edge = smoothstep(0.0, 0.06, q) * smoothstep(1.0, 0.94, q);
+        const float on = edge.x * edge.y * smoothstep(1.8, 1.0, along);
+        // (that place in the sun's map from this one's: cabin_sun.inl's ways across it, and 3 cm up from it)
+        const float3 own = tex.SampleLevel(sampL, saturate(q), 0).rgb;
+        float3 lit = own * deck;
+        [branch] if (dot(i.sc.rgb, 1.0) > 0.001 && on > 0.01) {
+            const float3 a = normalize(float3(sun.z, 0.0, -sun.x) + 1e-6), b = cross(sun, a), d = at + sun * 0.03 - p;
+            const float3 there = i.sm.xyz + float3(dot(a, d) / 3.0, dot(b, d) / 3.0, -dot(sun, d) / 4.0);
+            float in_ = 0.0;
+            [unroll] for (int k = 0; k < 4; k++) in_ += SunIn(there + float3(k & 1 ? 0.0045 : -0.0045, k & 2 ? 0.0045 : -0.0045, 0.0), asuint(i.sc.w)) * 0.25; // (soft: 3 cm)
+            lit += own * i.sc.rgb * (1.65 * saturate(sun.y + 0.15) * in_);
+        }
+        light += lit * 3.0 / (1.0 + 12.0 * max(lit.r, max(lit.g, lit.b))) * on; // (and past its edge the dark of the footwell and the driver)
+    }
+    light += bright * float3(0.30, 0.34, 0.38) * smoothstep(0.55, 0.95, abs(r.x)) * smoothstep(-0.12, 0.25, r.y) * 1.6; // (a side window: the one across)
+    light *= back * 0.58;
+    // fine dust and the wipers' film: the sun behind it lights them
+    [branch] if (dot(i.sc.rgb, 1.0) > 0.001) {
+        const float ahead = saturate(dot(to, sun));
+        const float2 on = p.xy + p.zz * float2(0.0, 0.6);
+        const float dust = 0.70 + 0.35 * StuffNoise(on / 0.045) + 0.25 * (StuffNoise(on / 0.007) - 0.5);
+        light += i.sc.rgb * (dust * (0.022 * pow(ahead, 4.0) + 0.060 * pow(ahead, 24.0)));
+    }
+    light += bright * float3(0.0012, 0.0040, 0.0032);
+    // (not over what the same piece has low down: lamps and their glass)
+    const float here = smoothstep(eye.y - 0.52, eye.y - 0.42, p.y) * much;
+    light = min(light * here, 0.45);
+    // (a few levels over much of the picture: a fine grain where 8 bits would show steps)
+    light += (frac(52.9829189 * frac(dot(floor(px), float2(0.06711056, 0.00583715)))) - 0.5) / 255.0 * saturate(here * 4.0);
+    const float veil = max(0.030 * min(here, 2.0), max(light.r, max(light.g, light.b)) * 1.02);
+    return veil > 0.002 ? float4(saturate(light / veil), veil) : 0.0;
+}
 // What the way r leads to in a cabin: the sky through the windscreen, less of it through the side windows, else the dark
 float WindowsIn(float3 r, float3 key, float rough) {
     const float front = smoothstep(0.62 - 0.95 * rough, 0.92 + 0.10 * rough, dot(r, key));
@@ -953,7 +1006,9 @@ PO ps(P i) {
 #endif
 #ifdef SUNNY
     float3 sheen = 0.0; // (what is reflected: over the picture's colours, below)
-    [branch] if (i.de.w > 0.5) {
+    const bool pane = i.de.w > 9.5;
+    [branch] if (pane) i.c = PaneLight(i, i.p.xy), i.sm.w = 0.0, i.t.w = 0.0; // (its picture is the light in it, not on it)
+    else if (i.de.w > 0.5) {
         const uint kind = uint(i.de.w + 0.5);
         const float open = clamp(length(i.dn), 0.05, 1.1);
         const float3 n = i.dn / max(length(i.dn), 1e-5), to = i.de.xyz - i.dp, v = normalize(to);
@@ -1128,7 +1183,7 @@ PO ps(P i) {
     }
 #ifdef SUNNY
     c.rgb += min(sheen, 0.5);
-    [branch] if (i.de.w > 0.5) { // (a pale trim in the sun: rounded off below white, so that its shape is still seen)
+    [branch] if (i.de.w > 0.5 && !pane) { // (a pale trim in the sun: rounded off below white, so that its shape is still seen)
         const float top = max(c.r, max(c.g, c.b));
         c.rgb *= top > 0.70 ? (0.70 + 0.25 * (1.0 - exp((0.70 - top) / 0.25))) / top : 1.0;
     }

@@ -16,11 +16,12 @@ struct EngineParts
 
 // A car as sold is silenced, and Firing Order's engines are not: its VQ35 is "straight-piped". Its pulses come sharp, with 10 to
 // 20 dB too much over 1 kHz, which is hard on the ear however quiet it is played. This gives an engine its silencer, its
-// lined pipes and its air box, by a recording of a 350Z with its own exhaust. 1: all of it; a tuned exhaust has less.
+// lined pipes and its air box, by a recording of a 350Z with its own exhaust. 1: all of it; a tuned exhaust has
+// less, but not by much: with half of it gone nearly every car had 5 dB more than as sold where the ear is keenest.
 // (fitted: an engine whose tuned exhausts have a sheet of their own, engine_shape.h)
 inline double Silenced(const EngineParts& p, bool fitted)
 {
-    constexpr double kLeft[2][4] = { { 1, 0.8, 0.6, 0.45 }, { 1, 0.75, 0.45, 0.25 } };
+    constexpr double kLeft[2][4] = { { 1, 0.9, 0.78, 0.66 }, { 1, 0.75, 0.45, 0.25 } };
     return kLeft[fitted][p.exhaust];
 }
 // A race car's own exhaust, after what a tuned one has: left as open as it is built, it cracks at every pulse, 11 to 14 dB over its

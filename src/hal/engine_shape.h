@@ -266,6 +266,63 @@ public:
     }
 };
 
+// No engine is to hurt, whatever is fitted to it: 48 kHz, stereo. What is hard on the ear is how much of a sound lies from 1.5 to
+// 6 kHz, where hearing is keenest, and the fizz over that. Both are held to a share of the whole; an engine that keeps under
+// it goes through unchanged. It turns down slowly: as fast as the beat, it would crunch.
+class Soften
+{
+    struct Pass // (R. Bristow-Johnson) high: only what is over hz; else only what is about it
+    {
+        double b0, b1, b2, a1, a2, z[2][2]{};
+        Pass(bool high, double hz, double q)
+        {
+            const double w = 2 * 3.14159265358979 * hz / 48000, c = std::cos(w), al = std::sin(w) / (2 * q), a0 = 1 + al;
+            b0 = (high ? (1 + c) / 2 : al) / a0, b1 = (high ? -1 - c : 0) / a0, b2 = high ? b0 : -b0, a1 = -2 * c / a0, a2 = (1 - al) / a0;
+        }
+        double Run(double x, int ch = 0)
+        {
+            const double y = b0 * x + z[ch][0];
+            z[ch][0] = b1 * x - a1 * y + z[ch][1] + 1e-20, z[ch][1] = b2 * x - a2 * y;
+            return y;
+        }
+    };
+    Pass about{ false, 2900, 0.6 }; // what is turned down: this, and all from 5 kHz up (gently: a steep one turns the phase, and takes off nothing)
+    double under[2]{};
+    Pass clear{ true, 250, 0.6 }, bites{ true, 1500, 0.7 }, fizzes{ true, 6500, 0.54 }, fizzes2{ true, 6500, 1.31 }; // what is measured
+    double all = 0, bitePow = 0, fizzPow = 0, biteDown = 0, fizzDown = 0, bite = 1, fizz = 1, toBite = 1, toFizz = 1;
+
+public:
+    static constexpr double kBiteMost = -10.8, kFizzMost = -30.0; // dB to the whole
+    void Run(float* out, int frames)
+    {
+        for (int i = 0; i < frames; i++)
+        {
+            double sum = 0;
+            bite += (toBite - bite) * 0.005, fizz += (toFizz - fizz) * 0.005;
+            for (int c = 0; c < 2; c++)
+            {
+                double y = out[i * 2 + c];
+                y += (bite - 1) * about.Run(y, c);
+                under[c] += 0.48 * (y - under[c]), y += (fizz - 1) * (y - under[c]);
+                out[i * 2 + c] = float(y), sum += 0.5 * y;
+            }
+            const double w = clear.Run(sum), b = bites.Run(w), f = fizzes2.Run(fizzes.Run(w)); // (the bass is heard far less, and covers nothing of this)
+            all += (w * w - all) * 0.0003, bitePow += (b * b - bitePow) * 0.0003, fizzPow += (f * f - fizzPow) * 0.0003; // (70 ms)
+        }
+        if (!std::isfinite(all + about.z[0][0] + about.z[1][0] + under[0] + under[1]))
+        {
+            *this = {};
+            return;
+        }
+        if (all < 1e-13) // (silence)
+            return;
+        const double step = 6.0 * frames / 48000; // (a sixth of a second)
+        const auto hold = [&](double pow, double most, double& down) { down = std::clamp(down + (10 * std::log10(pow / all + 1e-9) - most) * step, 0.0, 15.0); };
+        hold(bitePow, kBiteMost, biteDown), hold(fizzPow, kFizzMost, fizzDown);
+        toBite = std::pow(10, -biteDown / 20), toFizz = std::pow(10, -fizzDown / 20);
+    }
+};
+
 // A sheet's tone (none: flat) with what a silencer takes off the top. Not much of the air: that is what tells an open sound
 // from a muffled one, and the recordings of real cars have it (28 dB under the whole over 4 kHz).
 inline Shaping Silenced(Shaping v, bool flat, double much)
