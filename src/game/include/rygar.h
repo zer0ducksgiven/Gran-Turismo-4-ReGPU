@@ -46,12 +46,13 @@ void gt4_rygar_qualify_reset(void *race); /* a new event, round or attempt: asks
 int gt4_rygar_qualify_on(const char *course); /* 0: dirt, snow or a drag strip, which only a race of the player's own making can bring (src/hal/vspec_synth.cpp) */
 int gt4_rygar_qualify_due(void);          /* Start runs the session, not the race */
 void gt4_rygar_qualify_begin(void *race); /* clears every car's best lap */
-int gt4_rygar_qualify_end(void *race);    /* its cars are still there: 1 when they are to be put on the grid by their laps */
+int gt4_rygar_qualify_end(void *race);    /* its cars are still there: keeps their laps; 1 when they are to be put on the grid by them */
 void gt4_rygar_qualify_grid(void *race);  /* a single event's */
-unsigned gt4_rygar_qualify_lap(void *race, int i); /* an entry's lap for a championship's (func_003EE808) */
+unsigned gt4_rygar_qualify_lap(int i);    /* an entry's kept lap, for a championship's (func_003EE808) */
 void gt4_rygar_qualify_last(void *race); /* B-Spec or skipping qualifying */
 int gt4_rygar_qualify_asked(void);        /* the event has a session */
 int gt4_rygar_qualify_place(void);        /* the player's place from it, 1 first */
+int gt4_rygar_qualify_shown(void);        /* the grid is that of a session, GT4's own Free Qualify too: its laps can be shown */
 int gt4_rygar_qualify_time(int place);    /* the lap of the car there, ms; 0: none */
 const char *gt4_rygar_text(const char *what); /* the menus' scripts: GetFormatString("@rygar", what) (src/hal/rygar/scripts.cpp) */
 const char *gt4_rygar_say(const char *key);   /* a text of ours in the player's language (src/hal/rygar/texts.h) */

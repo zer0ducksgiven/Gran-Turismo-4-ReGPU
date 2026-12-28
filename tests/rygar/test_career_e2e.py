@@ -42,7 +42,14 @@ class Game(unittest.TestCase):
 
     def session(self, laps=1):
         s = self.s
+        page = s.page(s.ui())
         s.press("cross", settle=1.0)
+        for _ in range(3):  # (a press can be missed with the clock sped up: the page is still there, no race on its way)
+            time.sleep(3)
+            ui = s.ui()
+            if s.c.status()["in_race"] or s.page(ui) != page or s.focus(ui) is None:
+                break
+            s.press("cross", settle=1.0)
         if laps:
             s.laps(laps)
         else:
@@ -175,6 +182,20 @@ class TestBigGrid(Game):
         s.press("cross", settle=1.0)
         st = s.c.wait_for_race(timeout=60, min_cars=16)
         self.assertEqual(st["cars"][0]["rank"], place, rows)
+        s.c.set_speed(16)
+        s.wait_for(lambda ui: s.page(ui) == "AfterRoot" or (s.page(ui), s.focus(ui)) == ("PrizeRoot", "OK"), "the race's end", 180)
+        s.c.clear_inputs()
+        s.c.set_speed(s.speed)
+        for _ in range(5):  # (a place that pays, and what comes with it)
+            if s.page(s.ui()) == "AfterRoot":
+                break
+            s.press("cross", settle=1.0)
+        s.wait_page("AfterRoot")
+        s.look(1.0)
+        s.screenshot("after")
+        result = self.rows()
+        print("session:", rows, "race:", result, sep="\n  ")
+        self.assertGreater(ms(result[0][1]), ms(rows[0][1]) * 3 // 2, result)  # (two laps: the race's time, not the session's)
 
 
 class TestBSpec(Game):

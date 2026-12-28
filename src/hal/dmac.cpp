@@ -14,6 +14,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <cstdio>
 #include <cstring>
@@ -139,6 +140,10 @@ void CollectRefs(uint32_t tadr, int sp, bool tie)
 }
 
 std::atomic<bool> g_run{ true };
+// When VIF1's or the GIF's transfer last moved on, for gt4_dma_stuck.
+std::atomic<int64_t> g_movedAt{ 0 };
+int64_t NowNs() { return std::chrono::steady_clock::now().time_since_epoch().count(); }
+void Moved() { g_movedAt.store(NowNs(), std::memory_order_relaxed); }
 std::atomic<uint64_t> g_transfers{ 0 };
 std::atomic<bool> g_vif1AtIrq{ false }; // VIF1's chain stopped at an interrupt tag: before a readback (GsLampFinish)
 
@@ -190,6 +195,8 @@ void RunChannel(int ch)
         return;
     if (Reg(kChannelBase[ch] + CHCR) & 0x100)
     {
+        if (ch == 1 || ch == 2)
+            Moved();
         static const bool sum = getenv("GT4_WAIT_SUM") != nullptr;
         if (sum && ch == 1)
         {
@@ -321,6 +328,8 @@ void RunChannelLocked(int ch)
             const uint32_t addr = uint32_t((tag >> 32) & 0x7FFFFFF0);
             const bool spr = (tag >> 63) & 1;
             Reg(base + CHCR) = (Reg(base + CHCR) & 0xFFFF) | uint32_t(tag & 0xFFFF0000);
+            if ((ch == 1 || ch == 2) && (guard & 15) == 0)
+                Moved();
             if (tte && ch == 1)
                 hal::Vif1Tag(tagp + 8); // the tag's upper half goes to the VIF as two VIFcodes
 #if GT4_SPECII
@@ -388,6 +397,8 @@ void RunChannelLocked(int ch)
     // (a GIF transfer run while VIF1 waits at an interrupt: VIF1's own end hands it over, or DmacIdle)
     if (!(g_lazyFlush && ch == 2 && g_vifStalled))
         hal::VuStageFlush();
+    if (ch == 1 || ch == 2)
+        Moved();
     Reg(base + CHCR) &= ~0x100u; // STR off: the game's polls see it done
     hal::DmacStatusRaise(1u << ch);     // CIS
     g_transfers++;
@@ -483,6 +494,36 @@ const bool g_wake = hal::arch::Enabled("GT4_ARCH_WAKE");
 hal::WakeGate g_walkerWake;
 }
 extern "C" void GT4_GAME_ABI gt4_dma_nudge(void) { hal::DmacNudge(); }
+// The game's wait for a transfer (func_004A0F68) lasts 120 wake-ups, most of them VBLANKs: two seconds on a PS2, which no
+// transfer there takes. Here a load's pictures may take longer, one after another (the clock held for the renderer counts one
+// long wait only), and with the clock sped up 12 times those two seconds are 0.17. The game then took the channel for
+// stopped and started its next chain while the DMA thread still walked the last: that one's end stopped the new one, and
+// from there on every picture waited its 120 wake-ups out, two race steps a second to the end of the race.
+// So once they are over the transfers must also have stood still for two real seconds, and the GS have nothing left to
+// draw: a chain stops for the FINISH of the drawing before it, which a renderer making its shaders (the first start of a
+// new version: 12 s on an FX-8350) or behind for another reason gives late. A minute of that is the end all the same.
+extern "C" int GT4_GAME_ABI gt4_dma_tries(void)
+{
+    static const int n = getenv("GT4_DMA_TRIES") ? atoi(getenv("GT4_DMA_TRIES")) : 120; // (fewer: the wait's end, tested at the clock's own speed)
+    return n;
+}
+extern "C" int GT4_GAME_ABI gt4_dma_stuck(int ch)
+{
+    static const bool ask = !(getenv("GT4_DMA_STUCK") && atoi(getenv("GT4_DMA_STUCK")) == 0); // 0: the count alone, as before
+    if (!ask)
+        return 1;
+    const int64_t still = NowNs() - g_movedAt.load(std::memory_order_relaxed);
+    const uint32_t behind = hal::GsVblanksBehind(); // (one or two are on their way at any time)
+    if (still < 2000000000 || (behind > 2 && still < 60000000000))
+    {
+        static std::atomic<bool> told{ false };
+        if (!told.exchange(true))
+            Log("dmac: channel %d still at work after the game's %d wake-ups; it waits on", ch, gt4_dma_tries());
+        return 0;
+    }
+    Log("dmac: channel %d stuck: nothing moved for %.1f s (VIF1 %s, the GS %u VBLANKs behind)", ch, double(still) * 1e-9, g_vifStalled.load() ? "stopped at an interrupt" : "not at an interrupt", behind);
+    return 1;
+}
 namespace hal
 {
 bool DmacLazyFlush() { return g_lazyFlush; }
