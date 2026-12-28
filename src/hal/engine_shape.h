@@ -1,6 +1,7 @@
 #pragma once
 // The sound lab's sliders (tools/engine-lab): what each does to an engine, and the file they are kept in. The lab and the
 // game (engine_synth.cpp) both use this, so that they sound the same. Include after firing-order.cpp.
+#include "engine_body.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -435,6 +436,8 @@ inline MadeEngine MakeEngine(const EngineSpec& spec)
 {
     MadeEngine m{ std::make_unique<Engine>(spec), std::make_unique<Studio>() };
     m.engine->warmStart();
+    if (BodyOn())
+        m.studio->ground(0.09); // (always as late, it made every engine louder about 530 Hz and quieter about 130: a pipe's sound)
     m.studio->volume = 0.04, m.studio->levelControl = 0; // (clean, and as loud as the engine is: the level is made after)
     return m;
 }

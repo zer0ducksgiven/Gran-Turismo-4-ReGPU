@@ -2250,6 +2250,7 @@ class Studio {
         double fl[4]{};
         OnePole fdLp[4], dcOut[2];
         Biquad boom[2];
+        double fromGround = 0.30;                                 // GT4 ReGPU: (ground)
         Space() {
             const double len[4] = {0.0297, 0.0371, 0.0411, 0.0437};
             for (int i = 0; i < 4; ++i) { fdn[i].init(len[i] * RATE); fl[i] = len[i] * RATE; fdLp[i].set(2600, RATE); }
@@ -2262,7 +2263,7 @@ class Studio {
             if (m == 2) { L += 0.9 * boom[0].run(L); R += 0.9 * boom[1].run(R); }
             // reflection off the ground, then a small diffuse space
             ground[0].write(L); ground[1].write(R);
-            if (m == 0) { L += 0.30 * ground[0].read(173); R += 0.30 * ground[1].read(191); }
+            if (m == 0) { L += fromGround * ground[0].read(173); R += fromGround * ground[1].read(191); }
             double f[4], sum = 0;
             for (int i = 0; i < 4; ++i) { f[i] = fdLp[i].lp(fdn[i].read(fl[i])) * 0.80; sum += f[i]; }
             for (int i = 0; i < 4; ++i) fdn[i].write((i & 1 ? R : L) * 0.5 + f[i] - 0.5 * sum);
@@ -2296,6 +2297,8 @@ public:
     }
 
     void forget() { env = 0; gain = 0.3; lift = 1; }
+    // GT4 ReGPU: how much comes back off the ground; 0.30 as made
+    void ground(double much) { for (Space* s : {&scene, &airPath, &hissPath, &frontPath, &frontHiss}) s->fromGround = much; }
 
     void render(Engine& e, float* out, int frames, double fade0 = 1, double fade1 = 1) {
         const int m = mic.load();

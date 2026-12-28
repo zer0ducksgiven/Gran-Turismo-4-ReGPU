@@ -190,6 +190,7 @@ void Work()
     double silenced = 0; // (hal::Silenced: how much of a car's own silencer is on it)
     hal::Shaping shape{};
     hal::ShapeTone tone;
+    hal::EngineBody body;
     hal::Edge edge;
     hal::Soften soft;
     hal::Wide wide;
@@ -259,7 +260,7 @@ void Work()
             gears.Set(match.gears, car.top, match.seed);
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
-            edge.Reset();
+            body = {}, edge.Reset();
             made = car, gear = car.gear, clock = Seconds() - kBehind;
             Log("engine synth: %s, %.1f l%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms", spec.name.c_str(), spec.litres, match.race ? ", race" : "", car.idle, car.top, car.parts, louder, int(Now() - t0));
         }
@@ -363,12 +364,14 @@ void Work()
         for (float& x : front)
             if (!std::isfinite(x))
                 x = 0;
+        body.Run(out, int(kBlock), front.data());
         edge.Run(out, int(kBlock), car.throttle, front.data());
         g_edge = edge.Added();
         soft.Run(out, int(kBlock), front.data()); // (last: no edge is to hurt)
         for (uint32_t i = 0; i < kBlock; i++)
             out[i * 2] -= front[i], out[i * 2 + 1] -= front[i];
         wide.Run(out, int(kBlock)), wide.Same(front.data(), int(kBlock));
+        body.Together(out, int(kBlock), front.data());
         const int us = int(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
         if (us > g_slow)
             g_slow = us;
