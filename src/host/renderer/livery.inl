@@ -887,7 +887,10 @@ void InsideCar(const hal::GsFrame& f)
             const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
             double eye[3];
             const double unit = sd.pre >= 1 && sd.pre <= 3 ? 4096.0 : 1.0;
-            if (EyeFar(sd, float(1.4 * unit)) || !EyeOf(sd, eye) || std::fabs(eye[0]) + std::fabs(eye[1]) + std::fabs(eye[2]) > 1.2 * unit)
+            // (nor is the co-driver always a picture: from the second race on a black figure with a place of its own, unlit and cut out,
+            // its middle the car's or its own)
+            const bool figure = sd.pre == 1 && sd.light == 0 && (f.prims[k].test & 0xF) == 0xD && std::find(g_insideAll.begin(), g_insideAll.end(), k) == g_insideAll.end();
+            if (EyeFar(sd, float((figure ? 3.0 : 1.4) * unit)) || !EyeOf(sd, eye) || std::fabs(eye[0]) + std::fabs(eye[1]) + std::fabs(eye[2]) > (figure ? 3.0 : 1.2) * unit)
                 continue;
             float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
             for (uint32_t v = 0; v < sd.verts; v++)
@@ -907,7 +910,7 @@ void InsideCar(const hal::GsFrame& f)
             // (that flat figure is a picture turned to the camera, four points in its space; a rally car's co-driver is one too, an
             // arm's length to the side, and a cabin's own place for the eye may be well before the driver's)
             const bool picture = sd.pre == 0 && sd.light == 0 && sd.verts == 4 && std::fabs(eye[0]) + std::fabs(eye[1]) + std::fabs(eye[2]) < 1e-3;
-            if (small_ && d2 < (picture ? 1.3 * 1.3 : 0.30 * 0.30))
+            if (small_ && d2 < (picture ? 1.3 * 1.3 : figure ? 1.0 : 0.30 * 0.30))
                 g_insideSkip[f.prims[k].shapeIndex] = 1;
         }
     GhostInside(f);

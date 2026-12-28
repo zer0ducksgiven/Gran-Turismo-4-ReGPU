@@ -1539,10 +1539,16 @@ static void FiguresAside(hal::GsFrame& f)
 {
     static const bool trace = getenv("GT4_INSIDE_LOG") != nullptr;
     if (trace)
+    {
+        static std::unordered_set<uint64_t> seen;
+        if (static ULONGLONG since = 0; GetTickCount64() - since > 3000)
+            since = GetTickCount64(), seen.clear();
         for (const hal::GsPrim& p : f.prims)
-            if (p.type >= 2 && p.type <= 5 && p.tex >= 0 && size_t(p.tex) < f.textures.size() && f.textures[size_t(p.tex)] && std::max({ p.v[0].q, p.v[1].q, p.v[2].q }) > 0.5f)
-                if (static std::unordered_set<uint64_t> seen; seen.insert(f.textures[size_t(p.tex)]->hash * 8 + uint64_t(p.type)).second)
-                    Log("inside: flat type %d tex %016llx at %.0f %.0f .. %.0f %.0f q %.3f", int(p.type), (unsigned long long)f.textures[size_t(p.tex)]->hash, double(p.v[0].x), double(p.v[0].y), double(p.v[2].x), double(p.v[2].y), double(p.v[0].q));
+            if (p.type >= 2 && p.type <= 5 && p.tex >= 0 && size_t(p.tex) < f.textures.size() && f.textures[size_t(p.tex)])
+                if (const float q = std::max({ p.v[0].q, p.v[1].q, p.v[2].q }); q > 0.7f && q != 1.0f && seen.insert(f.textures[size_t(p.tex)]->hash * 8 + uint64_t(p.type)).second)
+                    Log("inside: flat type %d prim %x test %llx tex %016llx %ux%u at %.0f %.0f .. %.0f %.0f q %.3f", int(p.type), p.prim, (unsigned long long)p.test, (unsigned long long)f.textures[size_t(p.tex)]->hash, f.textures[size_t(p.tex)]->w, f.textures[size_t(p.tex)]->h,
+                        double(p.v[0].x), double(p.v[0].y), double(p.v[2].x), double(p.v[2].y), double(q));
+    }
     static std::vector<uint8_t> is; // (which of the frame's pictures are it: there may be several)
     is.assign(f.textures.size(), 0);
     bool any = false;
@@ -1572,6 +1578,38 @@ void CockpitDash(hal::GsFrame& f)
     if (static const int cut = getenv("GT4_CUT_TEST") ? std::clamp(atoi(getenv("GT4_CUT_TEST")), -20, 20) : 0; cut && from.size() == 1 && g_insideRun.size() > 40)
         if (static unsigned frames = 0; ++frames & 3)
             from.push_back(g_insideRun[size_t(cut > 0 ? cut : ptrdiff_t(g_insideRun.size()) + cut)]);
+    if (static const bool trace = getenv("GT4_INSIDE_LOG") != nullptr; trace)
+    {
+        static std::unordered_set<uint64_t> seen;
+        if (static ULONGLONG since = 0; GetTickCount64() - since > 1500)
+        {
+            since = GetTickCount64(), seen.clear();
+            for (const hal::GsPrim& p : f.prims)
+                if (Gt4Shape(f, p))
+                {
+                    const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
+                    const float m = std::sqrt(sd.k[0][3] * sd.k[0][3] + sd.k[1][3] * sd.k[1][3] + sd.k[2][3] * sd.k[2][3]);
+                    double eye[3];
+                    if (!EyeOf(sd, eye))
+                        continue;
+                    float near_ = 1e30f, away = 0, lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+                    for (uint32_t v = 0; v < sd.verts; v++)
+                    {
+                        float q[3], d = 0;
+                        ShapePoint(sd, v, q);
+                        for (int c = 0; c < 3; c++)
+                        {
+                            const float at = float(q[c] - eye[c]) * m;
+                            d += at * at, lo[c] = std::min(lo[c], at), hi[c] = std::max(hi[c], at);
+                        }
+                        near_ = std::min(near_, d), away = std::max(away, d);
+                    }
+                    if (away < 1.7f * 1.7f)
+                        Log("inside: reach state %d scale %.4f light %u pre %u test %llx prim %x verts %u from the eye %.2f .. %.2f box %.2f %.2f %.2f .. %.2f %.2f %.2f tex %016llx", int(InsideOf(p.shapeIndex)), double(m), sd.light, sd.pre, (unsigned long long)p.test, p.prim, sd.verts,
+                            std::sqrt(double(near_)), std::sqrt(double(away)), double(lo[0]), double(lo[1]), double(lo[2]), double(hi[0]), double(hi[1]), double(hi[2]), p.tex >= 0 ? (unsigned long long)f.textures[size_t(p.tex)]->hash : 0ull);
+                }
+        }
+    }
     if (from.size() == 1)
         CockpitPicture(f);
     else
