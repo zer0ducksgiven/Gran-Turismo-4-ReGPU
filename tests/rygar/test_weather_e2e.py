@@ -871,8 +871,9 @@ class TestTunnelsAtNight(Race):
         self.assertGreater(road, 27)  # (36; 18)
 
     def test_3_outside(self):
-        _, bank, _ = self.at(2300)
-        self.assertLess(bank, 24)  # (16, as it was)
+        self.at(2300)
+        rock, = mean(SHOTS / "night_tunnel_2300.png", (330, 122, 520, 150))  # (above what the car's beams light, however strong)
+        self.assertLess(rock, 16)  # (12, as it was)
 
 
 class TestTheWoodsAtNight(Race):
