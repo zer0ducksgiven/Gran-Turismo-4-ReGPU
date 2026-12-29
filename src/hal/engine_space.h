@@ -1,158 +1,192 @@
 #pragma once
-// The place the simulated engine is heard in, beside the engine itself: 48 kHz. Firing Order gives the sound at the end of the pipe,
-// and alone that is an exhaust in a vacuum: no car, no road, no wall. GT4's recordings have all that in them. What is made here is
-// only added to the engine: the engine's own sound, and so each exhaust's, goes past it untouched.
-//
-//  - close by: the first forty milliseconds, in which the road and the car's body scatter the sound. On the car it comes from the body,
-//    at once; from behind it from the road between, over a longer time. Many small echoes, other ones for each ear and as many
-//    turned over as not, so that together they colour nothing
-//  - the walls: the course's own (engine_course.h), one on each side: as late as the way there and back is long, as loud as that
-//    way and the wall's height leave it, and on its own side
-//  - shut in: in a tunnel, and a little between buildings, the sound goes round and dies away over a second or two
+// Where the parts of the simulated engine's sound come from (engine_synth.cpp). GT4 plays all of a car from its middle. Here the
+// exhaust and its bangs are at the ends of its pipes, the engine, its intake and the turbo where the engine sits, the gears
+// between the two, and each goes by the picture's camera: its side, how far it is (which also gives the shift in pitch as a car
+// goes by), and which end of the car faces the camera. Seen from behind, where a race is driven, it is as it was mixed, but for
+// the engine and the turbo's whistle, which are brought up from under the exhaust (EngineLift). Then
+// what the sound comes back from: the place about a loud car, and tunnels. 48 kHz.
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 
-#include "hal/engine_course.h"
-
 namespace hal
 {
-class EngineSpace
+struct Spot
 {
-    static constexpr int kSize = 16384, kTaps = 18, kLines = 8;
-    static constexpr float kSound = 48000 / 343.0f; // samples a metre
-    static constexpr float kClose = .38f, kWalls = .85f, kShut = .40f;
+    float x = 0, y = 0, z = 0; // as the camera sees it, m: right, up, and behind it
+    float Far() const { return std::sqrt(x * x + y * y + z * z); }
+};
+struct Where // the car, to the camera
+{
+    Spot exhaust{ 0, -1, -4 }, engine{ 0, -1, -7.4f }, gears{ 0, -1, -6 }, car{ 0, -1, -6 }, ahead{ 0, 0, -1 }; // (ahead: the way its nose points, 1 long)
+};
+enum Part { kFromExhaust, kFromEngine, kFromTurbo, kFromGears, kParts };
 
-    float line[kSize]{}; // what the engine gave
-    int at = 0;
-    float Ago(int n) const { return line[(at - n) & (kSize - 1)]; }
-    float Ago(float n) const
+struct Aim { float loud = 1, left = 1, right = 1, dark = 0, far_ = 5, ears = 0, spread = 1; }; // dark: what the highs lose, 0..1; ears: how much sooner the right one has it, frames; spread: how wide of its middle it is
+
+inline float Inside(const Where& w) { return std::clamp((4.2f - w.car.Far()) / 1.2f, 0.0f, 1.0f); } // the eye is in the car, or on it
+// How much of a part's front is seen: 0 from behind the car, 1 from ahead of it
+inline float Fronted(const Where& w, const Spot& p)
+{
+    const float d = std::max(p.Far(), 0.3f);
+    return std::clamp(0.5f - 0.5f * (p.x * w.ahead.x + p.y * w.ahead.y + p.z * w.ahead.z) / d, 0.0f, 1.0f);
+}
+inline Aim AimOf(const Where& w, Part part)
+{
+    const Spot& p = part == kFromExhaust ? w.exhaust : part == kFromGears ? w.gears : w.engine;
+    const float d = p.Far(), inside = Inside(w), front = Fronted(w, p);
+    Aim a;
+    // Each end is loudest from its own side
+    float db = part == kFromExhaust ? -(4.5f - 3 * inside) * front : part == kFromEngine ? std::min(8.0f, (8 - 5 * inside) * front + 2 * inside) : part == kFromTurbo ? std::min(3.0f, 3 * front + inside) : 0;
+    db += (1 - inside) * std::clamp(20 * std::log10((w.car.Far() + 1.5f) / (d + 1.5f)), -4.0f, 4.0f);
+    a.loud = std::pow(10.0f, db / 20);
+    const float side = std::clamp(p.x / std::max(d, 2.5f), -1.0f, 1.0f), turn = (1 + 0.8f * side) * 0.785398f;
+    a.left = 1.414214f * std::cos(turn), a.right = 1.414214f * std::sin(turn);
+    a.ears = 13 * side;
+    // What is behind one's head, and what comes round the car, has lost its edge
+    a.dark = std::min(0.55f, 0.15f * std::clamp(p.z / std::max(d, 0.5f), 0.0f, 1.0f) + (part == kFromExhaust ? (0.4f - 0.3f * inside) * front : 0));
+    a.far_ = std::min(d, 110.0f), a.spread = std::min(1.0f, 7 / std::max(d, 1.0f)); // (a far car is a point)
+    return a;
+}
+
+// Some engines are 6 dB under their exhaust as they are made and some 20, and from behind the car the second kind was all exhaust. So
+// one that is far under is brought up some, the same for every view; and from behind the car, where the exhaust is nearest and all of
+// it is to be heard, the engine is brought up to a few dB under it. From beside it, and from in it, the place alone tells them apart.
+// ratio: the engine's power to the exhaust's, as made. What to make it louder by, dB
+inline float Behind(const Where& w) { return (1 - Inside(w)) * std::clamp(1 - 2 * Fronted(w, w.engine), 0.0f, 1.0f); }
+// factory: it draws through a filter box, and from behind there is less of it to be heard
+inline float EngineLift(const Where& w, float ratio, bool factory)
+{
+    const float is = 10 * std::log10(std::max(ratio, 1e-6f)), up = std::clamp(-12 - is, 0.0f, 10.0f);
+    return up + Behind(w) * std::clamp((factory ? -8 : -6) - (is + up), 0.0f, 6.0f);
+}
+// The turbo's whistle, from behind: louder while the throttle is open, dB. (Not its valve, which has nothing to be heard over)
+inline float WhistleLift(const Where& w, float gas) { return 5 * Behind(w) * std::clamp(gas, 0.0f, 1.0f); }
+
+// A part of the sound on its way from there. What is wide of its middle (an exhaust's two sides) goes along with it
+class Source
+{
+    static constexpr int kSize = 32768;
+    static constexpr float kFrames = 48000 / 343.0f; // a metre
+    struct Tap // one way to hear it
     {
-        const int k = int(n);
-        return Ago(k) + (Ago(k + 1) - Ago(k)) * (n - float(k));
+        Aim now, to;
+        float far1 = 5, far2 = 5, low[2]{};
+        void Start(const Aim& a) { now = to = a, far1 = far2 = a.far_, low[0] = low[1] = 0; }
+    } tap, last;
+    float mid[kSize]{}, side[kSize]{};
+    uint32_t at = 0;
+    float fade = 1;
+    bool any = false;
+
+    static float Read(const float* line, uint32_t at, float ago)
+    {
+        const uint32_t n = uint32_t(ago);
+        const float f = ago - float(n);
+        const auto v = [&](uint32_t k) { return line[(at - n - k) & (kSize - 1)]; };
+        const float a = v(0), b = v(1), c = v(2), d = v(3); // (between b and c)
+        return b + 0.5f * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
     }
-
-    struct Tap { int ago; float much; };
-    std::array<Tap, kTaps> taps[2][2]; // [on the car, from behind][ear]
-    float bass = 0, dull[2]{};
-
-    struct Side
+    void Hear(Tap& t, float times, float& l, float& r)
     {
-        struct Head { float ago = 480, much = 0; } head[2]; // two, to go from one wall to the next: a jump would click, a slide howl
-        int now = 0;
-        float low = 0;
-    } sides[2];
-
-    static constexpr int kLong[kLines] = { 1033, 1327, 1601, 1873, 2203, 2539, 2843, 3221 }; // 21 to 67 ms
-    float round[kLines][4096]{}, soft[kLines]{}, send = 0, near = 0;
-
-    // A wall's echo: how late and how loud, to the engine's own sound
-    static Side::Head Echo(float much, float away, float eye)
-    {
-        const float from = std::clamp(eye, 2.0f, 12.0f), way = std::sqrt(from * from + 4 * away * away);
-        return { std::max((way - from) * kSound, 200.0f), much * std::min(from / way, .7f) * kWalls };
+        // The distance is told a picture at a time, and is made smooth three times over: a step in it would be heard as a note
+        t.far1 += 0.0005f * (t.to.far_ - t.far1), t.far2 += 0.0005f * (t.far1 - t.far2), t.now.far_ += 0.0005f * (t.far2 - t.now.far_);
+        constexpr float ease = 0.0008f;
+        t.now.loud += ease * (t.to.loud - t.now.loud), t.now.left += ease * (t.to.left - t.now.left), t.now.right += ease * (t.to.right - t.now.right);
+        t.now.dark += ease * (t.to.dark - t.now.dark), t.now.ears += ease * (t.to.ears - t.now.ears), t.now.spread += ease * (t.to.spread - t.now.spread);
+        const float ago = 16 + t.now.far_ * kFrames;
+        const float s = t.now.spread * Read(side, at, ago), a = t.now.left * Read(mid, at, ago + 0.5f * t.now.ears) + s, b = t.now.right * Read(mid, at, ago - 0.5f * t.now.ears) - s;
+        t.low[0] += 0.23f * (a - t.low[0]), t.low[1] += 0.23f * (b - t.low[1]); // (2 kHz)
+        l += times * t.now.loud * (a + t.now.dark * (t.low[0] - a)), r += times * t.now.loud * (b + t.now.dark * (t.low[1] - b));
     }
 
 public:
-    EngineSpace()
+    // cut: the camera is another one now
+    void Go(const Aim& a, bool cut)
     {
-        uint32_t seed = 0xCFA6CF3F; // (of twelve thousand the one that colours an engine least)
-        const auto random = [&] { seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5; return float(seed >> 8) / 16777216; };
-        for (int view = 0; view < 2; view++)
-            for (auto& ear : taps[view])
-            {
-                const float first = view ? 190 : 60, last = view ? 1900 : 1150; // 4 to 40 ms, 1.2 to 24
-                float power = 0;
-                for (int i = 0; i < kTaps; i++)
-                {
-                    const float t = (float(i) + random()) / kTaps;
-                    ear[i].ago = int(first + (last - first) * t * (.45f + .55f * t)); // (thinner as it goes)
-                    ear[i].much = std::exp(-2.0f * t) * (i % 2 ? -1.0f : 1.0f) * (.7f + .3f * random());
-                    power += ear[i].much * ear[i].much;
-                }
-                for (Tap& tap : ear)
-                    tap.much /= std::sqrt(power);
-            }
+        if (!any)
+            tap.Start(a), any = true;
+        else if (cut)
+            last = tap, tap.Start(a), fade = 0;
+        tap.to = a;
     }
-
-    // in: the engine as it is heard, in the middle; l and r: what its place gives back. onCar: 1 with the eye in or on the car, 0 from
-    // behind; eye: how far that is from the engine, m
-    void Run(const float* in, float* l, float* r, int frames, const EngineAround& around, float onCar, float eye)
+    void Run(float m, float s, float& l, float& r)
     {
-        const float wide = std::clamp((20 - eye) / 12, 0.0f, 1.0f); // (from far off there is no left and right of the car)
-        const Side::Head want[2] = { Echo(around.left, around.leftAway, eye), Echo(around.right, around.rightAway, eye) };
-        const float wantSend = std::max(around.roof * (.35f + .65f * std::min(around.shut * 1.5f, 1.0f)), around.shut * .22f) * kShut;
-        for (int s = 0; s < 2; s++)
+        mid[at & (kSize - 1)] = m, side[at & (kSize - 1)] = s;
+        l = r = 0;
+        if (fade < 1)
         {
-            Side& side = sides[s];
-            const Side::Head& to = want[s];
-            if (std::fabs(side.head[side.now].ago - to.ago) > 500 && to.much > 0 && side.head[!side.now].much < .001f) // another wall
-                side.now = !side.now, side.head[side.now].ago = to.ago;
+            fade = std::min(1.0f, fade + 1 / 960.0f);
+            Hear(last, 1 - fade, l, r);
         }
-        for (int i = 0; i < frames; i++, at = (at + 1) & (kSize - 1))
-        {
-            bass += .0118f * (in[i] - bass); // (90 Hz: the bass comes back from nothing here, and would only be mud)
-            line[at] = in[i] - bass;
-            near += (onCar - near) * .0004f, send += (wantSend - send) * .0002f;
-
-            float out[2]{};
-            for (int ear = 0; ear < 2; ear++)
-            {
-                float a = 0, b = 0;
-                if (near > .001f)
-                    for (const Tap& t : taps[0][ear])
-                        a += Ago(t.ago) * t.much;
-                if (near < .999f)
-                    for (const Tap& t : taps[1][ear])
-                        b += Ago(t.ago) * t.much;
-                dull[ear] += .55f * ((a * near + b * (1 - near)) - dull[ear]); // (6 kHz)
-                out[ear] = dull[ear] * kClose;
-            }
-            for (int s = 0; s < 2; s++)
-            {
-                Side& side = sides[s];
-                float sum = 0, other = 0;
-                for (int h = 0; h < 2; h++)
-                {
-                    Side::Head& head = side.head[h];
-                    const bool here = h == side.now;
-                    head.much += ((here ? want[s].much : 0) - head.much) * .0006f;
-                    if (here) // (a third of a second: the map of the walls goes by the metre, and each step would be heard as a howl)
-                        head.ago += std::clamp((want[s].ago - head.ago) * .00007f, -.03f, .03f);
-                    if (head.much < .0005f)
-                        continue;
-                    // (no mirror: a wall gives the sound back a little spread out, and duller)
-                    sum += head.much * (.8f * Ago(head.ago) + .45f * Ago(head.ago + 83) - .35f * Ago(head.ago + 197));
-                    other += head.much * (.8f * Ago(head.ago + 27) - .45f * Ago(head.ago + 131) + .35f * Ago(head.ago + 239));
-                }
-                side.low += .42f * (sum - side.low); // (4 kHz)
-                out[s] += side.low * (.7f + .35f * wide), out[!s] += other * (.7f - .35f * wide);
-            }
-            {
-                float d[kLines], sum = 0;
-                for (int k = 0; k < kLines; k++)
-                    soft[k] += .5f * (round[k][(at - kLong[k]) & 4095] - soft[k]), d[k] = soft[k], sum += d[k];
-                sum *= 2.0f / kLines;
-                const float into = line[at] * send;
-                for (int k = 0; k < kLines; k++)
-                    round[k][at & 4095] = into * (k & 1 ? -.5f : .5f) + (d[k] - sum) * Keep(k) + 1e-18f;
-                out[0] += d[0] + d[2] - d[5] - d[7], out[1] += d[1] + d[3] - d[4] - d[6];
-            }
-            l[i] = out[0], r[i] = out[1];
-        }
+        Hear(tap, fade, l, r);
+        at++;
     }
+};
 
-private:
-    static float Keep(int k) // 60 dB down after 1.7 s
+// The place about the car: the road, the barriers and the stands give a little of it back. It is what makes an engine sound loud
+// without its being so, and a loud one (weight, 0 to 1) has more of it, longer and deeper.
+class Surroundings
+{
+    static constexpr int kSize = 8192;
+    float line[4][kSize]{}, low[4]{}, high = 0, weight = 0;
+    uint32_t at = 0;
+
+public:
+    void Run(float in, float to, float& l, float& r)
     {
-        static const std::array<float, kLines> keep = [] {
-            std::array<float, kLines> v{};
-            for (int i = 0; i < kLines; i++)
-                v[i] = std::pow(10.0f, -3 * float(kLong[i]) / (48000 * 1.7f));
-            return v;
-        }();
-        return keep[k];
+        static constexpr int kLong[4] = { 2027, 2801, 3803, 5051 }; // 42 to 105 ms
+        weight += 0.0001f * (to - weight);
+        high += (0.02f - 0.011f * weight) * (in - high); // (no bass: it would only be mud)
+        const float back = 0.62f + 0.12f * weight, much = 0.20f + 0.07f * weight;
+        float d[4], sum = 0;
+        for (int i = 0; i < 4; i++)
+            low[i] += 0.45f * (line[i][(at - kLong[i]) & (kSize - 1)] - low[i]), d[i] = low[i], sum += d[i];
+        for (int i = 0; i < 4; i++)
+            line[i][at & (kSize - 1)] = (in - high) + back * (d[i] - 0.5f * sum);
+        at++, l = much * (d[0] - d[3]), r = much * (d[1] - d[2]);
+    }
+};
+
+// A tunnel: its walls first, then the length of it. covered: 0 the open sky, 1 well inside. What is in it dies away by itself
+class Tunnel
+{
+    static constexpr int kSize = 8192, kLines = 8;
+    static constexpr int kLong[kLines] = { 1433, 1777, 2131, 2531, 2963, 3461, 3911, 4421 }; // 30 to 92 ms
+    float line[kLines][kSize]{}, low[kLines]{}, keep[kLines]{}, walls[kSize]{};
+    float high = 0, covered = 0;
+    uint32_t at = 0;
+
+public:
+    Tunnel()
+    {
+        constexpr float kSeconds = 2.1f; // to a thousandth
+        for (int i = 0; i < kLines; i++)
+            keep[i] = std::pow(10.0f, -3 * float(kLong[i]) / (48000 * kSeconds));
+    }
+    void Clear()
+    {
+        for (auto& l : line)
+            std::fill(std::begin(l), std::end(l), 0.0f);
+        std::fill(std::begin(low), std::end(low), 0.0f), std::fill(std::begin(walls), std::end(walls), 0.0f), high = covered = 0;
+    }
+    void Run(float in, float to, float& l, float& r)
+    {
+        covered += 0.0004f * (to - covered); // (50 ms)
+        in *= covered;
+        high += 0.013f * (in - high); // (100 Hz)
+        const float x = in - high;
+        walls[at & (kSize - 1)] = x;
+        const auto wall = [&](int ago) { return walls[(at - ago) & (kSize - 1)]; };
+        float d[kLines], sum = 0;
+        for (int i = 0; i < kLines; i++)
+            low[i] += 0.42f * (line[i][(at - kLong[i]) & (kSize - 1)] - low[i]), d[i] = low[i], sum += d[i]; // (4 kHz: stone, not tiles)
+        for (int i = 0; i < kLines; i++)
+            line[i][at & (kSize - 1)] = x * (i & 1 ? 0.35f : -0.35f) + keep[i] * (d[i] - 0.25f * sum);
+        at++;
+        l = 0.34f * wall(631) + 0.24f * wall(1307) - 0.17f * wall(1931) + 0.5f * (d[0] - d[2] + d[4] - d[6]);
+        r = 0.34f * wall(739) - 0.24f * wall(1171) + 0.17f * wall(2089) + 0.5f * (d[1] - d[3] + d[5] - d[7]);
     }
 };
 }

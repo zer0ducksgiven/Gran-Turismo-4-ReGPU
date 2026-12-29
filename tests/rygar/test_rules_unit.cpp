@@ -27,7 +27,7 @@
 #include "hal/mod_switches.h"
 #include "hal/rygar/scope.h"
 #include "hal/engine_body.h"
-#include "hal/engine_space.h"
+#include "hal/engine_walls.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -1079,7 +1079,7 @@ static void EngineBodies()
     };
     // more body, less of the pipe, by as much for a quiet engine as for a loud one; the rest is left alone
     const auto body = [&](double hz, float size) { return note(hz, size, false, true).middle; };
-    CHECK(body(165, .1f) > 4 && body(165, .1f) < 7 && body(620, .1f) < -4 && body(620, .1f) > -7 && std::fabs(body(3000, .1f)) < 1 && body(30, .1f) < -8);
+    CHECK(body(165, .1f) > 2.5 && body(165, .1f) < 5 && body(620, .1f) < -2.5 && body(620, .1f) > -5 && std::fabs(body(3000, .1f)) < 1 && body(30, .1f) < -8);
     for (const double hz : { 80., 165., 330., 620., 1500. })
         CHECK(std::fabs(body(hz, .1f) - body(hz, .002f)) < .2 || printf("body: %.1f and %.1f dB at %.0f Hz\n", body(hz, .1f), body(hz, .002f), hz) < 0);
     // two banks against each other are heard in the middle again; what is there already stays as it is
@@ -1105,8 +1105,8 @@ static void EngineBodies()
     CHECK(std::all_of(none.begin(), none.end(), [](float v) { return std::fabs(v) < 1e-5f; }));
 }
 
-// The place the simulated engine is heard in (src/hal/engine_space.h): what it adds to the engine, and nothing else
-static void EngineSpaces()
+// The course's walls in the simulated engine's sound (src/hal/engine_walls.h): what they add to it, and nothing else
+static void EngineWalls()
 {
     using namespace hal;
     constexpr int kRate = 48000, kBlock = 256;
@@ -1123,75 +1123,36 @@ static void EngineSpaces()
         pulse *= .97f, engine[i] = 8000 * pulse * (.6f + .8f * float(seed >> 8) / 16777216);
     }
     struct Made { std::vector<float> l, r; };
-    const auto play = [&](const std::vector<float>& in, auto&& around, float onCar, float eye) {
-        auto space = std::make_unique<EngineSpace>();
+    const auto play = [&](const std::vector<float>& in, auto&& around, float eye, float along) {
+        auto walls = std::make_unique<Walls>();
         Made m{ std::vector<float>(in.size()), std::vector<float>(in.size()) };
         for (size_t i = 0; i + kBlock <= in.size(); i += kBlock)
-            space->Run(&in[i], &m.l[i], &m.r[i], kBlock, around(float(i) / kRate), onCar, eye);
+            walls->Run(&in[i], &m.l[i], &m.r[i], kBlock, around(float(i) / kRate), eye, along);
         return m;
     };
-    const auto power = [&](const std::vector<float>& x, double from, double to) {
+    const auto power = [&](const std::vector<float>& x) { // (from the second second on)
         double sum = 0;
-        for (size_t i = size_t(from * kRate); i < size_t(to * kRate); i++)
+        for (size_t i = kRate; i < x.size() - kBlock; i++)
             sum += double(x[i]) * x[i];
-        return 10 * std::log10(sum / ((to - from) * kRate) + 1e-9);
+        return 10 * std::log10(sum / double(x.size() - kBlock - kRate) + 1e-9);
     };
-    const auto both = [&](const Made& m, double from, double to) { return 10 * std::log10((std::pow(10, power(m.l, from, to) / 10) + std::pow(10, power(m.r, from, to) / 10)) / 2); };
-    const auto open = [](float) { return EngineAround(); };
-    const auto tunnel = [](float) { return EngineAround{ 1, 1, 7, 7, 1, .8f }; };
-    const double dry = power(engine, 1, 3.9);
+    const auto wall = [&](float eye, float away, float along = 1, float roof = 0) { return play(engine, [=](float) { return EngineAround{ 1, 0, away, 40, roof, 0 }; }, eye, along); };
 
-    // silence stays silence; and in open country there is something close by in the first 40 ms, a tenth of the engine, and no more after that
-    const Made none = play(std::vector<float>(kRate), tunnel, 0, 6);
-    CHECK(both(none, 0, 1) < -80);
-    std::vector<float> knock(kRate);
-    knock[0] = 30000;
-    for (const float onCar : { 0.0f, 1.0f })
-    {
-        const double is = both(play(engine, open, onCar, onCar ? 2.0f : 6.0f), 1, 3.9) - dry;
-        CHECK((is > -15 && is < -7) || printf("space: %.1f dB in the open\n", is) < 0);
-        const Made k = play(knock, open, onCar, 6);
-        CHECK(both(k, onCar ? 0 : .003, .042) > 20 && both(k, .06, 1) < -20);
-    }
-    // on the car it is there sooner than from behind it
-    CHECK(both(play(knock, open, 1, 2), 0, .0035) > both(play(knock, open, 0, 6), 0, .0035) + 20);
-
-    // it colours no engine: with it, no third of an octave is far from where it was, to the others
-    for (const float onCar : { 0.0f, 1.0f })
-    {
-        const Made k = play(knock, open, onCar, 6);
-        for (double third = 160; third < 6000; third *= 1.26)
-        {
-            double sum = 0;
-            for (int n = 0; n < 24; n++)
-                for (const std::vector<float>* ear : { &k.l, &k.r })
-                {
-                    const double w = 2 * 3.14159265358979 * third * std::pow(1.26, (n - 11.5) / 24) / kRate;
-                    double re = 1, im = 0; // (the engine itself)
-                    for (int i = 0; i < 2100; i++)
-                        re += (*ear)[size_t(i)] / 30000 * std::cos(w * i), im -= (*ear)[size_t(i)] / 30000 * std::sin(w * i);
-                    sum += (re * re + im * im) / 48;
-                }
-            const double db = 10 * std::log10(sum);
-            CHECK((db > -1.6 && db < 2) || printf("space: %.1f dB at %.0f Hz\n", db, third) < 0);
-        }
-    }
-
-    // a wall is heard on its side, as late as it is far away; from far off there are no sides
-    const Made far = play(engine, open, 0, 6);
-    const auto wall = [&](float eye, float away) { return play(engine, [away](float) { return EngineAround{ 1, 0, away, 40, 0, 0 }; }, 0, eye); };
-    const Made left = wall(6, 5), off = wall(30, 5);
-    CHECK(power(left.l, 1, 3.9) > power(far.l, 1, 3.9) + 3 && power(left.l, 1, 3.9) > power(left.r, 1, 3.9) + 2);
-    CHECK(std::fabs(power(off.l, 1, 3.9) - power(off.r, 1, 3.9)) < 1.5);
-    CHECK(both(wall(6, 5), 1, 3.9) > both(wall(6, 20), 1, 3.9) + 1.5);
-
-    // in a tunnel it is much more, though not over the engine, and dies away after the engine is gone
-    std::vector<float> stops = engine;
-    std::fill(stops.begin() + kRate * 2, stops.end(), 0.0f);
-    const Made in = play(stops, tunnel, 0, 6);
-    const double full = both(in, 1, 2) - power(engine, 1, 2);
-    CHECK((full > -7 && full < 0) || printf("space: %.1f dB in a tunnel\n", full) < 0);
-    CHECK(both(in, 2.2, 2.4) > both(in, 1, 2) - 20 && both(in, 3.7, 3.9) < both(in, 1, 2) - 45);
+    // silence stays silence, and in open country or under a tunnel's roof (which has its own) there is nothing
+    CHECK(power(play(std::vector<float>(kRate * 2), [](float) { return EngineAround{ 1, 1, 5, 5, 0, 1 }; }, 6, 1).l) < -80);
+    CHECK(power(play(engine, [](float) { return EngineAround(); }, 6, 1).l) < -80 && power(wall(6, 5, 1, 1).l) < -80);
+    // a wall is heard on its side and under the engine; from ahead of the car on the other, and from far off there are no sides
+    const Made left = wall(6, 5), front = wall(6, 5, -1), off = wall(30, 5);
+    const double under = power(left.l) - power(engine);
+    CHECK((under > -14 && under < -4) || printf("walls: %.1f dB\n", under) < 0);
+    CHECK(power(left.l) > power(left.r) + 3 && power(front.r) > power(front.l) + 3 && std::fabs(power(off.l) - power(off.r)) < 1.5);
+    CHECK(power(left.l) > power(wall(6, 20).l) + 4);
+    // as late as it is far away: ten metres from the car and four behind it are 16.4 m more on the way there and back, 48 ms
+    std::vector<float> knock(kRate * 2);
+    knock[kRate] = 30000;
+    const Made k = play(knock, [](float) { return EngineAround{ 1, 0, 10, 40, 0, 0 }; }, 4, 1);
+    const size_t first = size_t(std::find_if(k.l.begin() + kRate + 1, k.l.end(), [](float v) { return std::fabs(v) > 500; }) - k.l.begin()) - kRate;
+    CHECK((first > 2200 && first < 2320) || printf("walls: after %zu frames\n", first) < 0);
 
     // walls that come, go and move at speed, and tunnels: no click, no number that is none
     std::vector<float> note(kRate * 4);
@@ -1200,14 +1161,14 @@ static void EngineSpaces()
     const Made moving = play(note, [](float t) {
         const int n = int(t * 7);
         return EngineAround{ n % 3 ? 1.0f : 0.0f, n % 4 ? .5f : 0.0f, 2 + float(n * 5 % 11) + 3 * std::sin(t * 9), 3 + float(n * 7 % 23), n % 5 == 4 ? 1.0f : 0.0f, .5f };
-    }, .5f, 3);
+    }, 3, 1);
     float step = 0;
     bool numbers = true;
     for (const std::vector<float>* ear : { &moving.l, &moving.r })
-        for (size_t i = kRate / 10; i < ear->size(); i++) // (after the note's own start)
+        for (size_t i = kRate / 10; i < ear->size() - kBlock; i++) // (after the note's own start)
             numbers &= std::isfinite((*ear)[i]), step = std::max(step, std::fabs((*ear)[i] - 2 * (*ear)[i - 1] + (*ear)[i - 2]));
     CHECK(numbers);
-    CHECK(step < 40 || printf("space: a click of %.0f\n", step) < 0); // (the note itself: 22; 14 was found)
+    CHECK(step < 40 || printf("walls: a click of %.0f\n", step) < 0); // (the note itself: 22)
 }
 
 // What a course has overhead, from its file: High Speed Ring's tunnel from wall to wall, and nothing over the rest of its road
@@ -1589,7 +1550,7 @@ static void CloudsBeforeTheSun()
 
 int main(int argc, char** argv)
 {
-    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun(), EngineSpaces(), EngineBodies();
+    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun(), EngineWalls(), EngineBodies();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)

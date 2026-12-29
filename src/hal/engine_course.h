@@ -14,6 +14,9 @@ struct EngineAround
     float shut = 0;                        // 0 open country .. 1 walls all about
 };
 
+// What stands about the player's car (engine_roofs.cpp): y is the road's, and it points along (fx, fz). Open country until the map is made
+EngineAround Around(float x, float y, float z, float fx, float fz);
+
 class EngineCourse
 {
     static constexpr int kSide = 16;
@@ -100,6 +103,7 @@ public:
         }
     }
     bool Any() const { return !cells.empty(); }
+    const rygar::RoofMap& Roofs() const { return roofs; }
 
     // A car at (x, y, z), y being the road's, that points along (fx, fz)
     EngineAround Look(float x, float y, float z, float fx, float fz) const

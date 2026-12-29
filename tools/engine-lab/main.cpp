@@ -12,7 +12,6 @@
 #define FIRING_ORDER_NO_APP
 #include "../../third_party/firing-order/firing-order.cpp"
 #include "../../src/hal/engine_shape.h"
-#include "../../src/hal/engine_body.h"
 
 #include <filesystem>
 #include <fstream>
@@ -182,8 +181,8 @@ static void Sound()
     std::future<float> measure;
     hal::Shaping shape{}, measured{}, measuring{};
     hal::ShapeTone tone;
-    hal::Edge edge;
     hal::EngineBody body;
+    hal::Edge edge;
     hal::Soften soft;
     hal::Wide wide;
     double t = 0;
@@ -247,7 +246,7 @@ static void Sound()
                 v.made.studio->render(*v.made.engine, in, kFrames);
                 for (int i = 0; i < kFrames * 2; i++)
                     out[i] += (in[i] - out[i]) * float(i / 2) / kFrames;
-                voice = std::move(v), edge.Reset(), body = {};
+                voice = std::move(v), edge.Reset();
             }
             tone.Run(out, kFrames);
             body.Run(out, kFrames);
@@ -320,8 +319,8 @@ static int Check() // every slider at both ends, and all together: does the engi
                 const auto& [name, v] = tries[j];
                 Voice voice = Build(v);
                 hal::ShapeTone tone;
-                hal::Edge edge;
                 hal::EngineBody body;
+                hal::Edge edge;
                 hal::Soften soft;
                 hal::Wide wide;
                 tone.Set(v);

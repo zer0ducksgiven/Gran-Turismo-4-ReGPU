@@ -6,9 +6,35 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 
 namespace hal
 {
+// (a test: GT4_ENGINE_BODY=0 leaves all of it out)
+inline bool BodyOn()
+{
+    static const bool on = [] { const char* e = getenv("GT4_ENGINE_BODY"); return !e || *e != '0'; }();
+    return on;
+}
+
+// A road car's exhaust as sold, on its way out: a real one is mild, and as deep and loud as the others it covers the engine and the
+// intake. Only the exhaust's part goes through it, once the car's loudness is settled, so what else is heard stays as loud as it was.
+// One channel
+class MildExhaust
+{
+    static constexpr float kLoud = 0.71f, kDeep = 0.56f; // (-3 dB, and -5 more for what is deep)
+    static constexpr float kStep = 0.0327f;             // (a one-pole low-pass at 250 Hz: in step with what it is taken from)
+    float low = 0;
+
+public:
+    // much: 1 as sold, 0 leaves it alone
+    float Run(float x, float much)
+    {
+        low += kStep * (x - low);
+        return x + much * (kLoud * (x - (1 - kDeep) * low) - x);
+    }
+};
+
 class EngineBody
 {
     struct Pass // (R. Bristow-Johnson)
@@ -32,9 +58,9 @@ class EngineBody
     };
     struct Tone
     {
-        Pass deep{ Pass::High, 58, .7 }, body{ Pass::Bell, 165, 1.1, 6 }, pipe{ Pass::Bell, 620, .8, -6 }; // (dB)
+        Pass deep{ Pass::High, 58, .7 }, body{ Pass::Bell, 165, 1.1, 4 }, pipe{ Pass::Bell, 620, .8, -4 }; // (dB; with 6 a big exhaust was one deep note, and little else was heard from behind the car)
         double Run(double x) { return pipe.Run(body.Run(deep.Run(x))); }
-    } tones[2];
+    } tones[3]; // (left, right, and a part of the sound)
     // The gas and the shell of the silencer: noise that comes with each pulse, and sounds along where the body does
     Pass pulses{ Pass::Low, 970, .72 }, shell{ Pass::Band, 196, .9 }, rush{ Pass::Low, 1020, .67 };
     uint32_t seed = 0x638D37A1;
@@ -48,10 +74,19 @@ class EngineBody
     } middles, sides;
     Pass turn{ Pass::Low, 325, .7 }, thin{ Pass::Band, 295, 1 };
     double fold = 0;
+    // What is turned into the middle is the sides' own sound, and one ear would have more of it than the other: that is taken off again
+    Pass low{ Pass::Low, 325, .7 }, lowSide{ Pass::Low, 325, .7 };
+    double both = 0, one = 0;
+    Pass bodyOff{ Pass::Bell, 165, 1.1, -4 }, pipeOff{ Pass::Bell, 620, .8, 4 };
 
 public:
-    void Run(float* out, int frames)
+    // part: a part of the sound (one channel) that has the same tone. The noise is not its own: it is the rest's, the exhaust's
+    void Run(float* out, int frames, float* part = nullptr)
     {
+        if (!BodyOn())
+            return;
+        for (int i = 0; part && i < frames; i++)
+            part[i] = float(tones[2].Run(part[i]));
         for (int i = 0; i < frames; i++, out += 2)
         {
             const double l = tones[0].Run(out[0]), r = tones[1].Run(out[1]);
@@ -61,15 +96,31 @@ public:
             out[0] = float(l + rough), out[1] = float(r + rough);
         }
     }
-    // After the engine has its width (hal::Wide): low notes that are more in the sides than in the middle are turned into it
-    void Together(float* out, int frames)
+    // The engine's own part, once it is by itself: a block and an intake have no silencer about them. So it keeps the middle, where the
+    // exhaust now leaves room for it, and the deep notes stay the exhaust's
+    void Bare(float* part, int frames)
     {
+        if (!BodyOn())
+            return;
+        for (int i = 0; i < frames; i++)
+            part[i] = float(pipeOff.Run(bodyOff.Run(part[i])));
+    }
+    // After the engine has its width (hal::Wide): low notes that are more in the sides than in the middle are turned into it
+    // part: what of the sound is not in out (one channel, in the middle)
+    void Together(float* out, int frames, const float* part = nullptr)
+    {
+        if (!BodyOn())
+            return;
         for (int i = 0; i < frames; i++, out += 2)
         {
-            const double side = .5 * (out[0] - out[1]), m = middles.Run(.5 * (out[0] + out[1])), s = sides.Run(side);
+            const double side = .5 * (out[0] - out[1]), m = middles.Run(.5 * (out[0] + out[1]) + (part ? part[i] : 0)), s = sides.Run(side);
             fold += .00046 * (std::clamp(2.2 * (s - .68 * m) / (s + m + 1e-14), 0., 1.) - fold);
             const double add = -.85 * fold * turn.Run(side), less = .391 * fold * thin.Run(side);
             out[0] += float(add - less), out[1] += float(add + less);
+            const double a = low.Run(.5 * (out[0] + out[1]) + (part ? part[i] : 0)), d = lowSide.Run(.5 * (out[0] - out[1]));
+            one += .00012 * (a * d - one), both += .00012 * (a * a - both); // (a sixth of a second)
+            const double off = std::clamp(one / (both + 1e-14), -1., 1.) * a;
+            out[0] -= float(off), out[1] += float(off);
         }
     }
 };
