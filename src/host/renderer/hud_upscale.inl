@@ -84,7 +84,7 @@ UINT UpscaledFor(const hal::GsTexture& tx, uint64_t tex0, UINT baseSrv, ID3D12Gr
     t.lastUse = g_r.number;
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = g_r.upRtvHeap->GetCPUDescriptorHandleForHeapStart();
     rtv.ptr += SIZE_T(g_r.upRtvNext++ % kUpRtvs) * g_r.rtvStride;
-    g_r.device->CreateRenderTargetView(t.tex.Get(), nullptr, rtv);
+    host::list_thread::Drain(), g_r.device->CreateRenderTargetView(t.tex.Get(), nullptr, rtv);
     FirstUse(list, t.tex.Get());
     Noted(list, __LINE__)->DiscardResource(t.tex.Get(), nullptr); // (a placed target starts undefined: every texel is drawn)
     list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);

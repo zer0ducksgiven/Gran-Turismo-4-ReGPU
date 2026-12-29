@@ -595,7 +595,7 @@ void QueueGs(uint32_t kind, const uint8_t* data, uint32_t qwc, bool wait, uint64
 // it runs them there, so VU1 programs overlap the DMA side's chain walking and its waits on VIF1
 // interrupts. The order the GS sees is the DMA side's, as before; only the VIF1 parse (which needs
 // STCYCL for the payload sizes, src/hal/vu1.cpp) and the interrupts stay on the DMA side.
-enum : uint32_t { kVuCommand, kVuGs, kVuRef, kVuGsAt }; // (kVuGsAt: GS data by its address in the game's memory)
+enum : uint32_t { kVuCommand, kVuGs, kVuRef, kVuGsAt, kVuCommands }; // (kVuGsAt: GS data by its address in the game's memory)
 struct VuRing
 {
     std::mutex m;
@@ -760,6 +760,8 @@ void RunVuRecords(const uint8_t* p, const uint8_t* end, bool& referenced)
         p = data + ((size_t(head[3]) + 15) & ~size_t(15));
         if (head[0] == kVuCommand)
             hal::Vu1Command(head[1], reinterpret_cast<const uint32_t*>(data), head[2]);
+        else if (head[0] == kVuCommands)
+            hal::Vu1Commands(reinterpret_cast<const uint32_t*>(data), head[1]);
         else if (head[0] == kVuGs && head[2] >= kRefQwc && head[1] != kRecPath1)
         {
             // PATH2/PATH3 data stays where it is (no copy: a fifth of this thread in races)
@@ -1265,6 +1267,47 @@ uint32_t PayloadWords(uint32_t code)
     return 0;
 }
 
+// The commands from w[0] on that go to the VU1 thread as they lie, in one record: `end` after the last of them, `from` at the
+// first that is more than a NOP or a flush. One that stops VIF1, whose data goes on in the next transfer, or for the GS
+// ends them. (A race has some 700,000 a second, most with a few quadwords of data: a record each, with a header twice
+// a small one's size, was much of what this thread and VU1's did for them.)
+struct VifRun { uint32_t from, end, skip; }; // (skip: past the idle ones after it too)
+VifRun Commands(const uint32_t* w, uint32_t count, uint32_t& cycle)
+{
+    VifRun run{ count, 0, 0 };
+    for (uint32_t i = 0; i < count;)
+    {
+        const uint32_t code = w[i], cmd = code >> 24;
+        uint32_t words = 0;
+        if (cmd >= 0x80)
+            break;
+        if (cmd >= 0x60)
+            words = hal::UnpackPlan::Words(cmd & 15, code >> 16 & 0xFF, cycle & 255, cycle >> 8);
+        else if (cmd == 0x20)
+            words = 1;
+        else if (cmd == 0x30 || cmd == 0x31)
+            words = 4;
+        else if (cmd == 0x4A)
+            words = (code >> 16 & 0xFF ? code >> 16 & 0xFF : 256) * 2;
+        else if (!(cmd <= 0x07 || (cmd >= 0x10 && cmd <= 0x15) || cmd == 0x17))
+            break;
+        if (count - i - 1 < words)
+            break;
+        if (cmd == 0x01)
+            cycle = code & 0xFFFF;
+        const bool idle = cmd == 0 || cmd == 6 || cmd == 7 || (cmd >= 0x10 && cmd <= 0x13);
+        if (!idle && run.from == count)
+            run.from = i;
+        i += 1 + words;
+        if (!idle)
+            run.end = i;
+        run.skip = i;
+    }
+    return run;
+}
+// GT4_VIF_RUNS=0: a record for each command, as before
+const bool g_vifRuns = !(getenv("GT4_VIF_RUNS") && atoi(getenv("GT4_VIF_RUNS")) == 0) && !getenv("GT4_TRACE_RACE");
+
 void VifWords(const uint32_t* w, uint32_t count)
 {
     uint32_t i = 0;
@@ -1286,6 +1329,12 @@ void VifWords(const uint32_t* w, uint32_t count)
         if (g_vif1.skipWords)
         {
             const uint32_t n = std::min(count - i, g_vif1.skipWords);
+            if (n == g_vif1.skipWords && g_vif1.vuData.empty()) // (a tag's command, its data all here)
+            {
+                Vu1Issue(g_vif1.vuCode, w + i, n);
+                g_vif1.skipWords = 0, i += n;
+                continue;
+            }
             g_vif1.vuData.insert(g_vif1.vuData.end(), w + i, w + i + n);
             g_vif1.skipWords -= n;
             i += n;
@@ -1300,6 +1349,17 @@ void VifWords(const uint32_t* w, uint32_t count)
             if (consumed)
             {
                 i += consumed;
+                continue;
+            }
+        }
+        if (g_vifRuns && t_ringLazy && !g_vuWorkers)
+        {
+            const VifRun run = Commands(w + i, count - i, g_vif1.cycle);
+            if (run.end)
+                RingPush(kVuCommands, run.end - run.from, 0, 0, w + i + run.from, (run.end - run.from) * 4, true);
+            if (run.skip)
+            {
+                i += run.skip;
                 continue;
             }
         }
