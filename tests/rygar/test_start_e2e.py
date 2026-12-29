@@ -118,7 +118,7 @@ class TestTwoFiles360(TestTwoFiles):
 
 def road(g):
     """The points of the racing line that have road, where a field runs up: GT4 finds none under a crest that is far above the line's own height."""
-    s = g.sample_course_spline(step_m=4)
+    s = g.sample_course_spline(step_m=max(4.0, g.get_race_state()["course_length"] / 4000))  # (it gives 4096 points at most)
     return [p for p in s["points"] if p["point_id"] != -1 and (p["d"] < 700 or p["d"] > s["course_length"] - 1100)]
 
 
