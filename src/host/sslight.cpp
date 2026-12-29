@@ -377,6 +377,7 @@ bool MakeOcc(ID3D12Device* device, UINT w, UINT h)
         Log("sslight: occlusion texture %ux%u failed", w, h);
         return false;
     }
+    PresenterName(g.occ, L"the occlusion");
     g.occW = w, g.occH = h;
     device->CreateRenderTargetView(g.occ.Get(), nullptr, g.rtvHeap->GetCPUDescriptorHandleForHeapStart());
     return true;
@@ -405,6 +406,7 @@ ComPtr<ID3D12Resource> RtBuffer(ID3D12Device* device, UINT64 size, D3D12_HEAP_TY
     ComPtr<ID3D12Resource> r;
     if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, nullptr, IID_PPV_ARGS(&r))))
         return nullptr;
+    PresenterName(r, L"a buffer of the ray-traced shadows");
     return r;
 }
 
@@ -728,6 +730,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12Graphic
             g.zcopy.Reset();
             return {};
         }
+        PresenterName(c.tex, L"a copy of a Z buffer");
         c.w = dd.Width, c.h = dd.Height;
         D3D12_DEPTH_STENCIL_VIEW_DESC dv{};
         dv.Format = DXGI_FORMAT_D32_FLOAT;

@@ -46,6 +46,7 @@
 
 #include "hal/gs.h"
 #include "hal/gs_mem.h"
+#include "gpu_lifetime.h"
 #include "log.h"
 #include "boot_screen.h"
 #include "hal/chase_camera.h"
@@ -499,6 +500,7 @@ ComPtr<ID3D12Resource> Buffer(UINT64 size, D3D12_HEAP_TYPE heap)
     rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     ComPtr<ID3D12Resource> r;
     g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&r));
+    PresenterName(r, L"a buffer");
     return r;
 }
 
@@ -523,6 +525,7 @@ ComPtr<ID3D12Resource> Texture2D(UINT w, UINT h, D3D12_RESOURCE_FLAGS flags, D3D
         snprintf(what, sizeof what, "making a %ux%u texture", w, h);
         PresenterGpuFailure(what, hr);
     }
+    PresenterName(r, flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET ? L"a target" : L"a texture");
     return r;
 }
 
@@ -675,6 +678,7 @@ ComPtr<ID3D12Heap> MakeTexHeap(D3D12_HEAP_FLAGS flags = D3D12_HEAP_FLAG_ALLOW_ON
     ComPtr<ID3D12Heap> heap;
     if (FAILED(g_r.device->CreateHeap(&hd, IID_PPV_ARGS(&heap))))
         return nullptr;
+    PresenterName(heap, flags == D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES ? L"the textures' heap" : L"the small targets' heap");
     return heap;
 }
 
@@ -716,6 +720,7 @@ ComPtr<ID3D12Resource> BigTarget(D3D12_RESOURCE_DESC rd, UINT64 bytes, D3D12_RES
                 return nullptr;
             plain = true;
         }
+        PresenterName(heap, L"a target's own heap");
         if (const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); ms > 4)
             Log("gs renderer: %.1f ms for a heap of %u MB", ms, unsigned(size >> 20));
         std::lock_guard lock(g_bigHeaps.m);
@@ -723,6 +728,7 @@ ComPtr<ID3D12Resource> BigTarget(D3D12_RESOURCE_DESC rd, UINT64 bytes, D3D12_RES
     }
     ComPtr<ID3D12Resource> r;
     const HRESULT hr = g_r.device->CreatePlacedResource(heap.Get(), 0, &rd, state, clear, IID_PPV_ARGS(&r));
+    PresenterName(r, L"a target in its own heap");
     HeapReturn* ret = new HeapReturn(std::move(heap), got);
     if (SUCCEEDED(hr))
         r->SetPrivateDataInterface(kBlockReturnGuid, ret); // (the resource holds it now)
@@ -2187,8 +2193,11 @@ void RescaleTarget(ID3D12GraphicsCommandList* list, Target& t, Grid g)
     static int told = 0;
     if (++told < 100 || told % 100 == 0) // (the hundredth: with the count)
         Log("gs renderer: %d: a target of %ux%u: %.3f x %.3f samples a GS pixel from here on (%.3f x %.3f before)", told, t.w, t.h, g.x, g.y, t.sx, t.sy);
+    // (t itself, then the copy: its MSAA copy is resolved here, and ResizeTarget has to know. Told to the copy alone, it resolved
+    // once more, into a texture in another state than it said, and left that in RESOLVE_DEST while the draw below reads it)
+    MsResolve(list, t);
+    TransitionBoth(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     Target old = t; // (its resources live on until the frame retires: ResizeTarget)
-    TransitionBoth(list, old, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     t.sx = g.x, t.sy = g.y, ResizeTarget(list, t, t.w, t.h, false);
     const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), Rtv(t.abRtv) };
     list->OMSetRenderTargets(2, rtvs, FALSE, nullptr);
@@ -2361,6 +2370,7 @@ Depth MakeDepth(ID3D12GraphicsCommandList* list, UINT w, UINT h, UINT dsv, Grid 
     D3D12_CLEAR_VALUE cv{};
     cv.Format = DXGI_FORMAT_D32_FLOAT;
     const HRESULT hr = g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &cv, IID_PPV_ARGS(&d.tex));
+    PresenterName(d.tex, L"a Z buffer");
     if (FAILED(hr))
     {
         char what[64];
@@ -3455,6 +3465,7 @@ ComPtr<ID3D12Resource> MsTexture(const D3D12_RESOURCE_DESC& like, DXGI_FORMAT fo
     ComPtr<ID3D12Resource> r;
     if (FAILED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, &cv, IID_PPV_ARGS(&r))))
         return nullptr;
+    PresenterName(r, flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL ? L"an MSAA Z buffer" : L"an MSAA target");
     return r;
 }
 // t's multisampled copy, made (again) the size of tex
@@ -5342,6 +5353,9 @@ std::vector<LampSent> g_lampSent; // tests on the GPU, the oldest first
 void SlotSent()
 {
     g_slotFence[g_r.frame] = PresenterLastFence();
+    if (static const bool early = GpuLifetimeOn() && getenv("GT4_TEST_FREE_EARLY"); early) // (what this picture let go, as if it went now: the check has to tell)
+        for (const auto& r : g_r.uploads[g_r.frame])
+            GpuLifetimeGone(r.Get());
     if (!g_lampEarly || MultiviewCount() > 1) // (triple screen, VR: the newest may be another screen's test; those keep their slot's turn)
         return;
     std::lock_guard lock(g_lampMutex);

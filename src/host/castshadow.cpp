@@ -83,6 +83,7 @@ ComPtr<ID3D12Resource> Buffer(ID3D12Device* device, UINT64 size, D3D12_HEAP_TYPE
     rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     ComPtr<ID3D12Resource> r;
     device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, nullptr, IID_PPV_ARGS(&r));
+    PresenterName(r, L"a buffer of the shadow maps");
     return r;
 }
 bool MapsFor(ID3D12Device* device, UINT side)
@@ -103,6 +104,7 @@ bool MapsFor(ID3D12Device* device, UINT side)
     clear.Format = DXGI_FORMAT_D32_FLOAT, clear.DepthStencil.Depth = 1;
     if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(&g.maps))))
         return g.maps.Reset(), false;
+    PresenterName(g.maps, L"the shadow maps");
     D3D12_CPU_DESCRIPTOR_HANDLE to = g.dsvs->GetCPUDescriptorHandleForHeapStart();
     for (UINT k = 0; k < castshadow::kMaps; k++, to.ptr += g.dsvStep)
     {

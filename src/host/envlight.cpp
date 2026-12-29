@@ -598,6 +598,7 @@ ComPtr<ID3D12Resource> Buffer(ID3D12Device* device, UINT64 size, D3D12_HEAP_TYPE
     rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     ComPtr<ID3D12Resource> r;
     device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, nullptr, IID_PPV_ARGS(&r));
+    PresenterName(r, L"a buffer of the night and weather");
     return r;
 }
 
@@ -785,6 +786,7 @@ bool MaskFor(ID3D12Device* device, UINT w, UINT h)
         clear.Format = rd.Format = made == std::addressof(g.mask) || made == std::addressof(g.sky) ? DXGI_FORMAT_R8G8B8A8_UNORM : made == std::addressof(g.maskDepth) ? DXGI_FORMAT_R32G32_FLOAT : made == std::addressof(g.falling) ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8_UNORM;
         if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(made->ReleaseAndGetAddressOf()))))
             return made->Reset(), false;
+        PresenterName(*made, L"a mask of the night and weather");
         device->CreateRenderTargetView(made->Get(), nullptr, rtv);
         rtv.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     }
@@ -812,6 +814,7 @@ bool AirFor(ID3D12Device* device, UINT w, UINT h)
             PresenterRetire(g.air[k].Detach());
         if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(g.air[k].ReleaseAndGetAddressOf()))))
             return g.air[k].Reset(), false;
+        PresenterName(g.air[k], L"the lit air");
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
         rtv.ptr += (5 + k) * step;
         device->CreateRenderTargetView(g.air[k].Get(), nullptr, rtv);
@@ -837,6 +840,7 @@ bool MarksFor(ID3D12Device* device, ID3D12Resource* scene)
     clear.Format = rd.Format, clear.DepthStencil.Depth = 1;
     if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, IID_PPV_ARGS(g.marks.ReleaseAndGetAddressOf()))))
         return g.marks.Reset(), false;
+    PresenterName(g.marks, L"the lamps' marks");
     device->CreateDepthStencilView(g.marks.Get(), nullptr, g.marksAt->GetCPUDescriptorHandleForHeapStart());
     return true;
 }
