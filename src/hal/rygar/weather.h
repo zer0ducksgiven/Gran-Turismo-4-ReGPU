@@ -10,6 +10,7 @@
 #include "hal/rygar/lamp_heads.h"
 #include "hal/rygar/road_place.h"
 #include "hal/rygar/roofs.h"
+#include "hal/rygar/sunlight.h"
 
 namespace hal::rygar
 {
@@ -33,6 +34,7 @@ struct CourseGround
     std::vector<uint32_t> indices;  // three a triangle
     RoofMap roofs;                  // what it has overhead
     Casters casters;                // what throws shadows, and the ones GT4 has painted
+    SunBlocks blocks;               // the same for a ray: who is in the sun
     CourseLights lights;            // beside the track, with their lamps
 };
 std::shared_ptr<const CourseGround> Ground();
