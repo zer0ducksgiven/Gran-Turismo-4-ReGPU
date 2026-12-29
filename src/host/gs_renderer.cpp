@@ -2530,7 +2530,8 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
             {
                 ComPtr<ID3DBlob> code = Compile(entry.c_str(), "ps_5_0");
                 std::lock_guard lock(g_sc.m);
-                own[v] = code;
+                if (!own[v]) // (never replaced: another thread may be making a pipeline from it)
+                    own[v] = code;
             }
         }
         std::lock_guard lock(g_sc.m);
