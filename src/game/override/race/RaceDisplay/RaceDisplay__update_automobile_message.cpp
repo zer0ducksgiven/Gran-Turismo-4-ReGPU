@@ -27,21 +27,31 @@ extern "C" void Oscillator__setCycle(void *, f32, f32);
 extern "C" void RaceMessageDisplay__setMessage(void *, char *, f32, f32);
 extern char D_006A0470[];
 
+extern "C" void gt4_gearbox_displays(const void *car) throw(); /* runtime/gearbox.c */
+extern "C" int gt4_gearbox_message(const void *car, const char **text, const char **under) throw();
+
 extern "C" void RaceDisplay__update_automobile_message(Self *self, Arg *arg) {
     char buf[0x80];
     char *osc = self->osc;
     s32 n = func_0035FC80(arg);
     Msg *m = &self->msg228C;
     const int out = gt4_rygar_display(self, m, arg); /* GT4 port */
-    if (out)
+    const char *say = 0, *under = 0;
+    gt4_gearbox_displays(arg);
+    const int gearbox = !out && n <= 0 && gt4_gearbox_message(arg, &say, &under);
+    if (gearbox)
+        gt4_rygar_under_is(under);
+    if (out || gearbox)
         n = 1;
     if (n > 0) {
         if (out)
             func_0057DA20(buf, (char *)"%s", gt4_rygar_say("dq"));
+        else if (gearbox)
+            func_0057DA20(buf, (char *)"%s", say);
         else
         func_0057DA20(buf, DisplayRText__rtext_ptrs_->name, n);
         RaceMessageDisplay__setFont(m, D_006A0470, 1);
-        m->color = 0x800000C8;
+        m->color = gearbox ? 0x80C8C8C8 : 0x800000C8;
         Oscillator__setCount(osc, -1, 1);
         Oscillator__setCycle(osc, 1.0f, 1.0f);
         RaceMessageDisplay__setMessage(m, buf, 0x1.999998p-3f, 0.0f);

@@ -176,6 +176,7 @@ void func_00343658(void *wear); /* a new engine */
 void func_00343928(void *wear); /* new oil */
 void func_00343A58(void *wear); /* a new body */
 s32 func_00441128(void *car);
+void gt4_gearbox_renew(void); /* gearbox.c */
 
 const char *gt4_vspec_restore(const char *what)
 {
@@ -198,6 +199,7 @@ const char *gt4_vspec_restore(const char *what)
         func_00343928(wear);
         func_00343A58(wear);
         func_003438A0(wear, 0.0f);
+        gt4_gearbox_renew(); /* (Rygar Edition's clutch) */
         *(u32 *)(garage + 8 + index * 0x20 + 0x14) = 0;
         return "1";
     }

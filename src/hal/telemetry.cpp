@@ -284,8 +284,8 @@ extern "C" void GT4_GAME_ABI gt4_telemetry_out(const Gt4Telemetry* tp)
     p.f(float(t.clock) / 1000.0f);
     p.u16(std::max(0, t.lap - 1));                                   // laps done
     p.u8(std::clamp(t.rank, 0, 255));
-    p.unit(t.throttle), p.unit(t.brake), p.unit(0), p.unit(t.handbrake);
-    p.u8(std::clamp(t.gear, 0, 10));                                 // (Forza's too: 0 reverse, 1 first)
+    p.unit(t.throttle), p.unit(t.brake), p.unit(t.clutch), p.unit(t.handbrake);
+    p.u8(std::clamp(t.gear, 0, 11));                                 // (Forza's too: 0 reverse, 1 first, 11 none)
     p.u8(uint8_t(int8_t(std::lround(std::clamp(t.steer, -1.0f, 1.0f) * 127.0f))));
     p.u8(0), p.u8(0);                                                // the driving line, the braking assist
     if (Target().horizon)

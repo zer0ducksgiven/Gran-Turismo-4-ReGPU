@@ -110,6 +110,11 @@ gt4_fcall
 gt4_format_packed
 gt4_fov_distance
 gt4_game_wide
+gt4_gearbox_noise
+gt4_gearbox_of
+gt4_gearbox_option
+gt4_gearbox_wears
+gt4_gearbox_worn
 gt4_grid_cars_host
 gt4_gt3_camera
 gt4_guest_hole
@@ -381,6 +386,7 @@ gt4_weigh_check
 gt4_weigh_figure
 gt4_wheel_gear_shown
 gt4_wheel_handbrake
+gt4_wheel_rig
 gt4_wheel_shift
 gt4_wide_id
 gt4_wide_projection

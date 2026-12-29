@@ -12020,6 +12020,7 @@ L_0034A0A0:;
 L_0034A0B8:;
     *(char *)(sp + 35) = v0;
 L_0034A0BC:;
+    { extern int gt4_gearbox_controls(char *, unsigned char *, int); *(char *)(sp + 35) = gt4_gearbox_controls((char *)s2, (unsigned char *)(sp + 48), *(unsigned char *)(sp + 35)); }
     a3 = *(int *)(s2 + 12);
     a2 = s3;
     a1 = sp;
@@ -12029,6 +12030,7 @@ L_0034A0BC:;
     v1 = *(int *)(v0 + 4);
     a0 = a3 + a0;
     v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
+    { extern void gt4_gearbox_packet(char *, unsigned char *); gt4_gearbox_packet((char *)s2, (unsigned char *)sp); }
     v0 = *(unsigned char *)(sp + 16);
     { int c_ = v0 == 0; a0 = s2; if (c_) goto L_0034A0F4; }
     a1 = sp + 16;

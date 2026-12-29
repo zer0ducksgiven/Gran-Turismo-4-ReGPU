@@ -66,6 +66,7 @@ std::map<int, std::string> Names(uint32_t table)
 
 // the mods' makers, for the game's lists and texts (below)
 std::vector<gt4r::db::ModMakerDef> g_makers;
+std::map<std::string, std::string> g_donors; // by the new car's label
 std::vector<Entry> g_lists[2]; // makers, tuners
 
 // What the game is given has to be where its 4-byte pointers reach (docs/X64.md): in the 64-bit build a copy that stays.
@@ -452,6 +453,7 @@ public:
             for (const std::string& w : s.warnings) Log("mods: car %s: %s", s.label.c_str(), w.c_str());
         }
         labels = cars.labels();
+        for (const std::string& label : labels) g_donors[label] = cars.def(label)->donor;
         const gt4r::db::Labels* wheelLabels = db.labels("WHEEL");
         for (const TextFile& f : files)
             if (f.kind == "wheels")
@@ -879,6 +881,12 @@ ModInfo mods::ReadModInfo(const std::filesystem::path& folder)
             info.ours = !without && (!only || named);
         }
     return info;
+}
+
+std::string mods::DonorOf(const std::string& label)
+{
+    const auto it = g_donors.find(label);
+    return it == g_donors.end() ? "" : it->second;
 }
 
 std::vector<std::filesystem::path> mods::PictureDirs()
