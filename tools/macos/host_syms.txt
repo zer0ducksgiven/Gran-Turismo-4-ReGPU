@@ -48,6 +48,8 @@ gt4_camera_want
 gt4_car_detail_host
 gt4_car_room
 gt4_course_room
+gt4_mod_course
+gt4_mod_course_label
 gt4_cars_awake
 gt4_cars_passes
 gt4_cars_run

@@ -2,6 +2,7 @@
 #include "hal/game_abi.h"
 #include "events.h"
 #include "hal/cockpit_seat.h"
+#include "hal/mod_cars.h"
 
 #include <windows.h>
 
@@ -134,7 +135,7 @@ extern "C" void GT4_GAME_ABI gt4_event(const char* tag, const char* a, const cha
 static char g_raceCourse[64];
 // Courses whose rolling start never hands the car over: Spec II's Valencia (its course data asks for one; the run-up
 // drives on). They stand on the grid instead (DynamicsConductor__initialize.cpp).
-extern "C" int GT4_GAME_ABI gt4_course_never_rolls(const char* course) { return course && !strcmp(course, "tt_valencia"); }
+extern "C" int GT4_GAME_ABI gt4_course_never_rolls(const char* course) { return course && (!strcmp(course, "tt_valencia") || mods::CourseStands(course)); }
 extern "C" int GT4_GAME_ABI gt4_course_cannot_roll(void) { return gt4_course_never_rolls(g_raceCourse); }
 extern "C" void GT4_GAME_ABI gt4_event_race(const char* course, const char* event, int cars)
 {

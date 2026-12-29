@@ -42,6 +42,8 @@ struct MadeCourse
 };
 // most: the biggest the file may be
 MadeCourse MakeCourse(const Course& c, const Reader& read, const std::filesystem::path& cache, uint64_t most, std::string& error);
+// Whether its last 400 m, a rolling start's run-up, have a turn that a field two abreast at 80 km/h doesn't get round
+bool SharpRunUp(const std::vector<std::array<float, 2>>& line);
 // The way round, drawn w by h
 Image DrawMap(const std::vector<std::array<float, 2>>& line, uint32_t w, uint32_t h);
 

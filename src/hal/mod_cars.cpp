@@ -407,6 +407,8 @@ void AddToPack(Bytes& pack, std::map<std::string, Bytes> add)
     pack = std::move(out);
 }
 
+std::set<uint32_t> g_courseIds; // their rows
+std::set<std::string> g_courseStands; // those whose races start from the grid
 std::map<std::string, std::pair<std::string, std::string>> g_courses; // the mods' tracks: { name, the menus' line }
 int g_room[2] = { 0x96000, 0xB4000 }; // gt4_car_room
 
@@ -882,6 +884,8 @@ private:
             AddCourseFile("crs/" + label, m.file, m.size);
             out["crs/" + label + ".ad"] = m.drivers;
             g_courses[label] = { c.name, c.text };
+            if (SharpRunUp(m.line)) g_courseStands.insert(label), Log("mods: track %s: a sharp turn before the line: races start from the grid", label.c_str());
+            g_courseIds.insert(gt4r::db::mod_row_id(label, "COURSE", 0));
             CoursePictures(c, m, surface, packs, gone);
             if (gone)
             {
@@ -1126,3 +1130,9 @@ extern "C" const char* GT4_GAME_ABI gt4_mod_text(const char* table, const char* 
     return nullptr;
 }
 #endif
+
+// a mod's track, by either half of its key in the game's list of what a save has opened (func_0042EA80)
+extern "C" int GT4_GAME_ABI gt4_mod_course(unsigned low, unsigned high) { return g_courseIds.count(low) || g_courseIds.count(high); }
+bool mods::CourseStands(const char* label) { return label && g_courseStands.count(label); }
+// a mod's track, by its label: it has no film for Arcade's page of tracks
+extern "C" int GT4_GAME_ABI gt4_mod_course_label(const char* label, int length) { return length > 0 && g_courses.count(std::string(label, size_t(length))); }

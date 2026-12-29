@@ -351,6 +351,30 @@ MadeCourse mods::MakeCourse(const Course& c, const Reader& read, const std::file
     return m;
 }
 
+bool mods::SharpRunUp(const std::vector<std::array<float, 2>>& line)
+{
+    std::vector<std::array<float, 2>> way; // from the line backwards, every 10 m or more
+    float gone = 0;
+    for (size_t i = 0; i < line.size() && gone < 420; i++)
+    {
+        const std::array<float, 2>& p = line[(line.size() - i) % line.size()];
+        const float step = way.empty() ? 0 : std::hypot(p[0] - way.back()[0], p[1] - way.back()[1]);
+        if (!way.empty() && step < 10) continue;
+        gone += step, way.push_back(p);
+    }
+    for (size_t i = 0; i + 1 < way.size(); i++) // more than 75 degrees within 50 m
+    {
+        float on = 0;
+        for (size_t j = i + 1; j + 1 < way.size() && on < 50; j++)
+        {
+            const float ax = way[i + 1][0] - way[i][0], ay = way[i + 1][1] - way[i][1], bx = way[j + 1][0] - way[j][0], by = way[j + 1][1] - way[j][1];
+            if (ax * bx + ay * by < 0.26f * std::hypot(ax, ay) * std::hypot(bx, by)) return true;
+            on += std::hypot(bx, by);
+        }
+    }
+    return false;
+}
+
 Image mods::DrawMap(const std::vector<std::array<float, 2>>& line, uint32_t w, uint32_t h)
 {
     Image out{ w, h, Bytes(size_t(w) * h * 4, 255) };

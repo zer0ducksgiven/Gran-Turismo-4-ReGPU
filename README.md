@@ -438,7 +438,7 @@ update keeps your settings and saves, and asks none of it again.
   [Rygar Edition](#rygar-edition), or by themselves in the game under Options, ReGPU ([how they work](docs/AI-DRIVERS.md)).
 - **Discord status:** your Discord profile shows the menu you're in, or the course, car, lap and place in a race
   (Options, Connections turns it off).
-- **Mods that add cars, makers and rims,** in GT4 Revisited's form, installed from the Mods page.
+- **Mods that add cars, makers, rims and tracks,** in GT4 Revisited's form, installed from the Mods page.
 - **Updates** (Update) and **bug reports** (Report a bug).
 
 ## Performance

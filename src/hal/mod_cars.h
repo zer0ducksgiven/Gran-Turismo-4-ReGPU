@@ -26,6 +26,9 @@ std::vector<std::filesystem::path> PictureDirs();
 // The disc's car a mod's car is based on; empty: not a mod's car
 std::string DonorOf(const std::string& label);
 
+// Whether races on a mod's track start from the grid whatever its base does (mod_courses.h, SharpRunUp)
+bool CourseStands(const char* label);
+
 // A mod's mod.ini: its priority (the higher one's file is used; 0 without one), and whether it is for this disc
 struct ModInfo
 {
