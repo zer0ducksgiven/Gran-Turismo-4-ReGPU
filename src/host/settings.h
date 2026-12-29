@@ -135,9 +135,9 @@ struct Settings
     std::string padLayout, padButtons, wheelButtons;
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
-    int turboFlutter = 0;     // turbo_flutter: of a simulated engine: auto (by the turbo's size), soft, deep, pigeon
-    bool engineSynth = false; // engine_synth: the player's engine is simulated (src/hal/engine_synth.cpp) for the cars it can be
+    int turboFlutter = 0;     // turbo_flutter: of a simulated engine: auto (by the turbo's size), soft, deep, pigeon, rapid, chirp, falling
     bool damageDriving = false; // damage_driving: Z-tune's car damage (car_damage) also acts on driving; read once, at the first race
+    std::string evoOn; // evo_on: the Z-tune features that are off at first, turned on
     std::string evoOff; // evo_off: the Z-tune features turned off, comma-separated keys (src/hal/vspec_features.h)
     // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other
     // rygar_<option>: one of its numbers, in moduleValues by its whole key ("rygar_penalty_s")
@@ -230,6 +230,7 @@ struct Settings
     float cockpitLevel = 0;      // its horizon kept level as the car leans, percent
     float cockpitSpeedFov = 0;   // its field of view wider with speed: degrees at 250 km/h
     bool cockpitDetail = true;   // the 3D cabins' surfaces up close: leather's grain, cloth's weave, what shines in metal and gloss
+    bool cockpitGlass = true;    // the windscreen and the windows from inside the 3D cabins: a faint reflection, haze against the sun
     bool cockpitSun = true;      // the sun through the windows of the 3D cabins, and its shadows in them
     // The older upscaler, in no menu (ui_upscale = off | 1080p | 1440p): the menus', fonts' and HUD's 2D art
     // redrawn this many times larger on the GPU when first drawn (gs_renderer.cpp, UpscaledFor), from
@@ -303,8 +304,8 @@ struct Settings
     // the launcher's Saves page). Empty: port0. GT4_MEMCARD (a whole path) wins over it.
     std::string memoryCard;
     std::string specIIImage; // specii_image: the user's own Spec II v1.10 image, for its sounds, course, events and cars (docs/SPECII-ASSETS.md)
+    bool specIISounds = true; // specii_sounds: with that image, the cars' recorded engines are Spec II's (off: the disc's own)
     bool specIIEventChanges = true; // specii_event_changes: with that image, GT4's own events as Spec II changed them
-    bool specIISounds = true; // specii_sounds: with that image, the disc's cars take Spec II's engine sounds (off: the disc's own)
 
     // The game picture inside an output of outW x outH: the largest rectangle of the chosen
     // aspect, centred (x, y, w, h).

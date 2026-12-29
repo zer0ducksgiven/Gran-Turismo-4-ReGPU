@@ -444,7 +444,8 @@ def main():
     if not CLANG.exists():
         sys.exit(f"{CLANG} missing (README: Build)")
     # before the EE-exact bitcode: the 64-bit build makes it through to_x64, which reads the table
-    if X64 and (ARGS.force or not VARIADIC.exists()):
+    # (empty: made before the first import, by a build that stopped there)
+    if X64 and (ARGS.force or not VARIADIC.exists() or not json.loads(VARIADIC.read_text())):
         scan_variadic()
     EE_INLINE_ARGS = ee_inline_args()
     EE_INLINE_TIME = ee_inline_bitcode().stat().st_mtime if EE_INLINE_ARGS else 0.0
