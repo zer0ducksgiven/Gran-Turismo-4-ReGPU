@@ -61,6 +61,8 @@ inline constexpr LampPicture kLampPictures[] = {
     { 0xAC18EBC3u, .105f, .85f, 0, 0, .1f, .15f }, { 0xAC18EBC3u, .9f, .85f, 0, 0, .1f, .15f }, { 0x3EB01BBAu, .6f, .15f, 0, 0, .1f, .15f }, { 0x85C7141Du, .5f, .35f, 0, 0, .48f, .36f },
     { 0x94F3EBC3u, .105f, .85f, 0, 0, .1f, .15f }, { 0x94F3EBC3u, .9f, .85f, 0, 0, .1f, .15f }, { 0xFD9100BAu, .6f, .15f, 0, 0, .1f, .15f }, { 0x1C32731Du, .5f, .35f, 0, 0, .48f, .36f }, // (the same the other way round)
     { 0x40ECF043u, .5f, .16f, 0, 0, .36f, .09f },
+    // Grand Valley's tunnels, where it is the only one lit of the two on their walls
+    { 0xC92064C2u, .5f, .5f, 0, 0, .46f, .46f, true }, { 0x9B0C378Bu, .5f, .5f, 0, 0, .46f, .46f, true },
     // the loudspeakers on Suzuka's fence
     { 0x99373D84u, .5f, .5f, 0, 0, 0, 0, false, false },
 };
@@ -87,6 +89,7 @@ struct CourseLight
     TrackLight light;
     int first = 0, count = 0; // its lamps in CourseLights::heads; the way they look is the light's side by now
     bool shines = true;       // without lamps of its own: where it is, something shines (else the lamps there are others')
+    bool tunnel = false;      // of a tunnel: not in the author's list (TunnelLight)
 };
 struct CourseLights
 {
@@ -303,14 +306,20 @@ inline std::vector<LampHead> Heads(std::span<const uint8_t> models, std::vector<
 }
 }
 
-// The lights beside this layout, each with its lamps. file: the course's
-inline CourseLights MakeCourseLights(std::span<const uint8_t> file, uint32_t course)
+// The light of a tunnel's lamp. The author's list has the lights of some tunnels and none in others (both of Grand Valley's), as GT4 has painted
+// what they light: so it is a weak one, for what drives past below it, and what counts is that the lamp shines
+inline TrackLight TunnelLight(const roofs::Point& at) { return { at.x, at.y, at.z, 0xFFC878, .45f, 11.0f, 0.0f, -90.0f, 80.0f, 1110, 360 }; }
+inline constexpr float kTunnelSky = .12f; // (what is under a roof and sees more of the sky than this: a bridge's, a stand's)
+
+// The lights beside this layout, each with its lamps. file: the course's; roofs: what it has overhead, for the lamps of its tunnels
+inline CourseLights MakeCourseLights(std::span<const uint8_t> file, uint32_t course, const RoofMap* roofs = nullptr)
 {
     using namespace lamps;
     CourseLights out;
     LightsBeside(course, [&](const TrackLight& l) { out.lights.push_back({ l }); });
     const std::span<const uint8_t> models = CourseModels(file);
-    if (out.lights.empty() || models.empty())
+    const bool tunnels = roofs && roofs->Any() && !roofs->open.empty();
+    if ((out.lights.empty() && !tunnels) || models.empty())
         return out;
     // a lamp belongs to the nearest light that looks along with it (one that looks down has lanterns and globes)
     std::vector<std::vector<LampHead>> own(out.lights.size());
@@ -326,7 +335,7 @@ inline CourseLights MakeCourseLights(std::span<const uint8_t> file, uint32_t cou
         for (size_t i = 0; i < out.lights.size(); i++)
         {
             const TrackLight& l = out.lights[i].light;
-            if (!beside(h, l, 4))
+            if (out.lights[i].tunnel || !beside(h, l, 4))
                 continue;
             constexpr float d = 3.14159265f / 180;
             const float along = Dot(h.face, { std::sin(l.yaw * d) * std::cos(l.pitch * d), std::sin(l.pitch * d), std::cos(l.yaw * d) * std::cos(l.pitch * d) });
@@ -334,7 +343,10 @@ inline CourseLights MakeCourseLights(std::span<const uint8_t> file, uint32_t cou
             if (away < best && (Dot(h.face, h.face) < .5f || l.pitch < -70 || std::fabs(along) > .25f))
                 best = away, which = i, side = l.pitch < -70 ? 0.0f : along < 0 ? -1.0f : 1.0f;
         }
-        if (which < own.size())
+        // (a lamp stands out from its wall: the sky is asked for below it, where the road is)
+        if (which == own.size() && tunnels && roofs->Under(h.at.x, h.at.y - 1.5f, h.at.z) && roofs->Open(h.at.x, h.at.y - 1.5f, h.at.z) < kTunnelSky)
+            out.lights.push_back({ TunnelLight(h.at), 0, 0, true, true }), own.push_back({ h });
+        else if (which < own.size())
             h.face = { h.face.x * side, h.face.y * side, h.face.z * side }, own[which].push_back(h);
     }
     for (size_t i = 0; i < own.size(); i++)
@@ -362,5 +374,34 @@ inline CourseLights MakeCourseLights(std::span<const uint8_t> file, uint32_t cou
         l.shines = l.count || std::none_of(heads.begin(), heads.end(), [&](const LampHead& h) { return beside(h, l.light, 2.5f); });
     }
     return out;
+}
+
+// Where a tunnel's lamps light it (RoofMap::lit): GT4 has painted their light there, and only there does it stay at night. A wood's roof of
+// leaves keeps the sky out as well, and a tunnel without lamps, or with some that aren't known, is dark
+inline void LitUnder(RoofMap& m, const CourseLights& lights)
+{
+    constexpr int side = RoofMap::kSide;
+    constexpr float kNear = 16, kFar = 28; // metres
+    m.lit.assign(m.tops.size(), 0);
+    if (m.open.empty())
+        return;
+    const auto light = [&](const roofs::Point& p) {
+        if (!m.Under(p.x, p.y - 1.5f, p.z) || m.Open(p.x, p.y - 1.5f, p.z) > .3f)
+            return;
+        for (int z = int(std::floor(p.z - kFar - m.z0)); z <= int(p.z + kFar - m.z0); z++)
+            for (int x = int(std::floor(p.x - kFar - m.x0)); x <= int(p.x + kFar - m.x0); x++)
+                if (x >= 0 && z >= 0 && x < m.nx * side && z < m.nz * side)
+                    if (const uint32_t t = m.tiles[size_t(z / side) * m.nx + x / side])
+                    {
+                        uint8_t& at = m.lit[(size_t(t - 1) * side + z % side) * side + x % side];
+                        const float away = std::hypot(m.x0 + x + .5f - p.x, m.z0 + z + .5f - p.z);
+                        at = std::max(at, uint8_t(std::clamp((kFar - away) / (kFar - kNear), 0.0f, 1.0f) * 255));
+                    }
+    };
+    for (const LampHead& h : lights.heads)
+        light(h.at);
+    for (const CourseLight& l : lights.lights)
+        if (!l.count && l.shines)
+            light({ l.light.x, l.light.y, l.light.z });
 }
 }

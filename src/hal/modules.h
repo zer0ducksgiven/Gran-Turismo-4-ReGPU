@@ -13,6 +13,7 @@ struct ModuleFeature
 {
     const char *key, *group, *name, *about;
     const char* when = "start"; // a change applies: "race" (the next one), "start" (the game's next start)
+    bool normal = true;         // as shipped: on with its module; false: off until the player switches it on (<module>_on)
 };
 // A number of a feature's: gt4.ini <module>_<key>. choices: "low|medium|high" for one of a few words (0, 1, 2)
 struct ModuleOption

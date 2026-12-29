@@ -29,6 +29,7 @@ struct RoofMap
     std::vector<uint16_t> tops;              // kSide * kSide a tile, row (z) by row: 0 open, kWall, else the height
     static constexpr uint16_t kWall = 1;     // no roof, but the wall beside one: nothing is blown in from there (Shut in the shader)
     std::vector<uint8_t> open;               // for each of the tops how much of the sky is seen from below it, 255: all (OpenUnder in sunlight.h)
+    std::vector<uint8_t> lit;                // and how near a tunnel's lamps are there, 255: right below them (LitUnder in lamp_heads.h)
 
     bool Any() const { return !tops.empty(); }
     float Top(float x, float z) const // -infinity: the open sky
@@ -81,6 +82,7 @@ struct Packet
     uint32_t texture = 0;
     size_t colours = 0;
     uint32_t colourSize = 4; // (or 3)
+    size_t coloursTo = 0;    // a shape that turns into another one with the distance (a lamp's rays): the other's, four bytes each. 0: none
     size_t uv = 0;           // where on the texture each corner is: two floats, or (uvWhole) two 16-bit numbers in 4096ths. 0: none
     bool uvWhole = false;
 };
@@ -96,7 +98,7 @@ template <class Each> void ShapePackets(std::span<const uint8_t> d, uint32_t sha
         size_t at = inGame ? Read<uint32_t>(d, shape + 16 + k * 8) & 0x0FFFFFFF : size_t(shape) + Read<uint32_t>(d, shape + 16 + k * 8);
         const size_t end = std::min(at + size_t(Read<uint16_t>(d, shape + 20 + k * 8)) * 16, d.size());
         uint32_t mode = 0;
-        v.clear(), one.strips.clear(), one.texture = Read<uint16_t>(d, shape + 22 + k * 8), one.colours = one.uv = 0;
+        v.clear(), one.strips.clear(), one.texture = Read<uint16_t>(d, shape + 22 + k * 8), one.colours = one.coloursTo = one.uv = 0;
         while (at + 4 <= end)
         {
             const uint32_t w = Read<uint32_t>(d, at), command = w >> 24 & 0x7F;
@@ -131,6 +133,8 @@ template <class Each> void ShapePackets(std::span<const uint8_t> d, uint32_t sha
                     }
                 else if (((command & 0x6F) == 0x6E || (command & 0x6F) == 0x6A) && (w & 0x3FF) == 0x80 && n >= v.size() && !v.empty())
                     one.colours = at, one.colourSize = parts;
+                else if ((command & 0x6F) == 0x6E && (w & 0x3FF) == 0xA0 && n >= v.size() && !v.empty())
+                    one.coloursTo = at;
                 else if (((command & 0x6F) == 0x64 || (command & 0x6F) == 0x65) && (w & 0x3FF) == 0x40 && n >= v.size() && !v.empty())
                     one.uv = at, one.uvWhole = (command & 3) == 1;
                 else if ((command & 0x6F) == 0x62 && !v.empty())
@@ -279,10 +283,10 @@ inline std::vector<Drawn> DrawnShapes(std::span<const uint8_t> d)
     }
     return out;
 }
-// The course's first model set, as it is drawn
-inline std::span<const uint8_t> CourseModels(std::span<const uint8_t> file)
+// The course's first model set, as it is drawn. at: where the file names it (0x14: the one its mirrors show, 0x58: what is far away)
+inline std::span<const uint8_t> CourseModels(std::span<const uint8_t> file, uint32_t at = 4)
 {
-    const uint32_t set = Read<uint32_t>(file, 4);
+    const uint32_t set = Read<uint32_t>(file, at);
     return set >= file.size() || file.size() - set < 0x70 || memcmp(file.data() + set, "MDLS", 4) ? std::span<const uint8_t>() : file.subspan(set);
 }
 inline std::vector<Triangle> SolidTriangles(std::span<const uint8_t> d)

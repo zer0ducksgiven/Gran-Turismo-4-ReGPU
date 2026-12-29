@@ -2,7 +2,8 @@
 #include "types.h"
 #include "gt4/RaceSimplePanel.h"
 extern "C" void gt4_wheel_gear_shown(int gear);
+extern "C" int gt4_gearbox_shown(int gear); /* runtime/gearbox.c: "N" in a car driven with its real gearbox */
 extern "C" void RaceSimplePanel__setGear(struct RaceSimplePanel *a0, s8 a1) {
-    a0->unk178 = a1;
+    a0->unk178 = gt4_gearbox_shown(a1);
     gt4_wheel_gear_shown(a1);
 }

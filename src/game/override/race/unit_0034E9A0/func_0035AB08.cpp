@@ -19,7 +19,9 @@ extern "C" int gt4port_wheel_history_save(const unsigned char *car, unsigned siz
 extern "C" void gt4port_wheel_history_load(unsigned char *car, unsigned size, const WheelSnap *in, int n) throw();
 extern "C" int gt4port_carry_get(void *car, float out[2]) throw();
 extern "C" void gt4port_carry_set(void *car, const float in[2]) throw();
-struct GhostKeep { unsigned hash, used; float carry[2]; int wheels; WheelSnap wheel[8]; };
+extern "C" unsigned gt4_gearbox_keep(const void *car, void *to) throw(); /* runtime/gearbox.c: a car driven with its real gearbox */
+extern "C" void gt4_gearbox_give(void *car, const void *from) throw();
+struct GhostKeep { unsigned hash, used; float carry[2]; int wheels; WheelSnap wheel[8]; unsigned gearbox[160]; };
 static GhostKeep g_keep[32];
 static unsigned g_keep_clock;
 static unsigned record_hash(const unsigned char *rec) {
@@ -38,6 +40,7 @@ extern "C" void gt4port_ghost_keep(const void *record, void *car) throw() {
     k->hash = h;
     k->used = ++g_keep_clock;
     gt4port_carry_get(car, k->carry);
+    if (gt4_gearbox_keep(0, 0) <= sizeof k->gearbox) gt4_gearbox_keep(car, k->gearbox);
     k->wheels = gt4port_wheel_history_save((const unsigned char *)car, 0x10A0, k->wheel, 8);
     static int told;
     if (!told++)
@@ -49,12 +52,14 @@ extern "C" void gt4port_ghost_give(const void *record, void *car) throw() {
         if (g_keep[i].hash == h) {
             g_keep[i].used = ++g_keep_clock;
             gt4port_carry_set(car, g_keep[i].carry);
+            gt4_gearbox_give(car, g_keep[i].gearbox);
             gt4port_wheel_history_load((unsigned char *)car, 0x10A0, g_keep[i].wheel, g_keep[i].wheels);
             return;
         }
     /* a lap from before (a saved ghost): the ghost's own leftovers go */
     static const float zero[2] = {0.0f, 0.0f};
     gt4port_carry_set(car, zero);
+    gt4_gearbox_give(car, 0);
     gt4port_wheel_history_load((unsigned char *)car, 0x10A0, 0, 0);
 }
 

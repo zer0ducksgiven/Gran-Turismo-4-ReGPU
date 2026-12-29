@@ -1,4 +1,5 @@
 // The course's real shadows (castshadow.h)
+#include "list_thread.h"
 #include "castshadow.h"
 
 #include <d3dcompiler.h>
@@ -111,7 +112,7 @@ bool MapsFor(ID3D12Device* device, UINT side)
         D3D12_DEPTH_STENCIL_VIEW_DESC vd{};
         vd.Format = DXGI_FORMAT_D32_FLOAT, vd.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
         vd.Texture2DArray.FirstArraySlice = k, vd.Texture2DArray.ArraySize = 1;
-        device->CreateDepthStencilView(g.maps.Get(), &vd, to);
+        host::list_thread::Drain(), device->CreateDepthStencilView(g.maps.Get(), &vd, to);
     }
     g.side = side;
     return true;

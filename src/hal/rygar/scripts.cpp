@@ -14,7 +14,9 @@
 #include "hal/rygar/event_page.h"
 #include "hal/rygar/features.h"
 #include "hal/rygar/forecast.h"
+#include "hal/rygar/gearbox.h"
 #include "hal/rygar/texts.h"
+#include "hal/rygar/snow_tyres.h"
 #include "hal/rygar/tips.h"
 #include "hal/rygar/weather.h"
 #include "hal/script_patch.h"
@@ -216,8 +218,13 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.mproject", "An event's rules on its page, their icons", hal::rygar::EventRulesLayout, "" },
     { "projects/gtmode/gtmode.adc", "An event's rules on its page", hal::rygar::EventRulesScript, "" },
     { "projects/gtmode/gtmode.adc", "Tips as an event is entered and left", hal::rygar::TipsScript, "" },
+    { "projects/gtmode/gtmode.adc", "Snow tyres in every race", hal::rygar::SnowTyresEnter, "snow_tyres" },
+    { "projects/setting/setting.adc", "Snow tyres in the settings before every race", hal::rygar::SnowTyresSettings, "snow_tyres" },
+    { "projects/arcade/arcade.adc", "Snow tyres in Arcade mode", hal::rygar::SnowTyresArcade, "snow_tyres" },
     { "projects/gtmode/gtmode.mproject", "The Circuit Experience, its pages", hal::rygar::CircuitLayout, "circuit" },
     { "projects/gtmode/gtmode.adc", "The Circuit Experience", hal::rygar::CircuitScript, "circuit" },
+    { "projects/gtmode/gtmode.mproject", "A new clutch at GT Auto, its button", hal::rygar::ClutchLayout, "gearbox" },
+    { "projects/gtmode/gtmode.adc", "A new clutch at GT Auto", hal::rygar::ClutchScript, "gearbox" },
     { "projects/quick-license/quick-license.mproject", "The Circuit Experience, the page of its credits", hal::rygar::TrialMenuLayout, "circuit" },
     { "projects/quick-license/quick-license.adc", "The Circuit Experience, the menu before a run", hal::rygar::TrialMenuScript, "circuit" },
 };
@@ -254,6 +261,8 @@ extern "C" const char* GT4_GAME_ABI gt4_rygar_text(const char* what)
         return hal::GameString(hal::rygar::AuctionPageText(what + 8).c_str());
     if (what && !strncmp(what, "circuit|", 8))
         return hal::GameString(hal::rygar::CircuitText(what + 8).c_str());
+    if (what && !strncmp(what, "clutch|", 7))
+        return hal::GameString(hal::rygar::ClutchText(what + 7).c_str());
     if (what && !strncmp(what, "tip|", 4))
         return hal::GameString(hal::rygar::TipText(what + 4).c_str());
     if (what && !strncmp(what, "rules|", 6))
