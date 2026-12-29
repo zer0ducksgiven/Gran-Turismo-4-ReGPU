@@ -5,7 +5,7 @@
 
 namespace hal
 {
-enum TurboSound { kTurboAuto, kTurboBlowOff, kTurboSoft, kTurboDeep, kTurboPigeon, kTurboSounds }; // (the last three: hal::Flutter's numbers)
+enum TurboSound { kTurboAuto, kTurboBlowOff, kTurboSoft, kTurboDeep, kTurboPigeon, kTurboRapid, kTurboChirp, kTurboFalling, kTurboSounds }; // (from soft on: hal::Flutter's numbers)
 int TurboSoundOf(const std::string& car); // chosen for a car, kTurboAuto when none is
 extern std::atomic<int> g_turboSoundsChanged; // goes up with each choice
 // the pages' questions, "@synth" "fl:..." (vspec_synth.cpp):

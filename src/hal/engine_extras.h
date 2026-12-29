@@ -14,9 +14,10 @@
 
 namespace hal
 {
-struct Bangs { std::vector<float> small[8], big[6], valve[6][3]; }; // (valve: 1 the blow-off, 2 on: hal::Flutter)
+struct Bangs { std::vector<float> small[8], big[6], rush[3], flutter[kVariations]; }; // (flutter: the factory valve too)
 
-inline Bangs MakeBangs(EngineSpec spec)
+// valve: 0 none, 1 a blow-off, a Flutter
+inline Bangs MakeBangs(EngineSpec spec, int valve)
 {
     flushDenormals();
     spec.crackle = 0, spec.catalyst = 0;
@@ -56,10 +57,12 @@ inline Bangs MakeBangs(EngineSpec spec)
             render(&s, 220), Level(s, 1920, 90);
         }
     }
-    if (spec.blown == Blown::Turbo)
-        for (int kind = 1; kind <= kFactory; kind++)
-            for (auto& to : all.valve[kind])
-                to = Air(kind, rng), Level(to, 2400, 200);
+    if (valve && valve != kFactory)
+        for (auto& to : all.rush)
+            to = Air(1, 0, rng), Level(to, 2400, 200);
+    if (valve > 1)
+        for (int i = 0; i < kVariations; i++)
+            all.flutter[i] = Air(valve, i, rng), Level(all.flutter[i], 2400, 200);
     return all;
 }
 
@@ -70,7 +73,7 @@ class Extras
     std::future<Bangs> next;
     std::minstd_rand rng{ 7 };
     float crackle = 0, gasWas = 0, coast = 9, wait = 0, whistle = 0.35f, charge = 0, most = 0, rest = 0;
-    int kind = 0, gear = 0;
+    int kind = 0, gear = 0, last = 0;
 
     float Rnd(float a, float b) { return a + (b - a) * float(rng() % 10000) / 9999; }
     void Play(const std::vector<float>& s, float loud, double step, bool valve = false)
@@ -101,9 +104,9 @@ public:
         engine.crackle = 0, engine.bov = Valve::None;
         if (next.valid())
             next.wait();
-        next = std::async(std::launch::async, [spec] {
+        next = std::async(std::launch::async, [spec, valve = kind] {
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-            Bangs b = MakeBangs(spec);
+            Bangs b = MakeBangs(spec, valve);
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
             return b;
         });
@@ -133,12 +136,13 @@ public:
         if (kind && rest <= 0 && charge > 0.3f && (most - gas > 0.35f || (up && gas > 0.5f)))
         {
             const float loud = kind == kFactory ? 0.07f + 0.17f * charge : 0.22f + 0.36f * charge; // (heard, and under the exhaust)
+            last = (last + 1 + int(rng() % (kVariations - 1))) % kVariations; // (never the same one twice running)
             if (kind == kFactory)
-                Play(bangs.valve[kFactory][rng() % 3], loud, Rnd(0.92f, 1.08f), true);
+                Play(bangs.flutter[last], loud, Rnd(0.92f, 1.08f), true);
             else
-                Play(bangs.valve[1][rng() % 3], kind >= kSoft ? (kind == kPigeon ? 0.3f : 0.5f) * loud : loud, Rnd(0.95f, 1.05f), true); // (a flutter begins with a rush too)
+                Play(bangs.rush[rng() % 3], RushOf(kind) * loud, Rnd(0.95f, 1.05f), true);
             if (kind >= kSoft && kind != kFactory)
-                Play(bangs.valve[kind][rng() % 3], 0.85f * loud, Rnd(0.95f, 1.05f), true);
+                Play(bangs.flutter[last], 0.85f * loud, Rnd(0.96f, 1.04f), true);
             blows++, rest = 0.6f, most = gas, charge *= 0.35f;
         }
         // Off the throttle with the revs up it crackles for a second or so, less and less

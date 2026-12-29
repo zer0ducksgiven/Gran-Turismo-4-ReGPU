@@ -31,7 +31,9 @@ std::atomic<int> hal::g_turboSoundsChanged{ 0 };
 namespace
 {
 constexpr struct { const char *key, *words; } kSounds[hal::kTurboSounds] = {
-    { "auto", "Automatic" }, { "blowoff", "Blow-off" }, { "soft", "Soft Flutter" }, { "deep", "Deep Flutter" }, { "pigeon", "Pigeon Flutter" } };
+    { "auto", "Automatic" }, { "blowoff", "Blow-off" }, { "soft", "Soft Flutter" }, { "deep", "Deep Flutter" }, { "pigeon", "Pigeon Flutter" },
+    { "rapid", "Rapid Flutter" }, { "chirp", "Chirping Flutter" }, { "falling", "Falling Flutter" } };
+static_assert(int(hal::kTurboFalling) == int(hal::kFalling) && int(hal::kTurboSounds) == int(hal::kFactory));
 
 std::mutex g_m; // the choices
 bool g_read = false;
@@ -95,17 +97,19 @@ int ValveOf(const std::string& car, const std::string& turbo, const std::string&
 
 // The preview: made on a thread of its own the first time a car's page is opened
 std::mutex g_soundM;
-std::vector<float> g_air[hal::kPigeon + 1]; // 1 the blow-off, 2 on the flutters
+std::vector<float> g_air[hal::kTurboSounds][hal::kVariations]; // 1 the blow-off (one), 2 on the flutters
 struct Voice { const std::vector<float>* s = nullptr; size_t at = 0; float loud = 0; } g_voices[2];
 bool g_made = false;
 int g_asked = 0; // before they were there
+int g_next[hal::kTurboSounds]{}; // each press plays another of its variations
 
 // as Extras::Run plays them in a race: a flutter begins with a rush
 void Start(int kind)
 {
     constexpr float kLoud = 4200; // (of 32768, over the menu's music)
-    g_voices[0] = { &g_air[1], 0, kLoud * (kind == 1 ? 1.0f : kind == hal::kPigeon ? 0.3f : 0.5f) };
-    g_voices[1] = { kind == 1 ? nullptr : &g_air[kind], 0, kLoud * 0.85f };
+    g_voices[0] = { &g_air[1][0], 0, kLoud * hal::RushOf(kind) };
+    g_voices[1] = { kind == 1 ? nullptr : &g_air[kind][g_next[kind]], 0, kLoud * 0.85f };
+    g_next[kind] = (g_next[kind] + 1) % hal::kVariations;
 }
 void Pull(int16_t* out, uint32_t frames) // the mixer's (spu2.cpp)
 {
@@ -125,13 +129,15 @@ void Prepare()
     std::call_once(once, [] {
         std::thread([] {
             std::minstd_rand rng{ 11 };
-            std::vector<float> air[hal::kPigeon + 1];
-            for (int kind = 1; kind <= hal::kPigeon; kind++)
-                air[kind] = hal::Air(kind, rng), hal::Level(air[kind], 2400, 200);
+            std::vector<float> air[hal::kTurboSounds][hal::kVariations];
+            for (int kind = 1; kind < hal::kTurboSounds; kind++)
+                for (int i = 0; i < (kind == 1 ? 1 : hal::kVariations); i++)
+                    air[kind][i] = hal::Air(kind, i, rng), hal::Level(air[kind][i], 2400, 200);
             {
                 std::lock_guard lock(g_soundM);
-                for (int kind = 1; kind <= hal::kPigeon; kind++)
-                    g_air[kind].swap(air[kind]);
+                for (int kind = 1; kind < hal::kTurboSounds; kind++)
+                    for (int i = 0; i < hal::kVariations; i++)
+                        g_air[kind][i].swap(air[kind][i]);
                 g_made = true;
                 if (const int kind = std::exchange(g_asked, 0))
                     Start(kind);
