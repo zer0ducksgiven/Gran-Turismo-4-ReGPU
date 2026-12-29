@@ -1431,7 +1431,7 @@ static void SixCylinderTone()
                 if (block >= 40)
                     input += x * x;
             }
-            body.BalanceSix(pair, front, 240, rpm);
+            body.Balance(pair, front, 240, rpm);
             for (int i = 0; block >= 40 && i < 240; i++)
             {
                 CHECK(pair[i * 2] == pair[i * 2 + 1]);
@@ -1458,6 +1458,50 @@ static void SixCylinderTone()
     CHECK(response("RB26DETT", 3, 7400, 740)[1] == 0);
     CHECK(response("2JZ-GTE", 3, 6300, 630)[0] < -2);
     CHECK(response("1JZ-GTE", 0, 6300, 630)[0] == 0);
+}
+
+// The other engines' tone: a family's own, the exhaust and the engine alike, and none for those that there was nothing to go by
+static void FamilyTone()
+{
+    const auto response = [](int engine, bool turbo, const char* code, int stage, float rpm, int hz) {
+        EngineBody body;
+        body.SetFamilyTone(engine, turbo, code, stage, 7000);
+        double input = 0, output = 0;
+        for (int block = 0; block < 100; block++)
+        {
+            float pair[480], front[240];
+            for (int i = 0; i < 240; i++)
+                pair[2 * i] = pair[2 * i + 1] = front[i] = float(std::sin(6.283185307179586 * hz * (240 * block + i) / 48000));
+            for (int i = 0; block >= 60 && i < 240; i++)
+                input += front[i] * front[i];
+            body.Balance(pair, front, 240, rpm);
+            for (int i = 0; i < 240; i++)
+            {
+                CHECK(pair[i * 2] == pair[i * 2 + 1] && pair[i * 2] == front[i]);
+                output += block >= 60 ? front[i] * front[i] : 0;
+            }
+        }
+        return 10 * std::log10(output / input);
+    };
+    struct { int engine; bool turbo; } const all[] = { { 1, false }, { 4, false }, { 5, false }, { 7, false }, { 8, false }, { 8, true }, { 9, true }, { 10, false },
+        { 22, true }, { 11, true }, { 12, false }, { 12, true }, { 26, false }, { 26, true }, { 106, false } };
+    for (const auto& [engine, turbo] : all)
+    {
+        const double deep = response(engine, turbo, "", 0, 6500, 160), ring = response(engine, turbo, "", 0, 6500, 580);
+        CHECK((ring < -2.5 && ring > -11 && deep - ring > 1.5 && deep < 8) || printf("engine %d, turbo %d: %.1f dB at 160 Hz, %.1f at 580\n", engine, turbo, deep, ring) < 0);
+        CHECK(response(engine, turbo, "", 0, 2000, 580) == 0); // (at low revs)
+        const double open = response(engine, turbo, "", 3, 6500, 580), part = response(engine, turbo, "", 1, 6500, 580);
+        CHECK(std::abs(part - ring - (open - ring) / 3) < 1); // (from one to the other in steps)
+    }
+    CHECK(response(1, false, "", 3, 6500, 580) == 0 && response(10, false, "", 3, 6500, 580) == 0);
+    for (int engine : { 3, 6, 18, 20, 23, 24, 25, 101, 102, 103, 104, 105, 107 })
+        CHECK(response(engine, false, "", 0, 6500, 580) == 0 && response(engine, true, "", 0, 6500, 580) == 0);
+    CHECK(response(1, true, "", 0, 6500, 580) == 0);
+    for (const char* code : { "2JZ-GTE", "RB26DETT" }) // (their own tone)
+        CHECK(response(8, true, code, 0, 6500, 580) == 0);
+    for (const char* code : { "L24", "S20" })
+        CHECK(response(8, false, code, 0, 6500, 435) == 0);
+    CHECK(response(8, false, "S54B32", 0, 6500, 435) < -8);
 }
 
 static void MotorBalance()
@@ -1491,6 +1535,7 @@ int main(int argc, char** argv)
 {
     MotorBalance();
     SixCylinderTone();
+    FamilyTone();
     Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
     if (argc > 1)
         Disc(argv[1]);

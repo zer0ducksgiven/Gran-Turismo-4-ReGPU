@@ -20,6 +20,8 @@ SECOND = re.compile(r"GT4's (-[\d.]+) dB peak.*?played (-[\d.]+) dB.* turned dow
 BUMPER, CHASE = 0, 2
 # A V12, a small four, a turbocharged six and a race car: GT4's recordings are up to 10 dB apart from car to car, so it is their middle that counts
 CARS = "zonda_c12s_gmv_02", "civic_sir2_95", "supra_rz_97", "impreza_wrc_03"
+# The most that each may have of 420 to 1,000 Hz over what is under that, dB: between what they had before their families had a tone and after
+FAMILY_CARS = {"supra_30gt_turbo_a_88": 0, "lancer_evo8_mr_gsr_04": 0, "camaro_z28_302_69": -7, "m3_04": 4.6, "zonda_c12s_gmv_02": 7.5, "civic_sir2_95": -2}
 
 
 def drive(car, view, parts=None, seconds=18, dump=None, log=None):
@@ -69,6 +71,34 @@ class TestFromBehind(Heard, unittest.TestCase):
     VIEW = CHASE
 
 
+def spectra(car, folder):
+    """What is heard of a car as sold from behind it, under power: its power by frequency, 200 ms (so 5 Hz a bin) at a time"""
+    import numpy as np
+
+    path = Path(folder) / (car + ".raw")
+    assert drive(car, CHASE, parts=0, dump=path)
+    # Interleaved throttle, extras, left and right at 48 kHz.
+    raw = np.fromfile(path, dtype="<i2").reshape(-1, 4)
+    blocks = raw[:len(raw) // 9600 * 9600].reshape(-1, 9600, 4)
+    pulls = blocks[blocks[:, :, 0].min(axis=1) > 27000, :, 2:]
+    assert len(pulls) > 5
+    return (abs(np.fft.rfft(pulls * np.hanning(9600)[None, :, None], axis=1)) ** 2).sum(axis=2)
+
+
+class TestFamilyTone(unittest.TestCase):
+    def test_as_sold(self):
+        """An engine's family gives it deep notes, and no ring over them around 600 Hz"""
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as folder:
+            for car, most in FAMILY_CARS.items():
+                with self.subTest(car=car):
+                    power = spectra(car, folder)
+                    db = 10 * np.log10(np.median(power[:, 84:200].sum(axis=1) / power[:, 16:84].sum(axis=1)))
+                    print(f"{car}: 420–1000 Hz relative to 80–420 Hz {db:.1f} dB", flush=True)
+                    self.assertLess(db, most)
+
+
 class TestSixTone(unittest.TestCase):
     def test_stock_sixes_under_power(self):
         """In chase view the upper harmonics should leave room for the firing note."""
@@ -77,14 +107,7 @@ class TestSixTone(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             for car in ("supra_rz_97", "r34_gtr_v2_nur_02"):
                 with self.subTest(car=car):
-                    path = Path(folder) / (car + ".raw")
-                    self.assertTrue(drive(car, CHASE, parts=0, dump=path))
-                    # Interleaved throttle, extras, left and right at 48 kHz. Each 200 ms gives 5 Hz bins.
-                    raw = np.fromfile(path, dtype="<i2").reshape(-1, 4)
-                    blocks = raw[:len(raw) // 9600 * 9600].reshape(-1, 9600, 4)
-                    pulls = blocks[blocks[:, :, 0].min(axis=1) > 27000, :, 2:]
-                    self.assertGreater(len(pulls), 5)
-                    power = (abs(np.fft.rfft(pulls * np.hanning(9600)[None, :, None], axis=1)) ** 2).sum(axis=2)
+                    power = spectra(car, folder)
                     ratio = power[:, 90:200].sum(axis=1) / power[:, 36:90].sum(axis=1)
                     db = 10 * np.log10(np.median(ratio))
                     print(f"{car}: 450–1000 Hz relative to 180–450 Hz {db:.1f} dB", flush=True)

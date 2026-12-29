@@ -257,6 +257,7 @@ void Work()
             const int64_t t0 = Now();
             EngineSpec spec = hal::DescribeEngine(match, specs);
             spec.idle = car.idle, spec.redline = car.top;
+            const bool blown = spec.blown == Blown::Turbo, aspirated = spec.blown == Blown::None; // (as sold)
             hal::EngineParts parts(car.parts);
             const bool racer = match.race || match.open;
             silenced = racer ? hal::RaceExhaust(parts, match.engine, match.open) : hal::Silenced(parts, wanted);
@@ -296,6 +297,8 @@ void Work()
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             body = {}, edge.Reset(), g_engines++;
+            if (!racer && !match.tuned && (blown || aspirated))
+                body.SetFamilyTone(match.engine, blown, match.code, exhaust, float(car.top));
             if (factory)
                 body.SetSixTone(match.code, exhaust), body.SetAirflow(exhaust, float(car.top));
             made = car, gear = car.gear, clock = Seconds() - kBehind;
@@ -415,7 +418,7 @@ void Work()
             out[i * 2] -= front[i], out[i * 2 + 1] -= front[i];
         wide.Run(out, int(kBlock)), wide.Same(front.data(), int(kBlock));
         body.Together(out, int(kBlock), front.data()), body.Bare(front.data(), int(kBlock));
-        body.BalanceSix(out, front.data(), int(kBlock), car.rpm);
+        body.Balance(out, front.data(), int(kBlock), car.rpm);
         const int us = int(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
         if (us > g_slow)
             g_slow = us;

@@ -99,6 +99,46 @@ class EngineBody
         }
     };
     std::optional<SixTone> six;
+    // The other road cars' engines, a family at a time: what Gran Turismo 7's own exhausts of 30 cars have, in the upper half of the
+    // revs from behind the car, that the simulated ones have not. Nearly all of them lack the deep notes and have too much around 600 Hz.
+    struct Family
+    {
+        int engine; // (engine_match.h)
+        bool turbo;
+        float hz[3];
+        float sold[3], racing[3]; // (dB, with the exhaust as sold and with a racing one)
+    };
+    static constexpr Family kFamilies[] = {
+        { 1, false, { 170, 605, 1600 }, { 7, -9, 1.5f }, {} }, // V8 (a racing exhaust has it right, and so has a four's without a turbo)
+        { 4, false, { 230, 555, 1755 }, { 6, -9.5f, 5 }, { -4, -3.5f, 4.5f } }, // V10
+        { 5, false, { 175, 585, 1765 }, { 7, -10, .5f }, { 0, -8, 3.5f } }, // V12
+        { 7, false, { 110, 875, 2245 }, { 3.5f, -7, 4.5f }, { -2, -1, 3 } }, // flat six
+        { 8, false, { 155, 435, 2920 }, { 7, -10, 4 }, { 2.5f, -10, 1.5f } }, // straight six
+        { 8, true, { 160, 620, 1695 }, { 7, -10, -1.5f }, { 5, -5.5f, 6 } },
+        { 9, true, { 200, 655, 2760 }, { 5.5f, -7.5f, 6.5f }, { 2.5f, -2.5f, 4.5f } }, // straight five (one car: three quarters of it)
+        { 10, false, { 110, 545, 1695 }, { 4, -5.5f, 1.5f }, {} }, // straight four
+        { 22, true, { 110, 710, 1595 }, { 7, -6, -2 }, { 5.5f, -3.5f, 5 } },
+        { 11, true, { 230, 570, 2550 }, { 6, -6.5f, 6.5f }, { 2.5f, 0, 7 } }, // flat four
+        { 12, false, { 125, 520, 1595 }, { -1.5f, -3.5f, 1 }, { -4.5f, -4, 4 } }, // two rotors (one car, too)
+        { 12, true, { 110, 555, 1595 }, { 4.5f, -10, 1.5f }, { 6.5f, -3, 8 } },
+        { 26, false, { 145, 495, 1860 }, { 2.5f, -8, 3 }, { -9, 0, 5.5f } }, // V6
+        { 26, true, { 130, 670, 3110 }, { 3, -6.5f, 4 }, { -6, 1.5f, 2.5f } },
+        { 106, false, { 165, 565, 1590 }, { 7, -9.5f, 1 }, { -.5f, -4, 3.5f } }, // the Viper's V10
+    };
+    struct FamilyTone
+    {
+        Pass bells[3][3]; // (each channel's three)
+        float from, over; // (it comes in from these revs, over so many: under them there was nothing to go by)
+        float amount = 0;
+        float Run(float x, int channel)
+        {
+            double y = x;
+            for (Pass& p : bells[channel])
+                y = p.Run(y);
+            return x + amount * (float(y) - x);
+        }
+    };
+    std::optional<FamilyTone> family;
     // The air between the notes of a factory turbo's exhaust, in step with the pulses. Open pipes lose this
     // muffled sound and let more of the sharp edge through instead.
     struct Airflow
@@ -113,6 +153,20 @@ class EngineBody
         }
     };
     std::optional<Airflow> airflow;
+
+    template<class T> static void Balance(T& tone, float target, float* out, float* front, int frames)
+    {
+        if (!BodyOn())
+            return;
+        target = std::clamp(target, 0.0f, 1.0f);
+        for (int i = 0; i < frames; i++, out += 2)
+        {
+            tone.amount += .001f * (target - tone.amount); // smooth over 21 ms, including gear changes
+            out[0] = tone.Run(out[0], 0);
+            out[1] = tone.Run(out[1], 1);
+            front[i] = tone.Run(front[i], 2);
+        }
+    }
 
 public:
     // The racing RB26 already has the desired balance. The 2JZ still rings with an open pipe.
@@ -129,24 +183,40 @@ public:
         six = SixTone{ { note, note, note }, { exhaust, exhaust, engine }, float(1 - open) };
     }
 
+    // turbo: as sold; stage: of the exhaust, 0 to 3; top: its rev limit
+    void SetFamilyTone(int engine, bool turbo, std::string_view code, int stage, float top)
+    {
+        family.reset();
+        if (code == "RB26DETT" || code == "2JZ-GTE") // (they have their own, above)
+            return;
+        for (const char* old : { "S20", "G7", "L24", "L28E", "3M", "XK" }) // (sixes of the sixties and seventies: a new one's tone took the 240ZG further from its own)
+            if (code == old)
+                return;
+        for (const Family& f : kFamilies)
+            if (f.engine == engine && f.turbo == turbo)
+            {
+                const float open = float(std::clamp(stage, 0, 3)) / 3;
+                const auto bell = [&](int i) {
+                    static constexpr double q[3] = { 1, .9, .8 };
+                    return Pass(Pass::Bell, f.hz[i], q[i], f.sold[i] + open * (f.racing[i] - f.sold[i]));
+                };
+                const Pass a = bell(0), b = bell(1), c = bell(2);
+                family = FamilyTone{ { { a, b, c }, { a, b, c }, { a, b, c } }, .35f * top, .25f * top };
+            }
+    }
+
     // top: its rev limit
     void SetAirflow(int stage, float top)
     {
         airflow = Airflow{ 1 - std::clamp(stage, 0, 3) / 3.0f, .4f * top, .35f * top };
     }
 
-    void BalanceSix(float* out, float* front, int frames, float rpm)
+    void Balance(float* out, float* front, int frames, float rpm)
     {
-        if (!six || !BodyOn())
-            return;
-        const float target = std::clamp((rpm - 3000) / 2500, 0.0f, 1.0f);
-        for (int i = 0; i < frames; i++, out += 2)
-        {
-            six->amount += .001f * (target - six->amount); // smooth over 21 ms, including gear changes
-            out[0] = six->Run(out[0], 0);
-            out[1] = six->Run(out[1], 1);
-            front[i] = six->Run(front[i], 2);
-        }
+        if (six)
+            Balance(*six, (rpm - 3000) / 2500, out, front, frames);
+        else if (family)
+            Balance(*family, (rpm - family->from) / family->over, out, front, frames);
     }
 
     // part: a part of the sound (one channel) that has the same tone. The noise is not its own: it is the rest's, the exhaust's
