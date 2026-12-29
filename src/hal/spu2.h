@@ -62,7 +62,7 @@ void SetShots(void (*pull)(int16_t* out, uint32_t frames));
 void SetEngineVoices(uint32_t core0, uint32_t core1);
 void KeepEngine();
 void SetEngine(void (*swap)(int32_t* l, int32_t* r, uint32_t n));
-void SetPageSounds(void (*pull)(int16_t* out, uint32_t frames)); // the same, for a menu page's (the Auction's)
+void SetPageSounds(void (*pull)(int16_t* out, uint32_t frames)); // one more, for menu pages' (the Auction's, the turbo sounds')
 
 // One 16-byte SPU2 ADPCM block: 28 samples, with the decoder's two history samples carried in s1, s2.
 inline void DecodeAdpcmBlock(const uint8_t* b, int32_t& s1, int32_t& s2, int16_t* out)

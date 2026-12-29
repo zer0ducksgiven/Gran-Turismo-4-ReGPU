@@ -29,7 +29,7 @@ void (*g_shotsPull)(int16_t*, uint32_t);
 void (*g_engineSwap)(int32_t*, int32_t*, uint32_t) = nullptr;
 uint32_t g_engineVoices[2]{};
 int32_t g_engineFor = 0; // frames still
-void (*g_pagePull)(int16_t*, uint32_t);
+void (*g_pagePulls[4])(int16_t*, uint32_t); // as many as there are, then null
 std::vector<uint8_t> g_ram(kRamBytes);
 
 // A volume register: fixed (bit 15 clear: bits 0-14 are half the signed volume) or a sweep.
@@ -883,8 +883,15 @@ void Mix(int16_t* out, uint32_t frames)
     static std::vector<int16_t> music, movie, ambience, shots, page;
     if (g_shotsPull)
         shots.resize(size_t(frames) * 2), g_shotsPull(shots.data(), frames);
-    if (g_pagePull)
-        page.resize(size_t(frames) * 2), g_pagePull(page.data(), frames);
+    if (g_pagePulls[0])
+        page.resize(size_t(frames) * 2), g_pagePulls[0](page.data(), frames);
+    for (size_t i = 1; i < std::size(g_pagePulls) && g_pagePulls[i]; i++)
+    {
+        static std::vector<int16_t> more;
+        more.resize(size_t(frames) * 2), g_pagePulls[i](more.data(), frames);
+        for (size_t k = 0; k < more.size(); k++)
+            page[k] = int16_t(std::clamp(page[k] + more[k], -32768, 32767));
+    }
     if (g_music)
         music.resize(size_t(frames) * 2), g_music(music.data(), frames);
     if (g_movieAudio)
@@ -924,7 +931,7 @@ void Mix(int16_t* out, uint32_t frames)
                 const int32_t l = shots[(base + f) * 2], r = shots[(base + f) * 2 + 1];
                 dryL[1][f] += l, dryR[1][f] += r, wetL[1][f] += l / 2, wetR[1][f] += r / 2;
             }
-        if (g_pagePull) // (with their own room in them)
+        if (g_pagePulls[0]) // (with their own room in them)
             for (uint32_t f = 0; f < n; f++)
                 dryL[1][f] += page[(base + f) * 2], dryR[1][f] += page[(base + f) * 2 + 1];
         for (uint32_t f = 0; f < n; f++)
@@ -1016,7 +1023,12 @@ void hal::spu2::KeepEngine()
 void hal::spu2::SetPageSounds(void (*pull)(int16_t* out, uint32_t frames))
 {
     std::lock_guard lock(g_mutex);
-    g_pagePull = pull;
+    for (auto& p : g_pagePulls)
+        if (!p || p == pull)
+        {
+            p = pull;
+            return;
+        }
 }
 void hal::spu2::SetMovieAudio(void (*pull)(int16_t* out, uint32_t frames))
 {

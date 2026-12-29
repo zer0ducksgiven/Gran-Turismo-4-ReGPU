@@ -17,6 +17,24 @@ inline bool BodyOn()
     return on;
 }
 
+// A road car's exhaust as sold, on its way out: a real one is mild, and as deep and loud as the others it covers the engine and the
+// intake. Only the exhaust's part goes through it, once the car's loudness is settled, so what else is heard stays as loud as it was.
+// One channel
+class MildExhaust
+{
+    static constexpr float kLoud = 0.71f, kDeep = 0.56f; // (-3 dB, and -5 more for what is deep)
+    static constexpr float kStep = 0.0327f;             // (a one-pole low-pass at 250 Hz: in step with what it is taken from)
+    float low = 0;
+
+public:
+    // much: 1 as sold, 0 leaves it alone
+    float Run(float x, float much)
+    {
+        low += kStep * (x - low);
+        return x + much * (kLoud * (x - (1 - kDeep) * low) - x);
+    }
+};
+
 class EngineBody
 {
     struct Pass // (R. Bristow-Johnson)
