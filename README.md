@@ -8,9 +8,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.11.1 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.1-beta)**
-(29 December 2026), which places the engine sound on the car, lets you choose how your turbo sounds, and fixes big grids and slow PCs.
-The cockpit view described below isn't finished and isn't in 0.11.1.
+**Latest release: [0.11.2 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.2-beta)**
+(29 December 2026), which brings back Spec II's engine sounds from your own disc image, after 0.11.1 placed the engine sound on the car.
+The cockpit view described below isn't finished and isn't in 0.11.2.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
