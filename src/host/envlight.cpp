@@ -64,6 +64,7 @@ struct Car
     Vec at, right, up, ahead; // in the view (z ahead of it)
     std::vector<Vec> heads, tails; // the lenses, in the view (heads: the left and the right one, HeadLamps)
     Vec colour{ 1, .97f, .85f };   // the headlights'
+    float clean = 1;               // how much of their light gets out (ThroughDirt)
 };
 // What one picture of the race is drawn with, by its number
 struct Picture
@@ -359,13 +360,13 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
 
 // A car's lamps: groups of 0x70 bytes each (RaceCarModel__virtual_35): the ones always lit at +0x18, reversing's at +0x20, the
 // brakes' at +0x28, a count and a pointer
-extern "C" void GT4_GAME_ABI gt4_rygar_env_car(int i, const float* m, const void* lamps)
+extern "C" void GT4_GAME_ABI gt4_rygar_env_car(int i, const float* m, const void* lamps, float dirt)
 {
     if (!g_now)
         return;
     const auto row = [&](int r) { return g_now->Turned({ m[r * 4], m[r * 4 + 1], -m[r * 4 + 2] }); };
     Car c;
-    c.index = i;
+    c.index = i, c.clean = hal::rygar::ThroughDirt(dirt);
     const Vec x = row(0), y = row(1), z = row(2); // (a car's own axes: z behind it)
     c.at = row(3), c.right = x.Unit(), c.up = y.Unit(), c.ahead = z.Unit() * -1;
     std::vector<hal::rygar::FrontLamp> front;
@@ -1027,6 +1028,8 @@ void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal:
         uint16_t* open = reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(to) + size + tiles + tops); // (as many places as the tops have)
         if (!roofs.open.empty())
             std::fill_n(open, blank / 2, uint16_t(255)), std::copy(roofs.open.begin(), roofs.open.end(), open + blank / 2);
+        for (size_t i = 0; !roofs.open.empty() && i < roofs.lit.size(); i++)
+            open[blank / 2 + i] |= uint16_t(roofs.lit[i] << 8);
     }
     g.staging->Unmap(0, nullptr);
     if (g.roofs)
@@ -1046,6 +1049,9 @@ Vec Mix(const Vec& a, const Vec& b, float t) { return a + (b - a) * t; }
 Vec Times(const Vec& a, const Vec& b) { return { a.x * b.x, a.y * b.y, a.z * b.z }; }
 
 constexpr float kOnlyLit = 2, kOnlySeen = 3;
+// A car's beams: so many times as strong as one that only shows the road (the lamps themselves are seen no brighter for it: SEEN in the shader),
+// and lighting it as far as low beams do, some 70 m, with a rest of light past that
+constexpr float kBeam = 4, kBeamReach = 130;
 // Of a beam and of a lamp beside the track: one that lights and isn't seen itself, and the other way round. (A lamp's cosOuter is its
 // cone's when it lights; so its up, of which the shader reads x alone, says that it isn't seen)
 bool OnlySeen(const Light& l) { return l.kind < 2 && l.cosOuter == kOnlySeen; }
@@ -1080,7 +1086,7 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
 {
     // a camera beside the track looks at a car far away through a long lens: what counts is how far away it seems
     const float zoom = std::max(1.0f, std::fabs(p.camera[0]) / kPlainLens);
-    static constexpr int kBeams[] = { 4, 10, 24 }, kTrack[] = { 32, 80, 200 };
+    static constexpr int kBeams[] = { 4, 10, 24 }, kTrack[] = { 32, 80, 200 }, kTunnel[] = { 8, 16, 32 };
     static constexpr float kApart[] = { 120, 180, 260 }; // metres up to which a rig's lamps are seen one by one
     const int quality = std::clamp(p.quality, 0, 2);
     std::vector<const Car*> cars, boxes; // (boxes: the cars whose boxes are in out, in its order)
@@ -1109,7 +1115,7 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
                 bool had = false;
                 for (int k = 0; k < n; k++)
                     had |= (found >> (k * 8) & 255) == i + 1;
-                if (boxes[i] != own && !had && along > -2 && along < 87 && aside < along * 1.1f + 4 && along < best)
+                if (boxes[i] != own && !had && along > -2 && along < kBeamReach + 2 && aside < along * 1.1f + 4 && along < best)
                     best = along, which = int(i);
             }
             if (which < 0)
@@ -1137,10 +1143,10 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
             if (away > 420 * zoom || c->heads.empty())
                 continue;
             Light l;
-            l.kind = 1, l.reach = 85, l.up = c->up;
+            l.kind = 1, l.reach = kBeamReach, l.up = c->up;
             l.dir = (c->ahead - c->up * .035f).Unit();
             l.cosInner = before(c, c->at + c->ahead * 1.9f, l.dir);
-            l.colour = Mix({ 1, .98f, .94f }, c->colour, .2f) * (c->index ? 1.7f : 2.2f);
+            l.colour = Mix({ 1, .98f, .94f }, c->colour, .2f) * ((c->index ? 1.7f : 2.2f) * kBeam * c->clean);
             // two beams from the outer lenses; past the first cars one from their middle, with both lenses seen
             const Vec *left = &c->heads[0], *right = left;
             for (const Vec& h : c->heads)
@@ -1196,7 +1202,7 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
                 continue;
             Light l;
             l.pos = turn(k.x, k.y, k.z) + origin;
-            if (l.pos.z < -k.reach || l.pos.Length() > 500 + k.reach)
+            if (l.pos.z < -k.reach || l.pos.Length() > (own.tunnel ? 160 * zoom : 500) + k.reach)
                 continue;
             const float d = 3.14159265f / 180, cp = std::cos(k.pitch * d);
             const auto part = [&](int shift) { const float v = float(k.colour >> shift & 255) / 255; return std::pow(v, 1.5f); };
@@ -1208,8 +1214,8 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
             track.push_back({ l, &own });
         }
     std::sort(track.begin(), track.end(), [](const Mast& a, const Mast& b) { return a.light.pos.Length() - a.light.reach * .5f < b.light.pos.Length() - b.light.reach * .5f; });
-    if (track.size() > size_t(kTrack[quality]))
-        track.resize(size_t(kTrack[quality]));
+    int listed = 0, tunnel = 0; // (a tunnel's many lamps take no other light's place)
+    std::erase_if(track, [&](const Mast& m) { return m.of->tunnel ? tunnel++ >= kTunnel[quality] : listed++ >= kTrack[quality]; });
     // What shines are its lamps (lamp_heads.h). From where they are no longer told apart it is the light itself, which stands before them
     // or between them; on the way there the one fades into the other
     std::vector<Light> glows;
@@ -1406,6 +1412,14 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     static const float debug = getenv("GT4_ENV_DEBUG") ? float(atof(getenv("GT4_ENV_DEBUG"))) : 0;
     c.aside = { p.axes[0].x, p.axes[1].x, p.axes[2].x }, c.onward = { p.axes[0].z, p.axes[1].z, p.axes[2].z };
     c.debug = debug, c.flash = p.flash * (.10f + .30f * n), c.own = p.own, c.dayPaint = p.painted;
+}
+
+// What falls through the player's beams is lit by them: the shader takes the length for how strong they are
+void LitFlakes(Constants& c, const Picture& p)
+{
+    for (const Car& k : p.cars)
+        if (!k.index)
+            c.onward = c.onward * k.clean;
 }
 
 // The course's shadows for this picture: around the camera, or around the car a long lens looks at
@@ -1866,6 +1880,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         return false;
     Constants made;
     Fill(made, *p, t, cam, w, h);
+    LitFlakes(made, *p);
     if (!AirFor(device, w, h))
         made.quality = 2; // (no room for it: pixel by pixel)
     if (g_debug && g.next % 60 == 0 && !p->cars.empty())

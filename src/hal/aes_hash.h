@@ -8,9 +8,11 @@
 
 #if defined(_M_X64) || defined(__x86_64__)
 #define GT4_AES_HASH 1
-#include <intrin.h>
 #include <wmmintrin.h>
-#if defined(__clang__)
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+#if defined(__clang__) || defined(__GNUC__) // (they want to be told, function by function: the unit tests are made by either)
 #define GT4_AES_TARGET __attribute__((target("aes")))
 #else
 #define GT4_AES_TARGET
@@ -26,10 +28,15 @@ inline bool On(int which)
 {
 #if GT4_AES_HASH
     static const int on = [] {
+#if defined(_MSC_VER)
         int r[4] = {};
         __cpuid(r, 1);
         if (!(r[2] & 1 << 25))
             return 0;
+#else
+        if (!__builtin_cpu_supports("aes"))
+            return 0;
+#endif
         const char* e = getenv("GT4_AES_HASH");
         return e ? atoi(e) : 3;
     }();

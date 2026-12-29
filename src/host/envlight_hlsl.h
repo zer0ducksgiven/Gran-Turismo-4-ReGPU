@@ -112,6 +112,7 @@ static const uint2 TILES = uint2(32, 18);
 static const uint TILE = 159; // the most lights of one
 static const uint LIT = 0x10000, SEEN = 0x20000, BOX = 0x40000; // (BOX: a car's)
 static const float FAR = 1.5 / 16777216; // depths below: the sky's own scenery (race func_00342470 gives it 1)
+static const float BEAM = 4; // how many times as strong as its lamp looks a car's beam is
 static const float BACK = .34; // a rough thing throws a beam back at where it came from, however flat it falls on it: a road, a kerb and a wall along it alike
 static const float GLOW = 5; // metres around a lamp its glow is drawn
 
@@ -567,21 +568,23 @@ float Sunny(float3 w, float3 N)
     }
     return 1;
 }
-// How much of the sky a place under a roof sees (RoofMap::open), 1 out in the open. A tunnel sees none but at its ends, a bridge's road much
-float UnderRoof(float3 w, float3 N)
+// How much of the sky a place under a roof sees (RoofMap::open), 1 out in the open. A tunnel sees none but at its ends, a bridge's road much.
+// And how near the lamps of a tunnel are there (RoofMap::lit)
+float2 UnderRoof(float3 w, float3 N)
 {
     if (!roofOpen)
-        return 1;
+        return float2(1, 0);
     const float2 q = w.xz + N.xz * 1.2 - roofAt - .5, a = floor(q), f = q - a; // (from a wall or a ceiling into the room before it)
     const float y = w.y + N.y * .6 + .3;
-    float sum = 0, all = 0;
+    float2 sum = 0;
+    float all = 0;
     [unroll] for (int k = 0; k < 4; k++)
     {
         const float2 at = a + float2(k & 1, k >> 1);
         const uint2 c = uint2(clamp(at, 0, float2(roofX, roofZ) * 16 - 1));
-        const uint i = (RoofTile((c.y >> 4) * roofX + (c.x >> 4)) * 16 + (c.y & 15)) * 16 + (c.x & 15), v = RoofTop(i);
+        const uint i = (RoofTile((c.y >> 4) * roofX + (c.x >> 4)) * 16 + (c.y & 15)) * 16 + (c.x & 15), v = RoofTop(i), has = v > 1 && roofLow + v * .05 > y ? RoofTop(roofOpen + i) : 255;
         const float part = (k & 1 ? f.x : 1 - f.x) * (k >> 1 ? f.y : 1 - f.y) * (v == 1 ? .001 : 1); // (1: the wall itself)
-        sum += part * (v > 1 && roofLow + v * .05 > y ? RoofTop(roofOpen + i) / 255.0 : 1), all += part;
+        sum += part * float2(has & 255, has >> 8) / 255.0, all += part;
     }
     return sum / all;
 }
@@ -625,7 +628,7 @@ float Beam(float3 l, const Light s)
         return 0;
     const float x = dot(l, cross(s.up, s.dir)) / z, y = dot(l, s.up) / z;
     const float low = (y + .045) / (y > -.045 ? .045 : .10);
-    return exp(-x * x / .035) * exp(-low * low) + .16 * exp(-x * x / .30) * exp(-y * y / (y > 0 ? .004 : .05));
+    return exp(-x * x / .035) * exp(-low * low) + .16 * exp(-x * x / .42) * exp(-y * y / (y > 0 ? .004 : .05));
 }
 // How much of a lamp's light a car keeps from P: l the way to the lamp, that far away. A car is a box; how far the way goes through it
 // makes the edge soft, and what lies on the car itself is not in its own shadow
@@ -647,7 +650,7 @@ uint2 TileOf(uint2 at)
 // sum: the lamps' light; shine: what a wet road mirrors of them; glow: the lamps themselves in the damp air
 void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out float3 sum, out float3 shine, out float3 glow)
 {
-    float3 spec = 0, masts = 0;
+    float3 spec = 0, masts = 0, beams = 0;
     sum = glow = 0;
     const uint2 own = TileOf(at);
     const uint t = own.x, n = own.y;
@@ -684,7 +687,7 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out 
                 a *= a;
                 float shape;
                 if (s.kind > .5)
-                    a *= 1 / (1 + d2 / 350), shape = Beam(-l, s);
+                    a *= 1 / (1 + d2 / 500), shape = Beam(-l, s);
                 else
                     a *= 1.5 / (1 + 14 * d2 / reach2), shape = s.cosOuter <= -1 ? 1 : smoothstep(s.cosOuter, s.cosInner, ahead);
                 const float nl = saturate(dot(N, l));
@@ -711,9 +714,12 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out 
                             a *= Past(P, l, away, tile[t + c] & 0xFFFF);
                     }
                 }
-                sum += s.colour * (a * shape * (s.kind > .5 ? smoothstep(-.02, .03, dot(N, l)) * (BACK + (1 - BACK) * nl) : .15 + .85 * nl));
                 if (s.kind > .5)
-                    spec += s.colour * a * (.15 * saturate(ahead * 4) + .85 * shape) * streak * 1.6;
+                    beams += s.colour * (a * shape * smoothstep(-.02, .03, dot(N, l)) * (BACK + (1 - BACK) * nl));
+                else
+                    sum += s.colour * (a * shape * (.15 + .85 * nl));
+                if (s.kind > .5)
+                    spec += s.colour * a * (.15 * saturate(ahead * 4) + .85 * shape) * streak * .5;
                 else if (streak > 0) // (water mirrors what is seen in it at a flat angle, far ahead, and little of what stands above the road just before the car)
                     masts += s.colour * a * streak * saturate(.1 + 2.5 * pow(1 - saturate(dot(V, h)), 5));
             }
@@ -736,13 +742,17 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out 
                 const float near = saturate(1 - seems / 420), edge = saturate(1.2 - r2 / (GLOW * GLOW) * 1.2);
                 // (what shines of a car nearby is its lamp's own shape: gs.cpp, LampsAgain; of the track: GlassPS. From afar that is no more than a dot)
                 const float dot_ = s.kind > .5 ? lerp(.07, .55, smoothstep(12, 60, seems)) : s.up.z > .5 ? lerp(.1, .55, smoothstep(20, 90, seems)) : .55;
-                glow += s.colour * (facing * near * edge * (dot_ * exp(-r2 / (size * size + seems * seems * 1.6e-6)) + haze * .0016 / (.02 + r2 * 1.5 + seems * seems * 1e-5)));
+                // (BEAM, kBeam in envlight.cpp: how strong a beam is goes on the road, not in one's eyes)
+                glow += s.colour * ((s.kind > .5 && s.kind < 1.5 ? 1 / BEAM : 1) * facing * near * edge * (dot_ * exp(-r2 / (size * size + seems * seems * 1.6e-6)) + haze * .0016 / (.02 + r2 * 1.5 + seems * seems * 1e-5)));
             }
         }
     }
     // (no brighter than a sunny day: one car's beams close by just reach it, a whole grid's together aren't more)
     const float full = dot(sum, float3(.3, .59, .11)), eased = full / (1 + .3 * full);
     sum *= (eased > 1 ? 1 + (eased - 1) / (1 + 2 * (eased - 1)) : eased) / max(full, 1e-6);
+    // (eyes used to the night see what a beam falls on brighter than that: up to MOST times, and a whole grid's no more)
+    static const float MOST = 3.2;
+    sum += beams / (1 + dot(beams, float3(.3, .59, .11)) / MOST);
     // (a mast's many lamps mirrored in a wet road, one over the other: a streak, not a white sheet; paler the lighter the day is)
     masts *= lerp(.35, 1, night * night) * (.3 + .7 * pow(1 - saturate(dot(N, V)), 5)) / (1 + 5 * dot(masts, float3(.3, .59, .11))); // (and less of it at one's feet)
     shine = masts + spec / (1 + 2.8 * dot(spec, float3(.3, .59, .11)));
@@ -1238,6 +1248,11 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
     }
     if (part > 0)
     {
+        // in a tunnel GT4 has painted what its lamps light, at any hour: none of it is the day's
+        // (what is painted bright and has no lamp's colour is daylight all the same: the ground by its mouths, a rock seen past its pillars)
+        const float2 roof_ = flat_ ? float2(1, 0) : UnderRoof(PW, NW);
+        const float bright = max(day.r, max(day.g, day.b)), room = roof_.x;
+        const float within = roof_.y * (1 - smoothstep(.03, .22, room)) * (1 - smoothstep(.12, .35, bright) * smoothstep(.35, .7, min(day.r, min(day.g, day.b)) / max(bright, 1e-4)));
         // the sun's shadows. GT4's walls are painted brighter where its own sun is; ours is somewhere else
         float3 sunny = 1;
         float S = 1;
@@ -1262,10 +1277,9 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
                     up_ = SkySeen(PW, NW, 3.5);
                 sunny *= lerp(1, lerp(.55, 1, up_), shaded);
             }
-            // A tunnel is painted dark all over, and what drives in it GT4 darkens: no shadow there but the painted one. At night not even the
-            // sky's light gets in
-            const float room = UnderRoof(PW, NW), outside = smoothstep(.015, .06, room);
-            sunny = lerp(1 - .5 * night * (1 - own) * (1 - smoothstep(.01, .04, room)), sunny, outside);
+            // A tunnel is painted dark all over, and what drives in it GT4 darkens: no shadow there but the painted one
+            const float outside = smoothstep(.015, .06, room);
+            sunny = lerp(1, sunny, outside);
             const float dry = !any(roadShine) ? 0 : on.a * shineMap.SampleLevel(smooth_, (PW.xz - shineAt) / (shineCell * shineSize), 0) * (1 - max(on.r, on.g)) * (car ? 0 : 1) * (1 - night) * sun_ * outside;
             [branch] if (dry > 0)
                 day = Lin(raw + roadShine * (.5 + .5 * min(raw.g / .11, 2)) * lerp(float3(1.15, .9, .62), 1, smoothstep(.05, .4, sun.y)) * (dry * Shine(dirW) * lerp(.12, 1, S)));
@@ -1308,11 +1322,16 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
             light_ = lerp(light_, 1, night * smoothstep(.12, .45, max(day.r, max(day.g, day.b))));
         if (moonOn > 0) // (moonlight comes from somewhere: Fill has added what it makes of a level road)
             light_ *= lerp(1, .55 + .75 * saturate(dot(NW, moon)), night * moonOn);
-        light_ *= sunny;
+        light_ = lerp(light_, 1, within) * sunny; // (a tunnel's lamps burn at night as they do by day)
         c = base * light_;
         // (GT4's asphalt is painted for the sun, nearly black: lifted as a share of itself, so that its grain, its patches and its lines stay)
-        const float3 rough = base * albedo * (lerp(1.15, 1.7, wetness) + .034 * (1 - cover) / (dot(base, float3(.3, .59, .11)) + .022));
+        // (under a tunnel's roof the painting has little light in it, not a black road: beams show it as they show the one outside)
+        const float3 bare_ = base * lerp(1, max(.07 / (dot(base, float3(.3, .59, .11)) + .008), 1), within);
+        const float3 rough = bare_ * albedo * (lerp(1.15, 1.7, wetness) + .034 * (1 - cover) / (dot(bare_, float3(.3, .59, .11)) + .022));
         c += sum * rough + shine;
+        // (a beam on snow or on a white wall close by: bright, with its shapes still in it)
+        const float strong = max(dot(sum * rough, float3(.3, .59, .11)) - .4, 0);
+        c -= sum * rough * (1 - (.4 + strong / (1 + 2.5 * strong)) / (.4 + strong));
         if (gloss > .01)
         {
             // the world upside down in the road
@@ -1322,7 +1341,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
             const float3 RW = WorldDir(R);
             float3 mirror = Sky(normalize(float3(RW.x, max(RW.y, 0) + .02, RW.z)), skyDay) * lerp(1, .35, smoothstep(.02, -.18, RW.y)); // (below the horizon: some land)
             if (ThroughCar(P, R, at))
-                mirror = ambient * .012;
+                mirror = lerp(ambient, 1, within) * .012;
             if (quality > 0)
             {
                 const uint steps = quality > 1 ? 32 : 18;
@@ -1371,7 +1390,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
                         if (thick > .01)
                         {
                             const float3 sc = Lin(scene.Load(int3(bestP, 0)).rgb);
-                            const float3 m = sc * ambient;
+                            const float3 m = sc * lerp(ambient, 1, within);
                             const float edgeY = saturate(min(bestP.y - area.y, area.y + area.w - bestP.y) / (area.w * .06));
                             const float edgeX = 1 - smoothstep(area.z * .04, area.z * .22, max(area.x - p.x, p.x - (area.x + area.z - 1)));
                             const float3 ml = (bare > 0 ? 0 : nearLit.Load(int3(bestP / 2, 0)).rgb) * sc * albedo;
@@ -1388,7 +1407,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         c = Through(c, fog * (painted ? 900 * exp(-max(dirW.y, 0) * 9) : max(dist - 2, 0)), veil);
         c += flash * day * .8;
         if (!most && debug > 6.5) // (where the sun gets to, how open it is above, and how much of the sky is seen from under a roof)
-            return float4(flat_ ? float3(0, 0, .3) : float3(S, SkySeen(PW, NW, 3.5), UnderRoof(PW, NW)), 1);
+            return float4(flat_ ? float3(0, 0, .3) : float3(S, SkySeen(PW, NW, 3.5), room), 1);
         if (!most && debug > 5.5)
             return float4(sum * .5, 1);
         if (!most && debug > .5)
@@ -1397,7 +1416,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
     c = lerp(behind, c, part) + glow;
     // in the air: lit by the sky and by the car's own beams
     const float3 fallLight = lerp(fogColour * 1.2 + .06 * (1 - night), float3(.0025, .0027, .0032), night) * 1.1;
-    const float beam = dot(dirV, onward) > 0 ? exp(-pow((dirV.y + .02) / .16, 2)) * exp(-pow(dot(dirV, aside) / .5, 2)) : 0;
+    const float beam = dot(dirV, onward) > 0 ? length(onward) * exp(-pow((dirV.y + .02) / .16, 2)) * exp(-pow(dot(dirV, aside) / .5, 2)) : 0;
     if (max(rainMost, snowMost) > 0)
     {
         const float2 fallen = drops.Load(int3(tc, 0));

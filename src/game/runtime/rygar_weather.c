@@ -455,6 +455,14 @@ void gt4_rygar_weather_picture(void) { gt4_rygar_weather_shown(w.on, w.racing, w
 const RygarWeatherSeed *gt4_rygar_weather_kept(void) { return w.race.category != RW_NONE ? &w.race : 0; }
 void gt4_rygar_weather_replay(const RygarWeatherSeed *s) { w.race = *s; }
 
+/* How dirty a car on the track is: 0 washed, .8 as dirty as it gets (+0x6DC: its wear; func_003438C8 adds to it, but
+ * for a car that GT4 keeps as new, as Arcade's are) */
+float gt4_rygar_weather_dirt(int i)
+{
+    const char *car = w.on && w.conductor && i >= 0 && i < I(w.conductor, 0xF8A0) ? func_0034C190(w.conductor, i) : 0;
+    return car ? F(car, 0x6DC + 0xC) : 0;
+}
+
 int gt4_rygar_weather_state(int what) /* (the automation's) */
 {
     switch (what)

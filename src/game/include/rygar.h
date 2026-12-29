@@ -96,6 +96,7 @@ int gt4_rygar_weather_lamps(void);
 char *gt4_rygar_weather_smoke(char *scene); /* what the tyres throw up there, with the water and the snow a course hasn't got */
 float gt4_rygar_weather_sun(void); /* how much of the sun is seen, 1: as GT4 has it */
 int gt4_rygar_weather_sunless(void);
+float gt4_rygar_weather_dirt(int i); /* of a car on the track, by its number in the race: 0 washed to .8 */
 int gt4_rygar_weather_state(int what);
 /* src/game/runtime/rygar_scene.c: the race's scene as it is drawn (func_0033EAB8). view: its matrix; t: the moment (HFR) */
 void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t);
@@ -117,7 +118,7 @@ void gt4_rygar_mirror_end(void);
 /* the host's (src/host/envlight.cpp) */
 /* the picture's number; 0: nothing to do. depths: the GS depth of the near plane; rect: the mirror's (0: the whole picture) */
 int gt4_rygar_env_begin(int screen, const float *view, const float *projection, float depths, const float *rect, float volume, float own);
-void gt4_rygar_env_car(int i, const float *matrix, const void *lamps);
+void gt4_rygar_env_car(int i, const float *matrix, const void *lamps, float dirt); /* dirt: 0 to .8 (gt4_rygar_weather_dirt) */
 void gt4_rygar_env_flame(const float *matrix, const float *place, float strength, float warm); /* a flame at a place of the car's: 0 to 1.4; warm 1: orange, 0: blue */
 /* what of the course's models has been drawn into the picture, a bit for each of its shapes and for each of its models */
 void gt4_rygar_env_drawn(int picture, const unsigned *shapes, const unsigned *models, int words);

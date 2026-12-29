@@ -57,10 +57,10 @@ All 53 were made by the mod's author on 2026-12-21.
 | 16 | Adjustable values | Penalty length, disqualification force, payout multiplier, weather frequency |
 | 33 | Rivals | Never penalised or disqualified |
 | 37 | Payouts | x1.5 in all seven race halls (the one addition beyond 1.3.3) |
-| 38 | Tyres in the wet | Same grip loss for every type |
+| 38 | Tyres in the wet | Same grip loss for every type, except snow tyres (5.11) |
 | 39 | Settings changed mid-championship | Apply from the next championship |
 | 40 | Circuit Experience ghost | The player's own best lap, optional |
-| 41 | Headlights | Automatic, for every car |
+| 41 | Headlights | Automatic, for every car; weaker the dirtier the car is, down to 30 % |
 | 48 | Circuit Experience retry | Hold a button for an instant restart; also in the pause menu |
 | 50 | Four wheels out | 5 s once, and again only after a wheel has come back in. A wheel in the air keeps the side it had on the ground |
 | 51 | Replacement cars | The three in 5.9 are approved |
@@ -542,7 +542,8 @@ tell: GT4 draws leaves, wires and whole rows of far trees over the sky without a
   by the check value of the picture a lamp is painted with, and where on that picture it is. Each lamp belongs to the nearest light. The road is lit
   as before, and the glow is at every lamp, seen from the side it faces. From 120, 180 or 260 m on (by the weather's quality) a rig is one glow
   again. A light with only other lights' lamps around it does not glow (Kashiwa's loudspeakers, `TestLoudspeakersAreDark`); one with no
-  lamp we know of near it (tunnels, city streets) glows where it is, as it did. A part of the picture has room for 159 lights
+  lamp we know of near it (tunnels, city streets) glows where it is, as it did. The lamps of a tunnel that the list leaves out (both of Grand Valley's, Trial Mountain's) get a weak light
+  each, `TunnelLight`: 8, 16 or 32 of them at a time, beside the listed ones. A part of the picture has room for 159 lights
   (`TestLampsOfATower`).
 - The glass of each lamp shines too, as on the courses that GT4 has painted for the night (Special Stage Route 5): white in its middle, its
   light's colour towards its edge. `lamp_heads.h` says where on a lamp's picture the glass is, and gives it as pieces of the course's
@@ -609,6 +610,10 @@ on the road and the walls, and stay there at noon and at night.
   rays from each place under a roof (`OpenUnder`, `RoofMap::open`): tunnels .00 to .03, bridges and viaducts .04 to .5, and a tunnel's mouth goes
   from the one to the other (`TestATunnelIsAsPainted`). The map from above, blurred over 13 m, took the ground beside a tunnel for open sky, and half
   of its light was gone.
+- *A tunnel at night* is as by day: GT4 has painted what its lamps light, and the night's dark is not for that (`TestTunnelsAtNight`; the lamps went
+  dark with the rest). That is so only near its lamps (`LitUnder`, `RoofMap::lit`: whole up to 16 m from one, none from 28 m): Trial Mountain's leaves keep the sky
+  out as well and have none (`TestTheWoodsAtNight`), and what is painted bright and grey by a mouth is daylight. The beams of cars find a road there
+  that is as light as the one outside, not the near black it is painted with.
 - Sampling uses a center-inclusive blocker search (so thin poles, gantry beams and branches cannot fall into a blind spot), a bounded
   normal offset with analytical receiver-plane depth slope, and world-consistent penumbra scaling so shadows do not retract or appear
   only when the car enters the near cascades (`TestSunriseShadowsKeepTheirShape`).
@@ -625,6 +630,13 @@ on the road and the walls, and stay there at noon and at night.
 - Nothing of the light on the road may end at a distance from the camera or a height in the picture: the end goes along with the car and looks
   like a shadow that is taken away ahead of it. The shine ended just below the horizon, and the map from above at 60 m, now at 180
   (`TestTheRoadAheadKeepsItsLight`, `TestTheShadeAheadKeepsItsLight`: a place on the road is as bright from afar as from near).
+
+**A car's beams** light the road well for some 70 m and reach 130 (`kBeam`, `kBeamReach` in [envlight.cpp](../src/host/envlight.cpp)); the
+lamps themselves look no brighter for it (`BEAM` in the shader), and what it falls on eases off below white, on snow too. Dirt on the glass
+takes light away: the car's own dirt as GT4 counts it (`gt4_rygar_weather_dirt`, 0 washed to .8; rain, snow, gravel and grass bring it, GT
+Auto's car wash takes it off) is all of the light when clean and 30 % from .6 on (`ThroughDirt` in
+[head_lamps.h](../src/hal/rygar/head_lamps.h), `TestBeams`, `TestOwnDirt`). Each car goes by its own, opponents too; Arcade's cars are
+always clean, for GT4 lets them get no dirt.
 
 **The night** is as dark as GT4's own night courses, so that what lights it are lamps. A beam is a narrow core and a weak wide light, less
 with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). Clouds are heaps with
@@ -759,6 +771,41 @@ With a Spec II image Z-tune may add the original cars. The provided car stays th
 | Module loader, decompressor, split memory region | PS2 memory limits |
 | Framebuffer padding | A PS2 display fault |
 | GS and VU drawing code | Replaced by the scene interface |
+
+### 5.11 Snow tyres (M)
+
+`snow_tyres`, on with the edition. GT4 sells snow tyres for its rally cars only and lets nobody change to them in a race. Here every
+car can have them, in every race on tarmac, and they are worth it only on snow. The rules are in
+[rygar_tyres.h](../src/game/include/rygar_tyres.h), what a race does with them in [rygar_tyres.c](../src/game/runtime/rygar_tyres.c).
+
+**Bought and fitted.** The Tune Shop's list of a car's parts is made in [func_00449E10](../src/game/override/race/unit_004271E8/func_00449E10.cpp),
+which adds a row of the disc's own snow tyre (`ft_nsx_01_m`, `rt_nsx_01_m`) for a car that has none. The part in the garage is therefore
+GT4's, and a card with it loads in a game without the feature. Three things in the scripts are changed as they load
+([snow_tyres.cpp](../src/hal/rygar/snow_tyres.cpp)): the race page no longer swaps them for sports tyres, the car's settings let them be
+chosen, and Arcade has them after the last tyre of the car's group. The dirt tyre stays GT4's.
+
+**What they hold**, on top of the surface's own curves, of the weather and of GT4's grip of the tyre:
+
+| Road | Factor |
+|---|---|
+| Snow | 1.5: from 0.62 to 0.92 of a wheel's load, a stop from 40 m/s in 225 frames where sports tyres need 295 |
+| Wet | 0.80 |
+| Dry | 0.88: the same stop in 230 frames where sports tyres need 165 |
+
+The snow and dirt courses are left alone: GT4's tyres and grip.
+
+**In the pits.** GT4 lets a car change within the group it started on (normal and sports, or racing) and keeps those parts from the start
+on. Snow tyres are now one more choice at the end of both lists, if the car owns them; a car that starts on them gets back to any
+tyre it owns, up to the best the event allows. In Arcade it has them all, as there it has all of its group.
+
+**The computer's drivers** (the modern ones) decide by what their own wheels have run on. On the grid they take snow tyres if the road there
+is white and that pays over the race. After that, at about two thirds of each lap from the second on, each works out what the other
+tyres would win over the laps left, from how much of the lap was white and whether that is growing, and comes in if it is more than a
+stop costs (32 s, for each driver a little more or less, so that they don't all come in together). A stop for fuel or worn tyres uses
+the same sum. With few laps left they stay out. They go back to the tyres they came with when the road is clear.
+
+**Replays** carry a mark for it. The player's changes are in the replay as they always were; the computer's drivers think again, from the
+race alone, and so stop in the same laps. A replay from before has no mark and is driven as it was.
 
 ## 6. Screens
 

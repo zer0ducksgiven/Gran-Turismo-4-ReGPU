@@ -541,6 +541,38 @@ def mean(path, *boxes):
     return out
 
 
+class TestBeams(Race):
+    """A clean car's headlights light the road well ahead at night. The dirtier the car, the weaker they are, down to a third of it and no
+    further; each car's by its own dirt."""
+    settings, env, cars, D = {"course": "grandvalley"}, sky(NIGHT, CLEAR), 2, 2200
+    DIRT = 0x6DC + 0xC  # of an entrant: its wear, and there the dirt, 0 to .8
+
+    def beam(self, name, own, other=0.0):
+        """The light on the road left and right of the car, once the cars are that dirty."""
+        cars = self.g.get_race_state()["cars"]
+        for car, dirt in zip(cars, (own, other)):
+            self.g.write_mem(car["addr"] + self.DIRT, struct.pack("<f", dirt))
+        self.track.put(self.D + 25, 2, 10, car=1)
+        self.track.put(self.D, 0, 10)
+        self.g.step(12)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        self.g.screenshot(str(SHOTS / f"beam_{name}.png"))
+        return sum(mean(SHOTS / f"beam_{name}.png", (130, 250, 225, 290), (420, 250, 520, 290))) / 2
+
+    def test_dirt(self):
+        self.shaders()
+        self.lap()
+        self.g.step(240)  # (the screen has faded in)
+        clean, some, worse, worst, other = (self.beam(*of) for of in (("clean", 0), ("some", .3), ("worse", .6), ("worst", .8), ("other", 0, .8)))
+        seen = dict(clean=clean, some=some, worse=worse, worst=worst, other=other)
+        self.assertGreater(clean, 55, seen)  # (67; 34 before)
+        self.assertLess(some, clean * .92, seen)  # (57)
+        self.assertLess(worse, some * .9, seen)  # (42)
+        self.assertGreater(worst, 32, seen)  # (42: no weaker than all were)
+        self.assertLess(abs(worst - worse), 2, seen)
+        self.assertGreater(other, clean * .93, seen)  # (the one ahead is dirty, not this)
+
+
 class TestFarTrees(Race):
     """GT4 draws far trees over the sky without a depth: the sky must not show through them."""
     settings, env, cars = {"course": "tsukuba"}, sky(NOON, CLOUDS), 1
@@ -665,8 +697,8 @@ class TestSeattleAtNight(Race):
         self.picture("night_viaduct", 3500)
         path = SHOTS / "night_viaduct.png"
         far, near, side = mean(path, (130, 240, 190, 252), (200, 240, 300, 250), (560, 285, 630, 300))
-        self.assertLess(far, 35)  # (18; it was 57, as light as in the middle)
-        self.assertGreater(near, 1.25 * far)  # (1.7; it was 1.15)
+        self.assertLess(far, 47)  # (40; 18 with weaker beams, and once 57, as light as in the middle)
+        self.assertGreater(near, 1.35 * far)  # (1.6; it was 1.15)
         self.assertGreater(near, 5 * side)
         above, shadow, below = mean(path, (140, 268, 160, 273), (140, 282, 160, 287), (140, 298, 160, 303))
         self.assertGreater(shadow, (above + below) / 2)  # (a stripe of the viaduct's shadow lay there)
@@ -845,6 +877,44 @@ class TestATunnelIsAsPainted(SunOf):
         seen = {d: mean(self.road(f"tunnel_{d}", d, 720), (120, 330, 520, 400))[0] for d in (1700, 1438)}
         self.assertGreater(seen[1700], 27, seen)  # (38; it was 16)
         self.assertGreater(seen[1438], 14, seen)  # (20; it was 7)
+
+
+class TestTunnelsAtNight(Race):
+    """Grand Valley Speedway's tunnels at night: their lamps burn and light the walls as they do by day, and the car's own beams light the road.
+    The night darkened what GT4 has painted there, the lamps with it, and the black road threw no beam back. Outside it stays dark."""
+    settings, env, cars = {"course": "grandvalley"}, sky(NIGHT, CLEAR), 2
+
+    def at(self, d):
+        self.picture(f"night_tunnel_{d}", d)
+        from PIL import Image
+        path = SHOTS / f"night_tunnel_{d}.png"
+        lamp = Image.open(path).convert("L").resize((640, 448)).crop((500, 20, 550, 60)).getextrema()[1]
+        return lamp, *mean(path, (440, 150, 600, 330), (130, 250, 225, 290))
+
+    def test_1_inside(self):
+        lamp, wall, road = self.at(2450)
+        self.assertGreater(lamp, 230)  # (255; it was 13)
+        self.assertGreater(wall, 22)  # (34; 1.7)
+        self.assertGreater(road, 28)  # (40; 12)
+
+    def test_2_the_gallery(self):
+        _, wall, road = self.at(3450)  # (open on one side)
+        self.assertGreater(wall, 22)  # (33; 1.6)
+        self.assertGreater(road, 27)  # (36; 18)
+
+    def test_3_outside(self):
+        self.at(2300)
+        rock, = mean(SHOTS / "night_tunnel_2300.png", (330, 122, 520, 150))  # (above what the car's beams light, however strong)
+        self.assertLess(rock, 16)  # (12, as it was)
+
+
+class TestTheWoodsAtNight(Race):
+    """The leaves over Trial Mountain's road keep the sky out as a tunnel does, but have no lamps: they are as dark as the night."""
+    settings, env, cars = {"course": "trialmt"}, sky(NIGHT, CLEAR), 1
+
+    def test_they_are_dark(self):
+        self.picture("night_woods", 2631)
+        self.assertLess(max(mean(SHOTS / "night_woods.png", (180, 60, 420, 120), (60, 330, 200, 400))), 16)
 
 
 class TestShadowsKeepTheirLight(Race):
