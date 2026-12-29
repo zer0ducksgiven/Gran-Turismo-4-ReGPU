@@ -64,6 +64,7 @@ struct Car
     Vec at, right, up, ahead; // in the view (z ahead of it)
     std::vector<Vec> heads, tails; // the lenses, in the view (heads: the left and the right one, HeadLamps)
     Vec colour{ 1, .97f, .85f };   // the headlights'
+    float clean = 1;               // how much of their light gets out (ThroughDirt)
 };
 // What one picture of the race is drawn with, by its number
 struct Picture
@@ -359,13 +360,13 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
 
 // A car's lamps: groups of 0x70 bytes each (RaceCarModel__virtual_35): the ones always lit at +0x18, reversing's at +0x20, the
 // brakes' at +0x28, a count and a pointer
-extern "C" void GT4_GAME_ABI gt4_rygar_env_car(int i, const float* m, const void* lamps)
+extern "C" void GT4_GAME_ABI gt4_rygar_env_car(int i, const float* m, const void* lamps, float dirt)
 {
     if (!g_now)
         return;
     const auto row = [&](int r) { return g_now->Turned({ m[r * 4], m[r * 4 + 1], -m[r * 4 + 2] }); };
     Car c;
-    c.index = i;
+    c.index = i, c.clean = hal::rygar::ThroughDirt(dirt);
     const Vec x = row(0), y = row(1), z = row(2); // (a car's own axes: z behind it)
     c.at = row(3), c.right = x.Unit(), c.up = y.Unit(), c.ahead = z.Unit() * -1;
     std::vector<hal::rygar::FrontLamp> front;
@@ -1046,6 +1047,9 @@ Vec Mix(const Vec& a, const Vec& b, float t) { return a + (b - a) * t; }
 Vec Times(const Vec& a, const Vec& b) { return { a.x * b.x, a.y * b.y, a.z * b.z }; }
 
 constexpr float kOnlyLit = 2, kOnlySeen = 3;
+// A car's beams: so many times as strong as one that only shows the road (the lamps themselves are seen no brighter for it: SEEN in the shader),
+// and lighting it as far as low beams do, some 70 m, with a rest of light past that
+constexpr float kBeam = 4, kBeamReach = 130;
 // Of a beam and of a lamp beside the track: one that lights and isn't seen itself, and the other way round. (A lamp's cosOuter is its
 // cone's when it lights; so its up, of which the shader reads x alone, says that it isn't seen)
 bool OnlySeen(const Light& l) { return l.kind < 2 && l.cosOuter == kOnlySeen; }
@@ -1109,7 +1113,7 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
                 bool had = false;
                 for (int k = 0; k < n; k++)
                     had |= (found >> (k * 8) & 255) == i + 1;
-                if (boxes[i] != own && !had && along > -2 && along < 87 && aside < along * 1.1f + 4 && along < best)
+                if (boxes[i] != own && !had && along > -2 && along < kBeamReach + 2 && aside < along * 1.1f + 4 && along < best)
                     best = along, which = int(i);
             }
             if (which < 0)
@@ -1137,10 +1141,10 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
             if (away > 420 * zoom || c->heads.empty())
                 continue;
             Light l;
-            l.kind = 1, l.reach = 85, l.up = c->up;
+            l.kind = 1, l.reach = kBeamReach, l.up = c->up;
             l.dir = (c->ahead - c->up * .035f).Unit();
             l.cosInner = before(c, c->at + c->ahead * 1.9f, l.dir);
-            l.colour = Mix({ 1, .98f, .94f }, c->colour, .2f) * (c->index ? 1.7f : 2.2f);
+            l.colour = Mix({ 1, .98f, .94f }, c->colour, .2f) * ((c->index ? 1.7f : 2.2f) * kBeam * c->clean);
             // two beams from the outer lenses; past the first cars one from their middle, with both lenses seen
             const Vec *left = &c->heads[0], *right = left;
             for (const Vec& h : c->heads)
@@ -1406,6 +1410,14 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     static const float debug = getenv("GT4_ENV_DEBUG") ? float(atof(getenv("GT4_ENV_DEBUG"))) : 0;
     c.aside = { p.axes[0].x, p.axes[1].x, p.axes[2].x }, c.onward = { p.axes[0].z, p.axes[1].z, p.axes[2].z };
     c.debug = debug, c.flash = p.flash * (.10f + .30f * n), c.own = p.own, c.dayPaint = p.painted;
+}
+
+// What falls through the player's beams is lit by them: the shader takes the length for how strong they are
+void LitFlakes(Constants& c, const Picture& p)
+{
+    for (const Car& k : p.cars)
+        if (!k.index)
+            c.onward = c.onward * k.clean;
 }
 
 // The course's shadows for this picture: around the camera, or around the car a long lens looks at
@@ -1866,6 +1878,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         return false;
     Constants made;
     Fill(made, *p, t, cam, w, h);
+    LitFlakes(made, *p);
     if (!AirFor(device, w, h))
         made.quality = 2; // (no room for it: pixel by pixel)
     if (g_debug && g.next % 60 == 0 && !p->cars.empty())

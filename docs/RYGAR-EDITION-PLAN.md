@@ -60,7 +60,7 @@ All 53 were made by the mod's author on 2026-12-21.
 | 38 | Tyres in the wet | Same grip loss for every type |
 | 39 | Settings changed mid-championship | Apply from the next championship |
 | 40 | Circuit Experience ghost | The player's own best lap, optional |
-| 41 | Headlights | Automatic, for every car |
+| 41 | Headlights | Automatic, for every car; weaker the dirtier the car is, down to 30 % |
 | 48 | Circuit Experience retry | Hold a button for an instant restart; also in the pause menu |
 | 50 | Four wheels out | 5 s once, and again only after a wheel has come back in. A wheel in the air keeps the side it had on the ground |
 | 51 | Replacement cars | The three in 5.9 are approved |
@@ -625,6 +625,13 @@ on the road and the walls, and stay there at noon and at night.
 - Nothing of the light on the road may end at a distance from the camera or a height in the picture: the end goes along with the car and looks
   like a shadow that is taken away ahead of it. The shine ended just below the horizon, and the map from above at 60 m, now at 180
   (`TestTheRoadAheadKeepsItsLight`, `TestTheShadeAheadKeepsItsLight`: a place on the road is as bright from afar as from near).
+
+**A car's beams** light the road well for some 70 m and reach 130 (`kBeam`, `kBeamReach` in [envlight.cpp](../src/host/envlight.cpp)); the
+lamps themselves look no brighter for it (`BEAM` in the shader), and what it falls on eases off below white, on snow too. Dirt on the glass
+takes light away: the car's own dirt as GT4 counts it (`gt4_rygar_weather_dirt`, 0 washed to .8; rain, snow, gravel and grass bring it, GT
+Auto's car wash takes it off) is all of the light when clean and 30 % from .6 on (`ThroughDirt` in
+[head_lamps.h](../src/hal/rygar/head_lamps.h), `TestBeams`, `TestOwnDirt`). Each car goes by its own, opponents too; Arcade's cars are
+always clean, for GT4 lets them get no dirt.
 
 **The night** is as dark as GT4's own night courses, so that what lights it are lamps. A beam is a narrow core and a weak wide light, less
 with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). Clouds are heaps with

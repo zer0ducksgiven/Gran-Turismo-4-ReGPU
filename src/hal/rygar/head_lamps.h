@@ -44,4 +44,9 @@ inline std::vector<FrontLamp> HeadLamps(const std::vector<FrontLamp>& all)
     }
     return two;
 }
+
+// How much of a headlight's light gets through the dirt on its glass. dirt: the car's own, as GT4 counts it, 0 washed to .8 (what it stops at): rain,
+// snow, gravel and grass bring it. It takes the light away bit by bit, and from .6 on no more: 30 % is left, about what every beam was once
+inline constexpr float kBeamLeast = .3f;
+inline float ThroughDirt(float dirt) { return 1 - (1 - kBeamLeast) * std::clamp(dirt / .6f, 0.0f, 1.0f); }
 }
