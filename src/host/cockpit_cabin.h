@@ -14,19 +14,19 @@
 namespace cabin
 {
 // What a piece shows, told by its material's name: "glow" (a light of its own, not lit), and after it, with colons between,
-// revs:<from>:<to> (as many of its triangle pairs as the revs reach), speed:<100, 10 or 1>:<figure>, unit:<mph or km/h>,
+// revs:<from>:<to> (as many of its triangle pairs as the revs reach), speed:<100, 10 or 1>:<figure>, gear:<0 (reverse) to 9>, unit:<mph or km/h>,
 // needle:<revs, km/h, mph or boost (kgf/cm2)>:<from>:<to>:<degrees at from>:<at to>:<x>:<y>:<z>:<lean>,
 // and on its own water:<x>:<y>:<z>:<radius>:<to the rim> (a cup's water: its surface, points from its middle there, tilts as the
 // car speeds up, brakes and turns, and sloshes)
 struct Live
 {
-    enum Kind : uint8_t { kAlways, kRevs, kSpeed, kUnit, kNeedle, kWater } kind = kAlways;
+    enum Kind : uint8_t { kAlways, kRevs, kSpeed, kUnit, kNeedle, kWater, kGear } kind = kAlways;
     bool glow = false;
     bool lever = false; // "lever" and anything after a colon: moves as GT4's gear lever does, about its foot
     bool wheel = false; // "wheel" and anything after a colon: turns as GT4's steering wheel does, about its middle
     float tone = 1, shine = 1; // its finish, by its material's name (FinishOf): how light, and how much of the light glances off it
-    // What it is made of, by the same: its grain up close (gs.hlsl StuffAt); from kGlossy on it has none
-    enum Stuff : uint8_t { kBare, kLeather, kCloth, kPlastic, kCarpet, kSuede = 6, kLining, kGlossy, kMetal } stuff = kBare;
+    // What it is made of, by the same: its grain up close (gs.hlsl StuffAt); from kGlossy on it has none (kPane: GT4's window glass, seen from inside; no material)
+    enum Stuff : uint8_t { kBare, kLeather, kCloth, kPlastic, kCarpet, kVinyl, kSuede, kLining, kGlossy, kMetal, kPane } stuff = kBare;
     char pedal = 0; // c, b or t: of the clutch, the brake or the throttle (SplitPedals): it turns about its arm's top
     char head = 0; // "...:head:<l, r or i>": a mirror's housing (left, right, inner), "mirror:<which>" its glass: they turn as one (cockpit_mirrors.inl)
     bool mine = false; // the back of the driver's own seat (SplitSeat): from the seat it is not drawn, the eye being nearly in it
@@ -39,7 +39,7 @@ struct Live
     enum Shows : uint8_t { kOfRevs, kOfKmh, kOfMph, kOfBoost } shows = kOfRevs;
     float yaw = 0; // (kNeedle: its dial turned about the upright after that, radians)
     float angle[2] = {}, at[3] = {}, lean = 0; // (kWater: at its middle, lean its radius, from how far it stands below the rim)
-    int place = 0, figure = 0; // kSpeed; kUnit: figure 1 mph, 0 km/h
+    int place = 0, figure = 0; // kSpeed; kUnit: figure 1 mph, 0 km/h; kGear: 0 reverse
 };
 struct Cabin
 {

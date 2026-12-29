@@ -838,7 +838,7 @@ void PlaceFiles()
     decltype(own) repainted;
     for (const auto& [path, theirs] : specIICars) // Spec II's cars (vspec.cpp): what the disc has stays, but their CARS/ files
     {
-        const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/"); // (Spec II's take the place of the disc's)
+        const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/") || !path.compare(0, 6, "sound/"); // (Spec II's take the place of the disc's)
         if (g_added.count(Lower(path)))
             continue;
         if (!own && known.count(Lower(path)))
