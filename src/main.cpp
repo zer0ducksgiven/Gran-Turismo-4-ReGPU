@@ -872,6 +872,35 @@ void ProfCount(const CONTEXT& c, DWORD tid = 0)
         // GT4_PROF_WAITS=1: under the first address of ours on its stack that follows a call, tagged "w"
         if (!g_profWaits)
             return;
+#if defined(_M_X64)
+        // the frames themselves: what lies on the stack may be an earlier call's (a fifth of the game thread's waiting was put
+        // down to a queue it had left long before)
+        {
+            CONTEXT u = c;
+            eip = 0;
+            for (int frame = 0, found = 0; frame < 40 && u.Rip && !eip; frame++)
+            {
+                if (u.Rip >= 0x60001000 && u.Rip < (g_profGame ? 0x6076E000u : 0x64000000u) && ++found >= g_profDepth)
+                {
+                    eip = DWORD(u.Rip);
+                    break;
+                }
+                DWORD64 image = 0, establisher = 0;
+                void* handler = nullptr;
+                if (PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(u.Rip, &image, nullptr))
+                    RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, u.Rip, f, &u, &handler, &establisher, nullptr);
+                else if (!IsBadReadPtr(reinterpret_cast<const void*>(u.Rsp), 8))
+                    u.Rip = *reinterpret_cast<const DWORD64*>(u.Rsp), u.Rsp += 8; // (a leaf)
+                else
+                    break;
+            }
+            if (!eip)
+                return;
+            eip |= 0x80000000u;
+        }
+        for (DWORD h = ((eip ^ tid * 40503u) * 2654435761u) >> 16;; h = (h + 1) & 0xFFFF)
+            if ((g_prof[h].eip == eip && g_prof[h].tid == tid) || !g_prof[h].eip) { g_prof[h].eip = eip; g_prof[h].tid = tid; g_prof[h].n++; return; }
+#endif
         DWORD st[256];
         SIZE_T got = 0;
         for (SIZE_T want = sizeof st; want >= 256 && !got; want /= 2) // (near the stack's top less is there)
@@ -1007,7 +1036,7 @@ DWORD WINAPI X87Sampler(void*)
             {
                 if (SuspendThread(g_profThreads[i].h) == DWORD(-1)) continue;
                 CONTEXT c = {};
-                c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+                c.ContextFlags = CONTEXT_FULL;
                 if (GetThreadContext(g_profThreads[i].h, &c)) ProfCount(c, g_profThreads[i].id);
                 ResumeThread(g_profThreads[i].h);
             }

@@ -2533,7 +2533,8 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
             {
                 ComPtr<ID3DBlob> code = Compile(entry.c_str(), "ps_5_0");
                 std::lock_guard lock(g_sc.m);
-                own[v] = code;
+                if (!own[v]) // (never replaced: another thread may be making a pipeline from it)
+                    own[v] = code;
             }
         }
         std::lock_guard lock(g_sc.m);
@@ -6759,9 +6760,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         };
         constexpr uint32_t shapesMark = 1;
         PhaseMark("draw prep");
-        if (std::exchange(g_insideFor, nullptr) != &f)
+        const bool looked = std::exchange(g_insideFor, nullptr) == &f;
+        if (!looked)
             InsideCar(f);
-        LiveryBodies(f), InsideOverLivery(f); // (the draws choose their shaders by it, BakeShape reads it)
+        LiveryBodies(f, !looked), InsideOverLivery(f); // (the draws choose their shaders by it, BakeShape reads it)
         // (only now: the cockpit and the liveries know a car's pieces by their triangles as GT4 has them)
         // and for this drawing alone: a menu's picture is drawn again, a little on (InBetweenPictures; both callers' frames
         // are their own to change)

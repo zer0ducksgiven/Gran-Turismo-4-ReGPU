@@ -12,7 +12,6 @@
 //   "car|<label>|<power>|<weight>"  the car the player is in (its power as the game shows it, in HP)
 //   "Course", "Laps", "Level", "Field"  a choice's text; with "+" or "-" after it, the next or the one before first
 //   "start"  the race as chosen: "" when it can go, else why not
-#include "hal/engine_flutter.h"
 #include "hal/used_lots.h"
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
@@ -417,8 +416,6 @@ static const char* impl_gt4_vspec_synth(const char* what)
         return hal::AuctionCommand(w.c_str() + 3);
     if (!w.compare(0, 3, "xp:")) // driver levels (src/hal/vspec_xp.cpp)
         return hal::XpCommand(w.c_str() + 3);
-    if (!w.compare(0, 3, "fl:")) // the turbo's sound (src/hal/engine_flutter.cpp)
-        return hal::TurboSoundCommand(w.substr(3));
     if (!w.compare(0, 6, "parts:")) // a tuned used car's Parts clipboard (src/hal/used_lots.cpp)
         return hal::UsedLotsSheet(w.substr(6));
     if (!w.compare(0, 8, "carpict:")) // a car's studio picture for the trade-in window: its file, "" where the disc has none of it

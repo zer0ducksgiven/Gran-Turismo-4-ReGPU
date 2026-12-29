@@ -300,7 +300,7 @@ public static class SpecII
     public static async Task Launch()
     {
         if (!File.Exists(Exe)) throw new InvalidOperationException($"{ExeName} isn't installed yet.");
-        if (Game.Running) throw new InvalidOperationException("The game is already running.");
+        Game.OnlyOne();
         var disc = Disc ?? throw new InvalidOperationException(DiscNamed() is null
             ? "Choose your Spec II disc image first."
             : "Your Spec II disc image was moved or changed since it was checked: choose it again.");
