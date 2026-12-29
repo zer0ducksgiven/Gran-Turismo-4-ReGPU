@@ -8,10 +8,12 @@ The game measures it itself (GT4_ENGINE_LOG): its recording of the car's engine,
 played there, every second and weighted as the ear hears. So these games run at the speed of time.
 """
 import re
+import tempfile
 import time
 import unittest
+from pathlib import Path
 
-from common import race
+from common import gt4_auto, race
 
 SECOND = re.compile(r"GT4's (-[\d.]+) dB peak.*?played (-[\d.]+) dB.* turned down (\d+),.* gas ([\d.]+) rpm (\d+), bangs (\d+), pops (\d+).* eye ([\d.]+) m(?:.* played (-[\d.]+) dB of the whole)?")
 BUMPER, CHASE = 0, 2
@@ -19,9 +21,11 @@ BUMPER, CHASE = 0, 2
 CARS = "zonda_c12s_gmv_02", "civic_sir2_95", "supra_rz_97", "impreza_wrc_03"
 
 
-def drive(car, view, parts=None, seconds=18):
+def drive(car, view, parts=None, seconds=18, dump=None):
     """[(GT4's dB, what is played, the throttle, the eye's distance, what of it is over 2 kHz, dB)], a second each, without those with a bang in them"""
     env = {"GT4_ENGINE_LOG": "1", "GT4_ENGINE_ANY": "1", **({"GT4_ENGINE_PARTS": str(parts)} if parts is not None else {})}
+    if dump:
+        env.update(GT4_ENGINE_DUMP=gt4_auto.to_wine_path(dump), GT4_ENGINE_DUMP_EXTRAS="1")
     inst = race(course="tsukuba", car=car, cars=1, ini=("rygar = true", "vspec = true", "evo_on = engine_sounds"), env=env, speed=1.0, camera=view, laps=3)
     with inst as g:
         g.wait_for_race(timeout=60, min_cars=1)
@@ -60,6 +64,28 @@ class TestOnTheCar(Heard, unittest.TestCase):
 
 class TestFromBehind(Heard, unittest.TestCase):
     VIEW = CHASE
+
+
+class TestSixTone(unittest.TestCase):
+    def test_stock_sixes_under_power(self):
+        """In chase view the upper harmonics should leave room for the firing note."""
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as folder:
+            for car in ("supra_rz_97", "r34_gtr_v2_nur_02"):
+                with self.subTest(car=car):
+                    path = Path(folder) / (car + ".raw")
+                    self.assertTrue(drive(car, CHASE, parts=0, dump=path))
+                    # Interleaved throttle, extras, left and right at 48 kHz. Each 200 ms gives 5 Hz bins.
+                    raw = np.fromfile(path, dtype="<i2").reshape(-1, 4)
+                    blocks = raw[:len(raw) // 9600 * 9600].reshape(-1, 9600, 4)
+                    pulls = blocks[blocks[:, :, 0].min(axis=1) > 27000, :, 2:]
+                    self.assertGreater(len(pulls), 5)
+                    power = (abs(np.fft.rfft(pulls * np.hanning(9600)[None, :, None], axis=1)) ** 2).sum(axis=2)
+                    ratio = power[:, 90:200].sum(axis=1) / power[:, 36:90].sum(axis=1)
+                    db = 10 * np.log10(np.median(ratio))
+                    print(f"{car}: 450–1000 Hz relative to 180–450 Hz {db:.1f} dB", flush=True)
+                    self.assertLess(db, -4)
 
 
 class TestTuned(unittest.TestCase):

@@ -293,6 +293,8 @@ void Work()
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             body = {}, edge.Reset(), g_engines++;
+            if (factory)
+                body.SetSixTone(match.code, exhaust);
             made = car, gear = car.gear, clock = Seconds() - kBehind;
             Log("engine synth: %s, %.1f l%s%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms, valve %d", spec.name.c_str(), spec.litres, match.race ? ", race" : "", factory ? ", factory turbo" : "", car.idle, car.top, car.parts, louder, int(Now() - t0), extras.ValveKind());
         }
@@ -407,6 +409,7 @@ void Work()
             out[i * 2] -= front[i], out[i * 2 + 1] -= front[i];
         wide.Run(out, int(kBlock)), wide.Same(front.data(), int(kBlock));
         body.Together(out, int(kBlock), front.data()), body.Bare(front.data(), int(kBlock));
+        body.BalanceSix(out, front.data(), int(kBlock), car.rpm);
         const int us = int(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
         if (us > g_slow)
             g_slow = us;

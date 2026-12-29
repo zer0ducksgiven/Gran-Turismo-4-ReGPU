@@ -25,6 +25,7 @@
 #include "hal/rygar/cup_model.h"
 #include "hal/rygar/gadgets.h"
 #include "hal/mod_switches.h"
+#include "hal/engine_body.h"
 #include "hal/rygar/scope.h"
 #include <array>
 #include <cmath>
@@ -1412,8 +1413,51 @@ static void CloudsBeforeTheSun()
     }
 }
 
+static void SixCylinderTone()
+{
+    // Measure both sources at the firing note and twice that frequency. A new car starts with empty filters.
+    const auto response = [](const char* code, int stage, float rpm, int hz) {
+        EngineBody body;
+        body.SetSixTone(code, stage);
+        double input = 0, exhaust = 0, engine = 0;
+        for (int block = 0; block < 60; block++)
+        {
+            float pair[480], front[240];
+            for (int i = 0; i < 240; i++)
+            {
+                const float x = float(std::sin(6.283185307179586 * hz * (240 * block + i) / 48000));
+                pair[2 * i] = pair[2 * i + 1] = front[i] = x;
+                if (block >= 40)
+                    input += x * x;
+            }
+            body.BalanceSix(pair, front, 240, rpm);
+            for (int i = 0; block >= 40 && i < 240; i++)
+            {
+                CHECK(pair[i * 2] == pair[i * 2 + 1]);
+                exhaust += pair[i * 2] * pair[i * 2], engine += front[i] * front[i];
+            }
+        }
+        return std::array{ 10 * std::log10(exhaust / input), 10 * std::log10(engine / input) };
+    };
+    for (auto code : { "2JZ-GTE", "RB26DETT" })
+    {
+        const int rpm = code[0] == '2' ? 6300 : 7400;
+        const auto note = response(code, 0, rpm, rpm / 20), ring = response(code, 0, rpm, rpm / 10);
+        for (int i : { 0, 1 })
+        {
+            CHECK(note[i] > 1 && note[i] < 6);
+            CHECK(ring[i] - note[i] < -7);
+        }
+        CHECK(response(code, 0, 2000, 700)[0] == 0);
+    }
+    CHECK(response("RB26DETT", 3, 7400, 740)[1] == 0);
+    CHECK(response("2JZ-GTE", 3, 6300, 630)[0] < -2);
+    CHECK(response("1JZ-GTE", 0, 6300, 630)[0] == 0);
+}
+
 int main(int argc, char** argv)
 {
+    SixCylinderTone();
     Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
     if (argc > 1)
         Disc(argv[1]);

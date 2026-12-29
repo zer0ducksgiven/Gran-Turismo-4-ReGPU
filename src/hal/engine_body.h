@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
+#include <string_view>
 
 namespace hal
 {
@@ -79,7 +81,49 @@ class EngineBody
     double both = 0, one = 0;
     Pass bodyOff{ Pass::Bell, 165, 1.1, -4 }, pipeOff{ Pass::Bell, 620, .8, 4 };
 
+    // The factory turbo sixes can ring louder at twice the firing frequency than at the firing note.
+    // Measured under power in chase view, 450–1000 Hz relative to 180–450 Hz. Keep the exhaust
+    // and intake/block separate, before the mixer measures their levels and places them.
+    struct SixTone
+    {
+        Pass note[3], ring[3];
+        float amount = 0;
+        float Run(float x, int channel)
+        {
+            return x + amount * (float(ring[channel].Run(note[channel].Run(x))) - x);
+        }
+    };
+    std::optional<SixTone> six;
+
 public:
+    // The racing RB26 already has the desired balance. The 2JZ still rings with an open pipe.
+    void SetSixTone(std::string_view code, int stage)
+    {
+        six.reset();
+        const bool rb = code == "RB26DETT";
+        if ((!rb && code != "2JZ-GTE") || (rb && stage >= 3))
+            return;
+        const double open = stage / 3.0;
+        const Pass note(Pass::Bell, rb ? 350 : 305, 1.5, rb ? 6 * (1 - open) : 6 - 3 * open);
+        const Pass exhaust(Pass::Bell, rb ? 760 : 735, 1.3, rb ? -14 * (1 - open) : -14 + 6 * open);
+        const Pass engine(Pass::Bell, rb ? 760 : 735, 1.3, rb ? -17 * (1 - open) : -11 + 5 * open);
+        six = SixTone{ { note, note, note }, { exhaust, exhaust, engine } };
+    }
+
+    void BalanceSix(float* out, float* front, int frames, float rpm)
+    {
+        if (!six || !BodyOn())
+            return;
+        const float target = std::clamp((rpm - 3000) / 2500, 0.0f, 1.0f);
+        for (int i = 0; i < frames; i++, out += 2)
+        {
+            six->amount += .001f * (target - six->amount); // smooth over 21 ms, including gear changes
+            out[0] = six->Run(out[0], 0);
+            out[1] = six->Run(out[1], 1);
+            front[i] = six->Run(front[i], 2);
+        }
+    }
+
     // part: a part of the sound (one channel) that has the same tone. The noise is not its own: it is the rest's, the exhaust's
     void Run(float* out, int frames, float* part = nullptr)
     {

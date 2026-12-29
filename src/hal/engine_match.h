@@ -26,6 +26,7 @@ struct EngineChoice
     float gears = 0; // how much its gearbox whines (engine_gears.h)
     unsigned seed = 1; // tells one car from another
     unsigned own = 0; // tells one car's pipes from another's; 0: as Firing Order has them
+    std::string_view code; // from the static kEngines table, empty for an unnamed engine
 };
 
 struct CodeMatch { int engine; float litres; int air; const char* codes; };
@@ -85,7 +86,7 @@ inline EngineChoice ChooseEngine(std::string_view car, std::string layout, const
     for (const char ch : car)
         c.seed = (c.seed ^ uint8_t(ch)) * 16777619u;
     c.seed |= 1;
-    std::string_view code;
+    auto& code = c.code;
     for (const CarEngine& e : kEngines)
         if (InList(e.cars, car, ' '))
             code = e.code;
