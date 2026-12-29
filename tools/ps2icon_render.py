@@ -3,8 +3,7 @@
 
   ps2icon_render.py <icon.ico> <out.png> [size] [yaw_degrees] [pitch_degrees]
 
-The launcher's icon is GT4's own save icon (assets/icon.png, then assets/gt4.ico via
-tools/makeico.py), as the FM2 launcher's is its achievement icon. Format: header {0x10000, shapes,
+(GT4's own save icon was the launcher's until the ReGPU icon, tools/makeico.py.) Format: header {0x10000, shapes,
 texture type, 1.0f, vertex count}; per vertex shapes x int16[4] position, int16[4] normal, int16[2]
 uv, u8[4] colour; an animation block; then a 128x128 RGB5A1 texture (RLE when type bit 3 is set).
 Needs numpy and Pillow.

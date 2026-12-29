@@ -1724,11 +1724,34 @@ int wmain(int argc, wchar_t** argv)
         {
 #if GT4_HAVE_GAME
             std::filesystem::path disc = i + 1 < argc && argv[i + 1][0] != L'-' ? std::filesystem::path(argv[i + 1]) : GetSettings().disc;
-            if (disc.empty() || !hal::LoadGame(disc) || !hal::StartGame())
-                return 1;
             const bool headless = getenv("GT4_HEADLESS") != nullptr;
+            if (disc.empty() || !hal::LoadGame(disc))
+                return 1;
+            // The game runs before there is a screen. A graphics driver can take seconds to start (8 on an FX, when two games
+            // did at once), and with nobody to wait for, the pictures of a race were kept in one, 5 GB of it, until there was
+            // no memory: so the renderer is said to be starting from before the game's first picture (a minute at most)
+            std::atomic<bool> screen{ headless };
+            std::thread starting;
             if (!headless)
+            {
+                hal::GsRendererAlive();
+                starting = std::thread([&screen] {
+                    for (int i = 0; i < 600 && !screen; i++, Sleep(100))
+                        hal::GsRendererAlive();
+                });
+            }
+            const bool started = hal::StartGame();
+            if (started && !headless)
+            {
+                if (const char* slow = getenv("GT4_TEST_SCREEN_SLOW")) // (ms: a driver that takes this long)
+                    Sleep(DWORD(atoi(slow)));
                 PresenterInit(), XrStart(); // (VR: its headset thread, src/host/xr.h)
+            }
+            screen = true;
+            if (starting.joinable())
+                starting.join();
+            if (!started)
+                return 1;
             AudioStart();
             // GT4_RUN_SECONDS: stop after that long and describe the kernel state (headless runs)
             const char* runFor = getenv("GT4_RUN_SECONDS");

@@ -10,17 +10,34 @@ namespace hal
 struct EngineParts
 {
     int exhaust = 0, turbo = 0, na = 0, blower = 0, extras = 0;
+    double open = 1, steep = 1.5; // a race car's (RaceExhaust): how far its exhaust is opened, and the most edge it may have
     explicit EngineParts(int n) : exhaust(std::min(n % 10, 3)), turbo(std::min(n / 10 % 10, 5)), na(std::min(n / 100 % 10, 3)), blower(n / 1000 % 10 ? 1 : 0), extras(std::min(n / 10000 % 10, 3)) {}
 };
 
 // A car as sold is silenced, and Firing Order's engines are not: its VQ35 is "straight-piped". Its pulses come sharp, with 10 to
 // 20 dB too much over 1 kHz, which is hard on the ear however quiet it is played. This gives an engine its silencer, its
-// lined pipes and its air box, by a recording of a 350Z with its own exhaust. 1: all of it; a tuned exhaust has less.
+// lined pipes and its air box, by a recording of a 350Z with its own exhaust. 1: all of it; a tuned exhaust has
+// less, but not by much: with half of it gone nearly every car had 5 dB more than as sold where the ear is keenest.
 // (fitted: an engine whose tuned exhausts have a sheet of their own, engine_shape.h)
 inline double Silenced(const EngineParts& p, bool fitted)
 {
-    constexpr double kLeft[2][4] = { { 1, 0.8, 0.6, 0.45 }, { 1, 0.75, 0.45, 0.25 } };
+    constexpr double kLeft[2][4] = { { 1, 0.9, 0.78, 0.66 }, { 1, 0.75, 0.45, 0.25 } };
     return kLeft[fitted][p.exhaust];
+}
+// A race car's own exhaust, after what a tuned one has: left as open as it is built, it cracks at every pulse, 11 to 14 dB over its
+// loudness where a race GT-R's six (which has a sheet of its own) is 7. engine: Firing Order's (EngineChoice). Returns how much
+// of the silencer it has.
+inline double RaceExhaust(EngineParts& p, int engine, bool bare)
+{
+    if (bare) // (an open exhaust to begin with: the four-rotor's is the brightest of all)
+        return p.exhaust = 0, engine == 24 ? 0.6 : 0.75;
+    p.exhaust = 3;
+    if (engine == 8)
+        return Silenced(p, true);
+    // (pipes of uneven lengths, and turbos, take the edge off already: with more of it these go dull)
+    const bool uneven = engine == 1 || engine == 11 || engine == 22 || engine > 100;
+    p.open = uneven ? 0.5 : 0.4, p.steep = uneven ? 0.9 : 0.75;
+    return uneven ? 0.8 : 0.9;
 }
 inline void SilenceEngine(EngineSpec& s, double much)
 {
@@ -39,10 +56,17 @@ inline void SilenceEngine(EngineSpec& s, double much)
         tail.len = 0.4, tail.dia = std::min(tail.dia, 0.07), s.exhaust.push_back(tail);
     }
     for (PipeSpec& q : s.exhaust)
-        q.lossHz += (std::min(q.lossHz, 5000.0) - q.lossHz) * much;
+        q.lossHz += (std::min(q.lossHz, 6000.0) - q.lossHz) * much;
     s.steep *= 1 - 0.5 * much, s.crackle *= 1 - 0.7 * much, s.burnVar *= 1 - 0.3 * much;
     s.exNoise *= 1 - 0.4 * much, s.inLevel *= 1 - 0.45 * much, s.mechLevel *= 1 - 0.4 * much;
-    s.bare *= 1 - much, s.deep *= 1 + 0.6 * much, s.airHz += (std::min(s.airHz, 6000.0) - s.airHz) * much;
+    s.bare *= 1 - much, s.deep *= 1 + 0.6 * much, s.airHz += (std::min(s.airHz, 8500.0) - s.airHz) * much;
+}
+
+// A turbo as the factory fits it. Firing Order's engines with one are tuned cars': an open filter or trumpets, and a valve that lets go
+// into the air. This one draws through a filter box and a silenced pipe, and little of its wheel is heard. Its valve: hal::kFactory
+inline void FactoryTurbo(EngineSpec& s)
+{
+    s.whistle *= 0.85, s.turboHiss *= 0.5, s.intakeHiss *= 0.5, s.inLevel *= 0.6;
 }
 
 // ... and how much louder it is than as sold, in dB
@@ -55,7 +79,7 @@ inline float TuneEngine(EngineSpec& s, const EngineParts& p)
     for (const CylSpec& c : s.cyl)
         least = std::min(least, c.headerLen), most = std::max(most, c.headerLen);
     const double uneven = s.cyl.size() > 1 ? std::clamp((most / least - 1.1) / 0.6, 0.0, 1.0) : 0;
-    const double open = p.exhaust / 3.0 * (s.kind == Kind::FourStroke && s.cyl.size() <= 4 ? 1 - 0.6 * uneven : 1), big = p.turbo / 5.0, cam = p.na / 3.0;
+    const double open = p.open * p.exhaust / 3.0 * (s.kind == Kind::FourStroke && s.cyl.size() <= 4 ? 1 - 0.6 * uneven : 1), big = p.turbo / 5.0, cam = p.na / 3.0;
     if (p.exhaust)
     {
         // Silencers are the wide chambers between two pipes, lined to eat the high notes. A sports one is narrower and less
@@ -107,7 +131,7 @@ inline float TuneEngine(EngineSpec& s, const EngineParts& p)
         s.blown = Blown::Roots, s.boostBar = 0.55, s.whistle = 0.7, s.inLevel *= 1.2;
     s.crackle = std::max(s.crackle, std::min(s.crackle + 0.05 * p.extras, 1.0));
     if (p.exhaust && s.kind == Kind::FourStroke)
-        s.steep = std::min(s.steep, 1.5 - 0.75 * uneven);
+        s.steep = std::min(s.steep, p.steep - 0.75 * uneven * std::min(p.open, 1.0));
     return float(1.2 * p.exhaust / 3.0 + 0.3 * big + 0.3 * cam + 0.3 * p.blower);
 }
 }
