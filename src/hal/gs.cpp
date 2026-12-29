@@ -19,6 +19,7 @@
 #include "host/xr.h"
 #include "hal/gs_mem.h"
 #include "hal/gs_upload.h"
+#include "hal/aes_hash.h"
 
 #include <intrin.h>
 #include <smmintrin.h>
@@ -155,6 +156,11 @@ size_t g_texByContentBytes = 0; // their pixels (a 32-bit process: kept under 96
 // are library calls in a 32-bit build, and this ran on every texture whose pages were rewritten
 uint64_t PageHash(uint64_t h, const uint8_t* page)
 {
+#if GT4_AES_HASH
+    static const bool aes = hal::aeshash::On(2);
+    if (aes)
+        return hal::aeshash::Page(h, page);
+#endif
     const __m128i seed = _mm_set_epi32(int(uint32_t(h >> 32) ^ 0x27D4EB4Fu), int(uint32_t(h) ^ 0x165667B1u), int(uint32_t(h >> 32) ^ 0x9E3779B1u), int(uint32_t(h)));
     __m128i a = seed, b = _mm_xor_si128(seed, _mm_set1_epi32(int(0x85EBCA77u))), c = _mm_xor_si128(seed, _mm_set1_epi32(int(0xC2B2AE3Du))),
             d = _mm_xor_si128(seed, _mm_set1_epi32(int(0x61C88647u)));

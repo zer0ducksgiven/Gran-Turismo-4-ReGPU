@@ -15,6 +15,7 @@
 #include "host/log.h"
 #include "native/shape_decode.h"
 #include "native/geometry_cache.h"
+#include "hal/aes_hash.h"
 
 namespace hal { void GifShape(const native::ShapeDraw& s); } // src/hal/gif.cpp
 
@@ -115,11 +116,11 @@ void FoldCull(ShapeDraw& s)
 namespace
 {
 
-// the mesh in the ring: found, or put there
-const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
+// a mesh's vertices and strips into `h` (MeshHash)
+template <class Hash>
+__forceinline void HashMesh(Hash& h, const uint8_t* mem, const ShapeCall& c)
 {
     const __m128i xyz = _mm_set_epi32(0, -1, -1, -1);
-    MeshHash h;
     if (c.pre < 4 && c.top + 0x80 + c.verts <= 0x400)
     {
         const __m128i* p0 = reinterpret_cast<const __m128i*>(mem + c.top * 16);
@@ -169,8 +170,60 @@ const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
     const uint32_t stripTag = 0x100u | (c.pre ? 0x200u : 0u) | (c.pre >= 4 ? 0x400u : 0u) | (HoldsSt(c) ? 0x800u : 0u);
     for (uint32_t n = 0; n < c.strips; n++)
         h.h0.Add(_mm_cvtsi32_si128(int(c.strip[n] | stripTag)));
+}
+#if GT4_AES_HASH
+// the same with the processor's AES instructions (hal/aes_hash.h)
+GT4_AES_TARGET void HashMeshAes(const uint8_t* mem, const ShapeCall& c, uint64_t hash[2])
+{
+    const __m128i xyz = _mm_set_epi32(0, -1, -1, -1);
+    __m128i a = hal::aeshash::Seed(0), b = hal::aeshash::Seed(1), d = hal::aeshash::Seed(2);
+    const auto run = [&](uint32_t top) GT4_AES_TARGET {
+        if (top + 0x80 + c.verts <= 0x400)
+        {
+            const __m128i* p = reinterpret_cast<const __m128i*>(mem + top * 16);
+            for (const __m128i* end = p + c.verts; p != end; p++)
+            {
+                a = _mm_aesenc_si128(a, _mm_and_si128(_mm_load_si128(p), xyz));
+                b = _mm_aesenc_si128(b, _mm_and_si128(_mm_load_si128(p + 0x40), xyz));
+                d = _mm_aesenc_si128(d, _mm_load_si128(p + 0x80));
+            }
+            return;
+        }
+        const auto q = [&](uint32_t at) { return _mm_load_si128(reinterpret_cast<const __m128i*>(Q(mem, at))); };
+        for (uint32_t n = 0; n < c.verts; n++)
+        {
+            a = _mm_aesenc_si128(a, _mm_and_si128(q(top + n), xyz));
+            b = _mm_aesenc_si128(b, _mm_and_si128(q(top + 0x40 + n), xyz));
+            d = _mm_aesenc_si128(d, q(top + 0x80 + n));
+        }
+    };
+    run(c.top);
+    if (c.pre >= 4) // (the second set)
+        run(c.top + 0x20);
+    const uint32_t kind = 0x100u | (c.pre ? 0x200u : 0u) | (c.pre >= 4 ? 0x400u : 0u) | (HoldsSt(c) ? 0x800u : 0u);
+    __m128i e = _mm_set_epi32(int(kind), int(c.verts), int(c.strips), 0);
+    for (uint32_t n = 0; n < c.strips; n++)
+        e = _mm_aesenc_si128(e, _mm_cvtsi32_si128(int(c.strip[n])));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(hash), hal::aeshash::End(a, b, d, e));
+    hash[0] |= 1;
+}
+#endif
+
+// the mesh in the ring: found, or put there
+const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
+{
     uint64_t hash[2];
-    h.End(hash);
+#if GT4_AES_HASH
+    static const bool aes = hal::aeshash::On(1);
+    if (aes)
+        HashMeshAes(mem, c, hash);
+    else
+#endif
+    {
+        MeshHash h;
+        HashMesh(h, mem, c);
+        h.End(hash);
+    }
     Mesh* set = g_mesh + size_t(uint32_t(hash[0] >> 20) & (kSets - 1)) * kWays;
     Mesh* old = set;
     for (uint32_t w = 0; w < kWays; w++)
