@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -52,7 +53,7 @@ std::wstring Folder()
 {
     wchar_t p[MAX_PATH];
     const std::wstring exe(p, GetModuleFileNameW(nullptr, p, MAX_PATH));
-    return exe.substr(0, exe.find_last_of(L"\\/") + 1) + L"steering_wheels\\";
+    return exe.substr(0, exe.find_last_of(L"\\/") + 1) + L"steering_wheels/";
 }
 std::string Ending(const std::string& file)
 {
@@ -66,7 +67,7 @@ std::string Stem(const std::string& file) { return file.substr(0, file.rfind('.'
 bool Plain(const std::string& file) { return !file.empty() && file.find_first_of("/\\:") == std::string::npos && file != ".." && file != "."; }
 mods::Bytes ReadFile(const std::string& file, size_t most = 256u << 20)
 {
-    std::ifstream in(Wide("") + Folder() + Wide(file), std::ios::binary | std::ios::ate);
+    std::ifstream in(std::filesystem::path(Wide("") + Folder() + Wide(file)), std::ios::binary | std::ios::ate);
     if (!in)
         return {};
     const std::streamoff size = in.tellg();
@@ -434,7 +435,7 @@ bool Take(mods::Model& from, const std::string& file, Model& m, std::string& err
                 mods::Simplify(x, std::max<size_t>(x.indices.size() / 3 * kMostTriangles / triangles, 12));
     }
     std::vector<int> picture(from.images.size(), -1);
-    for (size_t i = 0; i < from.images.size() && m.pictures.size() < 24; i++)
+    for (size_t i = 0; i < from.images.size() && m.pictures.size() < 200; i++)
         if (auto t = Picture(from.images[i], i + 1))
             picture[i] = int(m.pictures.size()), m.pictures.push_back(std::move(t));
     // (what is blended after the rest)
@@ -562,7 +563,7 @@ void LookThrough()
     const std::wstring folder = Folder();
     if (CreateDirectoryW(folder.c_str(), nullptr))
     {
-        std::ofstream out(folder + L"READ ME.txt", std::ios::binary);
+        std::ofstream out(std::filesystem::path(folder + L"READ ME.txt"), std::ios::binary);
         out.write(kReadMe, sizeof kReadMe - 1);
     }
     std::vector<std::string> files;

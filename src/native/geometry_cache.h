@@ -12,6 +12,7 @@ struct GeometrySnapshot
     uint8_t vertex[3][64 * 16];
     uint8_t strip[64];
     uint32_t verts = 0, strips = 0, pre = 0;
+    bool st = false;
 
     static uint32_t Rows(const ShapeCall& c) { return c.verts + (c.pre >= 4 ? 32 : 0); }
     static bool Fits(const ShapeCall& c)
@@ -22,7 +23,7 @@ struct GeometrySnapshot
 
     bool Matches(const uint8_t* mem, const ShapeCall& c) const
     {
-        if (verts != c.verts || pre != c.pre || strips != c.strips || memcmp(strip, c.strip, strips))
+        if (verts != c.verts || pre != c.pre || st != HoldsSt(c) || strips != c.strips || memcmp(strip, c.strip, strips))
             return false;
         for (unsigned i = 0; i < 3; ++i)
             if (memcmp(vertex[i], Q(mem, c.top + i * 64), Rows(c) * 16))
@@ -34,6 +35,7 @@ struct GeometrySnapshot
     {
         verts = c.verts;
         pre = c.pre;
+        st = HoldsSt(c);
         strips = c.strips;
         memcpy(strip, c.strip, strips);
         for (unsigned i = 0; i < 3; ++i)

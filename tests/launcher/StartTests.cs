@@ -16,6 +16,7 @@ static class StartTests
         Music(same);
         if (OperatingSystem.IsLinux()) Quiet(same);
         Pictures(same);
+        GarageRecovery(same);
     }
 
     // The songs keep their high notes, get none that aren't in them, and are played in a room.
@@ -71,7 +72,7 @@ static class StartTests
     {
         same("original original_hd enhanced ztune", string.Join(" ", GameSettings.Experiences.Select(x => x.Key)), "the experiences");
         string[] own = ["disc", "memoryCard", "fullscreen", "resolution", "vsync", "maxFps", "language", "padLayout", "padButtons", "wheelButtons", "wheel", "wheelRotation", "ffbGain", "ffbInvert", "drivingAids",
-            "stickDeadzoneLeft", "stickDeadzoneRight", "gridCars", "lapMultiplier", "startType", "aiDrivers", "aiStrength", "raceGauge", "cockpitMirrors", "rygar", "rygarOff", "rygarValues", "telemetry", "discordStatus", "launcherMusic", "launcherSounds", "launcherWindow", "launcherSetup"];
+            "stickDeadzoneLeft", "stickDeadzoneRight", "gridCars", "lapMultiplier", "startType", "aiDrivers", "aiStrength", "raceGauge", "cockpitMirrors", "rygar", "rygarOff", "rygarValues", "telemetry", "discordStatus", "launcherMusic", "launcherSounds", "launcherWindow", "launcherSetup", "wantInteriors"];
         foreach (var (key, profile, vspec) in GameSettings.Experiences)
         {
             var patch = GameSettings.ExperiencePatch(key, web);
@@ -254,5 +255,51 @@ static class StartTests
             same("2x1", p.Cut(6, 5, 10, 10) is var c ? $"{c.Width}x{c.Height}" : "", "cut no further than it goes");
         }
         finally { File.Delete(file); }
+    }
+
+    // The garage's run after the graphics driver was reset: a wait first, and a start that stands still is ended and made again.
+    // (The run answers on its port at once, before it has the GPU: the limit has to reach as far as the Home page.)
+    static void GarageRecovery(Action<object?, object?, string> same)
+    {
+        var dir = Directory.CreateTempSubdirectory("gt4-garage-test-").FullName;
+        try
+        {
+            var now = new DateTime(2026, 12, 27, 12, 0, 0, DateTimeKind.Utc);
+            var none = (TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+            var limit = TimeSpan.FromSeconds(20);
+            same(none, Garage.AfterHang(Garage.SinceHang(dir, now)), "the garage: no reset, no wait and no limit");
+            var mark = Path.Combine(dir, Garage.HangMark);
+            File.WriteAllText(mark, "");
+            foreach (var (ago, want, what) in new[] { (2, (TimeSpan.FromSeconds(4), limit), "2 s after a reset"), (30, (TimeSpan.Zero, limit), "30 s after a reset"),
+                                                      (3600, none, "an hour after a reset"), (-60, none, "a mark from a clock put back") })
+            {
+                File.SetLastWriteTimeUtc(mark, now.AddSeconds(-ago));
+                same(want, Garage.AfterHang(Garage.SinceHang(dir, now)), "the garage: " + what);
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+
+        var soon = TimeSpan.FromMilliseconds(150);
+        // stands: how many of the starts never get there
+        (string Said, int Starts, int Ended) Try(int stands, TimeSpan limit, Exception? fails = null, CancellationToken stop = default)
+        {
+            int starts = 0, ended = 0;
+            var run = Task.Run(() => Garage.Start(async own =>
+            {
+                if (++starts > stands) return "home";
+                if (fails is not null) throw fails;
+                await Task.Delay(Timeout.Infinite, own);
+                return "never";
+            }, _ => ended++, limit, stop));
+            try { return (run.Wait(10000) ? run.Result : "stands still", starts, ended); }
+            catch (AggregateException e) { return (e.InnerException!.GetType().Name, starts, ended); }
+        }
+        same(("home", 1, 0), Try(0, soon), "the garage: a start that gets there is left alone");
+        same(("home", 2, 1), Try(1, soon), "the garage: one that stands still after a reset is ended and made again");
+        same(("home", 2, 1), Try(1, soon, new IOException("closed")), "the garage: so is one that closes");
+        same(("TimeoutException", 2, 1), Try(2, soon), "the garage: twice, and no more");
+        same(("IOException", 1, 0), Try(1, Timeout.InfiniteTimeSpan, new IOException("closed")), "the garage: with no reset a failure is told at once, as before");
+        using var stop = new CancellationTokenSource(50);
+        same(("TaskCanceledException", 1, 0), Try(1, TimeSpan.FromSeconds(5), null, stop.Token), "the garage: stopped for the player's own game, it isn't started again");
     }
 }

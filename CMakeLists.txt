@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 # The version: gt4pc.exe's version resource (src/gt4pc.rc.in), which the launcher's updater reads.
-project(gt4pc VERSION 0.10.12 LANGUAGES C CXX RC)
+project(gt4pc VERSION 0.11.3 LANGUAGES C CXX RC)
 
 # 32-bit x86 on purpose: the decompiled game code assumes 4-byte pointers in its structs and in the
 # data it loads (docs/ARCHITECTURE.md, "Why 32-bit"). Configure through build.cmd, which sets up an
@@ -44,6 +44,8 @@ FetchContent_Declare(libchdr
     URL https://github.com/rtissera/libchdr/archive/72db197125ab29f1ef3bec4066884ec0e10851c8.tar.gz
     URL_HASH SHA256=e4978b4701cba7e429789c8db51af32c8b0032f85f51c140def49556eafd867d)
 FetchContent_MakeAvailable(libchdr)
+# (its LZMA for cabins.pak too: src/host/cabin_pack.cpp)
+target_include_directories(chdr-lzma PUBLIC "${libchdr_SOURCE_DIR}/deps/lzma-26.02/include")
 
 # Embed the GS shader with the same lighting code the CPU checker uses.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -113,7 +115,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 else()
     target_compile_options(gt4pc PRIVATE /arch:${GT4_ARCH} /utf-8 /Zc:preprocessor)
 endif()
-target_link_libraries(gt4pc PRIVATE zlibstatic chdr-static d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid windowscodecs ole32 mfplat mfreadwrite mfuuid ws2_32)
+target_link_libraries(gt4pc PRIVATE zlibstatic chdr-static chdr-lzma d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid windowscodecs ole32 mfplat mfreadwrite mfuuid ws2_32)
 # Whole-program and profile-guided optimisation of the host code (MSVC only; link with MSVC's link.exe, not lld-link:
 # configure a build folder of its own with -DCMAKE_LINKER=link.exe). GT4_PGO: off; ltcg (/GL + /LTCG); gen (instrumented:
 # run it, then exit normally, which writes gt4pc!N.pgc beside the .pgd); use (built with GT4_PGO_PGD and its .pgc files).
@@ -179,7 +181,7 @@ if(EXISTS "${GT4_SPECII_LIB}" AND EXISTS "${GT4_SPECII_VU0}")
     else()
         target_compile_options(gt4pc-specii PRIVATE /arch:SSE2 /utf-8 /Zc:preprocessor)
     endif()
-    target_link_libraries(gt4pc-specii PRIVATE zlibstatic chdr-static d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid windowscodecs ole32 mfplat mfreadwrite mfuuid "${GT4_SPECII_LIB}")
+    target_link_libraries(gt4pc-specii PRIVATE zlibstatic chdr-static chdr-lzma d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid windowscodecs ole32 mfplat mfreadwrite mfuuid "${GT4_SPECII_LIB}")
     target_link_options(gt4pc-specii PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup ${GT4_ADDRESSES} /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP "/INCLUDE:_gt4s_functable")
     set_property(TARGET gt4pc-specii APPEND PROPERTY LINK_DEPENDS "${GT4_SPECII_LIB}")
     add_custom_command(TARGET gt4pc-specii POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:gt4pc-specii>/fonts")

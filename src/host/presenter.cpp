@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <cmath>
 #include <vector>
 #include <thread>
 #include <string>
@@ -25,6 +26,7 @@
 #include <windowsx.h>
 #include <wrl/client.h>
 
+#include "ab_test.h"
 #include "automation.h"
 #include "perf_overlay.h"
 #include "events.h"
@@ -860,7 +862,7 @@ bool PresenterInit()
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.lpszClassName = L"gt4port";
     wc.hbrBackground = HBRUSH(GetStockObject(BLACK_BRUSH));
-    // GT4's save icon (assets/gt4.ico, resource 1 in src/gt4pc.rc.in), at the title bar's and the taskbar's sizes
+    // The ReGPU icon (assets/gt4.ico, resource 1 in src/gt4pc.rc.in), at the title bar's and the taskbar's sizes
     wc.hIcon = HICON(LoadImageW(wc.hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
     wc.hIconSm = HICON(LoadImageW(wc.hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
     RegisterClassExW(&wc);
@@ -1506,6 +1508,50 @@ static void FrameLogWrite(UINT index, uint64_t gpuA, uint64_t gpuB)
 }
 
 // the picture that last used buffer index (retired now): its GPU time; then this one's start
+// GT4_AB (ab_test.h): the GPU's time a picture with the switch off and on, sixteen pictures against the sixteen after
+static unsigned g_abPicture[kBuffers];
+static void AbRetire(UINT index, double ms)
+{
+    static unsigned block = ~0u, n = 0;
+    static double sum = 0, off = -1;
+    static std::vector<double> diffs, offs;
+    static auto since = std::chrono::steady_clock::now();
+    const unsigned at = g_abPicture[index];
+    if (hal::GameSeconds() < 7.0) // (the race's start)
+        return;
+    if (at >> 4 != block)
+    {
+        if (n >= 8)
+        {
+            const double mean = sum / n;
+            if (block & 1)
+            {
+                if (off >= 0)
+                    diffs.push_back(mean - off), offs.push_back(off);
+                off = -1;
+            }
+            else
+                off = mean;
+        }
+        else
+            off = -1;
+        block = at >> 4, n = 0, sum = 0;
+    }
+    if ((at & 15) >= 3) // (the first ones of a block still find what the other way left)
+        sum += ms, n++;
+    if (diffs.size() < 20 || std::chrono::steady_clock::now() - since < std::chrono::seconds(4))
+        return;
+    since = std::chrono::steady_clock::now();
+    double m = 0, o = 0, q = 0;
+    for (size_t i = 0; i < diffs.size(); i++)
+        m += diffs[i], o += offs[i];
+    m /= double(diffs.size()), o /= double(diffs.size());
+    for (double d : diffs)
+        q += (d - m) * (d - m);
+    q /= double(diffs.size() - 1);
+    Log("ab: %s: off %.3f, on %.3f ms a picture on the GPU; on - off %+.3f ms (+- %.3f, %zu pairs)", host::ab::name, o, o + m, m, 2.0 * std::sqrt(q / double(diffs.size())), diffs.size());
+}
+
 static void GpuTimeStart(UINT index)
 {
     g_timedIndex = index;
@@ -1557,6 +1603,8 @@ static void GpuTimeStart(UINT index)
         if (b > a)
         {
             g_lastGpuMs = double(b - a) * g_p.tickMs;
+            if (host::ab::name)
+                AbRetire(index, g_lastGpuMs);
             g_gpuMsSum += g_lastGpuMs, g_gpuMsMax = std::max(g_gpuMsMax, g_lastGpuMs), g_gpuN++;
             g_gpuBusyUs.fetch_add(uint64_t(g_lastGpuMs * 1000.0), std::memory_order_relaxed);
             g_gpuShown.fetch_add(1, std::memory_order_relaxed);
@@ -1570,6 +1618,7 @@ static void GpuTimeStart(UINT index)
 
 static void GpuTimeEnd(UINT index)
 {
+    g_abPicture[index] = host::ab::picture;
     if (!g_p.times)
         return;
     if (g_marks && g_markN[index])

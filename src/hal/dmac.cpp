@@ -14,6 +14,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <cstdio>
 #include <cstring>
@@ -38,6 +39,12 @@ constexpr uint32_t CHCR = 0x00, MADR = 0x10, QWC = 0x20, TADR = 0x30;
 
 volatile uint32_t& Reg(uint32_t address) { return *reinterpret_cast<volatile uint32_t*>(hal::Ptr(address)); }
 
+// The host's own packets (DmacHostBlock) have addresses where the console has the game's code, which is not mapped in this build and
+// never a source.
+constexpr uint32_t kHostBlocks = 0x00100000, kHostRoom = 2u << 20;
+alignas(16) uint8_t g_hostBlocks[kHostRoom];
+std::atomic<uint32_t> g_hostUsed{ 0 };
+
 // A DMA address: main RAM (any mirror), or scratchpad when bit 31 (SPR) is set.
 const uint8_t* Source(uint32_t address, bool spr)
 {
@@ -50,8 +57,8 @@ const uint8_t* Source(uint32_t address, bool spr)
     if (const uint8_t* low = gt4s_low_ram(address))
         return low;
 #endif
-    if (address < hal::kRamFirst)
-        return nullptr; // the code region: never a DMA source in this build
+    if (address < hal::kRamFirst) // the code region: never a DMA source in this build, but for the host's own
+        return address >= kHostBlocks && address - kHostBlocks < g_hostUsed.load(std::memory_order_acquire) ? g_hostBlocks + (address - kHostBlocks) : nullptr;
     return reinterpret_cast<const uint8_t*>(hal::Ptr(address));
 }
 
@@ -133,6 +140,10 @@ void CollectRefs(uint32_t tadr, int sp, bool tie)
 }
 
 std::atomic<bool> g_run{ true };
+// When VIF1's or the GIF's transfer last moved on, for gt4_dma_stuck.
+std::atomic<int64_t> g_movedAt{ 0 };
+int64_t NowNs() { return std::chrono::steady_clock::now().time_since_epoch().count(); }
+void Moved() { g_movedAt.store(NowNs(), std::memory_order_relaxed); }
 std::atomic<uint64_t> g_transfers{ 0 };
 std::atomic<bool> g_vif1AtIrq{ false }; // VIF1's chain stopped at an interrupt tag: before a readback (GsLampFinish)
 
@@ -184,6 +195,8 @@ void RunChannel(int ch)
         return;
     if (Reg(kChannelBase[ch] + CHCR) & 0x100)
     {
+        if (ch == 1 || ch == 2)
+            Moved();
         static const bool sum = getenv("GT4_WAIT_SUM") != nullptr;
         if (sum && ch == 1)
         {
@@ -315,6 +328,8 @@ void RunChannelLocked(int ch)
             const uint32_t addr = uint32_t((tag >> 32) & 0x7FFFFFF0);
             const bool spr = (tag >> 63) & 1;
             Reg(base + CHCR) = (Reg(base + CHCR) & 0xFFFF) | uint32_t(tag & 0xFFFF0000);
+            if ((ch == 1 || ch == 2) && (guard & 15) == 0)
+                Moved();
             if (tte && ch == 1)
                 hal::Vif1Tag(tagp + 8); // the tag's upper half goes to the VIF as two VIFcodes
 #if GT4_SPECII
@@ -382,6 +397,8 @@ void RunChannelLocked(int ch)
     // (a GIF transfer run while VIF1 waits at an interrupt: VIF1's own end hands it over, or DmacIdle)
     if (!(g_lazyFlush && ch == 2 && g_vifStalled))
         hal::VuStageFlush();
+    if (ch == 1 || ch == 2)
+        Moved();
     Reg(base + CHCR) &= ~0x100u; // STR off: the game's polls see it done
     hal::DmacStatusRaise(1u << ch);     // CIS
     g_transfers++;
@@ -477,6 +494,52 @@ const bool g_wake = hal::arch::Enabled("GT4_ARCH_WAKE");
 hal::WakeGate g_walkerWake;
 }
 extern "C" void GT4_GAME_ABI gt4_dma_nudge(void) { hal::DmacNudge(); }
+// The game's wait for a transfer (func_004A0F68) lasts 120 wake-ups, most of them VBLANKs: two seconds on a PS2, which no
+// transfer there takes. Here a load's pictures may take longer, one after another (the clock held for the renderer counts one
+// long wait only), and with the clock sped up 12 times those two seconds are 0.17. The game then took the channel for
+// stopped and started its next chain while the DMA thread still walked the last: that one's end stopped the new one, and
+// from there on every picture waited its 120 wake-ups out, two race steps a second to the end of the race.
+// So once they are over the transfers must also have stood still for two real seconds, and the GS have nothing left to
+// draw: a chain stops for the FINISH of the drawing before it, which a renderer making its shaders (the first start of a
+// new version: 12 s on an FX-8350) or behind for another reason gives late. A minute of that is the end all the same.
+extern "C" int GT4_GAME_ABI gt4_dma_tries(void)
+{
+    static const int n = getenv("GT4_DMA_TRIES") ? atoi(getenv("GT4_DMA_TRIES")) : 120; // (fewer: the wait's end, tested at the clock's own speed)
+    return n;
+}
+namespace
+{
+const bool g_askStuck = !(getenv("GT4_DMA_STUCK") && atoi(getenv("GT4_DMA_STUCK")) == 0); // 0: the count alone, as before
+// The GS side still has drawing before it that a transfer may wait for: VBLANKs not handed on (one or two are on their way
+// at any time), or the DMA side held back by the renderer, where the clock, and so the VBLANKs, stand still.
+bool RendererBehind() { return hal::GsVblanksBehind() > 2 || hal::ClockWaiting(); }
+// The end of the two waits below (gt4_dmac_wait_readback, gt4_dmac_wait_refs), `waited` ms into one: a second, if nothing
+// moves and the renderer has nothing left to draw. It was a second whatever the renderer did: on a two-core PC with Intel
+// graphics, seconds behind at a race's load, the loading screen's picture then landed in the tyres loaded into its buffer
+// after it, and the race crashed on their names. A minute is the end all the same.
+bool WaitOver(ULONGLONG waited)
+{
+    if (waited <= 1000)
+        return false;
+    return !g_askStuck || waited > 60000 || (NowNs() - g_movedAt.load(std::memory_order_relaxed) >= 1000000000 && !RendererBehind());
+}
+}
+extern "C" int GT4_GAME_ABI gt4_dma_stuck(int ch)
+{
+    if (!g_askStuck)
+        return 1;
+    const int64_t still = NowNs() - g_movedAt.load(std::memory_order_relaxed);
+    const uint32_t behind = hal::GsVblanksBehind();
+    if (still < 2000000000 || (RendererBehind() && still < 60000000000))
+    {
+        static std::atomic<bool> told{ false };
+        if (!told.exchange(true))
+            Log("dmac: channel %d still at work after the game's %d wake-ups; it waits on", ch, gt4_dma_tries());
+        return 0;
+    }
+    Log("dmac: channel %d stuck: nothing moved for %.1f s (VIF1 %s, the GS %u VBLANKs behind)", ch, double(still) * 1e-9, g_vifStalled.load() ? "stopped at an interrupt" : "not at an interrupt", behind);
+    return 1;
+}
 namespace hal
 {
 bool DmacLazyFlush() { return g_lazyFlush; }
@@ -569,6 +632,15 @@ void DmacIdle(unsigned& spins)
 }
 uint64_t DmacTransfers() { return g_transfers; }
 bool DmacPath3Held() { return g_path3Held; }
+uint32_t DmacHostBlock(const void* data, uint32_t size)
+{
+    const uint32_t at = g_hostUsed.load(std::memory_order_relaxed);
+    if (size & 15 || size > kHostRoom - at)
+        return 0;
+    memcpy(g_hostBlocks + at, data, size);
+    g_hostUsed.store(at + size, std::memory_order_release);
+    return kHostBlocks + at;
+}
 void DmacVif1Stall(bool stalled)
 {
     if (stalled)
@@ -607,7 +679,7 @@ void DmacComplete(int ch)
 }
 }
 
-// The GS readbacks written to memory so far (a count), and a wait (at most a second) until one
+// The GS readbacks written to memory so far (a count), and a wait (to WaitOver) until one
 // since that count has written the byte at addr. GT4's race loading screen reads its two field
 // buffers back in two frames' display lists and hands them to its converter thread the frame after:
 // the second readback could land just after the hand-off, and the picture came out as noise.
@@ -626,11 +698,11 @@ extern "C" void GT4_GAME_ABI gt4_dmac_wait_readback(uint32_t since, uint32_t add
         for (uint32_t k = n - since > 16 ? n - 16 : since; k != n; k++)
             if (addr >= g_rbDone[k & 15].lo && addr < g_rbDone[k & 15].hi)
                 return;
-        if (GetTickCount64() - start > 1000)
+        if (WaitOver(GetTickCount64() - start))
         {
             static bool logged = false;
             if (!logged)
-                Log("dmac: waited a second for a readback into %08X; going ahead (%u since)", addr, n - since);
+                Log("dmac: waited %.1f s for a readback into %08X; going ahead (%u since)", double(GetTickCount64() - start) * 1e-3, addr, n - since);
             logged = true;
             return;
         }
@@ -638,7 +710,7 @@ extern "C" void GT4_GAME_ABI gt4_dmac_wait_readback(uint32_t since, uint32_t add
     }
 }
 
-// Waits (at most a second) while the VIF1 chain in flight still has to read a block in [lo, hi).
+// Waits (to WaitOver) while the VIF1 chain in flight still has to read a block in [lo, hi).
 // The walker may be stalled on a VIF1 interrupt whose handler only runs at this game thread's next
 // kernel call, so the wait takes pending interrupts as it goes.
 extern "C" void GT4_GAME_ABI gt4_dmac_wait_refs(uint32_t lo, uint32_t hi)
@@ -654,11 +726,11 @@ extern "C" void GT4_GAME_ABI gt4_dmac_wait_refs(uint32_t lo, uint32_t hi)
         pending = pending || hal::GifPath3Pending(lo, hi); // (and textures passed on by address, not yet drawn from)
         if (!pending)
             return;
-        if (GetTickCount64() - start > 1000)
+        if (WaitOver(GetTickCount64() - start))
         {
             static bool logged = false;
             if (!logged)
-                Log("dmac: a load into %08X-%08X waited a second for the VIF1 chain or the GS to pass it; going ahead (ref %d of %d, vif1 stat %08X stalled %d, ch1 chcr %08X, tid %lu)", lo, hi, g_refDone.load(), n, Reg(0x10003C00), int(g_vifStalled.load()), Reg(0x10009000), GetCurrentThreadId());
+                Log("dmac: a load into %08X-%08X waited %.1f s for the VIF1 chain or the GS to pass it; going ahead (ref %d of %d, vif1 stat %08X stalled %d, ch1 chcr %08X, tid %lu)", lo, hi, double(GetTickCount64() - start) * 1e-3, g_refDone.load(), n, Reg(0x10003C00), int(g_vifStalled.load()), Reg(0x10009000), GetCurrentThreadId());
             logged = true;
             return;
         }

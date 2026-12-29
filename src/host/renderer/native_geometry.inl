@@ -56,6 +56,16 @@ bool EnsureShapeIndirect(ID3D12GraphicsCommandList* list)
 // before the picture's own work reads them (driver.inl's smoother drivers: their legs are new each picture); UploadMeshes sends them
 std::vector<native::MeshUpload> g_meshUps;
 std::vector<uint8_t> g_meshUpData;
+// Which of the mesh ring's 64 KB blocks were written when (the uploads' count then): what was learnt of a mesh holds until its
+// blocks are written again
+static uint32_t g_meshWrites = 1, g_meshBlock[(native::kMeshRing >> 16) + 1];
+static uint32_t MeshWritten(uint32_t at, uint32_t bytes)
+{
+    uint32_t last = 0;
+    for (uint32_t b = at >> 16, end = std::min((at + std::max(bytes, 1u) - 1) >> 16, uint32_t(std::size(g_meshBlock)) - 1); b <= end; b++)
+        last = std::max(last, g_meshBlock[b]);
+    return last;
+}
 void PullMeshes()
 {
     static std::vector<native::MeshUpload> ups;
@@ -66,13 +76,20 @@ void PullMeshes()
     if (!g_meshMirror)
         g_meshMirror = static_cast<uint8_t*>(VirtualAlloc(nullptr, native::kMeshRing, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     const uint32_t base = uint32_t(g_meshUpData.size());
+    g_meshWrites++;
     for (native::MeshUpload u : ups)
     {
+        for (uint32_t b = u.at >> 16, end = std::min((u.at + std::max(u.bytes, 1u) - 1) >> 16, uint32_t(std::size(g_meshBlock)) - 1); b <= end; b++)
+            g_meshBlock[b] = g_meshWrites;
         if (g_meshMirror)
             memcpy(g_meshMirror + u.at, data.data() + u.from, u.bytes);
         u.from += base, g_meshUps.push_back(u);
     }
-    g_meshUpData.insert(g_meshUpData.end(), data.begin(), data.end());
+    // (nothing waits as a rule: these are all there are, and go on without another copy)
+    if (g_meshUpData.empty())
+        g_meshUpData.swap(data);
+    else
+        g_meshUpData.insert(g_meshUpData.end(), data.begin(), data.end());
 }
 #include "cabin_sun.inl"
 void UploadMeshes(ID3D12GraphicsCommandList* list)
@@ -134,13 +151,30 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
             if ((atlas ? av : tv) == seen)
                 continue;
             seen = atlas ? av : tv;
-            const size_t start = atlas ? livery::kHeaderBytes : 0, bytes = atlas ? livery::kBytes - livery::kHeaderBytes : livery::kHeaderBytes;
+            const size_t start = atlas ? livery::kHeaderBytes : 0, bytes = atlas ? livery::kBlobBytes - livery::kHeaderBytes : livery::kHeaderBytes;
             uint8_t* at;
             const auto [from, off] = RingAlloc(bytes, at);
             livery::Copy(at, start, bytes);
             to(D3D12_RESOURCE_STATE_COPY_DEST);
             g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + start, from, off, bytes);
         }
+    // the cars' scratches: those that changed since the last picture (16 KB a car), and the cars' colours
+    static uint32_t scratchSeen[scratches::kCars] = {}, scratchHead = 0;
+    if (static bool ever = false; ever |= scratches::Any())
+    {
+        static std::vector<uint8_t> made(scratches::kCarBytes);
+        for (int car = -1; car < scratches::kCars; car++)
+        {
+            if (car < 0 ? !scratches::TakeHead(scratchHead, made.data()) : !scratches::Take(car, scratchSeen[car], made.data()))
+                continue;
+            const size_t start = car < 0 ? 0 : scratches::kHeadBytes + size_t(car) * scratches::kCarBytes, bytes = car < 0 ? scratches::kHeadBytes : scratches::kCarBytes;
+            uint8_t* at;
+            const auto [from, off] = RingAlloc(bytes, at);
+            memcpy(at, made.data(), bytes);
+            to(D3D12_RESOURCE_STATE_COPY_DEST);
+            g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + livery::kScratchOffset + start, from, off, bytes);
+        }
+    }
     // the cockpit dashboard's meshes
     static uint32_t dashMade = 0;
     static std::vector<uint8_t> dashMeshes;
@@ -152,14 +186,35 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
         to(D3D12_RESOURCE_STATE_COPY_DEST);
         g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + livery::kBytes, from, off, dashMeshes.size());
     }
-    // the drivers' smoother arms (driver.inl), this picture's
+    // the drivers' figures and smoother arms (driver.inl), this picture's: most of their 900 KB is as it was in the last one, and
+    // only the pages that changed are sent (writing them all over PCIe took a sixth of this thread's time)
     if (!g_driverBytes.empty())
     {
-        uint8_t* at;
-        const auto [from, off] = RingAlloc(g_driverBytes.size(), at);
-        memcpy(at, g_driverBytes.data(), g_driverBytes.size());
-        to(D3D12_RESOURCE_STATE_COPY_DEST);
-        g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + livery::kBytes + dash::kBytes - (4u << 20), from, off, g_driverBytes.size());
+        constexpr size_t kPage = 4096;
+        static std::vector<uint8_t> there; // (what the mesh buffer has)
+        const size_t size = g_driverBytes.size(), known = there.size();
+        if (known < size)
+            there.resize(size);
+        const auto same = [&](size_t p) { return p + std::min(kPage, size - p) <= known && !memcmp(there.data() + p, g_driverBytes.data() + p, std::min(kPage, size - p)); };
+        for (size_t p = 0; p < size;)
+        {
+            if (same(p))
+            {
+                p += kPage;
+                continue;
+            }
+            const size_t start = p;
+            do
+                p += kPage;
+            while (p < size && !same(p));
+            const size_t bytes = std::min(p, size) - start;
+            memcpy(there.data() + start, g_driverBytes.data() + start, bytes);
+            uint8_t* at;
+            const auto [from, off] = RingAlloc(bytes, at);
+            memcpy(at, g_driverBytes.data() + start, bytes);
+            to(D3D12_RESOURCE_STATE_COPY_DEST);
+            g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + livery::kBytes + dash::kBytes - (4u << 20) + start, from, off, bytes);
+        }
     }
     // the paint faces painted on since the last picture (1 MB each)
     for (uint64_t dirty = livery::TakePaintDirty(); dirty; dirty &= dirty - 1)
@@ -244,8 +299,11 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
     const uint32_t index = p.shapeIndex;
     const int32_t body = index < g_liveryBody.size() ? g_liveryBody[index] : -1;
     const bool inside = index < g_insideSkip.size() && g_insideSkip[index] >= 2;
-    const uint32_t flags = s.pre | uint32_t(s.light) << 8 | uint32_t(s.inset) << 14 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25 |
-                           uint32_t(body >= 0) << 26 | uint32_t(body >= 0 ? g_liveryClass[index] & 7 : 0) << 27 | uint32_t(inside) << 30;
+    // (a mesh of ours starts as a copy of one of GT4's shapes, but its points do not hold the part of the picture they show: a 1
+    // is there, and with sharp_textures each of a cabin's pictures was one row of itself, its dials streaks from top to bottom)
+    const uint32_t boxed = s.pad == kOursMark ? 0 : s.boxed;
+    const uint32_t flags = s.pre | uint32_t(s.light) << 8 | boxed << 14 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25 |
+                           uint32_t(body >= 0) << 26 | uint32_t(body >= 0 ? g_liveryClass[index] & 7 : 0) << 27 | uint32_t(inside) << 30 | uint32_t(s.pad >= kBackMark) << 31;
     memcpy(out + 5 * 4 + 3, &flags, 4);
     // the player's headlights' glow in the colour painted on them: the tint's scale, limit and offset (rows 7-9) times it
     if (s.light == 7 && !g_beamShapes.empty())
@@ -253,6 +311,13 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
             for (int r = 7; r <= 9; r++)
                 for (int c = 0; c < 3; c++)
                     out[r * 4 + c] = s.k[r][c] * it->second[size_t(c)];
+    if (s.pad >= kBackMark) // (up to which height, from how far ahead of the driver's eye it has its paint; metres to the unit; which way is ahead, twice that for a cut-out picture; where the door mirrors are, which have none)
+    {
+        const float way = s.pad & 1 ? 1.0f : -1.0f;
+        const float at[8] = { g_backMirrors[0], g_insideEye[1] - 0.10f, 0.95f - g_insideEye[2], s.pre >= 1 && s.pre <= 3 ? 1.0f / g_insideUnit : 1.0f, s.pad & 4 ? way * 2 : way, g_backMirrors[1], -way * g_backMirrors[2], g_backMirrors[3] };
+        memcpy(out + 26 * 4, at, sizeof at);
+        return;
+    }
     const bool sunny = SunOn(index);
     if (body < 0 && !inside && !sunny)
         return;
@@ -277,7 +342,7 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
             eye[i] = det != 0 ? -(k[3][0] * bd[i] + k[3][1] * da[i] + k[3][3] * ab[i]) / det : 0, k[28][i] = float((eye[i] - box[i]) * k[27][3]);
         const bool normals = (s.light >= 1 && s.light <= 4) || (s.light >= 11 && s.light <= 13);
         const float l[3] = { k[7][0], k[8][0], k[9][0] }, len = normals ? std::sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]) : 0.0f;
-        k[28][3] = normals, k[29][3] = len > 1e-3f;
+        k[28][3] = normals, k[29][3] = float(len > 1e-3f) + 2.0f * float(g_liveryCar[size_t(body)] + 1); // (and whose scratches it has: 0 none, 1 + the car)
         for (int i = 0; i < 3; i++)
             k[29][i] = len > 1e-3f ? l[i] / len : 0.0f;
     }

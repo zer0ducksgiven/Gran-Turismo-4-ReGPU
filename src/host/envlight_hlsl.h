@@ -8,7 +8,7 @@ struct Light // in the view: x right, y up, z ahead
     float3 pos; float reach;
     float3 colour; float kind;     // 0 a lamp beside the track, 1 a car's beam, 2 a point (its tail lamps), 3 a car's own box
     float3 dir; float cosOuter;
-    float3 up; float cosInner;     // (a lamp beside the track: up.x 1; a beam's: the cars before it, their boxes' numbers + 1, 8 bits each)
+    float3 up; float cosInner;     // (a lamp beside the track: up.x 1, and up.z 1 where its glass is drawn; a beam's: the cars before it, their boxes' numbers + 1, 8 bits each)
 };
 #ifdef GT4_SDL_BUFFERS // (the SDL layer's: no typed buffers, and a struct of numbers alone is packed as the 28 bytes it is)
 struct Ground { float x, y, z, along; uint what; float slopeX, slopeZ; };
@@ -41,7 +41,8 @@ cbuffer C : register(b0)
     float3 aside; float bare;         // the camera's right and where it looks, in the view: a side screen's is turned. bare: no lamp shines and nothing hangs in the air (no AirPS then)
     float3 onward; float cloudSun;    // how much of the sun there is on the clouds: sunOn without the one that is before it
     float4 cast[12];                  // a place in the world to each map of castMap: three rows each (src/host/castshadow.h)
-    float4 castTexel;                 // metres
+    float4 castTexel;                 // metres along u
+    float4 castTexelV;                // metres along v
     float3 sun; float sunOn;          // towards the sun, in the world; how much of its light there is, 0..1
     float3 sunOwn; float castOn;      // towards the one GT4 has painted the course for (0: none)
     float3 roadShine; float shineCell;   // how bright a dry road shines towards the sun; the map of where (casters.h): metres a place,
@@ -99,6 +100,8 @@ Texture2DArray<float> castMap : register(t17); // the course as the sun sees it,
 SamplerComparisonState behind_ : register(s0);
 SamplerState nearest_ : register(s1), smooth_ : register(s2);
 Texture2D<float> shineMap : register(t18);
+struct Glass { float x, y, z, u, v; uint colour, what; float there; }; // (GlassCorner in envlight.cpp)
+StructuredBuffer<Glass> glass : register(t20);
 static const uint2 TILES = uint2(32, 18);
 static const uint TILE = 159; // the most lights of one
 static const uint LIT = 0x10000, SEEN = 0x20000, BOX = 0x40000; // (BOX: a car's)
@@ -443,31 +446,62 @@ float3 CastAt(int k, float3 w) { const float4 q = float4(w, 1); return float3(do
 // How much of a map's light gets to a place on a surface that looks to N; wide: how soft, texels (0: by what throws the shadow)
 float CastOne(int k, float3 w, float3 N, float wide)
 {
-    const float texel = castTexel[k];
-    const float3 q = CastAt(k, w + N * texel * 1.6);
-    const float z = q.z - (.02 + texel * .5) / CAST_DEPTH, step_ = 1 / CastSide();
+    const float2 texel = float2(castTexel[k], castTexelV[k]);
+    const float step_ = 1 / CastSide();
+    float2 slopeZ = 0;
+    float3 offset = N * (texel.x * 1.6);
+    float bias = (.02 + texel.x * .5) / CAST_DEPTH;
+    if (k < 3)
+    {
+        const float3 uAxis = normalize(cast[k * 3].xyz), vAxis = normalize(cast[k * 3 + 1].xyz);
+        const float nl = max(dot(N, sun), .15);
+        const float nu = dot(N, uAxis), nv = dot(N, vAxis);
+        const float texelN = abs(nu) * texel.x + abs(nv) * texel.y;
+        offset = N * min(texelN * .65 + .015, .07);
+        bias = (.025 + min(texel.x, texel.y) * .35) / CAST_DEPTH;
+        slopeZ = clamp(float2(nu * texel.x, nv * texel.y) / (CAST_DEPTH * nl), -.0025, .0025);
+    }
+    const float3 q = CastAt(k, w + offset);
+    const float z = q.z - bias;
+    float2 wideUV = wide;
     if (wide <= 0)
     {
-        // what is between it and the sun, and how far from here (search radius scaled so cascade 0 catches tall penumbras)
-        const float search = clamp(.18 / max(texel, .01), 2.0, 5.0);
+        // what is between it and the sun, and how far from here (center 2x2 plus four corners so thin casters never fall in a hole)
+        const float2 search = clamp(.16 / max(texel, .01), 1.5, 4.0);
         float sum = 0, n = 0;
+        {
+            const float4 d = castMap.GatherRed(nearest_, float3(q.xy, k));
+            const float4 near_ = d < z;
+            sum += dot(max(z - d, 0), near_), n += dot(near_, 1);
+        }
         [unroll] for (int i = 0; i < 4; i++)
         {
-            const float4 d = castMap.GatherRed(nearest_, float3(q.xy + float2(i & 1 ? search : -search, i & 2 ? search : -search) * step_, k));
-            const float4 near_ = d < z;
-            sum += dot(d, near_), n += dot(near_, 1);
+            const float2 off = float2(i & 1 ? search.x : -search.x, i & 2 ? search.y : -search.y);
+            const float zi = z + clamp(dot(off, slopeZ), -.004, .004);
+            const float4 d = castMap.GatherRed(nearest_, float3(q.xy + off * step_, k));
+            const float4 near_ = d < zi;
+            sum += dot(max(zi - d, 0), near_), n += dot(near_, 1);
         }
         if (n <= 0)
             return 1;
-        wide = clamp((z - sum / n) * CAST_DEPTH * SUN_WIDE * .75 / texel, .9, 7);
+        const float penumbra = (sum / n) * CAST_DEPTH * SUN_WIDE * .75;
+        wideUV = clamp(penumbra / max(texel, .01), .20, 6.0);
     }
     float lit = 0;
     [unroll] for (int i = 0; i < 16; i += 2)
-        lit += castMap.SampleCmpLevelZero(behind_, float3(q.xy + AROUND[i] * wide * step_, k), z);
+    {
+        const float2 off = AROUND[i] * wideUV;
+        const float zi = z + clamp(dot(off, slopeZ), -.004, .004);
+        lit += castMap.SampleCmpLevelZero(behind_, float3(q.xy + off * step_, k), zi);
+    }
     [branch] if (lit <= 0 || lit >= 8) // (most places are wholly in or out of it)
         return lit / 8;
     [unroll] for (int j = 1; j < 16; j += 2)
-        lit += castMap.SampleCmpLevelZero(behind_, float3(q.xy + AROUND[j] * wide * step_, k), z);
+    {
+        const float2 off = AROUND[j] * wideUV;
+        const float zi = z + clamp(dot(off, slopeZ), -.004, .004);
+        lit += castMap.SampleCmpLevelZero(behind_, float3(q.xy + off * step_, k), zi);
+    }
     return lit / 16;
 }
 float Sunny(float3 w, float3 N)
@@ -634,7 +668,9 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, out 
                 // (how far away it seems: through a long lens it is no bigger than the lens shows it)
                 const float seems = along / max(1, abs(fx) / 1.75);
                 const float near = saturate(1 - seems / 420), edge = saturate(1.2 - r2 / (GLOW * GLOW) * 1.2);
-                glow += s.colour * (facing * near * edge * (.55 * exp(-r2 / (size * size + seems * seems * 1.6e-6)) + haze * .0016 / (.02 + r2 * 1.5 + seems * seems * 1e-5)));
+                // (what shines of a car nearby is its lamp's own shape: gs.cpp, LampsAgain; of the track: GlassPS. From afar that is no more than a dot)
+                const float dot_ = s.kind > .5 ? lerp(.07, .55, smoothstep(12, 60, seems)) : s.up.z > .5 ? lerp(.1, .55, smoothstep(20, 90, seems)) : .55;
+                glow += s.colour * (facing * near * edge * (dot_ * exp(-r2 / (size * size + seems * seems * 1.6e-6)) + haze * .0016 / (.02 + r2 * 1.5 + seems * seems * 1e-5)));
             }
         }
     }
@@ -830,6 +866,32 @@ float HeldPS(float4 sv : SV_Position) : SV_Target
                 return 1;
         }
     return 0;
+}
+
+// The glass of a lamp beside the track: white in its middle, its light's colour towards its edge. What stands before it hides it
+struct GlassOut { float4 pos : SV_Position; float3 view : TEXCOORD0; float2 at : TEXCOORD1; nointerpolation float4 colour : TEXCOORD2; nointerpolation uint what : TEXCOORD3; };
+GlassOut GlassVS(uint id : SV_VertexID)
+{
+    const Glass g = glass[id];
+    GlassOut o;
+    o.view = float3(g.x, g.y, g.z);
+    o.pos = float4(fx * g.x + ox * g.z, fy * g.y + oy * g.z, .5 * g.z, g.z);
+    const float3 c = Lin(float3((g.colour >> 16) & 255, (g.colour >> 8) & 255, g.colour & 255) / 255);
+    o.at = float2(g.u, g.v), o.colour = float4(c / max(max(c.r, max(c.g, c.b)), 1e-3), g.there), o.what = g.what;
+    return o;
+}
+float4 GlassPS(GlassOut i, bool front : SV_IsFrontFace) : SV_Target
+{
+    if ((i.what & 2) && !front)
+        discard;
+    const float r = (i.what & 1) ? max(abs(i.at.x), abs(i.at.y)) : length(i.at), soft = max(fwidth(r), .02);
+    const float3 plane = normalize(cross(ddx(i.view), ddy(i.view)));
+    const float d = DepthAt(int2(i.pos.xy));
+    if (d > 0 && WOf(d) < i.view.z && abs(dot(plane, i.view) * (WOf(d) / i.view.z - 1)) > .12 + i.view.z * .003)
+        discard;
+    const float there = saturate((1 - r) / soft) * i.colour.a;
+    const float3 c = lerp(i.colour.rgb * lerp(.7, 1, smoothstep(1, .75, r)), 1, smoothstep(.85, .15, r));
+    return float4(Out(c) * there, there);
 }
 
 // The sky without what is drawn over it, near there

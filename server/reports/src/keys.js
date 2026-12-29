@@ -125,6 +125,7 @@ export default {
   ],
   "rygar": [
     "weather",
+    "lamps_3d",
     "qualifying",
     "start_types",
     "penalties",
@@ -209,6 +210,7 @@ export default {
     "champ",
     "modern_pad",
     "cockpits",
+    "engine_sounds",
     "backfires",
     "backfire_sounds",
     "car_damage"

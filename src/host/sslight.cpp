@@ -8,9 +8,13 @@
 #include "hal/game_abi.h"
 #include "sslight.h"
 
+#if !GT4_MACOS // (there: the camera and the sun only; the pass itself has stand-ins in host_stubs.cpp)
 #include <d3dcompiler.h>
+#endif
 #include <windows.h>
+#if !GT4_MACOS
 #include <wrl/client.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -22,14 +26,19 @@
 #include "log.h"
 #include "presenter.h"
 #include "settings.h"
+#if !GT4_MACOS
 #include "shader_cache.h"
 #include "sslight_rt_ps.h"
 #include "sslight_rt_vs.h"
+#endif
 
+#if !GT4_MACOS
 using Microsoft::WRL::ComPtr;
+#endif
 
 namespace
 {
+#if !GT4_MACOS
 const char kShader[] = R"(
 cbuffer C : register(b0)
 {
@@ -219,6 +228,8 @@ float4 ApplyPS(float4 sv : SV_Position) : SV_Target
 }
 )";
 
+#endif
+
 struct Camera
 {
     float fx = 0, ox = 0, fy = 0, oy = 0;
@@ -235,6 +246,7 @@ Sun g_sun[4];
 
 int64_t NowNs() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
+#if !GT4_MACOS
 struct State
 {
     ComPtr<ID3D12RootSignature> root;
@@ -584,6 +596,10 @@ void SsLightPrepare(ID3D12Device* device)
         SsLightRtOn(device);
 }
 
+#else
+}
+#endif
+
 void SsLightCamera(int view, float fx, float ox, float fy, float oy, float yaw)
 {
     const int k = view >= 0 && view < 3 ? view : 3;
@@ -648,6 +664,7 @@ void SsLightCameraFromMatrix(int view, const float* p)
     SsLightCamera(view, p[0], -p[8], p[5], -p[9]);
 }
 
+#if !GT4_MACOS
 bool SsLightOn()
 {
     static const int env = [] {
@@ -656,6 +673,8 @@ bool SsLightOn()
     }();
     return env >= 0 ? env != 0 : GetSettings().ssLighting;
 }
+
+#endif
 
 bool SsLightCameraGet(int view, float out[4])
 {
@@ -674,6 +693,7 @@ bool SsLightCameraFor(int view)
     return g_cam[k].at && NowNs() - g_cam[k].at < 250'000'000;
 }
 
+#if !GT4_MACOS
 D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* depth)
 {
     if (!Init(device))
@@ -825,3 +845,4 @@ void SsLightDraw(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Re
         told++, Log("sslight: view %d: %ux%u GS pixels (x%.2f, x%.2f), K %.4f, camera fx %.3f ox %.3f fy %.3f oy %.3f, sun %s, %u car triangles traced", f.view, f.gsW, f.gsH, f.sx, f.sy,
                     f.depthK, cam.fx, cam.ox, cam.fy, cam.oy, sunOn ? "on" : "off", tlas ? rtTriCount : 0u);
 }
+#endif

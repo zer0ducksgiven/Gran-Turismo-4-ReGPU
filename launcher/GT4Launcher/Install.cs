@@ -107,6 +107,8 @@ public sealed class GameSettings
     public string LauncherWindow { get; set; } = "auto";
     /// <summary>The questions of the first start have been answered (launcher_setup).</summary>
     public bool LauncherSetup { get; set; }
+    /// <summary>The cockpit view's 3D interiors come with Z-tune by themselves (Interiors.cs), until the player stops or removes them (launcher_interiors).</summary>
+    public bool WantInteriors { get; set; } = true;
     /// <summary>The last reset of everyone's settings this file has had (settings_reset; ResetOnce), and what the page
     /// still has to say at its start, "reset" (launcher_notice).</summary>
     public int SettingsReset { get; set; } = Resets;
@@ -187,6 +189,8 @@ public sealed class GameSettings
     public bool Vspec { get; set; }
     /// <summary>Z-tune tab, Features: the features turned off, comma-separated keys (evo_off; src/hal/vspec_features.h).</summary>
     public string EvoOff { get; set; } = "";
+    /// <summary>The features that are off at first, turned on (evo_on).</summary>
+    public string EvoOn { get; set; } = "";
     /// <summary>Mods tab, Built in: Rygar Edition (rygar), its features turned off (rygar_off) and its options (rygar_&lt;key&gt;;
     /// src/hal/rygar/features.h). An option at its normal value has no line.</summary>
     public bool Rygar { get; set; }
@@ -194,7 +198,7 @@ public sealed class GameSettings
     public Dictionary<string, string> RygarValues { get; set; } = [];
     /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
     public bool UseSpecIIImage { get; set; }
-    /// <summary>With the image: the disc's cars take Spec II's engine sounds (specii_sounds).</summary>
+    /// <summary>With the image: recorded engines are Spec II's (specii_sounds).</summary>
     public bool SpecIISounds { get; set; } = true;
     /// <summary>With the image: GT4's own events as Spec II changed them (specii_event_changes).</summary>
     public bool SpecIIEventChanges { get; set; } = true;
@@ -368,6 +372,7 @@ public sealed class GameSettings
                 case "launcher_sounds": s.LauncherSounds = (int)Num(v, 0, 100, 80); break;
                 case "launcher_window": s.LauncherWindow = v is "full" or "window" ? v : "auto"; break;
                 case "launcher_setup": s.LauncherSetup = Bool(v); break;
+                case "launcher_interiors": s.WantInteriors = Bool(v); break;
                 case "settings_reset": s.SettingsReset = int.TryParse(v, out var had) ? had : 0; break;
                 case "launcher_notice": s.LauncherNotice = v == "reset" ? v : ""; break;
                 case "texture_packs": s.TexturePacks = Bool(v); break;
@@ -414,6 +419,7 @@ public sealed class GameSettings
                 case "ffb_invert": s.FfbInvert = Bool(v); break;
                 case "vspec": s.Vspec = Bool(v); break;
                 case "evo_off": s.EvoOff = EvoOffOf(v); break;
+                case "evo_on": s.EvoOn = EvoOffOf(v); break;
                 case "rygar": s.Rygar = Bool(v); break;
                 case "rygar_off": s.RygarOff = EvoOffOf(v); break;
                 case var o when o.StartsWith("rygar_") && ModuleValue(o, v): s.RygarValues[o["rygar_".Length..]] = v; break;
@@ -496,6 +502,7 @@ public sealed class GameSettings
             ("launcher_sounds", Math.Clamp(LauncherSounds, 0, 100).ToString(CultureInfo.InvariantCulture)),
             ("launcher_window", LauncherWindow is "full" or "window" ? LauncherWindow : "auto"),
             ("launcher_setup", B(LauncherSetup)),
+            ("launcher_interiors", B(WantInteriors)),
             ("settings_reset", SettingsReset.ToString(CultureInfo.InvariantCulture)),
             ("launcher_notice", LauncherNotice == "reset" ? "reset" : ""),
             ("texture_packs", B(TexturePacks)),
@@ -543,6 +550,7 @@ public sealed class GameSettings
             ("random_tracks", B(RandomTracks)),
             ("random_seed", Options.SeedOf(RandomSeed)),
             ("evo_off", EvoOffOf(EvoOff)),
+            ("evo_on", EvoOffOf(EvoOn)),
             ("rygar", B(Rygar)),
             ("rygar_off", EvoOffOf(RygarOff)),
             ("use_specii_image", B(UseSpecIIImage)),

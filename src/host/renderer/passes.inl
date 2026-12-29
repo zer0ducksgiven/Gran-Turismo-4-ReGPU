@@ -672,61 +672,58 @@ void CarBox(hal::GsFrame& f)
 // Here the stretched ones and the rims go into two pictures of their own, of just this size (WheelPicture; FRAME's bits 9 to
 // 15 say which, kStretched or kRim, and so do fbTex's bits 16 and up where one is read): two passes a step and no copy, the
 // last rim alone into the buffer. The turned one's corners read a few lines past the rim's 64: those go into its picture too
-// (kPast). And all of it goes before the scene, or behind the last that has to do with the buffer.
+// (Past). A wheel whose texture is under 64 wide (one further off) has all of it that much smaller. And all of it goes before the scene, or behind the last that has to do with the buffer.
 // GT4_OWN_WHEELS=0: as GT4 draws it; GT4_WHEELS_FIRST=0: where GT4 draws it.
 bool OwnWheelsOn()
 {
-#if GT4_MACOS
-    return GT4_AB_SWITCH("GT4_OWN_WHEELS", true);
-#else
-    return GT4_AB_SWITCH("GT4_OWN_WHEELS", false);
-#endif
+    return GT4_AB_SWITCH("GT4_OWN_WHEELS", true); // (a picture 1.23 -> 1.12 ms on an RTX 4070, Tsukuba)
 }
 void OwnWheels(hal::GsFrame& f)
 {
-    constexpr float kPast = 94; // (within three pages: 96 blocks)
-    g_wheels = false;
-    if (!OwnWheelsOn() || hal::InBetweens() || GetSettings().ssLighting || f.view >= 0 || MultiviewCount() > 1)
+    const auto Past = [](float size) { return size * (94.0f / 64.0f); }; // (within three pages: 96 blocks)
+    if (f.wheels || !OwnWheelsOn() || hal::InBetweens() || GetSettings().ssLighting || f.view >= 0 || MultiviewCount() > 1)
         return;
     std::vector<hal::GsPrim>& v = f.prims;
-    // a draw of the chain: all of 64 x 192, opaque, no tests, whole colours
-    const auto plain = [](const hal::GsPrim& p, int type) {
+    // a draw of the chain: all of 64 x 192 (size x 3 size), opaque, no tests, whole colours
+    const auto plain = [](const hal::GsPrim& p, int type, uint32_t size) {
         return p.type == type && !p.darken && !p.Mem() && p.memPal < 0 && p.memIdxFbp < 0 && p.memClutFbp < 0 && ((p.prim >> 4) & 1) && !((p.prim >> 6) & 1) && ((p.frame >> 16) & 0x3F) == 1 && ((p.frame >> 24) & 0x3F) == 0 && !(p.frame >> 32) &&
-               p.scissor == 0x00BF0000003F0000ull && !(p.test & 1) && !((p.test >> 14) & 1) && ((p.zbuf >> 32) & 1) && (!((p.test >> 16) & 1) || ((p.test >> 17) & 3) == 1);
+               p.scissor == (uint64_t(3 * size - 1) << 48 | uint64_t(size - 1) << 16) && !(p.test & 1) && !((p.test >> 14) & 1) && ((p.zbuf >> 32) & 1) && (!((p.test >> 16) & 1) || ((p.test >> 17) & 3) == 1);
     };
     const auto lines = [](const hal::GsPrim& p) { return (p.regBits >> 4) & 3; }; // (SCANMSK)
-    struct Chain { size_t a, b, to; float top; };
+    struct Chain { size_t a, b, to; float top; uint32_t size; };
     static std::vector<Chain> chains;
     chains.clear();
     for (size_t i = 0; i < v.size(); i++)
     {
-        if (!plain(v[i], 5) || lines(v[i]) || v[i].fbTex >= 0 || v[i].tex < 0)
+        const uint32_t size = uint32_t(v[i].scissor >> 16 & 0x7FF) + 1;
+        if ((size != 64 && size != 32 && size != 16) || !plain(v[i], 5, size) || lines(v[i]) || v[i].fbTex >= 0 || v[i].tex < 0)
             continue;
         const uint64_t frame = v[i].frame;
         const uint32_t d = v[i].Destination();
         size_t b = i, k = i;
-        float top = 64; // (where the stretched one begins: over the rim's last half line, which the turned one then reads)
+        const float whole = float(size);
+        float top = whole; // (where the stretched one begins: over the rim's last half line, which the turned one then reads)
         for (bool first = true;; first = false)
         {
             // stretched, over all of its half; turned, on every other line; shrunk
             const auto reads = [&](const hal::GsPrim& p) { return first ? p.fbTex < 0 && p.tex == v[i].tex && p.tex0 == v[i].tex0 : p.fbTex == int(d); };
             float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
             size_t n = k;
-            for (; n < v.size() && v[n].frame == frame && plain(v[n], 5) && !lines(v[n]) && reads(v[n]); n++)
+            for (; n < v.size() && v[n].frame == frame && plain(v[n], 5, size) && !lines(v[n]) && reads(v[n]); n++)
                 for (int c = 0; c < v[n].count; c++)
                     x0 = std::min(x0, v[n].v[c].x), y0 = std::min(y0, v[n].v[c].y), x1 = std::max(x1, v[n].v[c].x), y1 = std::max(y1, v[n].v[c].y);
-            if (n != k + 2 || x0 > 0.0f || y0 > 63.5f || y0 < 62.5f || x1 < 63.0f || y1 < 191.0f)
+            if (n != k + 2 || x0 > 0.0f || y0 > whole - 0.5f || y0 < whole - 1.5f || x1 < whole - 1.0f || y1 < 3.0f * whole - 1.0f)
                 break;
             const size_t turned = n;
             float past = 0;
-            for (; n < v.size() && v[n].frame == frame && plain(v[n], 5) && lines(v[n]) && reads(v[n]); n++)
+            for (; n < v.size() && v[n].frame == frame && plain(v[n], 5, size) && lines(v[n]) && reads(v[n]); n++)
                 for (int c = 0; c < v[n].count; c++)
                     past = std::max(past, v[n].v[c].t);
-            if (n != turned + 2 || n >= v.size() || (!first && !(past < kPast - 1)))
+            if (n != turned + 2 || n >= v.size() || (!first && !(past < Past(whole) - 1)))
                 break;
             const hal::GsPrim& s = v[n];
-            if (s.frame != frame || !plain(s, 6) || lines(s) || s.fbTex != int(d) || s.count != 2 || !((s.prim >> 8) & 1) || s.v[0].y > 0.0f || s.v[0].y < -1.0f || s.v[1].y > 64.0f || s.v[1].y < 63.0f || s.v[0].x > 0.0f || s.v[1].x < 63.0f ||
-                s.v[0].t != 64.0f || s.v[1].t != 192.0f)
+            if (s.frame != frame || !plain(s, 6, size) || lines(s) || s.fbTex != int(d) || s.count != 2 || !((s.prim >> 8) & 1) || s.v[0].y > 0.0f || s.v[0].y < -1.0f || s.v[1].y > whole || s.v[1].y < whole - 1.0f || s.v[0].x > 0.0f || s.v[1].x < whole - 1.0f ||
+                s.v[0].t != whole || s.v[1].t != 3.0f * whole)
                 break;
             b = k = n + 1, top = std::min(top, y0);
         }
@@ -741,7 +738,7 @@ void OwnWheels(hal::GsFrame& f)
                 continue;
             if (!p.IsLocalCopy() && p.type != hal::GsPrim::kCurvePass && p.Destination() == d)
                 break;
-            rim = !p.ReadsTarget(d) || (!p.IsLocalCopy() && p.memIdxFbp != int(d) && p.memClutFbp != int(d) && ((p.tex0 >> 26) & 0xF) <= 6 && ((p.tex0 >> 30) & 0xF) <= 6);
+            rim = !p.ReadsTarget(d) || (!p.IsLocalCopy() && p.memIdxFbp != int(d) && p.memClutFbp != int(d) && (1u << ((p.tex0 >> 26) & 0xF)) <= size && (1u << ((p.tex0 >> 30) & 0xF)) <= size);
         }
         if (!rim)
         {
@@ -763,7 +760,7 @@ void OwnWheels(hal::GsFrame& f)
             // (where a pass ends anyway)
             for (; to > 0 && to < i && v[to].frame == v[to - 1].frame; to++) {}
         }
-        chains.push_back({ i, b, to, top });
+        chains.push_back({ i, b, to, top, size });
         i = b - 1;
     }
     if (chains.empty())
@@ -780,8 +777,8 @@ void OwnWheels(hal::GsFrame& f)
             if (k + 1 < c.b)
                 p.frame |= uint64_t(p.type == 6 ? kRim : kStretched) << 9;
         }
-    g_wheels = true;
-    static std::vector<hal::GsPrim> sorted;
+    f.wheels = true;
+    static std::vector<hal::GsPrim> sorted; // (`passing` held)
     sorted.clear(), sorted.reserve(v.size());
     size_t skip = 0;
     for (size_t i = 0; i < v.size(); i++)
@@ -795,7 +792,7 @@ void OwnWheels(hal::GsFrame& f)
                         continue;
                     hal::GsPrim& p = sorted.emplace_back(v[k]); // (the lines past the rim, as they are)
                     p.v[0].y = c.top, p.v[0].t = c.top + 0.5f;
-                    p.v[1].y = kPast - 0.5f, p.v[1].t = kPast;
+                    p.v[1].y = Past(float(c.size)) - 0.5f, p.v[1].t = Past(float(c.size));
                 }
         while (skip < chains.size() && i >= chains[skip].b)
             skip++;

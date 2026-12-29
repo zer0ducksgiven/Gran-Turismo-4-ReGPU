@@ -2160,6 +2160,88 @@ struct BackTimed
         memset(sum, 0, sizeof sum), memset(count, 0, sizeof count), views = 0, was = __rdtsc(), at = now;
     }
 };
+// The cars' lamps shine: with a night over the race's picture (src/host/envlight.h) what GT4 has painted on them gets as dark as all
+// else. The game says which are lit (rygar_scene.c, gt4_rygar_scene_lit): a mark before such a shape with how much of their light the
+// night takes, one for each picture they have, and one with 0 behind it. Behind the world's mark, where the night has been laid over it,
+// they are drawn once more where they are seen, and what is on them is added
+uint32_t g_lampLight = 0, g_lampsKept = 0;
+std::vector<uint32_t> g_lampPictures;
+uint32_t PictureKey(uint64_t tex0) { return uint32_t(tex0 & 0x3FFF) | uint32_t(tex0 >> 37 & 0x3FFF) << 14; }
+bool LampMark(const uint8_t* d)
+{
+    uint64_t v;
+    memcpy(&v, d, 8);
+    const uint32_t what = uint32_t(v >> 32) & 0xFFFF;
+    if (what == hal::GsPrim::kMarkLamps)
+        g_lampLight = std::min(uint32_t(v), 255u), g_lampPictures.clear();
+    else if (what == hal::GsPrim::kMarkLampPicture)
+        g_lampPictures.push_back(uint32_t(v));
+    else
+        return false;
+    return true;
+}
+void LampShape(hal::GsPrim& p)
+{
+    if (g_lampLight && ((p.prim >> 4) & 1) && std::find(g_lampPictures.begin(), g_lampPictures.end(), PictureKey(p.tex0)) != g_lampPictures.end())
+        p.shine = uint8_t(g_lampLight), g_lampsKept++;
+}
+// The same shape as light: its picture alone, whatever light falls on it, and a little nearer: the lamps' glass is drawn over them
+void LampLight(native::ShapeDraw& s, float light)
+{
+    constexpr float gain = 1.5f, nearer = .08f; // (metres)
+    const float full = std::min(128 * gain * light, 255.0f);
+    float(*const row)[4] = s.k + 7;
+    if ((s.light >= 1 && s.light <= 4) || (s.light >= 11 && s.light <= 13)) // its corners have normals (shape_math.inl)
+    {
+        // what looks ahead (-z) or back shines: a pop-up lamp's cover is in the same picture as its glass
+        memset(row, 0, 9 * sizeof *row);
+        s.light = 4; // SH_LIGHT_DIFFUSE: row 3, plus rows 4 and 5 by how far a normal goes the ways of columns 0 and 1, at most row 8
+        row[2][0] = -1, row[2][1] = 1;
+        for (int a = 0; a < 3; a++)
+            row[3][a] = -.35f * full, row[4][a] = row[5][a] = 1.7f * full, row[8][a] = full;
+        row[3][3] = row[8][3] = 128;
+    }
+    else
+    {
+        s.light = 7; // SH_LIGHT_TINT: the colour times row 0, plus row 2, at most row 1
+        for (int a = 0; a < 4; a++)
+            row[0][a] = 0, row[1][a] = 255, row[2][a] = a < 3 ? full : 128.0f;
+    }
+    s.alphaMin = 0;
+    // Z is a W + b, the depth a + b / W
+    float along = 0, length = 0;
+    for (int r = 0; r < 3; r++)
+        along += s.k[r][2] * s.k[r][3], length += s.k[r][3] * s.k[r][3];
+    if (length > 0 && s.q > 0 && s.q < 1 / (nearer * 4))
+        s.k[3][2] += (s.k[3][2] - along / length * s.k[3][3]) * (1 / (1 - nearer * s.q) - 1);
+}
+void LampsAgain()
+{
+    if (!g_lampsKept)
+        return;
+    const size_t n = g_building.prims.size();
+    for (size_t i = 0; i < n; i++)
+    {
+        if (!g_building.prims[i].shine)
+            continue;
+        hal::GsPrim p = g_building.prims[i];
+        g_building.prims[i].shine = 0;
+        if (p.type != native::kPrimShape)
+            continue;
+        native::ShapeDraw shape = g_building.shapes[p.shapeIndex];
+        LampLight(shape, float(p.shine) / 128);
+        const bool cut = ((p.prim >> 6) & 1) && ((p.alpha >> 4) & 3) == 0;      // laid over the car by its picture's alpha
+        p.prim = (p.prim | 1u << 6) & ~(1u << 5);                               // blended, no fog
+        p.alpha = cut ? 0x48ull : 0x68ull | 128ull << 32;                       // Cs As + Cd, or all of Cs + Cd
+        p.zbuf |= 1ull << 32;                                                   // no depth of its own
+        p.shine = 0;
+        p.shapeIndex = uint32_t(g_building.shapes.size());
+        g_building.shapes.push_back(shape);
+        g_building.prims.push_back(p);
+        g_primCount++;
+    }
+    g_lampsKept = 0;
+}
 void RunBack(const uint8_t* p, const uint8_t* end)
 {
     const uint8_t* state = nullptr;
@@ -2209,6 +2291,7 @@ void RunBack(const uint8_t* p, const uint8_t* end)
                 memcpy(&shape, d, sizeof shape);
             memcpy(&g_building.shapes.emplace_back(), shape, sizeof(native::ShapeDraw));
             BackPrim(*prim, shapeIdx);
+            LampShape(g_building.prims.back());
             break;
         }
         case kBkTiles:
@@ -2246,6 +2329,8 @@ void RunBack(const uint8_t* p, const uint8_t* end)
         }
         case kBkMark:
         {
+            if (LampMark(d))
+                break;
             hal::GsPrim& p = g_building.prims.emplace_back();
             p = {};
             p.type = hal::GsPrim::kLocalCopy;
@@ -2257,6 +2342,8 @@ void RunBack(const uint8_t* p, const uint8_t* end)
             else if (p.Mark() == hal::GsPrim::kMarkWorldDrawn)
                 g_openScene = SIZE_MAX;
             g_primCount++;
+            if (p.Mark() == hal::GsPrim::kMarkWorldDrawn || p.Mark() == hal::GsPrim::kMarkMirrorDrawn)
+                LampsAgain();
             break;
         }
         case kBkLamp:
@@ -2634,6 +2721,7 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
             t.begin += uint32_t(nd), t.end += uint32_t(nd), g_done.tileSets.push_back(t);
         g_building.tileSets = std::move(g_done.tileSets);
         g_building.own = std::move(g_done.own); // (prepared: its primitives name them)
+        g_building.wheels |= g_done.wheels;     // (likewise)
         g_building.prims.clear();
         if (g_primPool.size() < 3)
             g_primPool.push_back(std::move(g_building.prims));
@@ -3275,10 +3363,38 @@ void hal::RacePicShown(uint64_t n, int64_t presented, int64_t done)
     g_shownN.store(n, std::memory_order_release);
     EeWake(); // (the GPU has one less: gt4_race_free_wait)
 }
+// max_fps: a step's first picture keeps the cap's places too (the later ones waited for theirs in gt4_race_free_wait). It began
+// as soon as its step was done, up to a place early, and the next one waited the longer: a race capped at 144 was shown 3 to 11
+// ms apart. Not at a cap near the step's own rate, nor so long that the step's time runs out. GT4_FREE_FIRST=0: as before.
+static bool FreeCapFirstOn()
+{
+    static const bool on = !getenv("GT4_FREE_FIRST") || atoi(getenv("GT4_FREE_FIRST")) != 0;
+    return on;
+}
+static void FreeCapFirst(int64_t vb)
+{
+    const int64_t period = FreeCapPeriod(), from = SteadyNs();
+    if (!FreeCapFirstOn() || !period || period >= 16000000 || from >= g_freeCapNext)
+        return;
+    const int64_t until = std::min({ g_freeCapNext, from + period, vb + 16683350 - 2000000 - int64_t(g_freeCost + 2.0 * g_freeDev) });
+    int64_t now = from;
+    while (now < until)
+    {
+        hal::KernelPoll(); // (VIF1's lists stop for this thread to answer: kernel.cpp gt4_irq_take)
+        if (hal::EeWaitOn())
+            hal::EeWait(until, 2000000);
+        else
+            YieldProcessor(), SwitchToThread();
+        now = SteadyNs();
+    }
+    if (g_freeStepAt)
+        g_freeStepAt += now - from; // (what a step takes: not this)
+}
 extern "C" float GT4_GAME_ABI gt4_race_free_t(void)
 {
-    const int64_t now = SteadyNs();
     const int64_t vb = std::chrono::duration_cast<std::chrono::nanoseconds>(hal::LastVblankTime().time_since_epoch()).count();
+    FreeCapFirst(vb);
+    const int64_t now = SteadyNs();
     if (g_freeStart && now - g_freeStart < 20000000)
         g_freeLead += (double(now - g_freeStart) - g_freeLead) * 0.1;
     g_freeStart = now;
@@ -3315,7 +3431,19 @@ extern "C" float GT4_GAME_ABI gt4_race_free_t(void)
         // part of a second, pictures standing still at the start of each step meanwhile. GT4_FREE_PEAK=0: at once)
         static const bool two = !getenv("GT4_FREE_PEAK") || atoi(getenv("GT4_FREE_PEAK")) != 0;
         static int64_t last = 0;
-        const double up = double(two ? std::min(g_freeStepMax, last) : g_freeStepMax);
+        double up = double(two ? std::min(g_freeStepMax, last) : g_freeStepMax);
+        // (max_fps between the step's rate and twice it: only some steps have a second picture, the late one, at 90 every other.
+        // The third latest of the last 16, so not a hitch's or two's: else that picture's race stood at its step's end, 4 ms
+        // short, and the next one made it up)
+        static int64_t steps[16] = {};
+        static unsigned at16 = 0;
+        steps[at16++ & 15] = g_freeStepMax;
+        if (two && FreeCapPeriod() && FreeCapFirstOn())
+        {
+            int64_t late[3] = {};
+            std::partial_sort_copy(std::begin(steps), std::end(steps), late, late + 3, std::greater<>());
+            up = double(late[2]);
+        }
         g_freePeak = up > g_freePeak ? up : g_freePeak + (std::min(double(g_freeStepMax), g_freePeak) - g_freePeak) * 0.02;
         last = g_freeStepMax;
         g_freePeakVb = vb, g_freeStepMax = 0;

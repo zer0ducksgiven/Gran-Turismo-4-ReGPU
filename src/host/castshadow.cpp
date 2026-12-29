@@ -19,11 +19,13 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
 using hal::rygar::Casters;
-constexpr float kHalf[castshadow::kMaps] = { 26, 110, 460, 200 }; // metres from a map's middle to its edge
+constexpr float kHalf[castshadow::kMaps] = { 34, 120, 460, 200 }; // metres from a map's middle to its edge (along u)
 // (the sky's, too, goes on until the road is a few lines of the picture: past its edge all counts as open, and at 70 m a road in the shade
 // was seen to grow dark ahead of the car)
+constexpr float kShift[castshadow::kMaps] = { 14, 48, 130, 0 }; // metres pushed ahead of the camera along its look direction
 constexpr float kDepth = 1200;                                    // metres from its nearest place to its farthest
 constexpr float kTurned[castshadow::kMaps] = { .0003f, .0008f, .002f, 9 }; // how far the sun goes before one is drawn again (radians)
+constexpr float kAlphaCut = .45f; // LeafPS alpha clip threshold
 const char kShader[] = R"(
 cbuffer C : register(b0) { float4 rows[3]; };
 Texture2DArray<float> pictures : register(t0);
@@ -51,12 +53,14 @@ struct Shadows
     ComPtr<ID3D12Resource> maps, corners, pictures, staging;
     UINT side = 0, dsvStep = 0;
     uint32_t course = 0;
+    float roadSpanY = 40, casterSpanY = 60; // vertical elevation spans of the course (metres), for tight low-sun v extents
     bool has = false; // the course's corners are there
     UINT64 leavesAt = 0;
     struct Done // what a map was last drawn for
     {
         bool drawn = false;
         float middle[3]{}, sun[3]{};
+        float texelU = 0, texelV = 0;
         castshadow::Map map;
     } done[castshadow::kMaps];
 };
@@ -111,6 +115,43 @@ bool MapsFor(ID3D12Device* device, UINT side)
     return true;
 }
 constexpr UINT kSide = Casters::kSide, kLevels = 7; // 64 .. 1
+// Fraction of bilinearly sampled sub-texels passing clip(alpha - kAlphaCut) when alpha is scaled by `scale`.
+float AlphaCoverage(const uint8_t* img, UINT side, float scale)
+{
+    const auto at = [&](UINT x, UINT y) { return std::min(float(img[size_t(y % side) * side + (x % side)]) * (scale / 255.0f), 1.0f); };
+    UINT pass = 0;
+    for (UINT y = 0; y < side; y++)
+        for (UINT x = 0; x < side; x++)
+        {
+            const float c00 = at(x, y), c10 = at(x + 1, y), c01 = at(x, y + 1), c11 = at(x + 1, y + 1);
+            for (int sy = 0; sy < 2; sy++)
+            {
+                const float fy = sy ? .75f : .25f, a = c00 + (c01 - c00) * fy, b = c10 + (c11 - c10) * fy;
+                pass += (a + (b - a) * .25f) >= kAlphaCut;
+                pass += (a + (b - a) * .75f) >= kAlphaCut;
+            }
+        }
+    return float(pass) / float(side * side * 4);
+}
+// Scale factor that keeps mip `m`'s alpha-test coverage matching mip 0 (prevents trees & fences from disappearing in coarse cascades).
+float AlphaScale(const uint8_t* img, UINT side, float target)
+{
+    if (target <= .002f || target >= .998f)
+        return 1.0f;
+    float lo = .25f, hi = 8.0f;
+    for (int i = 0; i < 10; i++)
+    {
+        const float mid = (lo + hi) * .5f;
+        if (AlphaCoverage(img, side, mid) < target)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    const float e1 = std::fabs(AlphaCoverage(img, side, 1.0f) - target);
+    const float eLo = std::fabs(AlphaCoverage(img, side, lo) - target);
+    const float eHi = std::fabs(AlphaCoverage(img, side, hi) - target);
+    return e1 <= eLo && e1 <= eHi ? 1.0f : (eLo <= eHi ? lo : hi);
+}
 // The course's corners and its leaves' pictures, once a course
 void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal::rygar::CourseGround& ground)
 {
@@ -126,7 +167,19 @@ void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal:
     const UINT64 solid = c.solid.size() * sizeof c.solid[0], leaves = c.leaves.size() * sizeof(Casters::Leaf);
     if (!(solid + leaves))
         return;
-    // each picture smaller and smaller, so that leaves far away don't sparkle
+    // Vertical span of the course's road and casters (constant for the whole race, so low-sun v extents stay rock-steady).
+    {
+        float rLo = 1e9f, rHi = -1e9f, cLo = 1e9f, cHi = -1e9f;
+        for (size_t i = 1; i < ground.vertices.size(); i += 3)
+            rLo = std::min(rLo, ground.vertices[i]), rHi = std::max(rHi, ground.vertices[i]);
+        for (const Casters::Piece& p : c.solidPieces)
+            cLo = std::min(cLo, p.low[1]), cHi = std::max(cHi, p.high[1]);
+        for (const Casters::Piece& p : c.leafPieces)
+            cLo = std::min(cLo, p.low[1]), cHi = std::max(cHi, p.high[1]);
+        g.roadSpanY = rLo < rHi ? std::clamp(rHi - rLo, 0.0f, 300.0f) : 40.0f;
+        g.casterSpanY = cLo < cHi ? std::clamp(cHi - cLo, 0.0f, 300.0f) : 60.0f;
+    }
+    // each picture smaller and smaller, preserving alpha-test coverage so trees & fences keep their shadows in coarse cascades
     const UINT count = std::max(c.pictureCount, 1u);
     D3D12_RESOURCE_DESC rd{};
     rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -144,16 +197,26 @@ void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal:
     if (!g.corners || !g.staging || FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&g.pictures))) || FAILED(g.staging->Map(0, &none, reinterpret_cast<void**>(&to))))
         return;
     memcpy(to, c.solid.data(), solid), memcpy(to + solid, c.leaves.data(), leaves);
+    std::vector<uint8_t> scaled(size_t(kSide) * kSide);
     for (UINT k = 0; k < count; k++)
     {
         std::vector<uint8_t> level(size_t(kSide) * kSide, 255);
         if (k < c.pictureCount)
             memcpy(level.data(), &c.pictures[size_t(k) * kSide * kSide], level.size());
+        const float target = AlphaCoverage(level.data(), kSide, 1.0f);
         for (UINT m = 0, side = kSide; m < kLevels; m++, side /= 2)
         {
+            const float scale = m == 0 ? 1.0f : AlphaScale(level.data(), side, target);
+            const uint8_t* src = level.data();
+            if (scale != 1.0f)
+            {
+                for (UINT i = 0; i < side * side; i++)
+                    scaled[i] = uint8_t(std::min(std::lround(float(level[i]) * scale), 255l));
+                src = scaled.data();
+            }
             const auto& f = parts[size_t(k) * kLevels + m];
             for (UINT y = 0; y < side; y++)
-                memcpy(to + f.Offset + size_t(y) * f.Footprint.RowPitch, &level[size_t(y) * side], side);
+                memcpy(to + f.Offset + size_t(y) * f.Footprint.RowPitch, &src[size_t(y) * side], side);
             for (UINT y = 0; y < side / 2; y++)
                 for (UINT x = 0; x < side / 2; x++)
                     level[size_t(y) * (side / 2) + x] = uint8_t((level[size_t(y) * 2 * side + x * 2] + level[size_t(y) * 2 * side + x * 2 + 1] + level[(size_t(y) * 2 + 1) * side + x * 2] + level[(size_t(y) * 2 + 1) * side + x * 2 + 1]) / 4);
@@ -192,14 +255,23 @@ void DrawOne(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Caster
         across[0] = L[2] / flat, across[2] = -L[0] / flat;
     const float* const u = across;
     const float v[3] = { L[1] * u[2] - L[2] * u[1], L[2] * u[0] - L[0] * u[2], L[0] * u[1] - L[1] * u[0] };
-    const float half = kHalf[k], texel = 2 * half / float(g.side);
+    const float halfU = kHalf[k];
+    // At low sun angles, v is nearly vertical: fit halfV to the actual vertical projection of ground + height
+    // instead of +/-halfU of empty sky/underground (3-4x sharper vertical texels at sunrise, same cost).
+    float halfV = halfU;
+    if (k < castshadow::kNear)
+    {
+        const float rise = k == castshadow::kNear - 1 ? std::min(g.casterSpanY + 20.0f, 140.0f) : std::min(g.roadSpanY + 30.0f, halfU * .25f + 35.0f);
+        halfV = std::clamp(halfU * std::max(L[1], 0.0f) + rise * flat, std::min(halfU, 26.0f), halfU);
+    }
+    const float texelU = 2 * halfU / float(g.side), texelV = 2 * halfV / float(g.side);
     // (its middle goes from texel to texel, so that nothing crawls as the camera drives)
-    const float mu = std::round(Dot(centre, u) / texel) * texel, mv = std::round(Dot(centre, v) / texel) * texel, ml = Dot(centre, L);
+    const float mu = std::round(Dot(centre, u) / texelU) * texelU, mv = std::round(Dot(centre, v) / texelV) * texelV, ml = Dot(centre, L);
     castshadow::Map& m = g.done[k].map;
     for (int a = 0; a < 3; a++)
-        m.rows[0][a] = u[a] / (2 * half), m.rows[1][a] = v[a] / (2 * half), m.rows[2][a] = -L[a] / kDepth;
-    m.rows[0][3] = .5f - mu / (2 * half), m.rows[1][3] = .5f - mv / (2 * half), m.rows[2][3] = .5f + ml / kDepth;
-    g.done[k].drawn = true;
+        m.rows[0][a] = u[a] / (2 * halfU), m.rows[1][a] = v[a] / (2 * halfV), m.rows[2][a] = -L[a] / kDepth;
+    m.rows[0][3] = .5f - mu / (2 * halfU), m.rows[1][3] = .5f - mv / (2 * halfV), m.rows[2][3] = .5f + ml / kDepth;
+    g.done[k].drawn = true, g.done[k].texelU = texelU, g.done[k].texelV = texelV;
     memcpy(g.done[k].middle, centre, 12), memcpy(g.done[k].sun, L, 12);
 
     D3D12_CPU_DESCRIPTOR_HANDLE dsv = g.dsvs->GetCPUDescriptorHandleForHeapStart();
@@ -214,12 +286,15 @@ void DrawOne(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Caster
     list->SetGraphicsRoot32BitConstants(0, 12, m.rows, 0);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     const auto inside = [&](const Casters::Piece& p) { // its box in the map
-        for (const float* axis : { u, &v[0] })
+        for (int axisIdx = 0; axisIdx < 2; axisIdx++)
         {
+            const float* axis = axisIdx == 0 ? u : v;
+            const float lim = axisIdx == 0 ? halfU : halfV;
+            const float mid0 = axisIdx == 0 ? mu : mv;
             float mid = 0, reach = 0;
             for (int a = 0; a < 3; a++)
                 mid += axis[a] * (p.low[a] + p.high[a]) * .5f, reach += std::fabs(axis[a]) * (p.high[a] - p.low[a]) * .5f;
-            if (std::fabs(mid - (axis == u ? mu : mv)) > half + reach)
+            if (std::fabs(mid - mid0) > lim + reach)
                 return false;
         }
         return true;
@@ -301,7 +376,8 @@ bool castshadow::Make(ID3D12Device* device)
         pd.InputLayout = { elements, inputs };
         pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID, pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        pd.RasterizerState.SlopeScaledDepthBias = 1.5f; // (DepthClipEnable off: what is nearer to the sun than the map begins counts too)
+        pd.RasterizerState.SlopeScaledDepthBias = 1.2f; // (DepthClipEnable off: what is nearer to the sun than the map begins counts too)
+        pd.RasterizerState.DepthBiasClamp = .0008f;     // (cap runaway depth push on grazing vertical walls in coarse cascades)
         pd.DepthStencilState.DepthEnable = TRUE, pd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL, pd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
         pd.DSVFormat = DXGI_FORMAT_D32_FLOAT;
         pd.SampleMask = ~0u, pd.SampleDesc.Count = 1;
@@ -316,7 +392,7 @@ bool castshadow::Make(ID3D12Device* device)
 
 ID3D12Resource* castshadow::Texture() { return g.maps.Get(); }
 
-bool castshadow::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal::rygar::CourseGround& ground, const float centre[3], const float sun[3], bool sunny, int quality, Maps& out)
+bool castshadow::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal::rygar::CourseGround& ground, const float centre[3], const float forward[3], bool reuse, const float sun[3], bool sunny, int quality, Maps& out)
 {
     out.any = false;
     if (!g.leaf || !MapsFor(device, quality > 0 ? 2048 : 1024))
@@ -325,17 +401,23 @@ bool castshadow::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, con
     if (!g.has)
         return false;
     static constexpr float kUp[3] = { 0, 1, 0 };
+    float fwd[2]{};
+    if (forward)
+        if (const float l = std::hypot(forward[0], forward[2]); l > 1e-3f)
+            fwd[0] = forward[0] / l, fwd[1] = forward[2] / l;
     for (int k = 0; k < kMaps; k++)
     {
         const bool sky = k == kMaps - 1;
         const float* L = sky ? kUp : sun;
+        const float target[3] = { centre[0] + fwd[0] * kShift[k], centre[1], centre[2] + fwd[1] * kShift[k] };
         const Shadows::Done& d = g.done[k];
-        const float x = centre[0] - d.middle[0], y = centre[1] - d.middle[1], z = centre[2] - d.middle[2];
+        const float x = target[0] - d.middle[0], y = target[1] - d.middle[1], z = target[2] - d.middle[2];
         const float cx = d.sun[1] * L[2] - d.sun[2] * L[1], cy = d.sun[2] * L[0] - d.sun[0] * L[2], cz = d.sun[0] * L[1] - d.sun[1] * L[0];
-        const bool moved = std::sqrt(x * x + y * y + z * z) > kHalf[k] * .2f, turned = std::sqrt(cx * cx + cy * cy + cz * cz) > kTurned[k];
+        const float dist = std::sqrt(x * x + y * y + z * z);
+        const bool moved = dist > kHalf[k] * (reuse ? .85f : .12f), turned = std::sqrt(cx * cx + cy * cy + cz * cz) > kTurned[k];
         if (!d.drawn || ((sky || sunny) && (moved || turned)))
-            DrawOne(device, list, ground.casters, k, centre, L);
-        out.map[k] = g.done[k].map, out.texel[k] = 2 * kHalf[k] / float(g.side);
+            DrawOne(device, list, ground.casters, k, target, L);
+        out.map[k] = g.done[k].map, out.texel[k] = g.done[k].texelU, out.texelV[k] = g.done[k].texelV;
     }
     out.any = true;
     return true;

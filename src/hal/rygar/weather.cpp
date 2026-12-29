@@ -20,6 +20,7 @@
 #include "hal/low_memory.h"
 #include "hal/modules.h"
 #include "hal/rygar/features.h"
+#include "hal/rygar/lamp_models.h"
 #include "hal/rygar/scope.h"
 #include "hal/rygar/storm_sound.h"
 #include "hal/spu2.h"
@@ -170,6 +171,8 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
         return nullptr;
     uint32_t mesh = rygar::RoadMeshHash(m.triangles, m.triangleCount);
     mesh = rygar::RoadMeshHash(m.checkpoints, m.checkpointCount * 10 / 3) ^ mesh * 31;
+    const rygar::LampModels* const bodies = rygar::LampsWithBody();
+    mesh = mesh * 2 + (bodies != nullptr);
     static uint32_t held = 0;
     static std::shared_ptr<rygar::CourseGround> ground;
     if (!ground || held != mesh)
@@ -199,8 +202,10 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
         const auto from = std::chrono::steady_clock::now();
         const auto file = hal::DiscVolumeFile(("crs/" + std::string(course ? course : "")).c_str());
         ground->roofs = rygar::MakeRoofMap(file, low);
-        ground->casters = rygar::MakeCasters(file);
+        ground->casters = rygar::MakeCasters(file, bodies ? rygar::LampPicturesGone() : std::vector<uint32_t>());
         ground->lights = rygar::MakeCourseLights(file, ground->places.course);
+        if (bodies)
+            rygar::GlassOf(*bodies, ground->lights);
         int covered = 0;
         for (rygar::RoadPlace& p : ground->places.places)
             if (ground->roofs.Under(p.x, p.y, p.z))
@@ -229,18 +234,24 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
     return low;
 }
 
+// The course's models as they lie in memory (ModelSet2), once gt4_rygar_course_paint has seen them; 0: none
+static const void* g_models = nullptr;
+extern "C" const void* GT4_GAME_ABI gt4_rygar_course_models(void) { return g_models; }
+
 // The shadows GT4 has painted on the course (casters.h) are taken away, or put back. scene: the course's light, a part of its file as
 // it lies in memory. A course that is loaded again has them again: what is there tells
 // 1: this course's are away
 extern "C" int GT4_GAME_ABI gt4_rygar_course_paint(void* scene, int away)
 {
     const std::shared_ptr<const rygar::CourseGround> ground = rygar::Ground();
+    g_models = nullptr;
     if (!ground || !scene || !ground->casters.scene)
         return 0;
     const auto& paint = ground->casters.paint;
     uint8_t* const file = static_cast<uint8_t*>(scene) - ground->casters.scene;
     if (memcmp(file + 0x100, "MDLS", 4)) // (another course's, or a scene that is no part of one)
         return 0;
+    g_models = file + 0x100;
     const auto is = [&](const auto& p, bool now) { return !memcmp(file + p.at, (now ? p.now : p.was).data(), 4); };
     const size_t step = std::max<size_t>(paint.size() / 8, 1);
     bool all = true;

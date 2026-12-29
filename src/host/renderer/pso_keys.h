@@ -86,6 +86,16 @@ inline uint32_t PlainOf(uint32_t key)
     return kinds ? kinds | (key >> 24 & 1) << 5 | (key >> 27 & 1) << 6 | (key >> 28 & 1) << 7 : 0;
 }
 
+// The plain pixel shader of a shape with shaders of its own (OwnShaders), as Compile takes it; empty: the full one does it
+inline std::string OwnPlainEntry(uint32_t key)
+{
+    const uint32_t kinds = key >> kPlainShift & 31;
+    if (!OwnShaders(key) || !(kinds & 1) || kinds > 7)
+        return {};
+    return std::string("ps:PLAIN") + (kinds & 2 ? ",FILTERED" : "") + (kinds & 4 ? ",REPEATED" : "") +
+        (SunShaders(key) ? ",NATIVE,SUNNY" : ",NATIVE,LIVERY") + (key & kSharpBit ? ",SHARP" : "") + (key & kNoTestBit ? ",NOTEST" : "");
+}
+
 // The pipelines to make at boot for the draws those keys were seen in (any version's, kKnownPsos and the cache file's), as a
 // game with these ways draws them
 inline std::set<uint32_t> PsoKeysFor(const std::vector<uint32_t>& seen, const PsoWays& ways)
@@ -164,6 +174,8 @@ inline constexpr uint32_t kKnownPsos[] = {
     0xA303A144, 0xA303E144, 0xA3042000, 0xA307A144, 0xA307A158, 0xA307E000, 0xA307E144, 0xA707E000, 0xAF006000,
     0x8107A000, 0x8107A144, 0x8107A148, 0x8107A158, 0x8107E000, 0x8107E144, 0x8503E000, 0x8507E000, 0x89006000, 0x8D006000,
     0x814FA158, 0x814FE000, 0x000FD000,
+    // (and its glass)
+    0x8103A158, 0x8103E000, 0xA703A144, 0xA703E000, 0xA707A144, 0xA307A958,
     // a pass over a whole picture that does go into an MSAA target (a race with msaa and Rygar Edition)
     0x408F9158,
 };

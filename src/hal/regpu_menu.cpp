@@ -206,8 +206,6 @@ const std::vector<Page>& Pages()
                   { "40", 40, "40" }, { "48", 48, "48" }, { "56", 56, "56" }, { "64", 64, "64" } } },
               { "Convertibles", "Roofs down in races. Original does so with two cars at most.", "roofs_down", [] { return double(S().roofsDown); }, [](double v) { S().roofsDown = v != 0; },
                 { { "Original", 0, "false" }, { "Roof down", 1, "true" } } },
-              { "Other cars' cabins", "3D cabins of the computer's cars, seen through their windows when this near.", "cabins_others", [] { return double(S().cabinsOthers); }, [](double v) { S().cabinsOthers = float(v); },
-                { { "Off", 0, "0" }, { "Near (12 m)", 12, "12" }, { "Far (40 m)", 40, "40" } } },
               { "Smooth drivers", "The drivers' arms and hands drawn rounder.", "driver_smooth", [] { return double(S().driverSmooth); }, [](double v) { S().driverSmooth = v != 0; },
                 { { "Original", 0, "false" }, { "Smooth", 1, "true" } } },
               { "Driver's body", "In the cockpit view: hands on the wheel and the gear lever, feet on the pedals.", "driver_arms", [] { return double(S().driverArms); }, [](double v) { S().driverArms = v != 0; },
@@ -220,7 +218,9 @@ const std::vector<Page>& Pages()
                 { { "Off", 0, "0" }, { "Slight", 50, "50" }, { "Normal", 100, "100" }, { "Strong", 150, "150" } } },
               { "Cockpit sunlight", "In 3D cabins: sun through the windows, and the shadows of pillars and roof.", "cockpit_sun", [] { return double(S().cockpitSun); }, [](double v) { S().cockpitSun = v != 0; },
                 { { "Off", 0, "false" }, { "On", 1, "true" } } },
-              { "Cockpit surfaces", "In 3D cabins: leather's grain, cloth's weave, the light in metal and gloss.", "cockpit_detail", [] { return double(S().cockpitDetail); }, [](double v) { S().cockpitDetail = v != 0; },
+              { "Cockpit surfaces", "In 3D cabins: plastic, leather and cloth, each with its own grain and shine.", "cockpit_detail", [] { return double(S().cockpitDetail); }, [](double v) { S().cockpitDetail = v != 0; },
+                { { "Off", 0, "false" }, { "On", 1, "true" } } },
+              { "Cockpit glass", "In 3D cabins: faint reflections in the windscreen and windows, and haze against the sun.", "cockpit_glass", [] { return double(S().cockpitGlass); }, [](double v) { S().cockpitGlass = v != 0; },
                 { { "Off", 0, "false" }, { "On", 1, "true" } } },
               { "Career laps", "More laps in GT Mode events and championships, from the next race.", "lap_multiplier", [] { return double(S().lapMultiplier); },
                 [](double v) { S().lapMultiplier = float(v); },
@@ -406,7 +406,7 @@ std::string ButtonText(const char* name, const char* tip, int x)
 
 std::string PageText(const Page& p)
 {
-    const int w = p.width, n = int(p.rows.size()), h = 20 + 32 * n + 34, y = std::max(50, 218 - h / 2);
+    const int w = p.width, n = int(p.rows.size()), h = 20 + 32 * n + 34, y = std::min(std::max(50, 218 - h / 2), 430 - h); // (above the help line, also with eleven rows)
     std::vector<std::string> pane{
         Frame(Name("bg") + " packing digit {1}\n" + Rect(2, 2, w, h) + Packed(w, h) + Color({ "0 0 0 127" }),
               { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4),

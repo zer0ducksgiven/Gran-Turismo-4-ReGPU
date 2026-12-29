@@ -355,6 +355,8 @@ const EVO_MORE = {
   cars_owned_count: "Game Status counts the different cars you own out of all there are, for example 3 cars (3 of 721).",
   confirm_theater: "Asks before the Replay Theater opens, so that a wrong press doesn't take you there.",
   arcade_laps: "Up to 99 laps in Arcade and 2 Player races, where GT4 stops at 50. Set in the game's Options.",
+  modern_pad: "Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself, or chose on the launcher's Controls page, stays as it is.",
+  engine_sounds: "Off until you turn it on. Your car's engine is simulated as you drive, not played from a recording. Exhausts, turbos and other tuning parts change its sound, and race cars' gearboxes whine. The other cars play recordings. Off: your car plays its recording too, GT4's own or Spec II's if you added them. Made with Firing Order, by Meenic.",
   synth: "Make your own races: the course, laps, difficulty, rivals and number of cars.",
   champ: "Make your own championships: the courses, entry rules, length and difficulty. They are saved, and winning one wins a prize car.",
   awd: "All-wheel drive for two-wheel-drive road cars, 25,000 Cr. in the tune shop.",
@@ -367,13 +369,17 @@ const GAUGE_TIPS = {
   heritage: "A painted dial, as in classic sports cars, with the speed on a drum counter.",
   ring: "The gear, large, with a thin line for the revs round it.",
 }
-const evoOffSet = (set) => new Set((set.evoOff || "").split(",").map((k) => k.trim()).filter(Boolean))
+const keysOf = (list) => (list || "").split(",").map((k) => k.trim()).filter(Boolean)
+const evoOffAtFirst = () => EVO_FEATURES.filter((f) => f.offAtFirst).map((f) => f.key)
+// the features that are off: those turned off, and those off at first (evo_on lists the ones turned on)
+const evoOffSet = (set) => { const on = keysOf(set.evoOn); return new Set([...keysOf(set.evoOff), ...evoOffAtFirst().filter((k) => !on.includes(k))]) }
+const evoSet = (off) => { const first = evoOffAtFirst(); change({ evoOff: [...off].filter((k) => !first.includes(k)).join(","), evoOn: first.filter((k) => !off.has(k)).join(",") }) }
 // Z-tune's pages: which groups each has, in how many columns, and whether what a feature does is on its row (else in the help below)
 const EVO_PAGES = [
   { at: "rules", name: "GT Mode rules", about: "Licences, entry rules, prices and prizes", groups: ["GT Mode rules"], cols: 2, full: true },
   { at: "cars", name: "Cars and parts", about: "The dealers, the tune shop and GT Auto", groups: ["Cars and parts", "GT Auto"], cols: 3 },
   { at: "menus", name: "Menus", about: "Shortcuts, and what the game's pages show", groups: ["Menus"], cols: 3 },
-  { at: "races", name: "Races", about: "Races of your own, damage and backfires", groups: null, cols: 2, full: true }, // (and any other group)
+  { at: "races", name: "Races", about: "Races of your own, engine sounds and damage", groups: null, cols: 2, full: true }, // (and any other group)
 ]
 const evoOf = (page) => EVO_FEATURES.filter((f) => page.groups ? page.groups.includes(f.group) : !EVO_PAGES.some((p) => p.groups && p.groups.includes(f.group)))
 // a feature's row: its name alone, or full, with what it does
@@ -389,7 +395,7 @@ function evoRow(f, full) {
   sw.onclick = () => {
     const off = evoOffSet(state.settings)
     if (off.has(f.key)) off.delete(f.key); else off.add(f.key)
-    change({ evoOff: [...off].join(",") })
+    evoSet(off)
   }
   row.append(text, sw)
   return row
@@ -415,6 +421,72 @@ const mirrorsOn = (set) => ["on", "follow"].includes(set.cockpitMirrors)
 const cockpitMirrorsRow = (full) => subRow(full, "Working mirrors",
   "The mirrors in the cockpit view show the road behind you. This lowers the frame rate, so leave it off on a slower PC.",
   "cockpitMirrors", () => change({ cockpitMirrors: mirrorsOn(state.settings) ? "off" : "on" }))
+// The cockpit view's 3D interiors: a download of their own (Interiors.cs), its button here, under the cockpit view
+let interiors = null, interiorsAt = null // (the state; how far a download is, 0 to 1)
+function interiorsRow(full) {
+  const row = el("div", "toggle-row evo-row"), text = el("div"), b = el("button", "ghost small")
+  text.append(el("div", "toggle-title", "3D interiors"))
+  if (full) text.append(el("div", "toggle-sub"))
+  b.dataset.interiors = ""
+  b.onclick = () => guarded(interiorsPress)
+  row.append(text, b)
+  return row
+}
+async function interiorsPress() {
+  if (interiorsAt !== null) { change({ wantInteriors: false }); return call("interiors.stop") }
+  const mb = Math.round(interiors.bytes / 1048576)
+  if (interiors.current) {
+    if (!await confirmBox("Remove the 3D interiors?", `This frees ${mb} MB. The cockpit view then shows only a steering wheel and dials. You can download them again.`, "Remove")) return
+    interiors = await call("interiors.remove")
+    change({ wantInteriors: false })
+    return renderInteriors()
+  }
+  interiorsAsked = true
+  change({ wantInteriors: true })
+  return interiorsGet()
+}
+async function interiorsGet() {
+  interiorsAt = 0
+  renderInteriors()
+  try {
+    const r = await call("interiors.get")
+    interiors = r.state
+    if (r.done) toast("The 3D interiors are ready", true)
+  } finally {
+    interiorsAt = null
+    renderInteriors()
+  }
+}
+// They come with Z-tune by themselves, unless the player said no (Stop, Remove): once for each run of the launcher. Without a
+// connection nothing is said; the next start tries again, and goes on from what had arrived.
+let interiorsAsked = false
+function interiorsAuto() {
+  const s = state && state.settings
+  if (interiorsAsked || !interiors || interiors.current || interiorsAt !== null || firstTime() || !s.vspec || !s.wantInteriors || !state.checks.exe || !state.checks.disc || evoOffSet(s).has("cockpits")) return
+  interiorsAsked = true
+  toast(`Downloading the 3D interiors for the cockpit view (${Math.round(interiors.bytes / 1048576)} MB). You can play meanwhile. To stop it, open Z-tune, then Races.`, true)
+  interiorsGet().catch(() => {})
+}
+events.interiors = (d) => { if (interiorsAt !== null) { interiorsAt = d.p; renderInteriors() } }
+function renderInteriors() {
+  if (!interiors) return
+  interiorsAuto()
+  if (at("home")) homeRender()
+  const mb = Math.round(interiors.bytes / 1048576), going = interiorsAt !== null
+  const about = going ? `Downloading ${Math.round(interiorsAt * mb)} of ${mb} MB. You can leave this page.`
+    : interiors.current ? "Every car has its own dashboard, seats and doors in the cockpit view."
+    : interiors.installed ? "Newer interiors are ready to download."
+    : "Every car's own dashboard, seats and doors. Without them, the cockpit view shows a steering wheel and dials."
+  for (const b of document.querySelectorAll("[data-interiors]")) {
+    const row = b.closest(".evo-row"), sub = row.querySelector(".toggle-sub")
+    b.textContent = going ? `Stop (${Math.round(interiorsAt * 100)}%)` : interiors.current ? "Remove" : interiors.installed ? `Update (${mb} MB)` : `Download (${mb} MB)`
+    b.setAttribute("aria-label", `3D interiors: ${b.textContent}`)
+    row.dataset.tip = about
+    const s = state.settings
+    block(b, !going && !interiors.current && (!s.vspec ? NEED_ZTUNE : evoOffSet(s).has("cockpits") && "This is part of Cockpit view. Turn Cockpit view on first."))
+    if (sub) sub.textContent = about
+  }
+}
 // the groups, each saying how many of its features are on, with one button for all of them
 function evoRows() {
   if ($("evo-cards").childElementCount) return
@@ -443,19 +515,20 @@ function evoRows() {
       for (const f of keys) {
         rows.append(evoRow(f, page.full))
         if (f.key === "car_damage") rows.append(damageDrivingRow(page.full))
-        if (f.key === "cockpits") rows.append(cockpitMirrorsRow(page.full))
+        if (f.key === "cockpits") rows.append(interiorsRow(page.full), cockpitMirrorsRow(page.full))
       }
       while (rows.childElementCount % page.cols) rows.append(el("div", "evo-row evo-none"))
       sec.append(head, rows)
       box.append(sec)
     }
   }
+  guarded(async () => { interiors = await call("interiors.state"); renderInteriors() })
 }
 // everything on, or off if it is on already
 function evoAll(features) {
   const off = evoOffSet(state.settings), on = features.some((f) => off.has(f.key))
   for (const f of features) if (on) off.delete(f.key); else off.add(f.key)
-  change({ evoOff: [...off].join(",") })
+  evoSet(off)
 }
 function renderEvo(set) {
   evoRows()
@@ -478,6 +551,7 @@ function renderEvo(set) {
     sw.classList.toggle("on", cockpit && mirrorsOn(set))
     block(sw, !set.vspec ? NEED_ZTUNE : !cockpit && "This is part of Cockpit view. Turn Cockpit view on first.")
   }
+  renderInteriors()
   for (const e of document.querySelectorAll(".evo-on")) e.hidden = !set.vspec // (its features are there while it is on)
   const say = (count, b, features, all) => {
     const on = set.vspec ? features.filter((f) => !off.has(f.key)).length : 0

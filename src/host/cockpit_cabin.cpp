@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -11,10 +12,13 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <sstream>
 #include <thread>
+#include <unordered_set>
 #include <unordered_map>
 
+#include "cabin_pack.h"
 #include "hal/cockpit_seat.h"
 #include "hal/mod_mesh.h"
 #include "livery.h"
@@ -31,6 +35,7 @@ struct Note // an .ini's
     std::filesystem::path model, openModel;
     std::vector<std::string> cars; // (Plain's)
     std::vector<Cabin::Hidden> hidden, openHidden, roof, outside, squash;
+    std::vector<Cabin::Hidden> hiddenToo; // (a closed car's racing one: what goes besides the street one's. An open car's racing one has its own "hide")
     std::vector<uint32_t> hiddenTri, outsideTri;
     float squashLine[5] = { 0, 0, 1, 0, 0.05f };
     bool openAlways = false;
@@ -39,6 +44,8 @@ struct Note // an .ini's
     Cabin::ArmsAt arms;
     std::string driver;
     bool leather = false; // (its seats)
+    std::string made; // (what the car's own seats, dash, doors, pillars, roof and rim are made of: "seats:leather dash:vinyl")
+    float eye[3] = {}, wheelTilt = 0; bool feet = false; // (Cabin's)
     float gauge[4] = {}; // where a boost gauge stands (metres) and how far it is turned (degrees); all 0: nowhere
     int wheelStyle = 1; // (a racing one's: which of its steering wheels is its standard)
     uint64_t ownLever = 0, ownWheel = 0; // (an open car's racing one's: GT4's own, which the street one may have kept, and which go)
@@ -52,6 +59,40 @@ std::atomic<int> g_boostKit{ 0 };
 std::shared_ptr<const Cabin> g_read; // the last one read: kept, so a restart of the race need not read it again
 std::atomic<bool> g_on{ true };
 bool g_looked = false; // (the folder looked through: under g_lock)
+
+// The folder the interiors are in: beside the exe. A file that is not there is looked for in cabins.pak
+const std::filesystem::path& Folder()
+{
+    static const std::filesystem::path folder = [] {
+        wchar_t exe[MAX_PATH * 4] = {};
+        GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)) - 1);
+        return std::filesystem::path(exe).parent_path() / L"cabins";
+    }();
+    return folder;
+}
+
+// A file's bytes; none: it could not be read
+mods::Bytes FileOf(const std::filesystem::path& file)
+{
+    mods::Bytes b;
+    if (std::ifstream in(file, std::ios::binary | std::ios::ate); in)
+    {
+        if (const std::streamoff size = in.tellg(); size > 0 && size < (256 << 20))
+        {
+            b.resize(size_t(size)), in.seekg(0);
+            if (!in.read(reinterpret_cast<char*>(b.data()), size))
+                b.clear();
+        }
+        return b;
+    }
+    const std::u8string name = file.lexically_relative(Folder()).generic_u8string();
+    return cabinpack::Read(std::string(name.begin(), name.end()));
+}
+std::istringstream TextOf(const std::filesystem::path& file)
+{
+    const mods::Bytes b = FileOf(file);
+    return std::istringstream(std::string(b.begin(), b.end()));
+}
 
 // letters and figures alone, small: a car's name in a file need not have GT4's own signs
 std::string Plain(const std::string& s)
@@ -115,7 +156,7 @@ std::unordered_map<std::string, DoorMirrors> g_doorMirrors;
 
 void LookThroughMirrors(const std::filesystem::path& folder)
 {
-    std::ifstream in(folder / L"mirrors.txt");
+    std::istringstream in = TextOf(folder / L"mirrors.txt");
     for (std::string line; std::getline(in, line);) // <car's name> | <file> | <GT4's pieces> | <where their colour is: triangles/points@x,y,z,u,v>
     {
         const size_t a = line.find('|'), b = a == std::string::npos ? a : line.find('|', a + 1);
@@ -135,15 +176,20 @@ void LookThroughMirrors(const std::filesystem::path& folder)
 void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
 {
     std::error_code ec;
+    std::vector<std::filesystem::path> files;
     for (const auto& e : std::filesystem::directory_iterator(folder, ec))
+        if (std::error_code e2; e.is_regular_file(e2) && _wcsicmp(e.path().extension().c_str(), L".ini") == 0)
+            files.push_back(e.path());
+    const std::u8string inside = folder == Folder() ? std::u8string() : folder.lexically_relative(Folder()).generic_u8string();
+    for (const std::string& name : cabinpack::Names(std::string(inside.begin(), inside.end()))) // (the folder's own go before the pack's)
+        if (const std::filesystem::path f = folder / std::filesystem::path(name).filename(); f.extension() == L".ini" && !std::filesystem::exists(f, ec))
+            files.push_back(f);
+    for (const std::filesystem::path& file : files)
     {
-        std::error_code e2;
-        if (!e.is_regular_file(e2) || _wcsicmp(e.path().extension().c_str(), L".ini") != 0)
-            continue;
         Note n;
-        for (const wchar_t c : e.path().stem().wstring())
+        for (const wchar_t c : file.stem().wstring())
             n.name += c < 128 ? char(c) : '?';
-        std::ifstream in(e.path());
+        std::istringstream in = TextOf(file);
         for (std::string line; std::getline(in, line);)
         {
             const size_t eq = line.find('=');
@@ -151,7 +197,7 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                 continue;
             const std::string key = Plain(line.substr(0, eq)), value = Trim(line.substr(eq + 1));
             if (key == "model" && value.find_first_of("/\\:") == std::string::npos && value != "..") // (beside it, not elsewhere)
-                n.model = e.path().parent_path() / std::filesystem::path(value);
+                n.model = folder / std::filesystem::path(value);
             else if (key == "car" || key == "cars")
             {
                 std::istringstream v(value);
@@ -177,12 +223,25 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                 for (float& q : n.gauge)
                     v >> q;
             }
+            else if (key == "eye")
+            {
+                std::istringstream v(value);
+                for (float& q : n.eye)
+                    if (float x = 0; v >> x)
+                        q = std::clamp(x, -0.3f, 0.3f);
+            }
+            else if (key == "feet") // (on: a cabin without pedals in its model has the driver's legs and feet all the same)
+                n.feet = Plain(value) == "on";
+            else if (key == "wheeltilt")
+                n.wheelTilt = std::clamp(float(atof(value.c_str())), -40.0f, 40.0f);
             else if (key == "wheelstyle")
                 n.wheelStyle = std::clamp(atoi(value.c_str()), 1, 5);
             else if (key == "ownwheel" || key == "ownlever")
                 (key == "ownwheel" ? n.ownWheel : n.ownLever) = strtoull(value.c_str(), nullptr, 16);
             else if (key == "driver")
                 n.driver = Plain(value);
+            else if (key == "made")
+                n.made = value;
             else if (key == "seats") // ("leather"; else cloth)
                 n.leather = Plain(value) == "leather";
             else if (key == "suit")
@@ -191,7 +250,7 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                 v >> n.arms.suit[0] >> n.arms.suit[1] >> n.arms.suit[2];
             }
             else if (key == "openmodel" && value.find_first_of("/\\:") == std::string::npos && value != "..")
-                n.openModel = e.path().parent_path() / std::filesystem::path(value);
+                n.openModel = folder / std::filesystem::path(value);
             else if (key == "open")
                 n.openAlways = Plain(value) == "always";
             else if (key == "squashline")
@@ -208,9 +267,9 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                     into.push_back(uint32_t(strtoul(h.c_str(), nullptr, 16)));
                 std::sort(into.begin(), into.end());
             }
-            else if (key == "hide" || key == "openhide" || key == "roof" || key == "outsidehide" || key == "squash")
+            else if (key == "hide" || key == "hidetoo" || key == "openhide" || key == "roof" || key == "outsidehide" || key == "squash")
             {
-                std::vector<Cabin::Hidden>& into = key == "hide" ? n.hidden : key == "roof" ? n.roof : key == "outsidehide" ? n.outside : key == "squash" ? n.squash : n.openHidden;
+                std::vector<Cabin::Hidden>& into = key == "hide" ? n.hidden : key == "hidetoo" ? n.hiddenToo : key == "roof" ? n.roof : key == "outsidehide" ? n.outside : key == "squash" ? n.squash : n.openHidden;
                 HiddenOf(value, into);
             }
         }
@@ -222,9 +281,7 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
 }
 void LookThrough()
 {
-    wchar_t exe[MAX_PATH * 4] = {};
-    GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)) - 1);
-    const std::filesystem::path cabins = std::filesystem::path(exe).parent_path() / L"cabins";
+    const std::filesystem::path& cabins = Folder();
     LookThrough(cabins, g_notes);
     std::vector<Note> racing;
     LookThrough(cabins / L"race", racing);
@@ -245,8 +302,8 @@ void FinishOf(const std::string& material, Live& l)
     static const struct { const char* name; float tone, shine; } all[] = {
         { "wheel:rim", 0.80f, 3.2f }, { "wheel:hub", 0.86f, 2.2f }, { "wheel:suede", 1, 0.2f }, { "wheel:dark", 1, 2 }, { "wheel:satin", 1, 3.5f }, { "wheel:bright", 1, 9 },
         { "wheel:metal", 1, 7 }, { "wheel:spoke", 1, 5 }, { "wheel:plate", 1, 4 }, { "wheel:qr", 1, 6 }, { "plastic", 0.88f, 2.6f }, { "satin", 0.80f, 1.0f }, { "black", 1, 1.8f }, { "key", 1, 1.6f }, { "wheel:key", 1, 1.6f }, { "dark", 0.95f, 2 },
-        { "bright", 1.1f, 10 }, { "chrome", 1, 9 }, { "brass", 1, 8 }, { "seal", 0.8f, 0.8f }, { "alu", 1.1f, 6 }, { "mark", 1, 1 }, { "leather", 0.92f, 2.8f }, { "boot", 1, 2.2f }, { "knob", 0.95f, 2.2f }, { "grab", 0.95f, 2.4f }, { "headrest", 1, 0.4f },
-        { "seat", 1, 0.4f }, { "cushion", 1, 0.3f }, { "rearseat", 1, 0.3f }, { "carpet", 0.9f, 0 }, { "shelf", 0.9f, 0 }, { "lining", 0.94f, 0 }, { "visor", 0.96f, 0.3f }, { "belt", 1, 0.5f }, { "strap", 1, 0.5f },
+        { "bright", 1.1f, 10 }, { "chrome", 1, 9 }, { "brass", 1, 8 }, { "seal", 0.8f, 0.8f }, { "alu", 0.9f, 1.5f }, { "mark", 1, 1 }, { "leather", 0.92f, 2.8f }, { "boot", 1, 2.2f }, { "knob", 0.95f, 2.2f }, { "grab", 0.95f, 2.4f }, { "headrest", 1, 0.4f },
+        { "seat", 1, 0.4f }, { "cushion", 1, 0.3f }, { "rearseat", 1, 0.3f }, { "carpet", 0.9f, 0 }, { "shelf", 0.9f, 0 }, { "lining", 0.94f, 2.0f } /* the pillars and the rails over the doors; the roof itself is lining2 */, { "visor", 0.96f, 0.3f }, { "belt", 1, 0.5f }, { "strap", 1, 0.5f },
         { "cage", 1, 3 }, { "cagebar", 1, 3 }, { "pad", 1, 0.4f }, { "panel_wood", 1.05f, 6 }, { "panel_carbon", 1, 6 }, { "panel_x", 1, 3 }, { "lever:rod", 1, 10 }, { "lever:bright", 1.05f, 9 }, { "lever:satin", 1, 2.5f },
         { "lever:knob", 1, 4.5f }, { "lever:black", 1, 4 }, { "lever:wood", 1, 6 }, { "lever:leather", 1, 2.8f }, { "lever:boot", 1, 2.4f }, { "lever:dark", 1, 2.4f }, { "doorskin", 1, 2 }, { "tub", 1, 2.2f } };
     const size_t part = std::min({ material.find(":head"), material.find(":arm"), material.find('~') }); // (a mirror's: what it is made of, before that)
@@ -257,20 +314,68 @@ void FinishOf(const std::string& material, Live& l)
     static const struct { const char* names; Live::Stuff stuff; } made[] = {
         { " leather wheel:rim wheel:sage grab boot lever:boot lever:leather armrest ", Live::kLeather },
         { " seat cushion rearseat headrest shellback belt strap tub:strap pad hb:grip ", Live::kCloth },
-        { " plastic grain card dark satin black wheel:hub wheel:dark wheel:key hood pit pillar tower tunnel panelled doorskin lid sill rubber foot shell ", Live::kPlastic },
-        { " carpet mat floor shelf ", Live::kCarpet },
+        { " plastic grain card dark satin black wheel:hub wheel:dark wheel:key hood pit pillar tower tunnel panelled doorskin lid sill rubber foot shell lining satin scuttle tub:side tub:rim stone tubwall tubdeck ", Live::kPlastic },
+        { " carpet mat floor ", Live::kCarpet },
         { " wheel:suede ", Live::kSuede },
-        { " lining visor ", Live::kLining },
+        { " lining2 visor shelf ", Live::kLining },
         { " panel_wood panel_carbon panel_x panel_black gloss knob lever:knob lever:black lever:wood lever:white wheel:wood key lamp:lens cage cagebar tub ", Live::kGlossy },
         { " bright alu wheel:bright wheel:metal wheel:spoke wheel:satin wheel:plate wheel:qr lever:rod lever:bright lever:satin lever:shaft lever:collar silver metal ringmetal chrome alloy panel_metal ringsilver sw:metal bezel ventring ", Live::kMetal } };
-    std::string bare = name;
+    std::string bare = name.compare(0, 4, "belt") == 0 ? "belt" : name.compare(0, 4, "ext:") == 0 ? name.substr(4) : name; // (belt150_20_18: a belt of that colour)
     while (!bare.empty() && bare.back() >= '0' && bare.back() <= '9')
         bare.pop_back();
     for (const auto& f : made)
-        if (std::string(f.names).find(" " + bare + " ") != std::string::npos)
+        if (std::string(f.names).find(" " + (bare == "lining" ? name : bare) + " ") != std::string::npos)
             l.stuff = f.stuff;
     if (l.glow || l.paint)
         l.stuff = Live::kBare;
+}
+// The same as the car really has it, by its .ini: made = seats:leather dash:vinyl doors:cloth pillars:plastic roof:cloth rim:leather
+void MadeOf(const std::string& made, const std::string& material, Live& l)
+{
+    if (l.glow || l.paint || material.find('~') != std::string::npos) // (an option's is its own)
+        return;
+    static const struct { const char *part, *names; } parts[] = {
+        { "seats", " seat cushion rearseat headrest " }, { "dash", " shell grain hood lid " }, { "doors", " card " }, { "pillars", " lining pillar " },
+        { "roof", " roof lining2 visor " }, { "rim", " wheel:rim " } };
+    static const struct { const char* word; Live::Stuff stuff; float shine; } words[] = {
+        { "plastic", Live::kPlastic, 2.2f }, { "vinyl", Live::kVinyl, 2.4f }, { "leather", Live::kLeather, 2.8f }, { "suede", Live::kSuede, 0.2f },
+        { "cloth", Live::kCloth, 0.3f }, { "metal", Live::kGlossy, 1.6f }, { "wood", Live::kGlossy, 2.2f }, { "carbon", Live::kGlossy, 2.2f } };
+    std::string bare = material;
+    while (bare != "lining2" && !bare.empty() && bare.back() >= '0' && bare.back() <= '9')
+        bare.pop_back();
+    std::istringstream in(made);
+    for (std::string one; in >> one;)
+        for (const auto& p : parts)
+            if (const size_t colon = one.find(':'); colon != std::string::npos && one.compare(0, colon, p.part) == 0 && std::string(p.names).find(" " + bare + " ") != std::string::npos)
+                for (const auto& w : words)
+                    if (one.compare(colon + 1, std::string::npos, w.word) == 0)
+                    {
+                        const bool above = p.names[1] == 'l' || p.names[1] == 'r'; // (pillars and roof: their cloth is the flat knit)
+                        l.stuff = above && w.stuff == Live::kCloth ? Live::kLining : w.stuff, l.shine = w.shine;
+                    }
+}
+// A trim panel ("panel_x", whatever the car has there) of a light grey: brushed metal
+bool Silver(const ownwheel::Model& m, const ownwheel::Piece& p)
+{
+    if (p.material.compare(0, 7, "panel_x") != 0 && p.material != "panelled")
+        return false;
+    double sum[3] = {};
+    if (p.picture >= 0 && size_t(p.picture) < m.pictures.size() && m.pictures[size_t(p.picture)] && !m.pictures[size_t(p.picture)]->pixels.empty())
+    {
+        const std::vector<uint32_t>& q = m.pictures[size_t(p.picture)]->pixels;
+        const size_t step = q.size() / 1024 + 1;
+        size_t n = 0;
+        for (size_t i = 0; i < q.size(); i += step, n++)
+            for (int c = 0; c < 3; c++)
+                sum[c] += q[i] >> (c * 8) & 0xFF;
+        for (double& s : sum)
+            s /= double(n) * 255;
+    }
+    else
+        for (int c = 0; c < 3; c++)
+            sum[c] = std::pow(double(p.color[c]), 1 / 2.2);
+    const auto [low, high] = std::minmax({ sum[0], sum[1], sum[2] });
+    return low > 0.28 && high - low < 0.06;
 }
 Live LiveOf(const std::string& whole)
 {
@@ -296,6 +401,8 @@ Live LiveOf(const std::string& whole)
         l.kind = Live::kNeedle, l.shows = w[2] == "revs" ? Live::kOfRevs : w[2] == "mph" ? Live::kOfMph : w[2] == "boost" ? Live::kOfBoost : Live::kOfKmh;
         l.from = n(3), l.to = n(4), l.angle[0] = n(5), l.angle[1] = n(6), l.at[0] = n(7), l.at[1] = n(8), l.at[2] = n(9), l.lean = n(10);
     }
+    else if (w.size() >= 3 && w[1] == "gear")
+        l.kind = Live::kGear, l.figure = atoi(w[2].c_str());
     else if (w.size() >= 3 && w[1] == "unit")
         l.kind = Live::kUnit, l.figure = w[2] == "mph";
     else if (w.size() >= 6 && w[0] == "water")
@@ -318,20 +425,6 @@ bool Vintage(const Note& n)
     const std::string& car = n.cars[0];
     const int year = car.size() > 2 && isdigit((unsigned char)car[car.size() - 1]) && isdigit((unsigned char)car[car.size() - 2]) ? atoi(car.c_str() + car.size() - 2) : 90;
     return year >= 15 && year <= 74; // (00 to 14: a car of this century)
-}
-
-// A model file's bytes; none: it could not be read
-mods::Bytes FileOf(const std::filesystem::path& file)
-{
-    mods::Bytes b;
-    if (std::ifstream in(file, std::ios::binary | std::ios::ate); in)
-        if (const std::streamoff size = in.tellg(); size > 0 && size < (256 << 20))
-        {
-            b.resize(size_t(size)), in.seekg(0);
-            if (!in.read(reinterpret_cast<char*>(b.data()), size))
-                b.clear();
-        }
-    return b;
 }
 
 // --- fittings (cockpit_fit.h). A racing interior's options are all in its one model, each piece's told by what is after a ~ in its
@@ -403,6 +496,69 @@ void Recolour(ownwheel::Model& m, size_t piece, Live& live, int colour, std::map
     p.picture = at->second;
     std::fill(p.color, p.color + 3, 1.0f);
 }
+// A closed car's racing door skin comes up through the sill over it here and there, bright metal in the black: its top edge goes
+// a little lower wherever there is a sill (5 cm at a time along the car, each side). The painted pillars stood on the sill with
+// ragged feet: they go down into it, less and less towards its front end, where the windscreen's frame goes on without it
+void TuckUnderSills(ownwheel::Model& m)
+{
+    constexpr float step = 0.05f, down = 0.032f, band = 0.10f;
+    constexpr int many = 160; // (4 m to the front, 4 m to the back)
+    std::vector<float> sill(2 * many, -9.0f), top(2 * many, -9.0f), strip(2 * many, -9.0f), inner(2 * many, 9.0f);
+    float front[2] = { 9, 9 }; // (strip, inner, front: the sill's own piece, its top, its inner edge and where it begins)
+    const auto named = [](const std::string& material, const char* names) {
+        std::string n = material.substr(0, material.find('~'));
+        while (!n.empty() && isdigit((unsigned char)n.back()))
+            n.pop_back();
+        return std::string(names).find(" " + n + " ") != std::string::npos;
+    };
+    const auto place = [&](float z) { return std::clamp(int(std::floor(z / step)) + many / 2, 0, many - 1); };
+    for (const ownwheel::Piece& p : m.pieces)
+    {
+        const bool skin = named(p.material, " doorskin ");
+        if (!skin && !named(p.material, " plastic dark leather grain shell "))
+            continue;
+        for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+        {
+            const float *q[3] = { p.vertices[p.indices[t]].p, p.vertices[p.indices[t + 1]].p, p.vertices[p.indices[t + 2]].p };
+            if (!skin && std::min({ std::fabs(q[0][0]), std::fabs(q[1][0]), std::fabs(q[2][0]) }) < 0.5f)
+                continue;
+            const float high = std::max({ q[0][1], q[1][1], q[2][1] });
+            const float from = std::min({ q[0][2], q[1][2], q[2][2] }), to = std::max({ q[0][2], q[1][2], q[2][2] });
+            const bool rail = !skin && to - from >= 0.05f && named(p.material, " plastic ");
+            const int side = q[0][0] > 0;
+            if (rail)
+                front[side] = std::min(front[side], from);
+            for (int k = place(from), last = place(to); k <= last; k++)
+            {
+                const size_t at = size_t(side * many + k);
+                float& of = (skin ? top : sill)[at];
+                of = std::max(of, high);
+                if (rail)
+                    strip[at] = std::max(strip[at], high), inner[at] = std::min({ inner[at], std::fabs(q[0][0]), std::fabs(q[1][0]), std::fabs(q[2][0]) });
+            }
+        }
+    }
+    for (ownwheel::Piece& p : m.pieces)
+        if (named(p.material, " doorskin "))
+            for (auto& v : p.vertices)
+            {
+                const int side = (v.p[0] > 0) * many, k = place(v.p[2]);
+                bool under = false; // (or just ahead of where it begins)
+                for (int a = std::max(k - 1, 0); a < std::min(k + 8, many) && !under; a++)
+                    under = top[size_t(side + a)] > -9 && sill[size_t(side + a)] > top[size_t(side + a)] - 0.05f;
+                const float in = v.p[1] - (top[size_t(side + k)] - band);
+                if (under && in > 0)
+                    v.p[1] -= down * std::min(in / (band * 0.6f), 1.0f);
+            }
+        else if (named(p.material, " lining "))
+            for (auto& v : p.vertices)
+            {
+                const size_t side = v.p[0] > 0, at = side * many + size_t(place(v.p[2]));
+                const float above = strip[at] + 0.07f - v.p[1], behind = v.p[2] - front[side];
+                if (strip[at] > -9 && above > 0 && behind > 0 && std::fabs(v.p[0]) > std::max(inner[at] - 0.02f, 0.5f))
+                    v.p[1] -= 0.05f * std::min(above / 0.04f, 1.0f) * std::min(behind / 0.12f, 1.0f);
+            }
+}
 // The cabin's model with what is chosen: the racing one with one of each option, or the street one with some of the racing one's
 // pieces in place of its own
 void Fitted(Cabin& c, const Note* racing, const fit::Fit& f)
@@ -423,6 +579,8 @@ void Fitted(Cabin& c, const Note* racing, const fit::Fit& f)
         const mods::Bytes b = race || wheel || cage >= kHalfCage || seats || lever == kSequential ? FileOf(racing->model) : mods::Bytes();
         if (!b.empty() && ownwheel::FromGlb(b, racing->name, other, error))
         {
+            if (race && racing->hidden.empty()) // (an open car's is the door's own top)
+                TuckUnderSills(other);
             const auto fits = [&](const std::string& t) {
                 return t.empty() ? race : t[0] == 'w' ? atoi(t.c_str() + 1) == wheel : t == "c1" ? cage >= kHalfCage : t == "c2" ? cage == kFullCage : t == "s1" ? seats != kOwnSeats :
                     t == "p1" ? seats == kTwoSeats : t == "b1" ? seats != kOwnSeats && cage < kHalfCage : t == "l1" ? lever == kSequential : t == "l2" ? race && lever == kPattern : false;
@@ -452,6 +610,13 @@ void Fitted(Cabin& c, const Note* racing, const fit::Fit& f)
                 c.lever = racing->ownLever;
             if ((race || wheel) && racing->ownWheel)
                 c.wheel = racing->ownWheel;
+            c.stripped = race;
+            if (race)
+            {
+                c.hidden.insert(c.hidden.end(), racing->hiddenToo.begin(), racing->hiddenToo.end());
+                c.hiddenTri.insert(c.hiddenTri.end(), racing->hiddenTri.begin(), racing->hiddenTri.end());
+                std::sort(c.hiddenTri.begin(), c.hiddenTri.end());
+            }
             if (race && !racing->hidden.empty())
             {
                 c.hidden.insert(c.hidden.end(), racing->hidden.begin(), racing->hidden.end());
@@ -471,8 +636,10 @@ void Colours(Cabin& c)
     {
         const Group g = GroupOf(c.model.pieces[i].material);
         const int n = g == Group::Seats ? kSeatColour : g == Group::Belt ? kBeltColour : g == Group::Cage ? kCageColour : g == Group::Metal ? kMetalColour : g == Group::Dash ? kDashColour : -1;
-        if (n >= 0 && c.fit.of[n])
-            Recolour(c.model, i, c.live[i], c.fit.of[n], done);
+        // (a stripped interior's bare metal is the body's own: painted as the car is, until another colour is chosen)
+        const int colour = n < 0 ? 0 : c.fit.of[n] ? c.fit.of[n] : n == kMetalColour && c.stripped ? kBodyColour : 0;
+        if (colour)
+            Recolour(c.model, i, c.live[i], colour, done);
     }
 }
 
@@ -501,7 +668,7 @@ void SplitPedals(Cabin& c)
     for (int k = 0; k < 3; k++)
         have[k] = pad(kPedalX[k], kPedalZ, &c.pedals.at[k][1]), c.pedals.at[k][0] = w[0] + kPedalX[k], c.pedals.at[k][2] = w[2] + kPedalZ;
     const bool model = have[1] && have[2];
-    if (!model && c.wheelAt.set)
+    if (!model && c.wheelAt.set && !c.feet)
         return;
     for (int k = 0; k < 3 && !model; k++) // (an open car whose footwell is dark: his feet are where pedals would be)
         c.pedals.at[k][1] = w[1] - 0.385f, have[k] = true;
@@ -565,6 +732,142 @@ void SplitPedals(Cabin& c)
         c.pedals.rest = true, c.pedals.restAt[0] = w[0] - 0.192f, c.pedals.restAt[1] = y, c.pedals.restAt[2] = w[2] - 0.485f;
     Log("cabin: %s: pedals: %s, throttle at %.3f %.3f %.3f, the seat %.3f below the wheel%s", c.name.c_str(), have[0] ? "three" : "two", c.pedals.at[2][0], c.pedals.at[2][1], c.pedals.at[2][2], c.pedals.seat ? w[1] - c.pedals.seat : 0.0f, c.pedals.rest ? ", a foot rest" : "");
 }
+// The back of the driver's seat, its headrest and its harness, as pieces of their own: the eye is a hand's breadth ahead of them, so
+// with the head turned they were most of what there was to see
+void SplitSeat(Cabin& c)
+{
+    if (!c.wheelIs.set)
+        return;
+    const float* w = c.wheelIs.at;
+    const float over = (c.pedals.seat ? c.pedals.seat : w[1] - 0.27f) + 0.10f;
+    size_t moved = 0;
+    // (first the parts that are his seat's alone; only a seat joined to its neighbour is cut out of a box)
+    for (int pass = 0; pass < 2 && !moved; pass++)
+    for (size_t i = 0, all = c.model.pieces.size(); i < all; i++)
+    {
+        const std::string& m = c.model.pieces[i].material;
+        const Live& live = c.live[i];
+        if (live.mine || live.door || live.wheel || live.lever || live.pedal || live.head)
+            continue;
+        // (of the metal parts the headrest's two posts alone: they stood in the air behind him)
+        const bool posts = m == "bright" || m == "satin" || m == "dark" || m == "gloss";
+        if (posts ? pass != 0 : GroupOf(m) != Group::Seats && m.find("strap") == std::string::npos && m.find("pad") == std::string::npos)
+            continue;
+        ownwheel::Piece own;
+        {
+            ownwheel::Piece& p = c.model.pieces[i];
+            // (whole parts, their points joined by place: a seat's bolsters reach farther out than the box they are found with, and
+            // torn edges were left of them beside the door)
+            const size_t n = p.vertices.size();
+            std::vector<uint32_t> up(n);
+            std::iota(up.begin(), up.end(), 0u);
+            const auto root = [&](uint32_t k) {
+                while (up[k] != k)
+                    k = up[k] = up[up[k]];
+                return k;
+            };
+            std::map<std::array<int, 3>, uint32_t> places;
+            for (uint32_t k = 0; k < n; k++)
+            {
+                const float* q = p.vertices[k].p;
+                const auto [it, added] = places.try_emplace({ int(std::lround(q[0] * 2000)), int(std::lround(q[1] * 2000)), int(std::lround(q[2] * 2000)) }, k);
+                if (!added)
+                    up[root(k)] = root(it->second);
+            }
+            for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+                up[root(p.indices[t])] = root(p.indices[t + 1]), up[root(p.indices[t + 1])] = root(p.indices[t + 2]);
+            struct Part { float low = 9, high = -9, foot = 9, head = -9, front = 9, back = -9; bool in = false; };
+            std::map<uint32_t, Part> parts;
+            const auto behind = [&](const float* q) { return q[1] > over && q[2] > w[2] + 0.20f && q[2] < w[2] + 1.00f; };
+            for (uint32_t k = 0; k < n; k++)
+            {
+                const float* q = p.vertices[k].p;
+                Part& a = parts[root(k)];
+                a.foot = std::min(a.foot, q[1]), a.head = std::max(a.head, q[1]), a.front = std::min(a.front, q[2]), a.back = std::max(a.back, q[2]);
+                a.low = std::min(a.low, q[0]), a.high = std::max(a.high, q[0]), a.in |= behind(q) && std::fabs(q[0] - w[0]) < 0.34f;
+            }
+            const auto its = [&](uint32_t k) { // (his: in the middle behind the wheel, no wider than a seat)
+                const Part& a = parts[root(k)];
+                // (or a flat badge on the headrest: a black disc hung in the air behind him)
+                const bool badge = a.back - a.front < 0.02f && a.high - a.low < 0.12f && a.head - a.foot < 0.12f && a.foot > over + 0.10f && a.head < w[1] + 0.40f;
+                if (posts && !badge && (a.high - a.low > 0.03f || a.back - a.front > 0.06f || a.head - a.foot < 0.04f || a.head - a.foot > 0.20f))
+                    return false;
+                return a.in && std::fabs((a.low + a.high) / 2 - w[0]) < 0.16f && a.high - a.low < 0.80f;
+            };
+            std::vector<uint16_t> stay;
+            std::map<std::pair<uint16_t, uint16_t>, uint16_t> cuts; // (new points on an edge at the cushion's height)
+            const auto cut = [&](uint16_t a, uint16_t b) {
+                const auto key = std::minmax(a, b);
+                const auto at = cuts.find({ key.first, key.second });
+                if (at != cuts.end())
+                    return at->second;
+                ownwheel::Vertex v = p.vertices[a];
+                const ownwheel::Vertex u = p.vertices[b];
+                const float f = (over - v.p[1]) / (u.p[1] - v.p[1]);
+                for (int k = 0; k < 3; k++)
+                    v.p[k] += (u.p[k] - v.p[k]) * f, v.n[k] += (u.n[k] - v.n[k]) * f;
+                for (int k = 0; k < 2; k++)
+                    v.uv[k] += (u.uv[k] - v.uv[k]) * f;
+                p.vertices.push_back(v);
+                return cuts[{ key.first, key.second }] = uint16_t(p.vertices.size() - 1);
+            };
+            std::vector<uint16_t> out;
+            const std::vector<uint16_t> all = p.indices;
+            for (size_t t = 0; t + 2 < all.size(); t += 3)
+            {
+                const uint16_t* q = &all[t];
+                float mid[3] = {};
+                for (int e = 0; e < 3; e++)
+                    for (int k = 0; k < 3; k++)
+                        mid[k] += p.vertices[q[e]].p[k] / 3;
+                const bool whole = its(q[0]);
+                if (mid[2] <= w[2] + 0.20f || mid[2] >= w[2] + 1.00f || (!whole && (pass == 0 || std::fabs(mid[0] - w[0]) >= 0.34f)))
+                {
+                    stay.insert(stay.end(), q, q + 3);
+                    continue;
+                }
+                const bool above[3] = { p.vertices[q[0]].p[1] > over, p.vertices[q[1]].p[1] > over, p.vertices[q[2]].p[1] > over };
+                const int count = above[0] + above[1] + above[2];
+                if (count == 0 || count == 3 || p.vertices.size() > 65000)
+                {
+                    std::vector<uint16_t>& to = mid[1] > over ? out : stay;
+                    to.insert(to.end(), q, q + 3);
+                    continue;
+                }
+                int one = 0; // (the point alone on its side)
+                while (above[one] != (count == 1))
+                    one++;
+                const uint16_t a = q[one], b = q[(one + 1) % 3], d = q[(one + 2) % 3], ab = cut(a, b), ad = cut(a, d);
+                std::vector<uint16_t>& tip = count == 1 ? out : stay;
+                std::vector<uint16_t>& rest = count == 1 ? stay : out;
+                tip.insert(tip.end(), { a, ab, ad });
+                rest.insert(rest.end(), { ab, b, d, ab, d, ad });
+            }
+            std::vector<int> to(p.vertices.size(), -1);
+            for (const uint16_t q : out)
+            {
+                if (to[q] < 0)
+                    to[q] = int(own.vertices.size()), own.vertices.push_back(p.vertices[q]);
+                own.indices.push_back(uint16_t(to[q]));
+            }
+            if (own.indices.empty())
+                continue;
+            moved += posts ? 0 : own.indices.size() / 3;
+            own.picture = p.picture, own.blend = p.blend, own.cut = p.cut, own.repeat = p.repeat, own.flat = p.flat, own.material = p.material;
+            std::copy_n(p.color, 3, own.color);
+            if (stay.empty())
+            {
+                c.live[i].mine = true;
+                continue;
+            }
+            p.indices = std::move(stay);
+        }
+        Live l = c.live[i];
+        l.mine = true;
+        c.model.pieces.push_back(std::move(own)), c.live.push_back(l);
+    }
+    Log("cabin: %s: the driver's seat's back: %zu triangles", c.name.c_str(), moved);
+}
 // Its lever's knob: the middle of its top four centimetres
 void FindKnob(Cabin& c)
 {
@@ -626,6 +929,9 @@ void MeasureWheel(Cabin& c)
                     c.rimBy[k] = std::max(c.rimBy[k], out - half);
                 }
             }
+    // (a GT wheel's flat bottom is at 0.76 to 0.85 of its radius, a prototype's further in; a road car's merely flattened one at 0.90 up)
+    static const bool allRound = [] { const char* v = std::getenv("GT4_GT_WHEEL"); return v && *v == '0'; }(); // (tests: as it was)
+    c.shaped = c.rim > 0 && !allRound && (*std::min_element(std::begin(c.rimBy), std::end(c.rimBy)) + half) / most < 0.87f;
     for (float& r : c.rimBy) // (nothing there, or a spoke alone: as if it were round)
         r = r > c.rim * 0.6f ? r : c.rim;
     if (c.rim > 0)
@@ -639,7 +945,7 @@ void MeasureWheel(Cabin& c)
         nearby->End();
         c.wheelNear = nearby;
     }
-    Log("cabin: %s: wheel rim %.3f m (outer %.3f)", c.name.c_str(), c.rim, most);
+    Log("cabin: %s: wheel rim %.3f m (outer %.3f)%s", c.name.c_str(), c.rim, most, c.shaped ? ", a GT wheel: 240 degrees" : "");
 }
 
 std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, const fit::Fit& f = {})
@@ -659,8 +965,9 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
     if (c->outside.empty() && !n.leverAt.set && !n.wheelAt.set) // (an open car's own list, made before "outside_hide": GT4's dashboard alone)
         c->outside = n.hidden;
     c->leverAt = n.leverAt, c->wheelAt = n.wheelAt, c->closed = n.leverAt.set || n.wheelAt.set;
-    c->arms = n.arms;
-    c->wheelIs = c->wheelAt, c->vintage = Vintage(n);
+    c->arms = n.arms, c->wheelTilt = n.wheelTilt, c->feet = n.feet;
+    std::copy(n.eye, n.eye + 3, c->eye);
+    c->vintage = Vintage(n);
     std::string error;
     try
     {
@@ -670,11 +977,22 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
         else if (ownwheel::FromGlb(b, n.name, c->model, error))
         {
             Fitted(*c, racing, f);
+            c->wheelIs = c->wheelAt; // (an open car's racing wheel has a place too, which its street one has not)
+            const bool tub = std::any_of(c->model.pieces.begin(), c->model.pieces.end(), [](const ownwheel::Piece& p) { return p.material == "tub:side"; });
+            const bool caged = std::any_of(c->model.pieces.begin(), c->model.pieces.end(), [](const ownwheel::Piece& p) { return p.material == "cage" || p.material == "tub:side"; });
             for (const ownwheel::Piece& p : c->model.pieces)
             {
                 c->live.push_back(LiveOf(p.material)), FinishOf(p.material, c->live.back());
                 if (n.leather && c->live.back().stuff == Live::kCloth && p.material.find("belt") == std::string::npos && p.material.find("strap") == std::string::npos)
-                    c->live.back().stuff = Live::kLeather;
+                    c->live.back().stuff = Live::kLeather, c->live.back().shine = 2.8f;
+                if (!n.made.empty())
+                    MadeOf(n.made, p.material, c->live.back());
+                if (const Live::Stuff was = c->live.back().stuff; caged && (was == Live::kCarpet || p.material == "shelf") && p.material.compare(0, 3, "mat") != 0)
+                    c->live.back().stuff = Live::kGlossy, c->live.back().shine = 0.9f; // (a race car's floor is bare or painted metal)
+                if (tub && p.material == "leather" && c->live.back().stuff == Live::kLeather)
+                    c->live.back().stuff = Live::kPlastic, c->live.back().shine = 1.6f; // (the walls about a racing prototype's seat)
+                if (Silver(c->model, p))
+                    c->live.back().stuff = Live::kMetal, c->live.back().shine = 4;
             }
             Colours(*c);
         }
@@ -695,7 +1013,7 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
         triangles += p.indices.size() / 3, p.flat = c->live[i].glow;
     }
     Shade(*c);
-    SplitPedals(*c), FindKnob(*c);
+    SplitPedals(*c), SplitSeat(*c), FindKnob(*c);
     MeasureWheel(*c);
     Log("cabin: %s: %zu pieces, %zu triangles, %zu pictures, read in %llu ms", n.name.c_str(), c->model.pieces.size(), triangles, c->model.pictures.size(), GetTickCount64() - t0);
     return c;
@@ -712,11 +1030,7 @@ static std::shared_ptr<const Cabin> WithMirrors(const std::shared_ptr<const Cabi
     std::string error = "it could not be read";
     try
     {
-        mods::Bytes b;
-        std::error_code ec;
-        if (const auto size = std::filesystem::file_size(at->second.model, ec); !ec && size > 0 && size < (16u << 20))
-            if (std::ifstream in(at->second.model, std::ios::binary); in)
-                b.resize(size_t(size)), in.read(reinterpret_cast<char*>(b.data()), std::streamsize(size));
+        const mods::Bytes b = FileOf(at->second.model);
         if (b.empty() || !ownwheel::FromGlb(b, "mirrors", m, error))
             m.pieces.clear();
     }
@@ -747,7 +1061,7 @@ std::shared_ptr<const Cabin> Seated(const std::shared_ptr<const Cabin>& cabin, c
 {
     auto c = std::make_shared<Cabin>(*cabin);
     c->wheelIs.set = true, std::copy(wheel, wheel + 3, c->wheelIs.at);
-    SplitPedals(*c), FindKnob(*c);
+    SplitPedals(*c), SplitSeat(*c), FindKnob(*c);
     c->gt4s = std::none_of(c->live.begin(), c->live.end(), [](const Live& l) { return l.wheel; });
     if (!c->gt4s)
         MeasureWheel(*c);
@@ -769,11 +1083,9 @@ static std::shared_ptr<const Cabin> WithGauge(const std::shared_ptr<const Cabin>
 {
     if (!cabin || std::all_of(n.gauge, n.gauge + 4, [](float q) { return q == 0; }))
         return cabin;
-    wchar_t exe[MAX_PATH * 4] = {};
-    GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)) - 1);
     ownwheel::Model m;
     std::string error = "it could not be read";
-    const mods::Bytes b = FileOf(std::filesystem::path(exe).parent_path() / L"cabins" / L"gauge" / L"boost.glb");
+    const mods::Bytes b = FileOf(Folder() / L"gauge" / L"boost.glb");
     try
     {
         if (b.empty() || !ownwheel::FromGlb(b, "gauge", m, error))
@@ -816,6 +1128,22 @@ static std::shared_ptr<const Cabin> WithGauge(const std::shared_ptr<const Cabin>
     }
     Log("cabin: %s: boost gauge at %.3f %.3f %.3f", c->name.c_str(), n.gauge[0], n.gauge[1], n.gauge[2]);
     return c;
+}
+
+bool ModelPicture(uint64_t texture)
+{
+    std::lock_guard lock(g_lock);
+    if (!g_looked)
+        g_looked = true, LookThrough();
+    // (all of them in one set: asked of every picture of a race as it starts, going through the lists each time held it up 150 ms)
+    static const std::unordered_set<uint64_t> pictures = [] {
+        std::unordered_set<uint64_t> all;
+        for (const Note& n : g_notes)
+            for (const Cabin::Hidden& h : n.hidden)
+                all.insert(h.texture);
+        return all;
+    }();
+    return texture && pictures.contains(texture);
 }
 
 int ModelOf(uint64_t texture, uint32_t triangles, uint32_t points)
@@ -893,6 +1221,12 @@ const std::vector<Opened>& AlwaysOpen()
     return roofs;
 }
 
+void LookAhead()
+{
+    std::lock_guard lock(g_lock);
+    if (!g_looked)
+        g_looked = true, LookThrough();
+}
 bool On() { return g_on.load() && Cockpits(); }
 void SetOn(bool on) { g_on = on; }
 bool SettingsKey(const std::string& key, const std::string& value)

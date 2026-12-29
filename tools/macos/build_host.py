@@ -36,7 +36,7 @@ SRC_DIRS = ["src/hal", "src/hal/gt4r", "src/hal/rygar", "src/host", "src/host/re
 MAC_EXCLUDE = {
     "src/host/presenter.cpp",
     "src/host/xr.cpp", "src/host/wheel.cpp", "src/host/audio.cpp",
-    "src/host/sslight.cpp", "src/host/texpack_load.cpp", "src/host/ui_font.cpp", "src/host/boot_screen.cpp",
+    "src/host/texpack_load.cpp", "src/host/ui_font.cpp", "src/host/boot_screen.cpp",
     "src/host/old_renderer.cpp", "src/hal/vu1_gen.cpp", "src/host/gpu_warm.cpp", "src/host/discord_relay.cpp",
 }
 VERSION = re.search(r"project\(gt4pc VERSION ([0-9.]+)", (ROOT / "CMakeLists.txt").read_text()).group(1)
@@ -48,7 +48,8 @@ FLAGS = ["-arch", "arm64", "-mmacosx-version-min=14.0", "-O2", "-g", "-fno-stric
          "-DGT4_MACOS=1", "-D_M_X64=100", "-fdeclspec", "-D__forceinline=inline __attribute__((always_inline))", "-DNOMINMAX", "-DGT4_HAVE_GAME=1", f'-DGT4PC_VERSION="{VERSION}"',
          f"-I{ROOT / 'src'}", f"-I{ROOT / 'src/platform/macos/include'}", f"-I{ROOT / 'build/gen'}",
          f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={Path.home()}=~", # (no home folder in a released program)
-         f"-I{DEPS / 'include'}", "-I/opt/homebrew/include", "-I/opt/homebrew/opt/zlib/include", f"-I{ROOT / 'build/libchdr-src/include'}"]
+         f"-I{DEPS / 'include'}", "-I/opt/homebrew/include", "-I/opt/homebrew/opt/zlib/include", f"-I{ROOT / 'build/libchdr-src/include'}",
+         f"-I{ROOT / 'build/libchdr-src/deps/lzma-26.02/include'}"]  # (cabins.pak: src/host/cabin_pack.cpp)
 
 
 def sources():

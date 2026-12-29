@@ -14,21 +14,22 @@
 namespace cabin
 {
 // What a piece shows, told by its material's name: "glow" (a light of its own, not lit), and after it, with colons between,
-// revs:<from>:<to> (as many of its triangle pairs as the revs reach), speed:<100, 10 or 1>:<figure>, unit:<mph or km/h>,
+// revs:<from>:<to> (as many of its triangle pairs as the revs reach), speed:<100, 10 or 1>:<figure>, gear:<0 (reverse) to 9>, unit:<mph or km/h>,
 // needle:<revs, km/h, mph or boost (kgf/cm2)>:<from>:<to>:<degrees at from>:<at to>:<x>:<y>:<z>:<lean>,
 // and on its own water:<x>:<y>:<z>:<radius>:<to the rim> (a cup's water: its surface, points from its middle there, tilts as the
 // car speeds up, brakes and turns, and sloshes)
 struct Live
 {
-    enum Kind : uint8_t { kAlways, kRevs, kSpeed, kUnit, kNeedle, kWater } kind = kAlways;
+    enum Kind : uint8_t { kAlways, kRevs, kSpeed, kUnit, kNeedle, kWater, kGear } kind = kAlways;
     bool glow = false;
     bool lever = false; // "lever" and anything after a colon: moves as GT4's gear lever does, about its foot
     bool wheel = false; // "wheel" and anything after a colon: turns as GT4's steering wheel does, about its middle
     float tone = 1, shine = 1; // its finish, by its material's name (FinishOf): how light, and how much of the light glances off it
-    // What it is made of, by the same: its grain up close (gs.hlsl StuffAt); from kGlossy on it has none
-    enum Stuff : uint8_t { kBare, kLeather, kCloth, kPlastic, kCarpet, kSuede = 6, kLining, kGlossy, kMetal } stuff = kBare;
+    // What it is made of, by the same: its grain up close (gs.hlsl StuffAt); from kGlossy on it has none (kPane: GT4's window glass, seen from inside; no material)
+    enum Stuff : uint8_t { kBare, kLeather, kCloth, kPlastic, kCarpet, kVinyl, kSuede, kLining, kGlossy, kMetal, kPane } stuff = kBare;
     char pedal = 0; // c, b or t: of the clutch, the brake or the throttle (SplitPedals): it turns about its arm's top
     char head = 0; // "...:head:<l, r or i>": a mirror's housing (left, right, inner), "mirror:<which>" its glass: they turn as one (cockpit_mirrors.inl)
+    bool mine = false; // the back of the driver's own seat (SplitSeat): from the seat it is not drawn, the eye being nearly in it
     bool door = false; // of the door mirrors of the folder cabins/mirrors: the cockpit view's alone
     bool paint = false; // "paint" and anything after a colon: in the car's own paint (its body's colour), lit as the rest
     bool body = false; // (with it: painted by the player's choice, its picture's light and shade over the very colour)
@@ -38,7 +39,7 @@ struct Live
     enum Shows : uint8_t { kOfRevs, kOfKmh, kOfMph, kOfBoost } shows = kOfRevs;
     float yaw = 0; // (kNeedle: its dial turned about the upright after that, radians)
     float angle[2] = {}, at[3] = {}, lean = 0; // (kWater: at its middle, lean its radius, from how far it stands below the rim)
-    int place = 0, figure = 0; // kSpeed; kUnit: figure 1 mph, 0 km/h
+    int place = 0, figure = 0; // kSpeed; kUnit: figure 1 mph, 0 km/h; kGear: 0 reverse
 };
 struct Cabin
 {
@@ -66,6 +67,7 @@ struct Cabin
     bool open = false; // (read as such)
     fit::Fit fit;            // what it is fitted with (cockpit_fit.h)
     bool sequential = false; // its lever goes straight back and forward
+    bool stripped = false; // a racing interior: its bare metal in the body's paint
     // ("open = always": the car is raced open whatever roofs_down says)
     std::vector<Hidden> outside; // of GT4's pieces those that show through the windows from outside, left out when the cabin is drawn there
     // A hard top's back pressed flat onto the open car's deck ("squash" pieces, "squash_line = <z0> <y0> <z1> <y1> <how much stays>":
@@ -89,10 +91,14 @@ struct Cabin
     // in the car; the driver's feet work them (cockpit_arms.inl). rest: the pad for the left foot, where there is one
     struct Pedals { bool any = false, clutch = false, rest = false; float at[3][3] = {}, restAt[3] = {}, floor = 0, seat = 0; } pedals; // (c, b, t; seat: its cushion's top under the thighs, 0: not known)
     float knob[3] = {}, knobHalf = 0; // its own gear lever's knob from the lever's foot, half its width (0: no such lever)
+    float eye[3] = {}; // "eye = <higher> [<further ahead> [<further right>]]" (metres): where this car's driver sits, from where the game's figures put them
+    float wheelTilt = 0; // "wheel_tilt = <degrees>": its wheel's top further from the driver than GT4 has it
+    bool feet = false; // "feet = on": the driver's legs, though its model has no pedals
     float rim = 0; // its wheel's rim, its middle line's radius (metres; 0: none of its own)
     float rimBy[72] = {}; // the same every 5 degrees from its top, to the left (a flat bottom, a racing wheel's corners)
     float rimAt = 0; // and how far that is from the wheel's middle, towards the driver
     float rimHalf = 0; // half its thickness
+    bool shaped = false; // a racing car's wheel far from round (cut off below, open above, a yoke): 240 degrees from lock to lock, and the hands never leave their places on it
     std::shared_ptr<const grip::Field> wheelNear; // how near its surfaces are, for the fingers to close on
 };
 // An open car's cabin once GT4 has said where its steering wheel is and how large (metres): with all the driver needs to sit in it
@@ -108,12 +114,14 @@ void SetBoostKit(int kit);
 // "hide" names that are its model's alone (-1: none known); and that model's cabin, read on a thread of its own when first asked
 // for (null till then). A few are kept.
 int ModelOf(uint64_t texture, uint32_t triangles, uint32_t points);
+bool ModelPicture(uint64_t texture); // some piece of a cabin's model has this picture
 std::shared_ptr<const Cabin> Model(int model);
 // The cars that are always raced open ("open = always"), whoever drives them: each its roof's triangles and what of its back is
 // pressed flat
 struct Opened { std::vector<Cabin::Hidden> roof, squash; float line[5]; };
 const std::vector<Opened>& AlwaysOpen();
 
+void LookAhead(); // looks the cabins' folder through (0.2 s), on a thread as the program starts: the first picture did
 bool On();
 void SetOn(bool on);
 bool SettingsKey(const std::string& key, const std::string& value); // gt4.ini: true when it is ours

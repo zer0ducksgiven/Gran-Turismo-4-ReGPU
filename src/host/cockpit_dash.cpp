@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 
@@ -23,6 +24,12 @@
 #include "log.h"
 #include "settings.h"
 #include "wheel.h"
+
+#if GT4_MACOS
+// `s` in white, its middle in the middle of w x h bytes of cover, `size` high (src/platform/macos/boot_screen_mac.cpp)
+void gt4_mac_text(const char* s, double size, int w, int h, uint8_t* cover);
+constexpr int FW_NORMAL = 400, FW_SEMIBOLD = 600; // (one weight here)
+#endif
 
 namespace
 {
@@ -72,7 +79,7 @@ std::atomic<ULONGLONG> g_insteadAt{ 0 }; // a wheel of ours drawn in an open car
 enum { kRim, kSpokes, kHub, kColumn, kFace, kHood, kNeedle, kCap, kGear, kBody = kGear + 16, // the driver (cockpit_arms.inl):
        kHandL = kBody, kHandR = kHandL + 3, kClothPlain = kHandR + 3, kClothStripe, kGauntlet, kStrap, kKnit, kBootMesh, kSole, kTrunkMesh, kBelt, kMeshes };
 constexpr float kUpperLong = 0.295f, kForeLong = 0.262f, kThighLong = 0.42f, kShinLong = 0.41f; // a driver's bones (metres)
-struct Range { uint32_t mesh, index, verts, indices; } g_range[kMeshes];
+struct Range { uint32_t mesh, index, verts, indices, shine = 0; } g_range[kMeshes];
 std::vector<uint8_t> g_bytes;
 uint32_t g_made = 0;
 size_t g_builtIn = 0; // the bytes of g_bytes that are ours; after them the player's wheel's
@@ -166,10 +173,14 @@ void Keep(int n, const Mesh& m)
 static V3 WheelFaces()
 {
     const V3 n = g_car.normal;
-    return n.z > 0.2f ? Unit({ 0, n.y, n.z }) : Unit({ 0, 0.27f, 0.96f });
+    const V3 faces = n.z > 0.2f ? Unit({ 0, n.y, n.z }) : Unit({ 0, 0.27f, 0.96f });
+    if (!g_cabin || !g_cabin->wheelAt.set || g_cabin->wheelTilt == 0)
+        return faces;
+    const float a = std::min(std::atan2(faces.y, faces.z) + g_cabin->wheelTilt * 3.14159265f / 180, 1.3f); // (leaned further where the cabin says so)
+    return { 0, std::sin(a), std::cos(a) };
 }
 static bool LeverFoot(V3& at);
-constexpr int kOurPictures = 2, kCabinPictures = 32; // (from there on the 3D dashboard's)
+constexpr int kOurPictures = 2, kCabinPictures = 256; // (from there on the 3D dashboard's)
 #include "cockpit_shift.inl"
 #include "cockpit_body.inl"
 #include "cockpit_grip.inl"
@@ -242,7 +253,7 @@ void MakeMeshes()
 }
 
 // The player's own wheel's after them, and the car's 3D dashboard's
-void Take(const ownwheel::Model* m, std::vector<Range>& ranges, const char* what)
+void Take(const ownwheel::Model* m, std::vector<Range>& ranges, const char* what, const std::vector<cabin::Live>* live = nullptr)
 {
     ranges.clear();
     if (m)
@@ -268,6 +279,20 @@ void Take(const ownwheel::Model* m, std::vector<Range>& ranges, const char* what
             const uint8_t* at = reinterpret_cast<const uint8_t*>(p.indices.data());
             g_bytes.insert(g_bytes.end(), at, at + p.indices.size() * 2);
             g_bytes.resize((g_bytes.size() + 15) & ~size_t(15));
+            const size_t k = ranges.size();
+            if (live && k < live->size() && (*live)[k].body && !p.flat && g_bytes.size() + p.vertices.size() * 40 + 16 < dash::kBytes - (4u << 20))
+            {
+                r.shine = uint32_t(g_bytes.size());
+                for (const ownwheel::Vertex& v : p.vertices) // (the light a point gets is in its direction's length)
+                {
+                    const float l = std::max(std::sqrt(v.n[0] * v.n[0] + v.n[1] * v.n[1] + v.n[2] * v.n[2]), 1e-6f), n[3] = { v.n[0] / l, v.n[1] / l, v.n[2] / l };
+                    const int32_t open = int32_t(128 * std::min(l, 1.0f)), c[4] = { open, open, open, 128 };
+                    uint8_t b[40];
+                    memcpy(b, v.p, 12), memcpy(b + 12, n, 12), memcpy(b + 24, c, 16);
+                    g_bytes.insert(g_bytes.end(), b, b + 40);
+                }
+                g_bytes.resize((g_bytes.size() + 15) & ~size_t(15));
+            }
             ranges.push_back(r);
         }
 }
@@ -275,7 +300,7 @@ void Retake()
 {
     g_bytes.resize(g_builtIn);
     Take(g_own.get(), g_ownRange, "steering wheel");
-    Take(g_cabin ? &g_cabin->model : nullptr, g_cabinRange, "cabin");
+    Take(g_cabin ? &g_cabin->model : nullptr, g_cabinRange, "cabin", g_cabin ? &g_cabin->live : nullptr);
     for (Other& o : g_others)
         Take(&o.c->model, o.ranges, "another car's cabin");
     g_made++;
@@ -343,11 +368,25 @@ struct Canvas
         for (int k = 0; k < 3; k++)
             p[k] += (rgb[k] - p[k]) * std::min(a, 1.0f);
     }
-    // text with its middle at x, y, `size` high: drawn four times as large by Windows, averaged
+    // text with its middle at x, y, `size` high: drawn four times as large by Windows (or macOS), averaged
     void Text(const std::string& s, float x, float y, float size, const float* rgb, int weight = FW_SEMIBOLD)
     {
         constexpr int K = 4;
         const int tw = (int(size * float(s.size())) + 8) * K, th = int(size * 1.6f) * K;
+        const int x0 = int(std::lround(x)) - tw / K / 2, y0 = int(std::lround(y)) - th / K / 2;
+#if GT4_MACOS
+        std::vector<uint8_t> cover(size_t(tw) * size_t(th));
+        gt4_mac_text(s.c_str(), size * K, tw, th, cover.data());
+        for (int j = 0; j < th / K; j++)
+            for (int i = 0; i < tw / K; i++)
+            {
+                int sum = 0;
+                for (int b = 0; b < K; b++)
+                    for (int a = 0; a < K; a++)
+                        sum += cover[size_t(j * K + b) * size_t(tw) + size_t(i * K + a)];
+                Mix(x0 + i, y0 + j, rgb, float(sum) / (255.0f * K * K));
+            }
+#else
         BITMAPINFO bi{};
         bi.bmiHeader.biSize = sizeof bi.bmiHeader, bi.bmiHeader.biWidth = tw, bi.bmiHeader.biHeight = -th;
         bi.bmiHeader.biPlanes = 1, bi.bmiHeader.biBitCount = 32, bi.bmiHeader.biCompression = BI_RGB;
@@ -363,7 +402,6 @@ struct Canvas
             DrawTextA(dc, s.c_str(), int(s.size()), &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
             GdiFlush();
             const uint8_t* px = static_cast<const uint8_t*>(bits);
-            const int x0 = int(std::lround(x)) - tw / K / 2, y0 = int(std::lround(y)) - th / K / 2;
             for (int j = 0; j < th / K; j++)
                 for (int i = 0; i < tw / K; i++)
                 {
@@ -376,6 +414,7 @@ struct Canvas
             SelectObject(dc, ob), SelectObject(dc, of);
         }
         DeleteObject(font), DeleteObject(bmp), DeleteDC(dc);
+#endif
     }
     std::shared_ptr<const hal::GsTexture> Out(uint64_t hash) const
     {
@@ -477,6 +516,7 @@ bool Meshes(std::vector<uint8_t>& out, uint32_t& seen)
 }
 bool Shown() { return g_shown.load(); }
 bool OursShown() { return GetTickCount64() - g_armsAt.load() < 500; }
+void MakeHands() { HandOf(); }
 bool OwnFigure() { return GetTickCount64() - g_ownAt.load() < 1000; }
 std::shared_ptr<const hal::GsTexture> Picture(int n)
 {
@@ -491,6 +531,11 @@ std::shared_ptr<const hal::GsTexture> Picture(int n)
     if (n >= kCabinPictures)
         return g_cabin && size_t(n - kCabinPictures) < g_cabin->model.pictures.size() ? g_cabin->model.pictures[size_t(n - kCabinPictures)] : nullptr;
     return g_own && size_t(n - kOurPictures) < g_own->pictures.size() ? g_own->pictures[size_t(n - kOurPictures)] : nullptr;
+}
+bool CabinThere()
+{
+    std::lock_guard lock(g_lock);
+    return SeatViewShown() && g_cabin && cabin::On() && !g_cabinRange.empty();
 }
 bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* first, std::vector<std::pair<uint32_t, uint32_t>>* only)
 {
@@ -524,6 +569,31 @@ bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* f
                 only->push_back(r);
     }
     return any;
+}
+bool DoorMirrorsAt(float at[4])
+{
+    std::lock_guard lock(g_lock);
+    static std::weak_ptr<const cabin::Cabin> of;
+    static float is[4];
+    static bool any = false;
+    if (g_cabin && of.lock() != g_cabin)
+    {
+        of = g_cabin, any = false;
+        float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        for (size_t k = 0; k < g_cabin->model.pieces.size(); k++)
+            if (g_cabin->live[k].door)
+                for (const auto& v : g_cabin->model.pieces[k].vertices)
+                {
+                    const float p[3] = { std::fabs(v.p[0]), v.p[1], v.p[2] };
+                    for (int c = 0; c < 3; c++)
+                        lo[c] = std::min(lo[c], p[c]), hi[c] = std::max(hi[c], p[c]);
+                    any = true;
+                }
+        is[0] = lo[0] + 0.3f * (hi[0] - lo[0]), is[1] = (lo[1] + hi[1]) / 2, is[2] = (lo[2] + hi[2]) / 2;
+        is[3] = std::min(std::max(hi[1] - lo[1], hi[2] - lo[2]) / 2 + 0.03f, 0.25f);
+    }
+    std::copy(is, is + 4, at);
+    return g_cabin && any;
 }
 int MirrorPaint(uint32_t& triangles, uint32_t& points, float at[3], float uv[7][2])
 {
@@ -614,9 +684,33 @@ bool Replaced(const float at[3])
     return Dot(d, d) < 0.09f * 0.09f;
 }
 
-// How the steering wheel is turned now (radians, to the left +): as the player's own wheel is, or as the car steers
+bool CabinEye(float at[3])
+{
+    std::lock_guard lock(g_lock);
+    at[0] = at[1] = at[2] = 0;
+    if (!g_cabin || !cabin::On() || g_cabinRange.empty())
+        return false;
+    at[0] = g_cabin->eye[0], at[1] = g_cabin->eye[1], at[2] = g_cabin->eye[2];
+    return true;
+}
+
+bool SeatEye(float at[3])
+{
+    static float last[3] = {};
+    static bool known = false;
+    if (std::unique_lock lock(g_lock, std::try_to_lock); lock)
+        if (known = g_cabin && g_car.known; known)
+            last[0] = g_car.eye.x + g_cabin->eye[2], last[1] = g_car.eye.y + g_cabin->eye[0], last[2] = g_car.eye.z - g_cabin->eye[1];
+    std::copy(last, last + 3, at);
+    return known;
+}
+
+// How the steering wheel is turned now (radians, to the left +): as the player's own wheel is, or as the car steers. A GT wheel
+// (Cabin::shaped) turns 120 degrees each way and no further
+constexpr float kGtLock = 120 * kPi / 180;
 static float WheelTurn(const ownwheel::Settings& set)
 {
+    const bool gt = g_cabin && g_cabin->shaped && !g_own;
     if (g_cabin && g_cabin->gt4s) // (GT4 turns it: the hands go with it)
         return g_seating.turn;
     // GT4_TURN_TEST=<degrees>[,<degrees a second>] (tests): to and fro this far each way, from 15 s in
@@ -625,13 +719,20 @@ static float WheelTurn(const ownwheel::Settings& set)
     {
         const char* rate = strchr(test, ',');
         if (rate && atof(rate + 1) == 0) // (a rate of 0: there, and held)
-            return float(std::copysign(std::min(std::fabs(atof(test)), std::max(hal::GameSeconds() - 15.0, 0.0) * 300), atof(test))) * kPi / 180;
-        const double most = atof(test), t = std::max(hal::GameSeconds() - 15.0, 0.0) * (rate ? atof(rate + 1) : 180.0) / std::max(most, 1.0);
+            return float(std::copysign(std::min({ std::fabs(atof(test)), std::max(hal::GameSeconds() - 15.0, 0.0) * 300, gt ? 120.0 : 1e9 }), atof(test))) * kPi / 180;
+        const double most = gt ? std::min(atof(test), 120.0) : atof(test), t = std::max(hal::GameSeconds() - 15.0, 0.0) * (rate ? atof(rate + 1) : 180.0) / std::max(most, 1.0);
         const double w = std::fmod(t + 1, 4.0); // (0 to 1, back through 0 to -1, and up again)
         return float((w < 2 ? w - 1 : 3 - w) * most) * kPi / 180;
     }
     if (WheelInput in; !set.withCar && WheelRead(in))
-        return -float(in.steer) / 32767.0f * 450.0f * kPi / 180; // (900 degrees from end to end: wheel.h)
+    {
+        const float turn = -float(in.steer) / 32767.0f * 450.0f * kPi / 180; // (900 degrees from end to end: wheel.h)
+        // (a GT wheel goes with the player's for the first 60 degrees, then less and less, up to its lock)
+        constexpr float kWith = kGtLock / 2;
+        if (const float far2 = std::fabs(turn) - kWith; gt && far2 > 0)
+            return std::copysign(kWith + (kGtLock - kWith) * (1 - std::exp(-far2 / (kGtLock - kWith))), turn);
+        return turn;
+    }
     // (the steering is told once a race step, and jumps: led there by the clock, once a picture)
     static WheelEase ease;
     static ULONGLONG of = 0;
@@ -647,7 +748,7 @@ static float WheelTurn(const ownwheel::Settings& set)
     last = now;
     static const bool raw = std::getenv("GT4_WHEEL_RAW") != nullptr; // (tests: as it was)
     // (a corner taken with a tenth of the lock is a quarter of a turn or so for the hands, as in a real car)
-    return at = raw ? -g_steer * 2.1f : ease.To(-2.6f * g_steer * (1.7f - 0.7f * std::fabs(g_steer)), dt);
+    return at = raw ? -g_steer * 2.1f : ease.To(-(gt ? kGtLock : 2.6f) * g_steer * (1.7f - 0.7f * std::fabs(g_steer)), dt);
 }
 static void Rows(float (&at)[3][4], V3 x, V3 y, V3 z, const float* place)
 {
@@ -697,13 +798,256 @@ bool LooksTurned(const float eye[3])
     std::lock_guard lock(g_lock);
     return SeatViewShown() && g_car.known && Turned(eye);
 }
-static float g_lining[4] = {}; // the lining as the last Parts lit it (Lining), 1 once it is known
-bool Lining(float out[3])
+static float g_lining[4] = {}; // the lining as the last Parts lit it (Lining), 1 once it is known, 2 in the body's paint
+bool Lining(float out[3], bool& painted)
 {
+    painted = g_lining[3] > 1;
     std::copy_n(g_lining, 3, out);
     return g_lining[3] > 0;
 }
+static float BlackLift(const ownwheel::Piece& from, float tone);
+static float g_deckLight = 0; // (how light the last Parts were)
+bool Deck(DeckTop& out)
+{
+    static std::weak_ptr<const cabin::Cabin> of;
+    static DeckTop top;
+    std::lock_guard lock(g_lock);
+    if (!g_cabin || !g_cabin->wheelIs.set)
+        return false;
+    if (of.lock() != g_cabin)
+    {
+        of = g_cabin, top = {};
+        // (what faces up ahead of the steering wheel, about as high as its upper half. The height most of it has, and the whole of it
+        // as seen from above: a picture of its colours in full light, with their soft shadows)
+        constexpr int kW = 256, kH = 128;
+        const float* wheel = g_cabin->wheelIs.at;
+        struct Bit { float p[3][3], uv[3][2], open[3], colour[3], area; const hal::GsTexture* t; };
+        std::vector<Bit> bits;
+        double all = 0;
+        const auto& pictures = g_cabin->model.pictures;
+        for (size_t k = 0; k < g_cabin->model.pieces.size(); k++)
+        {
+            const ownwheel::Piece& p = g_cabin->model.pieces[k];
+            const cabin::Live& live = g_cabin->live[k];
+            if (p.blend || p.cut || live.glow || live.wheel || live.lever || live.head || live.kind != cabin::Live::kAlways)
+                continue;
+            const hal::GsTexture* t = p.picture >= 0 && size_t(p.picture) < pictures.size() ? pictures[size_t(p.picture)].get() : nullptr;
+            const float most = (p.picture >= 0 ? 0.55f * 255 / 128 : 1.0f) * (g_cabin->closed ? 1.0f : 0.62f) * live.tone * BlackLift(p, live.tone);
+            for (size_t i = 0; i + 2 < p.indices.size(); i += 3)
+            {
+                const ownwheel::Vertex* v[3] = { &p.vertices[p.indices[i]], &p.vertices[p.indices[i + 1]], &p.vertices[p.indices[i + 2]] };
+                float at[3], n[3];
+                for (int c = 0; c < 3; c++)
+                    at[c] = (v[0]->p[c] + v[1]->p[c] + v[2]->p[c]) / 3, n[c] = v[0]->n[c] + v[1]->n[c] + v[2]->n[c];
+                if (std::fabs(at[0]) > 0.85f || at[2] > wheel[2] - 0.06f || at[2] < wheel[2] - 1.2f || at[1] < wheel[1] - 0.08f || at[1] > wheel[1] + 0.35f || n[1] <= 0.05f)
+                    continue;
+                const float up = n[1] / std::max(std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), 1e-6f);
+                Bit b;
+                b.t = t && !t->pixels.empty() && t->w > 0 && t->h > 0 ? t : nullptr;
+                for (int q = 0; q < 3; q++)
+                {
+                    const float* m = v[q]->n;
+                    const float l = std::max(std::sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]), 1e-6f);
+                    std::copy_n(v[q]->p, 3, b.p[q]), std::copy_n(v[q]->uv, 2, b.uv[q]);
+                    b.open[q] = std::clamp(l, 0.1f, 1.0f) * (0.45f + 0.55f * std::clamp(m[1] / l, 0.0f, 1.0f));
+                }
+                b.area = std::fabs((b.p[1][0] - b.p[0][0]) * (b.p[2][2] - b.p[0][2]) - (b.p[2][0] - b.p[0][0]) * (b.p[1][2] - b.p[0][2])) / 2;
+                for (int c = 0; c < 3; c++)
+                    b.colour[c] = 212.0f / 255 * most * p.color[c];
+                if (up > 0.6f)
+                    all += b.area;
+                else
+                    b.area = -1; // (seen, but none of its height)
+                bits.push_back(b);
+            }
+        }
+        if (all <= 0.03) // (square metres; none known: glass with nothing in it)
+        {
+            auto t = std::make_shared<hal::GsTexture>();
+            t->w = t->h = 8, t->pixels.assign(64, 0xFF000000u), t->hash = 0x676C617373ull;
+            top.y = wheel[1] + 0.05f, top.front = wheel[2] - 0.9f, top.back = wheel[2] - 0.3f, top.picture = t;
+            Log("glass: no dashboard's top (%zu bits, %.3f, wheel %.2f %.2f; %s)", bits.size(), all, wheel[1], wheel[2], g_cabin->name.c_str());
+        }
+        else
+        {
+            const auto part = [&](int axis, double of) { // (this much of the area is not beyond there)
+                std::sort(bits.begin(), bits.end(), [&](const Bit& a, const Bit& b) { return a.p[0][axis] < b.p[0][axis]; });
+                double upTo = 0;
+                for (const Bit& b : bits)
+                    if (b.area > 0 && (upTo += b.area) >= all * of)
+                        return b.p[0][axis];
+                return bits.back().p[0][axis];
+            };
+            top.y = part(1, 0.6), top.front = part(2, 0.01) - 0.03f, top.back = part(2, 0.98) + 0.03f;
+            std::vector<float> height(kW * kH, -1e9f), light(kW * kH * 3, 0.0f), soft;
+            const float wide = (top.back - top.front) / kH;
+            for (const Bit& b : bits)
+            {
+                float x[3], z[3];
+                for (int q = 0; q < 3; q++)
+                    x[q] = (b.p[q][0] + 0.8f) / 1.6f * kW - 0.5f, z[q] = (b.p[q][2] - top.front) / wide - 0.5f;
+                const float det = (x[1] - x[0]) * (z[2] - z[0]) - (x[2] - x[0]) * (z[1] - z[0]);
+                if (std::fabs(det) < 1e-6f)
+                    continue;
+                const int x0 = std::max(int(std::ceil(std::min({ x[0], x[1], x[2] }))), 0), x1 = std::min(int(std::floor(std::max({ x[0], x[1], x[2] }))), kW - 1);
+                const int z0 = std::max(int(std::ceil(std::min({ z[0], z[1], z[2] }))), 0), z1 = std::min(int(std::floor(std::max({ z[0], z[1], z[2] }))), kH - 1);
+                for (int j = z0; j <= z1; j++)
+                    for (int i = x0; i <= x1; i++)
+                    {
+                        const float u = ((float(i) - x[0]) * (z[2] - z[0]) - (x[2] - x[0]) * (float(j) - z[0])) / det, w = ((x[1] - x[0]) * (float(j) - z[0]) - (float(i) - x[0]) * (z[1] - z[0])) / det;
+                        if (u < -0.001f || w < -0.001f || u + w > 1.001f)
+                            continue;
+                        const float y = b.p[0][1] + u * (b.p[1][1] - b.p[0][1]) + w * (b.p[2][1] - b.p[0][1]);
+                        if (y > height[size_t(j * kW + i)])
+                        {
+                            height[size_t(j * kW + i)] = y;
+                            const float open = b.open[0] + u * (b.open[1] - b.open[0]) + w * (b.open[2] - b.open[0]);
+                            uint32_t texel = 0xFFFFFFFFu;
+                            if (b.t)
+                            {
+                                const auto place = [&](int c, uint32_t size) {
+                                    const float s = b.uv[0][c] + u * (b.uv[1][c] - b.uv[0][c]) + w * (b.uv[2][c] - b.uv[0][c]);
+                                    return std::min(size_t((s - std::floor(s)) * float(size)), size_t(size) - 1);
+                                };
+                                texel = b.t->pixels[place(1, b.t->h) * b.t->w + place(0, b.t->w)];
+                            }
+                            for (size_t c = 0; c < 3; c++)
+                                light[size_t(j * kW + i) * 3 + c] = std::min(b.colour[c] * open * float(texel >> (8 * c) & 255) / 255, 1.0f);
+                        }
+                    }
+            }
+            for (int pass = 0; pass < 16; pass++) // (glass is not a mirror's silver, and there are two sides of it: a little soft)
+            {
+                soft = light;
+                for (int j = 0; j < kH; j++)
+                    for (int i = 0; i < kW; i++)
+                        for (int c = 0; c < 3; c++)
+                        {
+                            const int di = pass & 1 ? 0 : 1, dj = 1 - di;
+                            const auto of = [&](int a, int b) { return a < 0 || b < 0 || a >= kW || b >= kH ? 0.0f : soft[size_t(b * kW + a) * 3 + size_t(c)]; };
+                            light[size_t(j * kW + i) * 3 + size_t(c)] = (of(i - di, j - dj) + 2 * of(i, j) + of(i + di, j + dj)) / 4;
+                        }
+            }
+            auto t = std::make_shared<hal::GsTexture>();
+            t->w = kW, t->h = kH, t->pixels.resize(kW * kH), t->hash = 0xCBF29CE484222325ull;
+            double mean = 0;
+            for (size_t i = 0; i < t->pixels.size(); i++)
+            {
+                uint32_t p = 0xFF000000u;
+                for (size_t c = 0; c < 3; c++)
+                    p |= uint32_t(std::clamp(light[i * 3 + c], 0.0f, 1.0f) * 255 + 0.5f) << (8 * c), mean += light[i * 3 + c] / 3 / float(t->pixels.size());
+                t->pixels[i] = p, t->hash = (t->hash ^ p) * 0x100000001B3ull;
+            }
+            top.picture = t;
+            Log("glass: the dashboard's top is %.2f high, %.2f .. %.2f, %.2f light (%s)", top.y, top.front, top.back, mean, g_cabin->name.c_str());
+        }
+    }
+    out = top, out.light = g_deckLight;
+    return top.picture != nullptr;
+}
+static std::atomic<int> g_room[8]; // (RoomPart)
+int RoomPart(int which)
+{
+    static const bool off = getenv("GT4_INSIDE_ROOM") && !atoi(getenv("GT4_INSIDE_ROOM"));
+    return off ? 0 : g_room[which & 7].load();
+}
+bool Room(float out[3], bool turned)
+{
+    float mirrors[4];
+    const bool has = DoorMirrorsAt(mirrors);
+    for (int c = 0; c < 4; c++)
+        g_room[4 + c] = has ? int(std::lround(mirrors[c] * 10000)) : 0;
+    static std::weak_ptr<const cabin::Cabin> of;
+    static float room[3] = {};
+    std::lock_guard lock(g_lock);
+    if (!g_cabin || !g_cabin->wheelIs.set)
+        return g_room[0] = 0, false;
+    if (of.lock() != g_cabin)
+    {
+        of = g_cabin, room[0] = 0;
+        const float* wheel = g_cabin->wheelIs.at;
+        // (the door trims' plane: the middle one of the places where rays to either side meet them, beside the driver. A race car
+        // has none: its outermost panels, a little nearer)
+        for (const bool trims : { true, false })
+        {
+            std::vector<const float*> tri;
+            for (const ownwheel::Piece& p : g_cabin->model.pieces)
+            {
+                if (trims ? !p.material.starts_with("card") && !p.material.starts_with("doorskin") : p.material.find(':') != std::string::npos)
+                    continue;
+                for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+                {
+                    const float *q[3] = { p.vertices[p.indices[t]].p, p.vertices[p.indices[t + 1]].p, p.vertices[p.indices[t + 2]].p };
+                    if (std::min({ std::fabs(q[0][0]), std::fabs(q[1][0]), std::fabs(q[2][0]) }) > 0.3f && std::max({ q[0][2], q[1][2], q[2][2] }) > wheel[2] && std::min({ q[0][2], q[1][2], q[2][2] }) < wheel[2] + 0.65f)
+                        tri.insert(tri.end(), q, q + 3);
+                }
+            }
+            std::vector<float> tops, sides;
+            const auto middle = [](std::vector<float>& v) { std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end()); return v[v.size() / 2]; };
+            float top = wheel[1] + 0.09f;
+            if (trims)
+            {
+                for (int a = 0; a < 13; a++)
+                    for (const bool right : { false, true })
+                    {
+                        const float z = wheel[2] + 0.01f + float(a) * 0.05f;
+                        float high = -9;
+                        for (size_t t = 0; t < tri.size(); t += 3)
+                            if ((tri[t][0] > 0) == right && std::min({ tri[t][2], tri[t + 1][2], tri[t + 2][2] }) < z && std::max({ tri[t][2], tri[t + 1][2], tri[t + 2][2] }) > z)
+                                high = std::max({ high, tri[t][1], tri[t + 1][1], tri[t + 2][1] });
+                        if (high > -9)
+                            tops.push_back(high);
+                    }
+                if (tops.size() < 8)
+                    continue;
+                top = middle(tops);
+            }
+            for (int a = 0; a < 13; a++)
+                for (int b = 0; b < 6; b++)
+                    for (const bool right : { false, true })
+                    {
+                        const float z = wheel[2] + 0.01f + float(a) * 0.05f, y = top - 0.06f - float(b) * 0.05f;
+                        float at = -1;
+                        for (size_t t = 0; t < tri.size(); t += 3)
+                        {
+                            const float *A = tri[t], *B = tri[t + 1], *C = tri[t + 2];
+                            const float d = (B[1] - C[1]) * (A[2] - C[2]) + (C[2] - B[2]) * (A[1] - C[1]);
+                            if ((A[0] > 0) != right || std::fabs(d) < 1e-9f)
+                                continue;
+                            const float u = ((B[1] - C[1]) * (z - C[2]) + (C[2] - B[2]) * (y - C[1])) / d, v = ((C[1] - A[1]) * (z - C[2]) + (A[2] - C[2]) * (y - C[1])) / d;
+                            if (u < 0 || v < 0 || u + v > 1)
+                                continue;
+                            const float x = std::fabs(u * A[0] + v * B[0] + (1 - u - v) * C[0]);
+                            at = at < 0 ? x : trims ? std::min(at, x) : std::max(at, x);
+                        }
+                        if (at > 0)
+                            sides.push_back(at);
+                    }
+            if (sides.size() < 20)
+                continue;
+            room[0] = middle(sides) + (trims ? 0.02f : -0.03f), room[1] = top, room[2] = wheel[2] - 0.22f;
+            Log("cabin: %s: the room inside it is %.2f m to either side, up to %.2f, from %.2f back%s", g_cabin->name.c_str(), room[0], room[1], room[2], trims ? "" : " (no door trims)");
+            break;
+        }
+    }
+    for (int c = 0; c < 3; c++)
+        g_room[c] = int(std::lround(room[c] * 10000));
+    g_room[3] = turned;
+    std::copy_n(room, 3, out);
+    return room[0] > 0;
+}
 // A piece's picture, all of it mixed (1 without one), as the shader takes it times a colour
+// How much lighter a plain black part is drawn: most were modelled so dark that they came out as nothing at all, a belt across a
+// window or a cage's padding a hole in the picture (what is meant to be a hole stays one)
+static float BlackLift(const ownwheel::Piece& from, float tone)
+{
+    const float most = std::max({ from.color[0], from.color[1], from.color[2] }) * tone;
+    const auto is = [&](const char* s) { return from.material.rfind(s, 0) == 0; };
+    if (from.picture >= 0 || from.blend || most <= 0 || from.material.find("hole") != std::string::npos || is("pit") || is("mirror") || is("lamp") || is("wheel"))
+        return 1.0f;
+    const float least = is("belt") || is("strap") || is("pad") ? 0.12f : 0.06f;
+    return std::max(1.0f, least / most);
+}
 static void LiningMean(const ownwheel::Piece& from, float mean[3])
 {
     static const hal::GsTexture* of = nullptr;
@@ -736,6 +1080,7 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
         return;
     turned = Turned(eyeNow);
     const float day = std::clamp(light, 0.0f, 1.0f), b = 0.10f + 0.90f * day;
+    g_deckLight = b;
     const int speed = std::clamp(int(std::fabs(g_speed) + 0.5f), 0, 999);
     const ownwheel::Settings set = ownwheel::Get();
     const bool wheelShown = (g_mode.load() == kFull || g_mode.load() == kWheelOnly) && !g_own && !set.fixed;
@@ -762,18 +1107,24 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
             if ((live.place > 1 && speed < live.place) || speed / std::max(live.place, 1) % 10 != live.figure)
                 indices = 0;
             break;
+        case cabin::Live::kGear:
+            if (live.figure != g_gear)
+                indices = 0;
+            break;
         case cabin::Live::kUnit:
             if ((live.figure != 0) != g_scale.miles)
                 indices = 0;
             break;
         default:;
         }
+        if (live.mine && !MultiviewVr()) // (in VR one sits in it)
+            indices = 0;
         if (!indices)
             continue;
         Part p;
         p.mesh = g_cabinRange[k].mesh, p.index = g_cabinRange[k].index, p.verts = g_cabinRange[k].verts, p.indices = indices;
         p.at[0][0] = p.at[1][1] = p.at[2][2] = 1;
-        p.cabin = true, p.lever = live.lever, p.wheel = live.wheel, p.paint = live.paint, p.body = live.body;
+        p.cabin = true, p.lever = live.lever, p.wheel = live.wheel, p.paint = live.paint, p.body = live.body, p.coat = g_cabinRange[k].shine;
         if (live.wheel && (g_cabin->wheelAt.set || driver))
         {
             if (!wheelShown)
@@ -838,10 +1189,11 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
                 LiningMean(from, mean);
                 for (int c = 0; c < 3; c++)
                     g_lining[c] = 150 * most * live.tone * from.color[c] * mean[c] / 255; // (as the shader has a lit colour)
-                g_lining[3] = 1;
+                g_lining[3] = live.body ? 2.0f : 1.0f;
             }
+            const float tone = live.tone * BlackLift(from, live.tone);
             for (int c = 0; c < 3; c++)
-                p.dark[c] = 30 * most * live.tone * from.color[c], p.key[c] = 150 * most * live.tone * from.color[c], p.fill[c] = 62 * most * live.tone * from.color[c], p.shine[c] = 9 * most * live.shine;
+                p.dark[c] = 30 * most * tone * from.color[c], p.key[c] = 150 * most * tone * from.color[c], p.fill[c] = 62 * most * tone * from.color[c], p.shine[c] = 9 * most * live.shine;
             // (a mirror that shows nothing: pale silver, whichever way it faces; lit as the cabin is, it was a black hole)
             if (!mirrorsOn && live.head && from.material.rfind("mirror", 0) == 0)
                 for (int c = 0; c < 3; c++)
@@ -862,7 +1214,7 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
         LARGE_INTEGER t0{}, t1{}, hz{};
         if (timed)
             QueryPerformanceCounter(&t0);
-        ArmParts(out, c + n * g_cabin->rimAt, x, up, n, WheelTurn(set), g_cabin->rim, g_car.eye, g_cabin->arms, light);
+        ArmParts(out, c + n * g_cabin->rimAt, x, up, n, WheelTurn(set), g_cabin->rim, g_car.eye + V3{ g_cabin->eye[2], g_cabin->eye[0], -g_cabin->eye[1] }, g_cabin->arms, light);
         if (static double sum = 0; timed)
         {
             static int pictures = 0;
@@ -909,7 +1261,7 @@ bool OtherParts(const cabin::Cabin* c, std::vector<Part>& out, float light)
         const cabin::Live& live = c->live[k];
         if ((live.wheel && !c->wheelAt.set) || (live.lever && !c->leverAt.set)) // (GT4's own are there)
             continue;
-        if (live.kind == cabin::Live::kRevs || live.kind == cabin::Live::kSpeed || live.kind == cabin::Live::kUnit) // (its dials at rest)
+        if (live.kind == cabin::Live::kRevs || live.kind == cabin::Live::kSpeed || live.kind == cabin::Live::kUnit || live.kind == cabin::Live::kGear) // (its dials at rest)
             continue;
         Part p;
         p.mesh = o->ranges[k].mesh, p.index = o->ranges[k].index, p.verts = o->ranges[k].verts, p.indices = o->ranges[k].indices;

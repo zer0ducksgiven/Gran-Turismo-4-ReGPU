@@ -25,6 +25,9 @@ extern "C" int gt4_seat_back(void); /* port: src/hal/cockpit_seat.cpp */
 extern "C" int gt4_dash_instead(void);
 extern "C" void gt4_dash_own(void); /* port: src/host/cockpit_dash.cpp */
 extern "C" int gt4_cockpit_headless(void); /* port: the head left out of the cockpit view */
+extern "C" void gt4_weigh_figure(const char *figure); /* port: src/hal/vu0.cpp */
+extern "C" const float *gt4_crew_carried(const char *figure); /* port: src/game/runtime/car_detail.c */
+#define DEG *180.0f*0x1.45f306p-2f
 extern "C" void func_003B12E8(char *self,char *matrices) {
  int headless;
  float a[16],b[16];
@@ -48,6 +51,14 @@ extern "C" void func_003B12E8(char *self,char *matrices) {
  func_004A7988(*(float *)(self+0x7d0)*180.0f*0x1.45f306p-2f);
  func_004A79D8(*(float *)(self+0x7d8)*180.0f*0x1.45f306p-2f);
  }
+ const float *was=*(int *)(self+0x7b4)?0:gt4_crew_carried(self),*now=(const float *)(self+0x7c4);
+ if(was) { /* port: joints solved some pictures ago: from the car's place then to its place now (a flat figure, +0x7b4, has it already) */
+ func_004A53F8();
+ func_004A7844(now[0],now[1],now[2]);
+ func_004A79B0(now[4] DEG);func_004A7988(now[3] DEG);func_004A79D8(now[5] DEG);
+ func_004A79D8(-was[5] DEG);func_004A7988(-was[3] DEG);func_004A79B0(-was[4] DEG);
+ func_004A7844(-was[0],-was[1],-was[2]);
+ }
  func_004567E0(0);ModelSet2__begin(*(void **)self,0);
  headless=gt4_cockpit_headless();
  /* port: func_003B1070 draws each bone's own pieces ({first, count} at +0x710): the 15th's is the head or
@@ -66,10 +77,11 @@ extern "C" void func_003B12E8(char *self,char *matrices) {
  int i=0;
  float *ap=a;
  func_00486600(b,b+1,b+2,b+3,b+4,b+5,b+6,b+7,b+8,b+9,b+10,b+11,b+12,b+13,b+14,b+15,ap[0],ap[1],ap[2],ap[3],ap[4],ap[5],ap[6],ap[7],ap[8],ap[9],ap[10],ap[11],ap[12],ap[13],ap[14],ap[15]);
- func_003B1248(self,matrices,b);func_004A7B60(matrices,func_003B1850());func_004A53F8();func_004A7698(ap);
+ func_003B1248(self,matrices,b);func_004A7B60(matrices,func_003B1850());gt4_weigh_figure(self);func_004A53F8();func_004A7698(ap);
  for(;i<*(short *)(self+0x762);i++) ModelSet2___render(*(void **)self,*(short *)(self+0x760)+i,*(void **)(self+0x6b0));
- func_004A5400();
+ func_004A5400();gt4_weigh_figure(0);
  }
  ModelSet2__end(*(void **)self);func_004567E0(1);
+ if(was) func_004A5400();
  if(*(int *)(self+0x7b4)) func_004A5400();
 }
