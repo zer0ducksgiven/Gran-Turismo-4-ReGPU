@@ -61,6 +61,21 @@ inline float EngineLift(const Where& w, float ratio, bool factory)
     const float is = 10 * std::log10(std::max(ratio, 1e-6f)), up = std::clamp(-12 - is, 0.0f, 10.0f);
     return up + Behind(w) * std::clamp((factory ? -8 : -6) - (is + up), 0.0f, 6.0f);
 }
+// How far behind the car's middle its engine sits, m
+inline float EngineBack(const Where& w) { return -((w.engine.x - w.car.x) * w.ahead.x + (w.engine.y - w.car.y) * w.ahead.y + (w.engine.z - w.car.z) * w.ahead.z); }
+inline void MoveEngine(Where& w, float back)
+{
+    const float by = EngineBack(w) - back;
+    w.engine.x += by * w.ahead.x, w.engine.y += by * w.ahead.y, w.engine.z += by * w.ahead.z;
+}
+// The view from behind a car with its engine there. One in front is as Where has it; one amidships or behind is nearer the eye, and louder
+inline Where FromBehind(float back)
+{
+    Where w;
+    if (back > 0)
+        w.engine.z = w.car.z + back;
+    return w;
+}
 // How loud the engine and its intake are to be over the exhaust from behind the car, under power, dB. A silenced car is mostly its
 // engine; an open pipe is heard over it. stage: the exhaust fitted, 0 as sold to 3 racing
 inline float MotorGoal(int stage, bool open) { return open ? -3.0f : 6 - 3.0f * float(std::clamp(stage, 0, 3)); }
@@ -68,23 +83,53 @@ inline float MotorGoal(int stage, bool open) { return open ? -3.0f : 6 - 3.0f * 
 // the revs and the throttle. It comes after the car's loudness is settled, and what else is heard stays as loud as it was
 class MotorGain
 {
-    static constexpr float kMost = 18, kSure = 10; // (dB; seconds)
+    static constexpr float kMost = 18, kLeast = -8, kSure = 10; // (dB; dB, with an open exhaust: a rear engine's intake is over it by itself; seconds)
     float db = 0, sure = 0;
 
 public:
     // goal: MotorGoal. It is near its top for moments only, so the first guess is heard for long: about where cars with such a goal end up
     void Start(float goal) { db = 5 + 5 * std::clamp((goal + 3) / 9, 0.0f, 1.0f), sure = 0.5f; }
-    // engine, exhaust: their power as made, the exhaust's also behind its silencer (muffled)
-    void Learn(float engine, float exhaust, float muffled, float goal, bool factory, float seconds)
+    // engine, exhaust: their power as made, the exhaust's also behind its silencer (muffled); back: how far the engine sits behind the car's
+    // middle, m
+    void Learn(float engine, float exhaust, float muffled, float goal, bool factory, float back, float seconds)
     {
         if (engine <= 1 || exhaust <= 1 || muffled <= 1)
             return;
-        static const float place = [] { const Where w; return 20 * std::log10(AimOf(w, kFromEngine).loud / AimOf(w, kFromExhaust).loud); }();
-        const float is = 10 * std::log10(engine / muffled) + place + EngineLift(Where{}, engine / exhaust, factory);
+        const Where w = FromBehind(back);
+        const float place = 20 * std::log10(AimOf(w, kFromEngine).loud / AimOf(w, kFromExhaust).loud);
+        const float is = 10 * std::log10(engine / muffled) + place + EngineLift(w, engine / exhaust, factory);
         sure = std::min(sure + seconds, kSure);
-        db += seconds / sure * (std::clamp(goal - is, 0.0f, kMost) - db);
+        db += seconds / sure * (std::clamp(goal - is, goal < 0 ? kLeast : 0.0f, kMost) - db);
     }
     float Db() const { return db; }
+};
+// An engine fills with air a little after the throttle opens. Without that, a tap of it at a change down was a bark at full power
+inline float Filled(float was, float gas, float seconds) { return std::min(gas, was + seconds / 0.13f); }
+// Off the throttle the engine and its intake all but stop, and with them goes what MotorGain made the car louder by: from behind, most cars fell
+// 8 to 12 dB there where Gran Turismo 7's fall 5 to 7. And as the throttle opens, the pulses are at full strength before the car's loudness has
+// come down to them: a bark, 6 dB over what follows. This holds the first up and the second down
+class Coasting
+{
+    static constexpr float kMost = 5, kBark = 1.4f; // (dB; times as loud as under power)
+    float pull = 0, now = 0, loose = 0;
+    bool heard = false;
+
+public:
+    void Reset() { *this = {}; } // (another engine)
+    // over: how much louder the car is heard than its parts are made, dB; loud: what is made at this moment to what the car's loudness goes by,
+    // times. Returns what to make it louder by, times
+    float Run(float over, float loud, float gas, float seconds)
+    {
+        now += (over - now) * (1 - std::exp(-seconds / 0.08f));
+        if (gas > 0.9f)
+            pull = heard ? pull + (over - pull) * (1 - std::exp(-seconds / 1.0f)) : over, heard = true;
+        loose = gas < 0.6f ? 1 : loose * std::exp(-seconds / 0.25f);
+        if (!heard)
+            return 1;
+        const float up = std::pow(10.0f, std::clamp(pull - now, 0.0f, kMost) * std::clamp(1 - gas, 0.0f, 1.0f) / 20);
+        const float is = up * loud * std::pow(10.0f, (over - pull) / 20);
+        return is > kBark ? up * (1 + loose * (kBark / is - 1)) : up;
+    }
 };
 // The turbo's whistle, from behind: louder while the throttle is open, dB. (Not its valve, which has nothing to be heard over)
 inline float WhistleLift(const Where& w, float gas) { return 5 * Behind(w) * std::clamp(gas, 0.0f, 1.0f); }

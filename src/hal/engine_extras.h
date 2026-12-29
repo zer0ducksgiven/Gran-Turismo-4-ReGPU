@@ -73,6 +73,7 @@ class Extras
     std::future<Bangs> next;
     std::minstd_rand rng{ 7 };
     float crackle = 0, gasWas = 0, coast = 9, wait = 0, whistle = 0.35f, charge = 0, most = 0, rest = 0;
+    float soft = 1; // how loud its crackles are
     int kind = 0, gear = 0, last = 0;
 
     float Rnd(float a, float b) { return a + (b - a) * float(rng() % 10000) / 9999; }
@@ -97,8 +98,10 @@ public:
     // Takes the crackles and the valve over from the engine
     // flutter: how its turbo does; kFactory: it does not
     int ValveKind() const { return kind; } // 0 none, 1 a blow-off, a Flutter
-    void Set(EngineSpec& engine, int flutter)
+    // silenced: its exhaust is as sold, and what crackles in it is heard through the silencer
+    void Set(EngineSpec& engine, int flutter, bool silenced = false)
     {
+        soft = silenced ? 0.5f : 1;
         crackle = float(engine.crackle), kind = engine.blown != Blown::Turbo || engine.bov == Valve::None ? 0 : flutter == kFactory ? kFactory : engine.bov == Valve::Flutter ? flutter : int(engine.bov);
         const EngineSpec spec = engine;
         engine.crackle = 0, engine.bov = Valve::None;
@@ -158,7 +161,7 @@ public:
         {
             const float fresh = 1 - coast / 1.6f;
             if (Rnd(0, 1) < crackle * (0.35f + 0.5f * fresh))
-                Play(bangs.small[rng() % 8], Rnd(0.35f, 0.95f) * (0.5f + 0.5f * crackle), Rnd(0.8f, 1.25f)), pops++;
+                Play(bangs.small[rng() % 8], soft * Rnd(0.35f, 0.95f) * (0.5f + 0.5f * crackle), Rnd(0.8f, 1.25f)), pops++;
             wait = Rnd(0.03f, 0.13f) / (0.3f + 0.7f * fresh);
         }
         for (int i = 0; i < frames; i++)

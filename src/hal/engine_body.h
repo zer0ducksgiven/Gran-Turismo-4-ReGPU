@@ -128,6 +128,7 @@ class EngineBody
     struct FamilyTone
     {
         Pass bells[3][3]; // (each channel's three)
+        std::optional<Pass> own[3]; // (and one of this engine's alone)
         float from, over; // (it comes in from these revs, over so many: under them there was nothing to go by)
         float amount = 0;
         float Run(float x, int channel)
@@ -135,6 +136,8 @@ class EngineBody
             double y = x;
             for (Pass& p : bells[channel])
                 y = p.Run(y);
+            if (own[channel])
+                y = own[channel]->Run(y);
             return x + amount * (float(y) - x);
         }
     };
@@ -169,7 +172,7 @@ class EngineBody
     }
 
 public:
-    // The racing RB26 already has the desired balance. The 2JZ still rings with an open pipe.
+    // The racing RB26 already has the desired balance. The 2JZ still rings with an open pipe, lower down, and wants body: as Gran Turismo 7's.
     void SetSixTone(std::string_view code, int stage)
     {
         six.reset();
@@ -177,9 +180,9 @@ public:
         if ((!rb && code != "2JZ-GTE") || (rb && stage >= 3))
             return;
         const double open = stage / 3.0;
-        const Pass note(Pass::Bell, rb ? 350 : 305, 1.5, rb ? 6 * (1 - open) : 6 - 3 * open);
-        const Pass exhaust(Pass::Bell, rb ? 760 : 735, 1.3, rb ? -14 * (1 - open) : -14 + 6 * open);
-        const Pass engine(Pass::Bell, rb ? 760 : 735, 1.3, rb ? -17 * (1 - open) : -11 + 5 * open);
+        const Pass note(Pass::Bell, rb ? 350 : 305 - 155 * open, rb ? 1.5 : 1.5 - .5 * open, rb ? 6 * (1 - open) : 6 - 2 * open);
+        const Pass exhaust(Pass::Bell, rb ? 760 : 735 - 105 * open, 1.3, rb ? -14 * (1 - open) : -14 + 6 * open);
+        const Pass engine(Pass::Bell, rb ? 760 : 735 - 105 * open, 1.3, rb ? -17 * (1 - open) : -11 - 2 * open);
         six = SixTone{ { note, note, note }, { exhaust, exhaust, engine }, float(1 - open) };
     }
 
@@ -201,7 +204,10 @@ public:
                     return Pass(Pass::Bell, f.hz[i], q[i], f.sold[i] + open * (f.racing[i] - f.sold[i]));
                 };
                 const Pass a = bell(0), b = bell(1), c = bell(2);
-                family = FamilyTone{ { { a, b, c }, { a, b, c }, { a, b, c } }, .35f * top, .25f * top };
+                family = FamilyTone{ { { a, b, c }, { a, b, c }, { a, b, c } }, {}, .35f * top, .25f * top };
+                if (code == "S54B32" || code == "S54B32HP") // (the M3's rings higher than the others: its silencer takes that off)
+                    for (auto& own : family->own)
+                        own = Pass(Pass::Bell, 835, 1.4, -11.6 * (1 - open));
             }
     }
 

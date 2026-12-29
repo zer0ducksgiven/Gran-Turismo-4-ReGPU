@@ -39,6 +39,8 @@ inline double RaceExhaust(EngineParts& p, int engine, bool bare)
     p.open = uneven ? 0.5 : 0.4, p.steep = uneven ? 0.9 : 0.75;
     return uneven ? 0.8 : 0.9;
 }
+// A tuner's road car has an open exhaust, whatever is fitted to it
+inline void TunersExhaust(EngineParts& p) { p.exhaust = 3; }
 inline void SilenceEngine(EngineSpec& s, double much)
 {
     if (much <= 0)

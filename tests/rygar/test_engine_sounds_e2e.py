@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Z-tune's simulated engine (src/hal/engine_synth.cpp) is heard over the tyres, the wind and the rain as GT4's own is: a little louder, and with as
-much over 2 kHz, where those are; on the car and from behind it, as sold and tuned. Switched off, or without Z-tune, GT4's recordings are what is heard.
+much over 2 kHz as Gran Turismo 7's cars have; on the car and from behind it, as sold and tuned. Switched off, or without Z-tune, GT4's recordings are what is heard.
 
   python3 tests/rygar/test_engine_sounds_e2e.py -v
 
@@ -18,6 +18,8 @@ from common import gt4_auto, race
 
 SECOND = re.compile(r"GT4's (-[\d.]+) dB peak.*?played (-[\d.]+) dB.* turned down (\d+),.* gas ([\d.]+) rpm (\d+), bangs (\d+), pops (\d+).* eye ([\d.]+) m(?:.* played (-[\d.]+) dB of the whole)?")
 BUMPER, CHASE = 0, 2
+# Over 2 kHz, dB of the whole: 33 cars of Gran Turismo 7 have -20.2 (this Supra) to -9.7 as sold, from behind and under power
+DULL, SHARP = -21, -8
 # A V12, a small four, a turbocharged six and a race car: GT4's recordings are up to 10 dB apart from car to car, so it is their middle that counts
 CARS = "zonda_c12s_gmv_02", "civic_sir2_95", "supra_rz_97", "impreza_wrc_03"
 # The most that each may have of 420 to 1,000 Hz over what is under that, dB: between what they had before their families had a tone and after
@@ -59,7 +61,7 @@ class Heard:
         self.assertEqual(len(apart), len(CARS))
         for car in CARS:
             self.assertTrue(-2 < apart[car] < 6, f"{car}: {apart[car]:.1f} dB louder than GT4's own")
-            self.assertTrue(-16 < over[car] < -8, f"{car}: {over[car]:.1f} dB of it is over 2 kHz")
+            self.assertTrue(DULL < over[car] < SHARP, f"{car}: {over[car]:.1f} dB of it is over 2 kHz")
         self.assertTrue(0.5 < sum(apart.values()) / len(apart) < 4, f"dB louder than GT4's own, all cars together: {apart}")
 
 
@@ -99,6 +101,32 @@ class TestFamilyTone(unittest.TestCase):
                     db = 10 * np.log10(np.median(power[:, 84:200].sum(axis=1) / power[:, 16:84].sum(axis=1)))
                     print(f"{car}: 420–1000 Hz relative to 80–420 Hz {db:.1f} dB", flush=True)
                     self.assertLess(db, most)
+
+
+def jumps(sound):
+    """How often 10 ms of it are 8 dB over the half second about them"""
+    import numpy as np
+
+    level = 20 * np.log10(np.sqrt((sound[:len(sound) // 480 * 480].reshape(-1, 480) ** 2).mean(axis=1)) + 1)
+    over = [i for i in range(len(level)) if level[i] > np.median(level[max(0, i - 25):i + 26]) + 8]
+    return sum(1 for a, b in zip([-99] + over, over) if b - a > 15)
+
+
+class TestThrottle(unittest.TestCase):
+    def test_no_barks(self):
+        """A tap of the throttle, the crackles of a silenced exhaust and the throttle opened again don't jump out of the sound"""
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as folder:
+            for car in ("camaro_z28_302_69", "lancer_evo8_mr_gsr_04"):
+                with self.subTest(car=car):
+                    path = Path(folder) / (car + ".raw")
+                    drive(car, CHASE, parts=0, seconds=30, dump=path)
+                    raw = np.fromfile(path, dtype="<i2")
+                    sound = raw[:len(raw) // 4 * 4].reshape(-1, 4)[-25 * 48000:, 2:].mean(axis=1)
+                    n = jumps(sound)
+                    print(f"{car}: {n} jumps in 25 s", flush=True)
+                    self.assertLessEqual(n, 5)
 
 
 class TestSixTone(unittest.TestCase):
@@ -166,8 +194,9 @@ class TestExhaustOverEngine(unittest.TestCase):
     """... and with a racing exhaust, or as a race car or a tuner's, mostly its exhaust"""
 
     def test_open(self):
-        # (the Zonda's two end up about even: what sets its balance measures it 3 dB lower than this does)
-        for car, parts, most in (("supra_rz_97", 3, 0), ("civic_sir2_95", 3, 0), ("zonda_c12s_gmv_02", 3, 1.7), ("impreza_wrc_03", 0, 0), ("mugen_s2000_00", 0, 0)):
+        # (the Zonda's engine is amidships and the CTR2's behind: nearer the eye than the others'. The CTR2's gains 7 dB on its exhaust in the last
+        # 1,500 revs, and the two end up about even there: 3 dB over it before its place was known and its gain could go under 0)
+        for car, parts, most in (("supra_rz_97", 3, 0), ("civic_sir2_95", 3, 0), ("zonda_c12s_gmv_02", 3, 0), ("ctr2_96", 0, 2.2), ("impreza_wrc_03", 0, 0), ("mugen_s2000_00", 0, 0)):
             with self.subTest(car=car):
                 self.assertTrue(-7 < balance(car, parts)[0] < most)
 

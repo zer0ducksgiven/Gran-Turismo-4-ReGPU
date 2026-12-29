@@ -104,6 +104,7 @@ std::atomic<uint32_t> g_engines{0}; // made so far
 std::atomic<bool> g_factory{false}; // its turbo is as the factory fitted it
 std::atomic<float> g_motorGoal{6}; // (hal::MotorGoal)
 std::atomic<float> g_mild{0};       // 1: its exhaust is (hal::MildExhaust)
+std::atomic<bool> g_coasts{true};   // (hal::Coasting)
 float g_turbo[kRing], g_valve[kRing], g_bangs_[kRing], g_gears[kRing]; // over it (engine_extras.h, engine_gears.h), 1: as loud as the engine under power
 std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
 std::atomic<bool> g_ready{ false }; // it is this car's
@@ -210,7 +211,8 @@ void Work()
     std::unique_ptr<Engine> engine;
     std::unique_ptr<Studio> studio;
     Lab lab;
-    bool shaped = false, restOn = false;
+    bool shaped = false, restOn = false, coasts = true;
+    float filled = 0; // the throttle, as the engine has it (hal::Filled)
     hal::EngineParts rest(0);
     float restLouder = 0;
     double silenced = 0; // (hal::Silenced: how much of a car's own silencer is on it)
@@ -259,6 +261,8 @@ void Work()
             const bool blown = spec.blown == Blown::Turbo, aspirated = spec.blown == Blown::None; // (as sold)
             hal::EngineParts parts(car.parts);
             const bool racer = match.race || match.open;
+            if (match.tuned)
+                hal::TunersExhaust(parts);
             silenced = racer ? hal::RaceExhaust(parts, match.engine, match.open) : hal::Silenced(parts, wanted);
             exhaust = parts.exhaust;
             hal::SilenceEngine(spec, silenced);
@@ -282,7 +286,10 @@ void Work()
                 hal::FactoryTurbo(spec);
             g_factory = factory;
             g_motorGoal = hal::MotorGoal(parts.exhaust, racer || match.tuned);
-            g_mild = !racer && !match.tuned && !parts.exhaust ? 1.0f : 0.0f;
+            const bool sold = !racer && !parts.exhaust;
+            g_mild = sold ? 1.0f : 0.0f;
+            coasts = !(factory && sold && match.code == "2JZ-GTE"); // (the Supra's was found right by ear as it was)
+            g_coasts = coasts;
             tone.Set(hal::Silenced(shape, !shaped, silenced));
             g_weight = racer ? 1.0f : std::clamp((louder - 1) / 4, 0.0f, 1.0f) * (parts.exhaust >= 3 ? 1.0f : 0.6f);
             if (racer) // (as loud as a road car: it has the edge to be heard by)
@@ -291,12 +298,12 @@ void Work()
             flutter = factory ? int(hal::kFactory) : FlutterBySize(car.parts / 10 % 10);
             turboSound = factory ? int(hal::kTurboAuto) : hal::TurboSoundOf(LabelOf(car.engine)); // (a kit taken off again: the choice waits for the next)
             Chosen(spec, turboSound, flutter);
-            extras.Set(spec, flutter);
+            extras.Set(spec, flutter, sold && coasts);
             gears.Set(match.gears, car.top, match.seed);
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             body = {}, edge.Reset(), g_engines++;
-            if (!racer && !match.tuned && (blown || aspirated))
+            if (!racer && (blown || aspirated))
                 body.SetFamilyTone(match.engine, blown, match.code, exhaust, float(car.top));
             if (factory)
                 body.SetSixTone(match.code, exhaust), body.SetAirflow(exhaust, float(car.top));
@@ -317,7 +324,7 @@ void Work()
                     if (g_factory)
                         hal::FactoryTurbo(spec);
                     Chosen(spec, turboSound, flutter);
-                    extras.Set(spec, flutter);
+                    extras.Set(spec, flutter, g_mild > 0 && coasts);
                     next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
                 }
                 tone.Set(hal::Silenced(now, false, silenced)), g_louder = match.race ? 1.0f : std::pow(10.0f, (now[hal::kVolume] + restLouder) / 20);
@@ -349,7 +356,8 @@ void Work()
         }
         // (blocks are made in pairs as the sound card asks: each has its own time, and that keeps with the real one slowly)
         clock += double(kBlock) / 48000 + (due - clock) * 0.02;
-        engine->hold(car.rpm, car.throttle, false, true, double(kBlock) / 48000);
+        filled = coasts ? hal::Filled(filled, car.throttle, float(kBlock) / 48000) : car.throttle;
+        engine->hold(car.rpm, filled, false, true, double(kBlock) / 48000);
         float out[kBlock * 2];
         const auto t0 = std::chrono::steady_clock::now();
         blower.clear(), engine->blowerTo = &blower;
@@ -389,7 +397,7 @@ void Work()
             float in[kBlock * 2];
             std::vector<float> front2;
             m.studio->frontTo = &front2;
-            m.engine->hold(car.rpm, car.throttle, false, true, double(kBlock) / 48000), m.engine->blowerTo = &blower;
+            m.engine->hold(car.rpm, filled, false, true, double(kBlock) / 48000), m.engine->blowerTo = &blower;
             m.studio->render(*m.engine, in, int(kBlock));
             for (uint32_t i = 0; i < kBlock * 2; i++)
                 out[i] += (in[i] - out[i]) * float(i / 2) / float(kBlock);
@@ -458,6 +466,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     static Heard partHeard[hal::kParts * 2], frontHeard, exhaustHeard, muffledHeard;
     static hal::MildExhaust muffler;
     static hal::MotorGain motorGain;
+    static hal::Coasting coasting;
     static Heard outL, outR;
     static const HANDLE dump = [] { // a test: GT4's engine and the simulated one, side by side (4 channels, 16 bits)
         const char* path = getenv("GT4_ENGINE_DUMP");
@@ -526,7 +535,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     const float level = simPow > 1 ? std::min(1.12f * want / std::sqrt(simPow), 60.0f) : 0; // (1.12: simPow rises faster than it falls, so it reads 1 dB high)
     // Where each part is heard from. The parts move apart, and the car is as loud as it was, a little less so from ahead of it
     static const bool still = [] { const char* e = getenv("GT4_ENGINE_PLACE"); return e && *e == '0'; }(); // (a test: all as from behind)
-    static float weight = 0, rear = 0, engineSlow = 0, exhaustSlow = 0, muffledSlow = 0, whistle = 1;
+    static float weight = 0, rear = 0, engineSlow = 0, exhaustSlow = 0, muffledSlow = 0, engineNow = 0, exhaustNow = 0, muffledNow = 0, whistle = 1;
     static uint32_t engines = 0;
     float wantWhistle = 1;
     const bool seen = Now() - g_placed.load() < 250;
@@ -547,13 +556,18 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
             aims[i] = hal::AimOf(w, hal::Part(i));
         const uint32_t engine = g_engines;
         if (std::exchange(engines, engine) != engine)
-            engineSlow = exhaustSlow = muffledSlow = 0, motorGain.Start(g_motorGoal); // (another car's)
+            engineSlow = exhaustSlow = muffledSlow = engineNow = exhaustNow = muffledNow = 0, motorGain.Start(g_motorGoal), coasting.Reset(); // (another car's)
         if (ok)
         {
             const float k = exhaustSlow > 0 ? ease(0.8f) : 1.0f;
             engineSlow += k * (pf * inv - engineSlow), exhaustSlow += k * (px * inv - exhaustSlow), muffledSlow += k * (pm * inv - muffledSlow);
+            // An open exhaust is to be heard over the engine up to the top, and some engines gain 6 dB on it in the last 1,500 revs: those moments
+            // count as they are. A silenced car's balance is an even one, and was found right with the average
+            const float q = exhaustNow > 0 ? ease(0.1f) : 1.0f;
+            engineNow += q * (pf * inv - engineNow), exhaustNow += q * (px * inv - exhaustNow), muffledNow += q * (pm * inv - muffledNow);
+            const bool open = g_motorGoal < 0;
             if (gas > 0.9f && revs > 0.8f)
-                motorGain.Learn(engineSlow, exhaustSlow, muffledSlow, g_motorGoal, g_factory, dt);
+                motorGain.Learn(open ? engineNow : engineSlow, open ? exhaustNow : exhaustSlow, open ? muffledNow : muffledSlow, g_motorGoal, g_factory, hal::EngineBack(w), dt);
         }
         if (exhaustSlow > 1)
             aims[hal::kFromEngine].loud *= std::pow(10.0f, hal::EngineLift(w, engineSlow / exhaustSlow, g_factory) / 20);
@@ -587,7 +601,14 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     mild = g_mild; // (it changes with the engine only)
     // (the camera's place is known: GT4's own side of the car is not needed)
     const float eachL = sideL + (1 - sideL) * known, eachR = sideR + (1 - sideR) * known;
-    float wantL = level * eachL, wantR = level * eachR;
+    // What is heard off the throttle and as it opens, to what is under power
+    float even = 1;
+    if (ok && g_coasts && px + pf > 1 && simPow > 1)
+    {
+        const float open = made * aims[hal::kFromExhaust].loud, over = (pm * open * open + pf * heardMotor * heardMotor) / (px + pf);
+        even = coasting.Run(10 * std::log10(over + 1e-6f), std::sqrt(ps * inv / simPow), gas, dt);
+    }
+    float wantL = level * eachL * even, wantR = level * eachR * even;
     const float most = std::max(wantL, wantR) * std::max(peak, raised); // (with the engine brought up: turned down as a whole, not flattened)
     guard += ease(0.4f) * (1 - guard); // (down at once, back slowly: no flutter)
     if (most * guard > kCeiling)
@@ -676,6 +697,8 @@ int hal::TurboValve(int engine, int number)
     EngineSpec spec = DescribeEngine(match, specs);
     EngineParts parts(number);
     const bool racer = match.race || match.open, shaped = match.engine == 8;
+    if (match.tuned)
+        TunersExhaust(parts);
     racer ? RaceExhaust(parts, match.engine, match.open) : Silenced(parts, shaped);
     if (shaped)
         ShapeEngine(spec, ShapeSheet().For(parts.exhaust)), parts.exhaust = 0;
@@ -748,7 +771,18 @@ extern "C" void GT4_GAME_ABI gt4_engine_place(const float* v)
         if (!std::isfinite(v[i]))
             return;
     const auto spot = [v](int at) { return hal::Spot{ v[at], v[at + 1], v[at + 2] }; };
-    const hal::Where w{ spot(3), spot(0), spot(6), spot(9), spot(12) };
+    hal::Where w{ spot(3), spot(0), spot(6), spot(9), spot(12) };
+    int engine;
+    {
+        std::lock_guard lock(g_m);
+        engine = g_past[0].engine;
+    }
+    static int of = -1;
+    static float back = 0;
+    if (std::exchange(of, engine) != engine)
+        back = hal::EngineBackOf(LabelOf(engine));
+    if (back > 0)
+        hal::MoveEngine(w, back);
     static hal::Spot last;
     static int64_t when = 0;
     const int64_t now = Now();

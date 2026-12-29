@@ -80,6 +80,11 @@ inline bool InList(std::string_view list, std::string_view word, char between)
     return false;
 }
 
+// Cars with all wheels driven whose engine is not in front: GT4's tables tell which wheels are driven, and take the rest for granted
+inline constexpr std::string_view kAmidships = "_205_t16_85 _205_t16_rally_85 _205_t16_wrc_ev2_86 delta_s4_wrc_85 rs200_84 rs200_rally_85 escudo_pikespeak_98", kInTheTail = "ctr2_96";
+// How far behind the car's middle its engine sits, m, where GT4 has it wrong (as in gt4_engine_eye); else 0
+inline float EngineBackOf(std::string_view car) { return InList(kAmidships, car, ' ') ? 0.7f : InList(kInTheTail, car, ' ') ? 1.7f : 0; }
+
 // car: its label; the rest as GT4's tables write them ("L4", "1994cc", "DOHC", "TURBO"); top: its rev limit
 inline EngineChoice ChooseEngine(std::string_view car, std::string layout, const std::string& size, const std::string& valves, const std::string& breath, bool race, int top)
 {
