@@ -8,9 +8,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.11.0 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.0-beta)**
-(28 December 2026), which simulates your car's engine sound as you drive, adds scratches to car damage, and fixes wheel setup.
-The cockpit view described below isn't finished and isn't in 0.11.0.
+**Latest release: [0.11.1 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.1-beta)**
+(29 December 2026), which places the engine sound on the car, lets you choose how your turbo sounds, and fixes big grids and slow PCs.
+The cockpit view described below isn't finished and isn't in 0.11.1.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -93,7 +93,8 @@ the ones you like and leave the rest.
 - **Modern controller layout:** R2 accelerates, L2 brakes, Cross shifts up and Square shifts down. Buttons you set up
   yourself stay as they are.
 - **Simulated engine sounds:** your car's engine is worked out as you drive, not played from a recording. Exhausts, turbos and
-  other tuning parts change how it sounds, turbos flutter and blow off, and race cars' gearboxes whine. The other cars keep
+  other tuning parts change how it sounds, turbos flutter and blow off, and race cars' gearboxes whine. The sound comes from its place on the car and echoes in
+  tunnels, and the wrench beside **Turbine Kit** in Car Settings chooses how your turbo sounds. The other cars keep
   GT4's sounds. Made with [Firing Order](https://github.com/Meenic/firing-order) by Meenic.
 - **Backfires that suit the car:** small blue pops, turbo fireballs, V8 and V12 jets, rotary flashes and rally anti-lag
   bangs. They light up the road, and each kind of car has its own sounds.
