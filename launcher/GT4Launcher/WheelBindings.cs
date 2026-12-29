@@ -10,13 +10,14 @@ namespace GT4Launcher;
 /// A device is named by its USB vendor and product in hex ("046dc24f", "#1" after it for a second of the same
 /// kind) or "keyboard"; an input is an axis (a0..a7: X Y Z, X/Y/Z rotation, two sliders; "-" after it reversed),
 /// a button (b12), a hat direction (h0u, h0d, h0l, h0r) or a key (k&lt;virtual key&gt;). Controls left out keep
-/// the game's defaults (the gt4.ini axes and the wheel's own buttons). As the PGR4 and FM2 launchers' bindings.
+/// the game's defaults (the gt4.ini axes and the wheel's own buttons); the clutch has none, and binding one turns
+/// the game's clutch simulation on (src/host/wheel.cpp). As the PGR4 and FM2 launchers' bindings.
 /// </summary>
 public static class WheelBindings
 {
     public static readonly string[] Targets =
     [
-        "steer", "steerleft", "steerright", "throttle", "brake", "handbrake",
+        "steer", "steerleft", "steerright", "throttle", "brake", "clutch", "handbrake",
         "gear1", "gear2", "gear3", "gear4", "gear5", "gear6", "gear7", "gearr",
         "cross", "square", "circle", "triangle", "start", "select", "l1", "r1", "l2", "r2", "l3", "r3", "shiftdown", "shiftup",
         "up", "down", "left", "right",

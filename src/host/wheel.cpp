@@ -59,14 +59,14 @@ constexpr int kMaxEffects = 32;
 // ---- what can be bound (the names wheel_bindings.ini and the launcher use)
 enum Target
 {
-    tSteer, tSteerLeft, tSteerRight, tThrottle, tBrake, tHandbrake,
+    tSteer, tSteerLeft, tSteerRight, tThrottle, tBrake, tClutch, tHandbrake,
     tGear1, tGear2, tGear3, tGear4, tGear5, tGear6, tGear7, tGearR,
     tCross, tSquare, tCircle, tTriangle, tStart, tSelect, tL1, tR1, tL2, tR2, tL3, tR3, tShiftDown, tShiftUp,
     tUp, tDown, tLeft, tRight,
     tCount
 };
 const char* const kTargetNames[tCount] = {
-    "steer", "steerleft", "steerright", "throttle", "brake", "handbrake",
+    "steer", "steerleft", "steerright", "throttle", "brake", "clutch", "handbrake",
     "gear1", "gear2", "gear3", "gear4", "gear5", "gear6", "gear7", "gearr",
     "cross", "square", "circle", "triangle", "start", "select", "l1", "r1", "l2", "r2", "l3", "r3", "shiftdown", "shiftup",
     "up", "down", "left", "right",
@@ -168,6 +168,10 @@ struct Wheel
         bool running = false;
     } fx[kMaxEffects];
 } g;
+
+// the clutch pedal as the game's drivetrain wants it (written by Poll, read by the physics thread)
+std::atomic<float> s_clutchEngaged{-1.0f};
+std::atomic<bool> s_clutchLog{false}; // wheel_clutch_log: the physics thread writes gt4_clutch_trace.csv
 
 bool Trace()
 {
@@ -958,7 +962,23 @@ void Poll()
     };
     in.throttle = pedal(tThrottle, g.throttle);
     in.brake = pedal(tBrake, g.brake);
-    in.clutch = w ? uint16_t(Pedal(*w, g.clutch) * 65535.0f + 0.5f) : 0;
+    in.clutch = pedal(tClutch, g.clutch);
+    // the clutch simulation's pedal (gt4_wheel_clutch): released = 1; -1: not simulated. It is on when a clutch is bound
+    // (the launcher's Wheel buttons page: any pedal, button or key), or wheel_clutch_sim = 1 with gt4.ini's wheel_clutch
+    // axis set (ParseAxis's default slider is not a pedal to trust).
+    // The pedal range: engaged up to wheel_clutch_engaged of the travel, open from wheel_clutch_grip, slipping between.
+    {
+        const bool bound = !g.bound[tClutch].empty();
+        float engage = -1.0f;
+        if (bound || (ws.clutchSim && !ws.clutch.empty() && w && g.clutch.offset >= 0))
+        {
+            const float pressed = float(in.clutch) / 65535.0f;
+            const float gap = std::max(ws.clutchGrip - ws.clutchEngaged, 0.05f);
+            engage = 1.0f - std::clamp((pressed - ws.clutchEngaged) / gap, 0.0f, 1.0f);
+        }
+        s_clutchEngaged.store(engage, std::memory_order_relaxed);
+        s_clutchLog.store(engage >= 0.0f && ws.clutchLog, std::memory_order_relaxed);
+    }
     Buttons(in);
     TraceInput(in);
     {
@@ -1057,6 +1077,53 @@ struct Shifter
 
 constexpr int kShiftDown = 2, kShiftUp = 3, kReverseGear = 7;
 } // namespace
+
+// The clutch pedal for the clutch simulation (src/game/include/gt4port_clutch.h, read once a physics
+// tick by the human-driven car's drivetrain): how far the clutch is engaged, 0 (pedal down) to 1
+// (pedal up). Below 0: no simulation (no clutch bound, and gt4.ini's wheel_clutch_sim off or its wheel_clutch not set).
+extern "C" float GT4_GAME_ABI gt4_wheel_clutch(void)
+{
+    return s_clutchEngaged.load(std::memory_order_relaxed);
+}
+
+// The clutch trace (gt4.ini wheel_clutch_log, src/game/include/gt4port_clutch.h): the physics thread appends a
+// line a tick for the human-driven car to gt4_clutch_trace.csv in the working folder. For finding out what the
+// game's drivetrain does when the pedal does not do what is expected; off by default.
+extern "C" int GT4_GAME_ABI gt4_clutch_log_on(void)
+{
+    return s_clutchLog.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
+extern "C" void GT4_GAME_ABI gt4_clutch_trace(int serial, int mode, int gear, int style, int active, float engage,
+                                              float rpm, float wheelSide, float engineTorque, float clutchTorque,
+                                              float capacity, float speed)
+{
+    static std::mutex lock;
+    static FILE* f = nullptr;
+    static bool failed = false;
+    static int lines = 0;
+    constexpr int kMaxLines = 400000; // about 18 minutes at 360 Hz
+    constexpr float kRadToRpm = 60.0f / 6.2831853f;
+    std::lock_guard<std::mutex> l(lock);
+    if (failed || lines >= kMaxLines)
+        return;
+    if (!f)
+    {
+        f = fopen("gt4_clutch_trace.csv", "w");
+        if (!f)
+        {
+            failed = true;
+            Log("clutch trace: cannot write gt4_clutch_trace.csv");
+            return;
+        }
+        Log("clutch trace: writing gt4_clutch_trace.csv");
+        fputs("tick,mode,gear,style,pedal_active,engagement,engine_rpm,wheel_side_rpm,engine_torque,clutch_torque,capacity,speed_kmh\n", f);
+    }
+    fprintf(f, "%d,%d,%d,%d,%d,%.3f,%.1f,%.1f,%.2f,%.2f,%.2f,%.2f\n", serial, mode, gear, style, active, engage,
+            rpm * kRadToRpm, wheelSide * kRadToRpm, engineTorque, clutchTorque, capacity, speed * 3.6f);
+    if ((++lines & 255) == 0)
+        fflush(f);
+}
 
 extern "C" void GT4_GAME_ABI gt4_wheel_gear_shown(int gear)
 {

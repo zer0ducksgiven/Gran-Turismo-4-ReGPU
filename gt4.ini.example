@@ -172,6 +172,15 @@ wheel_steer = x
 wheel_throttle =
 wheel_brake =
 wheel_clutch =
+# 1: the clutch pedal on wheel_clutch's axis (set above) works the clutch of your car (manual gearbox). Not needed
+# for a clutch bound in the launcher (Options, Controls, Wheel buttons): binding one turns this on by itself.
+# Live races only: a replay does not hold the pedal, so replays of a race driven with it will not match. 0: ignored.
+wheel_clutch_sim = 0
+# where on the pedal's travel (0 up .. 1 all the way down) the clutch is fully engaged / fully open; it slips between
+wheel_clutch_engaged = 0.05
+wheel_clutch_grip = 0.95
+# 1: write gt4_clutch_trace.csv (a line a physics tick for your car), to see what the drivetrain does
+wheel_clutch_log = 0
 # force feedback (%): overall, GT4's road and tyre forces, damping, centring spring
 ffb_gain = 50
 ffb_constant = 100

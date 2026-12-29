@@ -56,6 +56,7 @@ def quick():
            Test("computer drivers", sh("tests/ai/run_unit.sh")),
            Test("pad (C++)", sh("tests/pad/run_unit.sh")),
            Test("car and event tables (C++)", sh("tests/tables/run_unit.sh", *([env.disc()[0]] if env.disc()[0] else []))),
+           Test("clutch pedal (C++)", sh("tests/clutch/run_unit.sh")),
            Test("renderer (C++)", sh("tests/renderer/run.sh")),
            Test("renderer (Python)", py("-m", "unittest", "discover", "-s", ROOT / "tests/renderer")),
            Test("shader compiler", sh("tests/shadercompiler/build_shader_compiler.sh")),

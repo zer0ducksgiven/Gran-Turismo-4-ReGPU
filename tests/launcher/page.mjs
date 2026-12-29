@@ -450,6 +450,23 @@ try {
   await wheelState({ [G29.id]: g29({ b: 0 }) }) // press Cross again to bind it
   same(await js(`return [wmListen, test.bindings.cross, place]`), [null, ["046d_c24f/b0"], "options/controls/bindings"], "releasing and pressing Cross binds it without triggering navigation")
   await wheelState({ [G29.id]: g29() })
+  // the clutch: a row after Brake that starts unbound (it has no default); a pedal moved while it listens binds it, Default clears it
+  await js(`wmBindings = {}; tell("wheel", ${JSON.stringify({ devices: [G29, SIMLAB] })}); go("options/controls/bindings"); wmLoaded = true; wmDrawRows()`); await wait(60)
+  const clutchRow = `[...document.querySelectorAll(".wm-row")].find((r) => r.querySelector(".what").textContent === "Clutch")`
+  const clutchButton = (name) => `${clutchRow}.querySelector(".wm-acts").children` + `[${["Bind", "+ Add", "Default"].indexOf(name)}]`
+  same(await js(`return [...document.querySelectorAll(".wm-row .what")].map((e) => e.textContent).slice(3, 7)`), ["Accelerator", "Brake", "Clutch", "Handbrake"], "the clutch has a row after the brake")
+  same(await js(`return ${clutchRow}.querySelector(".wm-chips").textContent`), "Not bound", "no clutch is bound to start with")
+  await sim(); await js(`${clutchButton("Bind")}.click()`)
+  same(await js(`return wmListen && wmListen.key`), "clutch", "Bind on the Clutch row listens for the clutch")
+  await sim(-32768, -32768); await sim(-32768, 32767); await wait(100) // the second pedal pressed
+  same(await js(`return [wmListen, test.bindings.clutch, test.bindings.brake, ${clutchRow}.querySelector(".wm-chips").textContent.includes("Sim-Lab XP1 Pedals")]`),
+    [null, ["30b70001/a1"], undefined, true], "a pedal moved while Clutch listens binds the clutch, and only it")
+  await js(`${clutchRow}.scrollIntoView({ block: "center" })`); await wait(60); await shot("bindings")
+  await sim(); await js(`${clutchButton("+ Add")}.click()`); await js(`wmBind("keyboard/k67")`)
+  same(await js(`return test.bindings.clutch`), ["30b70001/a1", "keyboard/k67"], "+ Add gives the clutch a second input (a key: in or out)")
+  await js(`${clutchButton("Default")}.click()`); await wait(40)
+  same(await js(`return [test.bindings.clutch, ${clutchRow}.querySelector(".wm-chips").textContent]`), [[], "Not bound"], "Default unbinds the clutch")
+  await js(`wmBindings = {}; tell("wheel", ${JSON.stringify({ devices: [G29] })})`); await wheelState({ [G29.id]: g29() })
   // wheel watch starts at launcher startup (before visiting Controls) and restarts after the game exits
   await js(`go("home", true); test.watches = []; test.running = true; await refresh(); test.running = false; await refresh()`)
   same(await js(`return test.watches.some((w) => w && w.on === true)`), true, "wheel watch restarts when the game exits")

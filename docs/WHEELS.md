@@ -217,7 +217,7 @@ handbrake=keyboard/k72
   with it.
 - **Targets:**
   - `steer` (axes, summed), `steerleft` and `steerright` (buttons or keys: full lock);
-  - `throttle`, `brake` and `handbrake`;
+  - `throttle`, `brake`, `clutch` and `handbrake` (a bound `clutch` turns the clutch simulation on, see below);
   - `gear1`..`gear7` and `gearr` (the H-shifter);
   - the DFP's buttons: `cross`, `square`, `circle`, `triangle`, `start`, `select`, `l1`, `r1`, `l2`,
     `r2`, `l3`, `r3`, `shiftdown` and `shiftup` (the gear stick);
@@ -309,3 +309,49 @@ table at `0x622E28`:
   coefficient.
 - GT4's force model was tuned for the DFP's weak motor. Expect to scale it per wheel; that is why
   the per-effect gains exist.
+
+### Clutch simulation
+
+The DFP profile GT4 sees has no clutch axis, so a clutch pedal never reached the game. Bind one (the launcher:
+Options, Controls, Wheel buttons, **Clutch**: a pedal on the wheel or on separate pedals, or a button or key) and
+it works the clutch of the human-driven car. Without a binding, `wheel_clutch_sim = 1` does the same with the
+pedal on `wheel_clutch`'s axis in `gt4.ini`. With no clutch bound and `wheel_clutch_sim = 0` (the default) the
+physics is the game's own, bit for bit. A button or key is a clutch that is either in or out.
+
+How GT4's clutch works: a state byte (sub-block `+0x522`) says open (0, the engine free-runs and nothing reaches
+the wheels), locked (1), slipping (2, a launch or after a stop) or a gear change (3). `func_00350FB8` decides it
+from the speed, the brake and the engine speed, `func_0036D818` works the torque each state lets through,
+`func_003519B8` the engine speed and when the clutch locks. There is no neutral: the game opens its clutch itself.
+
+With the pedal working the clutch, the pedal decides that state instead of `func_00350FB8`'s rules; the open,
+locked and gear-change code paths are the game's own.
+
+- Pedal 0 (pressed all the way): open, from any state. The engine free-revs and the wheels get nothing.
+- While the start's hold runs (the countdown), the clutch is open whatever the pedal does, as the game's own is.
+- Pedal let out from open: slipping. The torque that reaches the driveline is what the pedal lets the clutch
+  carry: `pedal x 1.5 x full-throttle torque` at the engine's speed (`f4E8`), eased so the engine meets the wheel
+  side's speed in about 0.15 s, with the same torque (opposite sign) taken from the engine. The engine never
+  runs under idle (a governor); the clutch locks when the speeds cross or come within 3 rad/s with the wheel side
+  over idle.
+- Locked: slips again when the pedal's capacity is less than the engine's torque, or the engine is under idle.
+- Gear changes with the pedal let out are the game's own (state 3, as without a pedal). With it pressed, the
+  clutch is open and the gear just changes.
+- `wheel_clutch_engaged` / `wheel_clutch_grip` (`gt4.ini`, defaults 0.05 / 0.95) set where on the pedal's travel the
+  clutch is engaged and open. Bring them in to give the slipping part more or less of the travel.
+- `wheel_clutch_log = 1` writes `gt4_clutch_trace.csv` in the working folder: one line a physics tick for the
+  human-driven car (state, gear, gearbox style, the clutch's engagement, engine and wheel-side rpm, engine torque, torque through
+  the clutch, capacity, speed). For finding out why the car does what it does; stops after 400000 lines.
+
+Where: `src/game/include/gt4port_clutch.h` (the rules, as small functions: `bash tests/clutch/run_unit.sh` tests them
+against a toy car without the game), overrides `func_00350FB8`, `func_0036D818` and `func_003519B8`
+(`src/game/override/race/`), the pedal and trace in `src/host/wheel.cpp`, and `func_0034DB30`, which says when a
+step is live and resets the state when a race starts.
+
+- Applies to the car of player 0 that the pad path drives, in live, non-network races, in the non-automatic
+  gearbox styles, for ordinary gearboxes (not stepless, one-speed, hybrid or electric ones, nor gear type 7).
+- **Replays do not reproduce it.** Replays store pad packets and re-run the physics; the pedal is not in
+  them. Recording the pedal in the packet is the missing piece.
+- The design is the pedal clutch of [GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited) and
+  [GT4 SpecII Revisited](https://github.com/sxdot/GT4-SpecII-Revisited) (MIT licensed), whose own routines match
+  this game's function by function; it is written again here for the decompiled functions. The constants
+  (`GT4_CLUTCH_CAP`, `_EASE`, `_SYNC`, `_FLOOR`) are theirs and untuned for this port.
