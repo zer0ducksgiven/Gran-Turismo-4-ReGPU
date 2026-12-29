@@ -214,12 +214,26 @@ alignas(64) uint8_t g_mem[4u << 20];
 // in it are found by that. The words wait as they came (g_lazyMem) and go into their GS places only when something
 // reads the page itself: a texture decoded for the first time, a CLUT, another kind of upload (Settle).
 uint64_t g_pageId[512], g_pageIdAt[512]; // a page's content, and its g_pageStamp + 1 then (0: not known)
-uint8_t g_lazy[512];
+uint8_t g_lazy[512]; // 1: in g_lazyMem, 2: in the store below, at g_lazySlot
 alignas(64) uint8_t g_lazyMem[4u << 20];
+// The pages sent before, by what they hold. A race streams some thousands of them a picture, nearly always the same ones:
+// each was copied out of the game's memory by the GS thread, and hashed and copied again by the back one, to find that
+// its textures were known. The GS thread hashes a page where it lies now and sends only which one it is; the bytes go
+// along the first time (kBkPage), and wait here should something read the page itself. GT4_PAGE_STORE=0: always the bytes.
+constexpr uint32_t kStoreSets = 2048, kStoreWays = 4; // (64 MB, taken as they fill)
+struct StoredPage { uint64_t id; uint32_t slot, pad; };
+uint8_t* g_store = nullptr;
+uint32_t g_lazySlot[512];
+const uint64_t kPageSeed = 0x5851F42D4C957F2Dull;
+inline uint64_t PageAt(uint64_t content, uint32_t pg) // (a page's content at that page)
+{
+    const uint64_t h = (content ^ (uint64_t(pg) + 1) * 0x9E3779B97F4A7C15ull) * 0xFF51AFD7ED558CCDull;
+    return h ^ h >> 32;
+}
 void SettlePage(uint32_t pg)
 {
+    const uint8_t* from = g_lazy[pg] == 2 ? g_store + size_t(g_lazySlot[pg]) * 8192 : g_lazyMem + size_t(pg) * 8192;
     g_lazy[pg] = 0;
-    const uint8_t* from = g_lazyMem + size_t(pg) * 8192;
     uint8_t* to = g_mem + size_t(pg) * 8192;
     for (uint32_t y = 0; y < 32; y++)
     {
@@ -239,6 +253,13 @@ void SettlePage(uint32_t pg)
 }
 inline void Settle(uint32_t pg) { if (g_lazy[pg & 511]) SettlePage(pg & 511); }
 void SettleAll() { for (uint32_t pg = 0; pg < 512; pg++) Settle(pg); }
+void StorePage(uint32_t slot, const uint8_t* bytes)
+{
+    for (uint32_t pg = 0; pg < 512; pg++) // (one that still waits there goes into its place first)
+        if (g_lazy[pg] == 2 && g_lazySlot[pg] == slot)
+            SettlePage(pg);
+    memcpy(g_store + size_t(slot) * 8192, bytes, 8192);
+}
 
 // page of local memory holding pixel (x, y) of a buffer in format psm
 uint32_t PageOf(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y) { return hal::gsmem::PageOf(psm, bp, bw, x, y); }
@@ -524,7 +545,7 @@ bool MemTexture(hal::GsPrim& p)
 // carry. The back thread takes what reads or writes local memory and the frame being built, in the
 // front's order: each primitive's texture (the lookups, decodes and page bookkeeping), CLUT loads,
 // uploads, and the frames' close. They go over as records in chunks (GsFlushFront).
-enum : uint32_t { kBkPrim, kBkClut, kBkTrx, kBkImage, kBkClose, kBkShape, kBkTiles, kBkLamp, kBkMark };
+enum : uint32_t { kBkPrim, kBkClut, kBkTrx, kBkImage, kBkClose, kBkShape, kBkTiles, kBkLamp, kBkMark, kBkPage, kBkPages };
 bool g_quiet = false; // the front: kicks draw nothing (GsTilesQuiet)
 struct ImageRec { uint64_t bitbltbuf, trxpos, trxreg; uint32_t qwc, pad; };
 struct CloseRec { uint64_t priv[4]; int64_t presentAt; uint32_t why, pad, pose, step; };
@@ -1166,7 +1187,8 @@ uint32_t Address32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
     return ((bp * 64 + page * 2048 + block * 64 + word) * 4) & ((4u << 20) - 1);
 }
 
-void Upload(const uint8_t* data, uint32_t qwc, uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg)
+// (stored: the data as pages in the store, `data` nothing)
+void Upload(const uint8_t* data, uint32_t qwc, uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, const StoredPage* stored = nullptr)
 {
     if (static const bool stats = getenv("GT4_UPLOAD_STATS") != nullptr; stats)
     {
@@ -1212,15 +1234,28 @@ void Upload(const uint8_t* data, uint32_t qwc, uint64_t bitbltbuf, uint64_t trxp
         {
             const uint32_t pg = (dbp / 32 + firstRow / 32 + k) & 511;
             const uint8_t* from = data + size_t(k) * 8192;
-            const uint64_t id = PageHash(uint64_t(pg) ^ 0x5851F42D4C957F2Dull, from);
+            const uint64_t id = PageAt(stored ? stored[k].id : PageHash(kPageSeed, from), pg);
             if (g_pageIdAt[pg] == g_pageStamp[pg] + 1 && g_pageId[pg] == id)
                 continue;
-            memcpy(g_lazyMem + size_t(pg) * 8192, from, 8192);
-            g_lazy[pg] = 1;
+            if (stored)
+                g_lazy[pg] = 2, g_lazySlot[pg] = stored[k].slot;
+            else
+            {
+                memcpy(g_lazyMem + size_t(pg) * 8192, from, 8192);
+                g_lazy[pg] = 1;
+            }
             g_pageStamp[pg] = g_uploadCount, g_pageId[pg] = id, g_pageIdAt[pg] = g_uploadCount + 1;
         }
         g_trxLeft -= qwc * 4, g_trxY += qwc / 16;
         return;
+    }
+    if (stored) // (not a whole page of its transfer after all: from its bytes)
+    {
+        static std::vector<uint8_t> bytes;
+        bytes.resize(size_t(qwc) * 16);
+        for (uint32_t k = 0; k < qwc / 512; k++)
+            memcpy(bytes.data() + size_t(k) * 8192, g_store + size_t(stored[k].slot) * 8192, 8192);
+        data = bytes.data();
     }
     hal::gsmem::ForEachPage(dpsm, dbp, dbw, dsax, firstRow, dsax + rrw, firstRow + rows, [](uint32_t pg) { Settle(pg); });
     if (dpsm == 0) // 32-bit: whole words, no per-pixel format switch
@@ -1987,9 +2022,68 @@ void GsReadbackDrawn(const GsReadbackRect& r, std::vector<uint32_t>& px, std::ve
     px = {};
 }
 
+// Whole pages of 32-bit words, as Upload keeps them for later: which of the store's they are, and those not there yet
+static bool SendPages(const uint8_t* data, const ImageRec& h)
+{
+    static const bool on = !(getenv("GT4_PAGE_STORE") && !atoi(getenv("GT4_PAGE_STORE"))) && !(getenv("GT4_LAZY_UPLOADS") && atoi(getenv("GT4_LAZY_UPLOADS")) != 1);
+    const uint32_t dbp = uint32_t((h.bitbltbuf >> 32) & 0x3FFF), dbw = uint32_t((h.bitbltbuf >> 48) & 0x3F), dpsm = uint32_t((h.bitbltbuf >> 56) & 0x3F);
+    if (!on || !h.qwc || (h.qwc & 511) || dpsm || dbw != 1 || (h.trxreg & 0xFFF) != 64 || (h.trxpos >> 32 & 0x7FF) || (dbp & 31) || (h.trxpos >> 48 & 31))
+        return false;
+    static const bool room = (g_store = static_cast<uint8_t*>(VirtualAlloc(nullptr, size_t(kStoreSets) * kStoreWays * 8192, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE))) != nullptr;
+    if (!room)
+        return false;
+    struct Known { uint64_t id; uint64_t used; };
+    static Known* const known = new Known[size_t(kStoreSets) * kStoreWays]();
+    static uint64_t now = 0, missed = 0;
+    static std::vector<StoredPage> pages;
+    pages.clear();
+    now++; // (one transfer's pages are all in use: none of them makes room for another)
+    for (uint32_t k = 0; k < h.qwc / 512; k++)
+    {
+        const uint8_t* const page = data + size_t(k) * 8192;
+        const uint64_t id = PageHash(kPageSeed, page) | 1;
+        const uint32_t set = uint32_t(id >> 33) % kStoreSets * kStoreWays;
+        uint32_t at = set;
+        for (uint32_t w = set; w < set + kStoreWays; w++)
+        {
+            if (known[w].id == id)
+            {
+                at = w;
+                break;
+            }
+            if (known[w].used < known[at].used)
+                at = w;
+        }
+        if (known[at].id != id)
+        {
+            if (known[at].used == now) // (five of its pages in one set: as it was before)
+                return false;
+            known[at].id = id, missed++;
+            uint8_t* r = OutRecord(kBkPage, 8 + 8192);
+            memcpy(r, &at, 4);
+            memcpy(r + 8, page, 8192);
+        }
+        known[at].used = now;
+        pages.push_back({ id, at, 0 });
+    }
+    uint8_t* r = OutRecord(kBkPages, uint32_t(sizeof h + pages.size() * sizeof(StoredPage)));
+    memcpy(r, &h, sizeof h);
+    memcpy(r + sizeof h, pages.data(), pages.size() * sizeof(StoredPage));
+    if (static const bool log = getenv("GT4_PAGE_LOG") != nullptr; log)
+    {
+        static uint64_t sent = 0, last = 0, lastMissed = 0;
+        static ULONGLONG next = GetTickCount64() + 5000;
+        sent += pages.size();
+        if (GetTickCount64() >= next)
+            next += 5000, Log("page store: %llu pages in 5 s, %llu of them new", (unsigned long long)(sent - last), (unsigned long long)(missed - lastMissed)), last = sent, lastMissed = missed;
+    }
+    return true;
+}
 void GsImage(const uint8_t* data, uint32_t qwc, GsSource* source)
 {
     const ImageRec h{ g_regs[0x50], g_regs[0x51], g_regs[0x52], qwc, 0 };
+    if (SendPages(data, h))
+        return;
     if (source && qwc >= 64)
     {
         uint8_t* r = OutRecord(kBkImage | kBorrowed, sizeof h + sizeof data);
@@ -2357,6 +2451,24 @@ void RunBack(const uint8_t* p, const uint8_t* end)
             uint64_t r[4];
             memcpy(r, d, sizeof r);
             LampBack(r);
+            break;
+        }
+        case kBkPage:
+        {
+            uint32_t slot;
+            memcpy(&slot, d, 4);
+            StorePage(slot, d + 8);
+            break;
+        }
+        case kBkPages:
+        {
+            BackTimed timed(5);
+            ImageRec h;
+            memcpy(&h, d, sizeof h);
+            static std::vector<StoredPage> pages;
+            pages.resize(h.qwc / 512);
+            memcpy(pages.data(), d + sizeof h, pages.size() * sizeof(StoredPage));
+            Upload(nullptr, h.qwc, h.bitbltbuf, h.trxpos, h.trxreg, pages.data());
             break;
         }
         case kBkImage:
