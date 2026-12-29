@@ -299,7 +299,10 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
     const uint32_t index = p.shapeIndex;
     const int32_t body = index < g_liveryBody.size() ? g_liveryBody[index] : -1;
     const bool inside = index < g_insideSkip.size() && g_insideSkip[index] >= 2;
-    const uint32_t flags = s.pre | uint32_t(s.light) << 8 | uint32_t(s.boxed) << 14 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25 |
+    // (a mesh of ours starts as a copy of one of GT4's shapes, but its points do not hold the part of the picture they show: a 1
+    // is there, and with sharp_textures each of a cabin's pictures was one row of itself, its dials streaks from top to bottom)
+    const uint32_t boxed = s.pad == kOursMark ? 0 : s.boxed;
+    const uint32_t flags = s.pre | uint32_t(s.light) << 8 | boxed << 14 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25 |
                            uint32_t(body >= 0) << 26 | uint32_t(body >= 0 ? g_liveryClass[index] & 7 : 0) << 27 | uint32_t(inside) << 30 | uint32_t(s.pad >= kBackMark) << 31;
     memcpy(out + 5 * 4 + 3, &flags, 4);
     // the player's headlights' glow in the colour painted on them: the tint's scale, limit and offset (rows 7-9) times it

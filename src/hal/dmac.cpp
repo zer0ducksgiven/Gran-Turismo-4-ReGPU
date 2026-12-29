@@ -507,14 +507,30 @@ extern "C" int GT4_GAME_ABI gt4_dma_tries(void)
     static const int n = getenv("GT4_DMA_TRIES") ? atoi(getenv("GT4_DMA_TRIES")) : 120; // (fewer: the wait's end, tested at the clock's own speed)
     return n;
 }
+namespace
+{
+const bool g_askStuck = !(getenv("GT4_DMA_STUCK") && atoi(getenv("GT4_DMA_STUCK")) == 0); // 0: the count alone, as before
+// The GS side still has drawing before it that a transfer may wait for: VBLANKs not handed on (one or two are on their way
+// at any time), or the DMA side held back by the renderer, where the clock, and so the VBLANKs, stand still.
+bool RendererBehind() { return hal::GsVblanksBehind() > 2 || hal::ClockWaiting(); }
+// The end of the two waits below (gt4_dmac_wait_readback, gt4_dmac_wait_refs), `waited` ms into one: a second, if nothing
+// moves and the renderer has nothing left to draw. It was a second whatever the renderer did: on a two-core PC with Intel
+// graphics, seconds behind at a race's load, the loading screen's picture then landed in the tyres loaded into its buffer
+// after it, and the race crashed on their names. A minute is the end all the same.
+bool WaitOver(ULONGLONG waited)
+{
+    if (waited <= 1000)
+        return false;
+    return !g_askStuck || waited > 60000 || (NowNs() - g_movedAt.load(std::memory_order_relaxed) >= 1000000000 && !RendererBehind());
+}
+}
 extern "C" int GT4_GAME_ABI gt4_dma_stuck(int ch)
 {
-    static const bool ask = !(getenv("GT4_DMA_STUCK") && atoi(getenv("GT4_DMA_STUCK")) == 0); // 0: the count alone, as before
-    if (!ask)
+    if (!g_askStuck)
         return 1;
     const int64_t still = NowNs() - g_movedAt.load(std::memory_order_relaxed);
-    const uint32_t behind = hal::GsVblanksBehind(); // (one or two are on their way at any time)
-    if (still < 2000000000 || (behind > 2 && still < 60000000000))
+    const uint32_t behind = hal::GsVblanksBehind();
+    if (still < 2000000000 || (RendererBehind() && still < 60000000000))
     {
         static std::atomic<bool> told{ false };
         if (!told.exchange(true))
@@ -663,7 +679,7 @@ void DmacComplete(int ch)
 }
 }
 
-// The GS readbacks written to memory so far (a count), and a wait (at most a second) until one
+// The GS readbacks written to memory so far (a count), and a wait (to WaitOver) until one
 // since that count has written the byte at addr. GT4's race loading screen reads its two field
 // buffers back in two frames' display lists and hands them to its converter thread the frame after:
 // the second readback could land just after the hand-off, and the picture came out as noise.
@@ -682,11 +698,11 @@ extern "C" void GT4_GAME_ABI gt4_dmac_wait_readback(uint32_t since, uint32_t add
         for (uint32_t k = n - since > 16 ? n - 16 : since; k != n; k++)
             if (addr >= g_rbDone[k & 15].lo && addr < g_rbDone[k & 15].hi)
                 return;
-        if (GetTickCount64() - start > 1000)
+        if (WaitOver(GetTickCount64() - start))
         {
             static bool logged = false;
             if (!logged)
-                Log("dmac: waited a second for a readback into %08X; going ahead (%u since)", addr, n - since);
+                Log("dmac: waited %.1f s for a readback into %08X; going ahead (%u since)", double(GetTickCount64() - start) * 1e-3, addr, n - since);
             logged = true;
             return;
         }
@@ -694,7 +710,7 @@ extern "C" void GT4_GAME_ABI gt4_dmac_wait_readback(uint32_t since, uint32_t add
     }
 }
 
-// Waits (at most a second) while the VIF1 chain in flight still has to read a block in [lo, hi).
+// Waits (to WaitOver) while the VIF1 chain in flight still has to read a block in [lo, hi).
 // The walker may be stalled on a VIF1 interrupt whose handler only runs at this game thread's next
 // kernel call, so the wait takes pending interrupts as it goes.
 extern "C" void GT4_GAME_ABI gt4_dmac_wait_refs(uint32_t lo, uint32_t hi)
@@ -710,11 +726,11 @@ extern "C" void GT4_GAME_ABI gt4_dmac_wait_refs(uint32_t lo, uint32_t hi)
         pending = pending || hal::GifPath3Pending(lo, hi); // (and textures passed on by address, not yet drawn from)
         if (!pending)
             return;
-        if (GetTickCount64() - start > 1000)
+        if (WaitOver(GetTickCount64() - start))
         {
             static bool logged = false;
             if (!logged)
-                Log("dmac: a load into %08X-%08X waited a second for the VIF1 chain or the GS to pass it; going ahead (ref %d of %d, vif1 stat %08X stalled %d, ch1 chcr %08X, tid %lu)", lo, hi, g_refDone.load(), n, Reg(0x10003C00), int(g_vifStalled.load()), Reg(0x10009000), GetCurrentThreadId());
+                Log("dmac: a load into %08X-%08X waited %.1f s for the VIF1 chain or the GS to pass it; going ahead (ref %d of %d, vif1 stat %08X stalled %d, ch1 chcr %08X, tid %lu)", lo, hi, double(GetTickCount64() - start) * 1e-3, g_refDone.load(), n, Reg(0x10003C00), int(g_vifStalled.load()), Reg(0x10009000), GetCurrentThreadId());
             logged = true;
             return;
         }

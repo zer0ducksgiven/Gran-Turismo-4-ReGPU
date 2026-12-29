@@ -57,6 +57,7 @@ double MarkSeconds();
 // of it the game clock stands still (TimerThread). Pairs may nest.
 void ClockWaitBegin();
 void ClockWaitEnd();
+bool ClockWaiting(); // between the two: the DMA side is held back by the renderer now
 uint32_t ThreadFuncOfHost(unsigned long tid); // the entry of the game thread a host thread runs (0: none)
 
 struct ThreadSnapshot

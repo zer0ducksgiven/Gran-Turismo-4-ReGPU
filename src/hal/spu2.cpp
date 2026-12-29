@@ -29,7 +29,7 @@ void (*g_shotsPull)(int16_t*, uint32_t);
 void (*g_engineSwap)(int32_t*, int32_t*, uint32_t) = nullptr;
 uint32_t g_engineVoices[2]{};
 int32_t g_engineFor = 0; // frames still
-void (*g_pagePull)(int16_t*, uint32_t);
+void (*g_pagePulls[4])(int16_t*, uint32_t); // as many as there are, then null
 std::vector<uint8_t> g_ram(kRamBytes);
 
 // A volume register: fixed (bit 15 clear: bits 0-14 are half the signed volume) or a sweep.
@@ -803,6 +803,11 @@ void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, in
 }
 
 std::atomic<float> g_room{ 1.0f };
+std::atomic<float> g_hall{ 1.0f };
+void SetHall(float times)
+{
+    g_hall = times;
+}
 void SetRoom(float times)
 {
     g_room = times;
@@ -878,8 +883,15 @@ void Mix(int16_t* out, uint32_t frames)
     static std::vector<int16_t> music, movie, ambience, shots, page;
     if (g_shotsPull)
         shots.resize(size_t(frames) * 2), g_shotsPull(shots.data(), frames);
-    if (g_pagePull)
-        page.resize(size_t(frames) * 2), g_pagePull(page.data(), frames);
+    if (g_pagePulls[0])
+        page.resize(size_t(frames) * 2), g_pagePulls[0](page.data(), frames);
+    for (size_t i = 1; i < std::size(g_pagePulls) && g_pagePulls[i]; i++)
+    {
+        static std::vector<int16_t> more;
+        more.resize(size_t(frames) * 2), g_pagePulls[i](more.data(), frames);
+        for (size_t k = 0; k < more.size(); k++)
+            page[k] = int16_t(std::clamp(page[k] + more[k], -32768, 32767));
+    }
     if (g_music)
         music.resize(size_t(frames) * 2), g_music(music.data(), frames);
     if (g_movieAudio)
@@ -896,6 +908,8 @@ void Mix(int16_t* out, uint32_t frames)
         const uint32_t n = std::min(kMixChunk, frames - base);
         static Apart engine;
         const bool swap = g_engineSwap && g_engineFor > 0;
+        if (!swap)
+            g_hall = 1;
         if (swap)
             memset(&engine, 0, sizeof engine);
         MixCoreVoices(0, n, clear, sinc, logVoices, dryL[0], dryR[0], wetL[0], wetR[0], swap ? g_engineVoices[0] : 0, engine);
@@ -917,7 +931,7 @@ void Mix(int16_t* out, uint32_t frames)
                 const int32_t l = shots[(base + f) * 2], r = shots[(base + f) * 2 + 1];
                 dryL[1][f] += l, dryR[1][f] += r, wetL[1][f] += l / 2, wetR[1][f] += r / 2;
             }
-        if (g_pagePull) // (with their own room in them)
+        if (g_pagePulls[0]) // (with their own room in them)
             for (uint32_t f = 0; f < n; f++)
                 dryL[1][f] += page[(base + f) * 2], dryR[1][f] += page[(base + f) * 2 + 1];
         for (uint32_t f = 0; f < n; f++)
@@ -962,7 +976,7 @@ void Mix(int16_t* out, uint32_t frames)
                     const int32_t dl = c.effDepthL ? c.effDepthL : c.evolL, dr = c.effDepthR ? c.effDepthR : c.evolR;
                     if (logVoices)
                         g_peak[ci][1] = std::max(g_peak[ci][1], std::abs((el * dl) >> 15));
-                    const float room = g_room.load(std::memory_order_relaxed);
+                    const float room = g_room.load(std::memory_order_relaxed) * g_hall.load(std::memory_order_relaxed);
                     dL += int32_t(float((el * dl) >> 15) * room);
                     dR += int32_t(float((er * dr) >> 15) * room);
                 }
@@ -1009,7 +1023,12 @@ void hal::spu2::KeepEngine()
 void hal::spu2::SetPageSounds(void (*pull)(int16_t* out, uint32_t frames))
 {
     std::lock_guard lock(g_mutex);
-    g_pagePull = pull;
+    for (auto& p : g_pagePulls)
+        if (!p || p == pull)
+        {
+            p = pull;
+            return;
+        }
 }
 void hal::spu2::SetMovieAudio(void (*pull)(int16_t* out, uint32_t frames))
 {
