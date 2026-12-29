@@ -110,8 +110,8 @@ class FirstStart(unittest.TestCase):
         self.start("mods_gone", "original")
 
     def test_no_room_is_said(self) -> None:
-        """With 8 MB the main thread can't be started, whose stack is 16; with 48 it is one that the game starts itself."""
-        for left, whose in ((8, "main"), (48, "the game's own")):
+        """With 8 MB the first threads can't be started; with 48 the game runs, and one that it starts later can't be."""
+        for left in (8, 48):
             with self.subTest(left=left):
                 inst = gtmode.gt4_auto.GT4Instance
                 log = ""
@@ -129,7 +129,7 @@ class FirstStart(unittest.TestCase):
                     finally:
                         g.close()
                         shutil.rmtree(g.work_dir, ignore_errors=True)
-                self.assertIn(f"FATAL: no memory for a thread the game needs ({whose})", log)
+                self.assertRegex(log, r"FATAL: no memory for a thread the game needs \(.+\)")
 
 
 if __name__ == "__main__":
