@@ -12,26 +12,28 @@
 
 namespace hal
 {
-struct Bangs { std::vector<float> small[8], big[6], valve[5][3]; }; // (valve: 1 the blow-off, 2 on: hal::Flutter)
-enum Flutter { kSoft = 2, kDeep, kPigeon };
+struct Bangs { std::vector<float> small[8], big[6], valve[6][3]; }; // (valve: 1 the blow-off, 2 on: hal::Flutter)
+enum Flutter { kSoft = 2, kDeep, kPigeon, kFactory };
 
 // The air let go as the throttle shuts. Firing Order's is a hiss chopped hard 27 times a second, and sounds like a turbo that
 // has let go. These go by recordings of road cars': the levels by third octaves from 500 Hz, and how they swell and fade.
 // A blow-off is one long soft rush. A flutter is puffs, 13 a second and slowing, soft at both ends and never quite apart: the
 // soft one is all air, the deep one (Skylines' RB engines) has a note in it that slides down from 750 to 400 Hz, and the
-// pigeon's is that note and little else, at 8 a second, with a roll in its throat.
+// pigeon's is that note and little else, at 8 a second, with a roll in its throat. A factory's valve lets go back into the intake,
+// under the bonnet: a short dull puff, gone in a quarter of a second.
 inline std::vector<float> Air(int kind, std::minstd_rand& rng)
 {
-    const bool flutter = kind >= kSoft, pigeon = kind == kPigeon;
+    const bool factory = kind == kFactory, flutter = kind >= kSoft && !factory, pigeon = kind == kPigeon;
     constexpr int kBands = 14;
     static constexpr float kHz[kBands] = { 560, 720, 900, 1140, 1440, 1790, 2240, 2830, 3580, 4470, 5700, 7200, 8900, 11400 };
     static constexpr float kPuff[kBands] = { -3, 0, 0, 0, 0, 0, -2, -6, -8, -11, -14, -17, -20, -26 };
     static constexpr float kLow[kBands] = { 0, 0, -4, -5, -6, -7, -9, -11, -12, -14, -17, -20, -23, -29 };
     static constexpr float kCoo[kBands] = { -3, -3, -8, -13, -17, -21, -25, -29, -33, -36, -40, -44, -48, -54 };
     static constexpr float kRush[kBands] = { -4, -2, -2, -1, 0, 0, 0, 0, 1, 0, -4, -7, -9, -13 };
+    static constexpr float kBox[kBands] = { 0, 0, -1, -2, -4, -6, -9, -13, -17, -21, -26, -31, -36, -42 };
     const auto rnd = [&](float a, float b) { return a + (b - a) * float(rng() % 10000) / 9999; };
-    const float* const levels = kind == kDeep ? kLow : pigeon ? kCoo : flutter ? kPuff : kRush;
-    const int n = int(48000 * (pigeon ? 1.15f : flutter ? 1.0f : 0.95f));
+    const float* const levels = factory ? kBox : kind == kDeep ? kLow : pigeon ? kCoo : flutter ? kPuff : kRush;
+    const int n = int(48000 * (pigeon ? 1.15f : flutter ? 1.0f : factory ? 0.4f : 0.95f));
     std::vector<float> swell(size_t(n), 0.0f), out(size_t(n), 0.0f);
     if (flutter)
     {
@@ -52,7 +54,7 @@ inline std::vector<float> Air(int kind, std::minstd_rand& rng)
         for (int i = 0; i < n; i++)
         {
             const float t = float(i) / 48000;
-            swell[size_t(i)] = (t < 0.045f ? 0.5f - 0.5f * std::cos(3.14159f * t / 0.045f) : 1.0f) * std::exp(-std::max(0.0f, t - 0.10f) / 0.30f);
+            swell[size_t(i)] = (t < 0.045f ? 0.5f - 0.5f * std::cos(3.14159f * t / 0.045f) : 1.0f) * std::exp(-std::max(0.0f, t - (factory ? 0.06f : 0.10f)) / (factory ? 0.06f : 0.30f));
         }
     for (int b = 0; b < kBands; b++)
     {
@@ -68,7 +70,7 @@ inline std::vector<float> Air(int kind, std::minstd_rand& rng)
                 out[size_t(i)] += y * level * std::pow(swell[size_t(i)], sharp);
         }
     }
-    if (kind >= kDeep)
+    if (kind == kDeep || pigeon)
     {
         // The note. A pure one would ring like metal: this one wavers, and is as much breath as tone
         double air = 0, note = 0;
@@ -158,7 +160,7 @@ inline Bangs MakeBangs(EngineSpec spec)
         }
     }
     if (spec.blown == Blown::Turbo)
-        for (int kind = 1; kind <= kPigeon; kind++)
+        for (int kind = 1; kind <= kFactory; kind++)
             for (auto& to : all.valve[kind])
                 to = Air(kind, rng), finish(to, 2400, 200);
     return all;
@@ -166,7 +168,7 @@ inline Bangs MakeBangs(EngineSpec spec)
 
 class Extras
 {
-    struct Playing { const std::vector<float>* s = nullptr; double at = 0, step = 1; float loud = 0; } voices[10];
+    struct Playing { const std::vector<float>* s = nullptr; double at = 0, step = 1; float loud = 0; bool valve = false; } voices[10];
     Bangs bangs;
     std::future<Bangs> next;
     std::minstd_rand rng{ 7 };
@@ -174,7 +176,7 @@ class Extras
     int kind = 0, gear = 0;
 
     float Rnd(float a, float b) { return a + (b - a) * float(rng() % 10000) / 9999; }
-    void Play(const std::vector<float>& s, float loud, double step)
+    void Play(const std::vector<float>& s, float loud, double step, bool valve = false)
     {
         if (s.empty())
             return;
@@ -187,15 +189,16 @@ class Extras
             }
             else if (p.at > v->at)
                 v = &p;
-        *v = { &s, 0, step, loud };
+        *v = { &s, 0, step, loud, valve };
     }
 
 public:
     int pops = 0, blows = 0;
     // Takes the crackles and the valve over from the engine
+    // flutter: how its turbo does; kFactory: it does not
     void Set(EngineSpec& engine, int flutter)
     {
-        crackle = float(engine.crackle), kind = engine.blown != Blown::Turbo ? 0 : engine.bov == Valve::Flutter ? flutter : int(engine.bov);
+        crackle = float(engine.crackle), kind = engine.blown != Blown::Turbo || engine.bov == Valve::None ? 0 : flutter == kFactory ? kFactory : engine.bov == Valve::Flutter ? flutter : int(engine.bov);
         const EngineSpec spec = engine;
         engine.crackle = 0, engine.bov = Valve::None;
         if (next.valid())
@@ -213,8 +216,9 @@ public:
         Play(big ? bangs.big[rng() % 6] : bangs.small[rng() % 8], big ? 1.0f + 0.6f * size : 0.85f + 0.7f * size, Rnd(0.9f, 1.12f));
         pops++;
     }
-    // blower: the running engine's turbo, a value a frame. To out: a value a frame
-    void Run(const std::vector<float>& blower, float blowLoud, float gas, float revs, int inGear, float* out, int frames)
+    // blower: the running engine's turbo, a value a frame. To out, a value a frame, the turbo; to pipe
+    // the bangs
+    void Run(const std::vector<float>& blower, float blowLoud, float gas, float revs, int inGear, float* out, float* pipe, float* valve, int frames)
     {
         if (next.valid() && next.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {
@@ -230,10 +234,13 @@ public:
         gear = inGear;
         if (kind && rest <= 0 && charge > 0.3f && (most - gas > 0.35f || (up && gas > 0.5f)))
         {
-            const float loud = 0.22f + 0.36f * charge; // (heard, and under the exhaust)
-            Play(bangs.valve[1][rng() % 3], kind >= kSoft ? (kind == kPigeon ? 0.3f : 0.5f) * loud : loud, Rnd(0.95f, 1.05f)); // (a flutter begins with a rush too)
-            if (kind >= kSoft)
-                Play(bangs.valve[kind][rng() % 3], 0.85f * loud, Rnd(0.95f, 1.05f));
+            const float loud = kind == kFactory ? 0.07f + 0.17f * charge : 0.22f + 0.36f * charge; // (heard, and under the exhaust)
+            if (kind == kFactory)
+                Play(bangs.valve[kFactory][rng() % 3], loud, Rnd(0.92f, 1.08f), true);
+            else
+                Play(bangs.valve[1][rng() % 3], kind >= kSoft ? (kind == kPigeon ? 0.3f : 0.5f) * loud : loud, Rnd(0.95f, 1.05f), true); // (a flutter begins with a rush too)
+            if (kind >= kSoft && kind != kFactory)
+                Play(bangs.valve[kind][rng() % 3], 0.85f * loud, Rnd(0.95f, 1.05f), true);
             blows++, rest = 0.6f, most = gas, charge *= 0.35f;
         }
         // Off the throttle with the revs up it crackles for a second or so, less and less
@@ -256,7 +263,7 @@ public:
         {
             // The whistle stays under the engine, and goes as the throttle shuts: alone it is a bare tone
             whistle += ((gas > 0.3f ? 0.35f : 0.06f) - whistle) * (1 / 4800.0f);
-            out[i] = i < int(blower.size()) ? std::tanh(blower[i] * blowLoud * whistle) : 0;
+            out[i] = i < int(blower.size()) ? std::tanh(blower[i] * blowLoud * whistle) : 0, pipe[i] = valve[i] = 0;
         }
         for (Playing& p : voices)
             for (int i = 0; p.s && i < frames; i++, p.at += p.step)
@@ -268,7 +275,7 @@ public:
                     break;
                 }
                 const float f = float(p.at - double(at));
-                out[i] += ((*p.s)[at] + ((*p.s)[at + 1] - (*p.s)[at]) * f) * p.loud;
+                (p.valve ? valve : pipe)[i] += ((*p.s)[at] + ((*p.s)[at + 1] - (*p.s)[at]) * f) * p.loud;
             }
     }
 };

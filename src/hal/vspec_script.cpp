@@ -977,6 +977,24 @@ bool CylinderRule(std::string& d)
         })");
 }
 
+// The Championship Builder's races take only a car that keeps the season's rules, however they are come to (the Custom Events
+// page asks nothing of the car itself): at checkEntryTire, which every way into a race goes through
+bool BuilderRules(std::string& d)
+{
+    return InsertText(d, "checkEntryTire", "setLimitedTire", 0, { { "context", 0 }, { "race_code", 1 } }, R"(
+        if (race_code != nil) {
+            vspecCar = main::game.garage.riding_car;
+            vspecCar.updateCurrentStatus();
+            vspecWhy = main::menu::MUtility::GetFormatString("@synth", "cb:racewhy|" + race_code + "|" + vspecCar.getCarLabel() + "|" + vspecCar.getCurrentPower().toString() + "|" +
+                vspecCar.getCurrentWeight().toString() + "|" + vspecCar.getOdometer("%.1t%s") + "|" + vspecCar.getOilLifeRate().toString());
+            if (vspecWhy != "") {
+                main::sound.play("disable");
+                openConfirmDialog(context, 2, "Your car can't enter this season: " + vspecWhy + ".");
+                return 0;
+            }
+        })");
+}
+
 // An event whose races you have all won takes any car: its entry rules are dropped, all but the tires its road needs.
 // On its page, which is where GT4 checks them, after  regulation = getViolatedRegulatoin(riding_car, code[0]);
 //   won = 1;  for (i = 0; i < code.size; i++) if (main::game.race_record.getUnit(code[i]).result != "1") won = 0;
@@ -3272,7 +3290,13 @@ bool Champ(std::string& d)
                     if (main::game.isSuspended()) { main::game.abandonRace(); }
                 }
             }
-            if (name == "Continue") { why = main::menu::MUtility::GetFormatString("@synth", "cb:resume"); }
+            if (name == "Continue") {
+                car = main::game.garage.riding_car;
+                car.updateCurrentStatus();
+                main::menu::MUtility::GetFormatString("@synth", "cb:car|" + car.getCarLabel() + "|" + car.getCurrentPower().toString() + "|" + car.getCurrentWeight().toString() +
+                    "|" + car.getOdometer("%.1t%s") + "|" + car.getOilLifeRate().toString());
+                why = main::menu::MUtility::GetFormatString("@synth", "cb:resume");
+            }
             if (why == "-") { return 0; }
             if (why != "") {
                 main::sound.play("disable");
@@ -5324,6 +5348,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "The prize car on event pages", PrizeCar, "prize_car" },
     { "projects/gtmode/gtmode.adc", "Opponents on event pages", Opponents, "opponents" },
     { "projects/gtmode/gtmode.adc", "Spec II's cylinder rules", CylinderRule, "cylinder_rules" },
+    { "projects/gtmode/gtmode.adc", "Championship Builder, the season's rules on its races", BuilderRules, "champ" },
     { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size, length, year, mileage and oil", CareerSortKeys, "garage_columns" },
     { "projects/arcade/arcade.adc", "Garage columns for engine, its size, length and year", ArcadeSortKeys, "garage_columns" },
     { "projects/arcade/arcade.mproject", "The Z-tune logo on the title screen", TitleLogoLayout, "title_logo" },
