@@ -7,6 +7,7 @@
 
 #include "game/include/rygar_weather.h"
 #include "hal/rygar/casters.h"
+#include "hal/rygar/day_paint.h"
 #include "hal/rygar/ground_map.h"
 #include "hal/rygar/lamp_heads.h"
 #include "hal/rygar/road_place.h"
@@ -39,6 +40,7 @@ struct CourseGround
     Casters casters;                // what throws shadows, and the ones GT4 has painted
     SunBlocks blocks;               // the same for a ray: who is in the sun
     CourseLights lights;            // beside the track, with their lamps
+    DayPaint day;                   // what is painted as a night, by day
 };
 std::shared_ptr<const CourseGround> Ground();
 // What is heard at the camera: once a picture of a race (the sound dies away when none comes)

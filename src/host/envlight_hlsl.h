@@ -54,7 +54,7 @@ cbuffer C : register(b0)
     float3 fallFlake; float flakeSpeed; // as fall, of the flakes: with sleet both come down
     float3 flakeAt; float nearMost;     // as dropAt; the hardest rain or snow near the camera
     float2 blown, castWide;             // how far the wind has carried the sheets of rain; castTexel and castTexelV of the last map
-    uint roofOpen; float3 pad;          // where in roofTop RoofMap::open is, 0: nowhere
+    uint roofOpen; float dayPaint; float2 pad; // where in roofTop RoofMap::open is, 0: nowhere; dayPaint: the course has the day's light in its own colours
 };
 #ifdef DRY // (nothing falls and nothing lies on the ground: Dry in envlight.cpp. Code for it costs time even where it isn't run)
 #define wet 0.0
@@ -1272,10 +1272,18 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         }
         // the surface as the day shows it, wet or white
         float3 base = day;
-        if (own > 0 && night < 1) // (the lamps' painted light goes, the dark comes up)
+        [branch] if (own > 0 && night < 1 && dayPaint <= 0) // (the lamps' painted light goes, the dark comes up)
         {
             const float3 up_ = 1 - pow(1 - saturate(lerp(day, dot(day, float3(.3, .59, .11)).xxx, .35)), 1 + 6 * own);
             base = lerp(day, up_ * .8, (1 - night) * saturate(own * 1.2));
+        }
+        else if (own > 0 && night < 1) // (the course has the day in its own colours: only a car is lit by GT4's night still. Its paint keeps its colour)
+        {
+            [branch] if (OfCar(P, at))
+            {
+                const float is = max(dot(day, float3(.3, .59, .11)), 1e-4), up_ = .6 * (1 - exp(-5 * is)) / is;
+                base = day * lerp(1, max(up_, 1), (1 - night) * saturate(own * 1.2) * smoothstep(0, .3, SkySeen(PW, NW, 13)));
+            }
         }
         base *= lerp(1, .52, dark_);
         const float localWhite = way4 > .5 ? max(coverOut, coverIn * ShowerFieldAt(PW.xz)) : white;

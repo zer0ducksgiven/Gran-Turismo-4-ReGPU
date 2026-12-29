@@ -8,6 +8,7 @@
 #include "hal/rygar/ground_map.h"
 #include "hal/rygar/roofs.h"
 #include "hal/rygar/casters.h"
+#include "hal/rygar/day_paint.h"
 #include "hal/rygar/head_lamps.h"
 #include "hal/rygar/car_lamps.h"
 #include "hal/rygar/lamp_heads.h"
@@ -1367,6 +1368,33 @@ static void ModFiles()
     CHECK((ModConflicts(mods) == std::map<size_t, size_t>{ { 1, 0 } }));
 }
 
+// A course's road, from its file
+struct Road
+{
+    std::vector<float> v;
+    hal::rygar::RoadMesh mesh{};
+    std::vector<hal::rygar::roofs::Triangle> ground;
+    explicit Road(const std::vector<uint8_t>& d)
+    {
+        const size_t at = std::string_view(reinterpret_cast<const char*>(d.data()), d.size()).find("RNW4");
+        CHECK(at != std::string_view::npos);
+        const uint8_t* p = d.data() + at;
+        const auto u16 = [&](int o) { uint16_t x; memcpy(&x, p + o, 2); return int(x); };
+        const auto u32 = [&](int o) { uint32_t x; memcpy(&x, p + o, 4); return x; };
+        v.resize(size_t(u16(0x46)) * 4);
+        memcpy(v.data(), p + u32(0x74), v.size() * 4);
+        mesh = { p + u32(0x60), u16(0x3C), v.data(), u16(0x46), p + u32(0x78), u16(0x48), nullptr };
+        for (int i = 0; i < mesh.triangleCount; i++)
+        {
+            uint16_t k[3];
+            memcpy(k, mesh.triangles + i * 12, 6);
+            const auto corner = [&](int c) { const float* q = &v[size_t(k[c]) * 4]; return hal::rygar::roofs::Point{ q[0], q[1], q[2] }; };
+            ground.push_back({ { corner(0), corner(1), corner(2) } });
+        }
+    }
+    Road(const Road&) = delete;
+};
+
 // What a course has overhead, from its file: High Speed Ring's tunnel from wall to wall, and nothing over the rest of its road
 static void Roofs(const std::string& folder)
 {
@@ -1379,22 +1407,9 @@ static void Roofs(const std::string& folder)
     for (const std::string name : { "highspeedring", "tsukuba" })
     {
         const std::vector<uint8_t> d = File(folder + "/whole_" + name);
-        const size_t at = std::string_view(reinterpret_cast<const char*>(d.data()), d.size()).find("RNW4");
-        CHECK(at != std::string_view::npos);
-        const uint8_t* p = d.data() + at;
-        const auto u16 = [&](int o) { uint16_t v; memcpy(&v, p + o, 2); return int(v); };
-        const auto u32 = [&](int o) { uint32_t v; memcpy(&v, p + o, 4); return v; };
-        std::vector<float> v(size_t(u16(0x46)) * 4);
-        memcpy(v.data(), p + u32(0x74), v.size() * 4);
-        const RoadMesh m{ p + u32(0x60), u16(0x3C), v.data(), u16(0x46), p + u32(0x78), u16(0x48), nullptr };
-        std::vector<roofs::Triangle> ground;
-        for (int i = 0; i < m.triangleCount; i++)
-        {
-            uint16_t k[3];
-            memcpy(k, m.triangles + i * 12, 6);
-            const auto corner = [&](int c) { const float* q = &v[size_t(k[c]) * 4]; return roofs::Point{ q[0], q[1], q[2] }; };
-            ground.push_back({ { corner(0), corner(1), corner(2) } });
-        }
+        const Road road(d);
+        const RoadMesh& m = road.mesh;
+        const std::vector<hal::rygar::roofs::Triangle>& ground = road.ground;
         const RoofMap map = MakeRoofMap(d, ground);
         const RoadPlaces places = MakeRoadPlaces(m);
         int inside = 0, covered = 0, outside = 0;
@@ -1409,6 +1424,66 @@ static void Roofs(const std::string& folder)
         CHECK(outside < int(places.places.size()) / 50 || printf("%s: %d outside\n", name.c_str(), outside) < 0);
         for (size_t cut = 0; cut < d.size(); cut += d.size() / 40 + 1) // a file that ends early is no crash
             MakeRoofMap(std::span(d).first(cut), ground);
+    }
+}
+
+// A course painted as a night gets the light of a day in its own colours, and its glows go out; one painted as a day has neither
+static void NightByDay(const std::string& folder)
+{
+    using namespace hal::rygar;
+    {
+        CHECK(rygar_weather_street_lamps(720, 370, 1100) == 0 && rygar_weather_street_lamps(1380, 370, 1100) == 1 && rygar_weather_street_lamps(120, 370, 1100) == 1 && rygar_weather_street_lamps(120 + 1440, 370, 1100) == 1);
+        for (int m = 720; m < 1380; m++)
+            CHECK(rygar_weather_street_lamps(float(m), 370, 1100) <= rygar_weather_street_lamps(float(m + 1), 370, 1100));
+        const auto wall = daypaint::HouseByDay({ 6, 6, 8, 128 }), window = daypaint::HouseByDay({ 220, 190, 120, 77 });
+        CHECK(wall[0] > 40 && std::abs(wall[0] - wall[2]) < 12 && wall[3] == 128); // (concrete)
+        CHECK(window[0] < 90 && window[2] > window[0] && window[3] == 77);          // (a pane of glass)
+        RoofMap none;
+        Casters casters;
+        CHECK(MakeDayPaint({}, {}, none, casters).corners.empty());
+    }
+    struct Has
+    {
+        const char* name;
+        float night;
+        size_t corners, glows; // at least
+        bool tunnel;
+    };
+    for (const Has& h : { Has{ "route5_club", 1, 100000, 2000, true }, Has{ "paris_rally", 1, 100000, 500, false }, Has{ "hongkong", .6f, 150000, 800, false }, Has{ "seattle", 0, 0, 0, true /* below its viaduct */ }, Has{ "highspeedring", 0, 0, 0, true } })
+    {
+        const std::vector<uint8_t> d = File(folder + "/whole_" + h.name);
+        const Road road(d);
+        const RoofMap roofs = MakeRoofMap(d, road.ground);
+        const RoadPlaces places = MakeRoadPlaces(road.mesh);
+        Casters casters = MakeCasters(d);
+        const DayPaint day = MakeDayPaint(d, places, roofs, casters);
+        CHECK(day.night == h.night && (h.night > 0 ? day.corners.size() > h.corners && day.glows.size() > h.glows : day.corners.empty() && day.glows.empty()));
+        // each is what the file has, once, and no other list has it too; it goes from there to the day's and back
+        std::set<uint32_t> been;
+        size_t wrong = 0, twice = 0, lit = 0;
+        for (const auto* list : { &day.corners, &day.glows })
+            for (const DayPaint::Corner& c : *list)
+            {
+                wrong += size_t(c.at) + 4 > d.size() || memcmp(&d[c.at], c.was.data(), 4) || c.At(-1) != c.was || c.At(0) != c.night || c.At(DayPaint::kSteps) != c.day;
+                twice += !been.insert(c.at).second;
+            }
+        for (const Casters::Paint& p : casters.paint)
+            twice += been.count(p.at);
+        for (const DayPaint::Corner& c : day.corners)
+            lit += c.day[0] + c.day[1] + c.day[2] > c.night[0] + c.night[1] + c.night[2];
+        CHECK(wrong == 0 && twice == 0);
+        CHECK(lit * 10 >= day.corners.size() * 7);
+        int in = 0, out = 0;
+        for (const RoadPlace& t : places.places)
+            if (t.road)
+                (day.tunnels.In(t.x, t.y, t.z) > .9f ? in : out)++;
+        CHECK(out > in && (in > 20) == h.tunnel || printf("%s: %d of the road in a tunnel, %d not\n", h.name, in, out) < 0);
+        for (size_t cut = 0; cut < d.size(); cut += d.size() / 12 + 1) // a file that ends early is no crash
+        {
+            Casters part = MakeCasters(std::span(d).first(cut));
+            MakeDayPaint(std::span(d).first(cut), places, roofs, part);
+        }
+        printf("%s: %zu corners of a night (%zu brighter), %zu of glows, %d of the road in a tunnel\n", h.name, day.corners.size(), lit, day.glows.size(), in);
     }
 }
 
@@ -1821,7 +1896,7 @@ int main(int argc, char** argv)
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)
-        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]), BehindTheSun(argv[2]), Lamps(argv[2]), LampBodies(argv[2]), CarLamps(argv[2]);
+        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]), BehindTheSun(argv[2]), NightByDay(argv[2]), Lamps(argv[2]), LampBodies(argv[2]), CarLamps(argv[2]);
     printf("%d checks, %d failed\n", g_done, g_bad);
     return g_bad != 0;
 }

@@ -627,10 +627,22 @@ on the road and the walls, and stay there at noon and at night.
   (`TestTheRoadAheadKeepsItsLight`, `TestTheShadeAheadKeepsItsLight`: a place on the road is as bright from afar as from near).
 
 **The night** is as dark as GT4's own night courses, so that what lights it are lamps. A beam is a narrow core and a weak wide light, less
-with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). A course painted as a night gets a
-blue sky by day (`TestDayOverANightCourse`). Clouds are heaps with frayed edges, lit from where the sun is (`Clouds`).
-Three races in ten have none, but while it rains or snows and before it does (`rygar_weather_clear`, since weather version 3; the odds of rain,
-snow and fog are the same), and neither has Arcade's Clear.
+with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). Clouds are heaps with
+frayed edges, lit from where the sun is (`Clouds`). Three races in ten have none, but while it rains or snows and before it does
+(`rygar_weather_clear`, since weather version 3; the odds of rain, snow and fog are the same), and neither has Arcade's Clear.
+
+**A night course by day.** Route 5, George V and Hong Kong are painted as nights: a quarter of the light, in the colours of their corners,
+with the lamps' pools in it. A light laid over the finished picture can't undo that: it was a grey veil, with every lamp on. So the course
+itself changes with the hour ([day_paint.h](../src/hal/rygar/day_paint.h), `gt4_rygar_course_day`), in 64 steps from its night to its day,
+and is GT4's own to the byte by night and without the weather (`TestNightCourseByDay`, `TestNightInParisByDay`, `NightByDay` in the unit tests):
+- Its corners get an even light, `kLight`. The sun's shadows and the shade below things come from the picture's own light as everywhere.
+- Pictures that are a night themselves (Route 5's houses, the far shores; `kHouses`, by their check) get other palettes: concrete, and dark glass
+  for a lit window. Lit shop windows in the middle of an ordinary picture stay (Hong Kong, Paris).
+- Glows go out: the ones that are part of the course (`kGlows`), the stars of Route 5's street lamps (the file's billboards, `BLBd`), and GT4's
+  flares (`gt4_rygar_lamp_shines`), these on every course. They come on one after the other around sunset (`rygar_weather_street_lamps`).
+- A tunnel keeps its lamps (`Tunnels`: from 6 m behind its mouth to 24 m, where it is as dark as it gets).
+- Only the cars are lit by GT4's night still: the picture's light makes up for it, and leaves them the colour of their paint (`dayPaint` in
+  `envlight_hlsl.h`). The sky is blue (`TestDayOverANightCourse`).
 
 **Each lamp's glow is its own.** GT4 tests whether a lamp can be seen with a patch that is read back some pictures late, when the lamps may
 have other numbers. Through a replay's long lens the headlights of a car hidden by the one before it took that one's light, and shone

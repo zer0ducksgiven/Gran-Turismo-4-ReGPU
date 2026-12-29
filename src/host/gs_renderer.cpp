@@ -74,11 +74,13 @@
 #include "shader_compiler.h"
 #include "renderer/lifetime.h"
 #include "renderer/pso_keys.h"
+#include "renderer/whole_grid.h"
 #include "ui_font.h"
 
 using Microsoft::WRL::ComPtr;
 
 extern char g_phasePicture[512]; // (presenter.cpp, PhaseMark)
+bool RaceRunning();               // (hal/iop_pad.cpp)
 
 namespace
 {
@@ -1338,7 +1340,7 @@ struct Grid { float x = 0, y = 0; bool operator==(const Grid&) const = default; 
 constexpr int kCurvePass = hal::GsPrim::kCurvePass; // and: a whole target through the colour curves (CurvePass)
 constexpr int kDeadPrim = hal::GsPrim::kDeadPrim; // GsPrim::type: left out (taking it out of the list moves everything after it: some 300 bytes each)
 struct PixelSize { UINT w = 0, h = 0; };
-struct PictureGrids { uint64_t at = ~0ull; Grid whole, scene, wide; };
+struct PictureGrids { uint64_t at = ~0ull; Grid whole, scene, wide; bool race = false; }; // race: one runs, or its replay
 void AbSinkHolds(const PictureGrids& g);
 PixelSize NativeSize();
 Grid g_makeGrid;       // (of a target or Z buffer made now; 0: Scale(), ScaleY())
@@ -4634,7 +4636,7 @@ const PictureGrids& GridsNow()
     {
         const Grid whole{ float(Scale()), float(ScaleY()) };
         const float x = NativeNow() ? float(g_native.w) / 640.0f : whole.x;
-        g_grids = { g_r.number, whole, { x, SceneSy() }, NativeNow() ? Grid{ x, float(g_native.h) / 224.0f } : whole };
+        g_grids = { g_r.number, whole, { x, SceneSy() }, NativeNow() ? Grid{ x, float(g_native.h) / 224.0f } : whole, RaceRunning() };
     }
     return g_grids;
 }
@@ -4677,7 +4679,7 @@ Grid GridFor(const Target& t)
     if (&t == g_r.targetAt[mirrors::kFramePage]) // (the cockpit's mirrors: as fine as they are seen, no finer)
         return kMirrorGrid;
     const auto lately = [](uint64_t at) { return at && g_r.number - at < 600; };
-    if (lately(t.wholeAt)) // (GS addressing counts on whole samples)
+    if (whole_grid::Lasts(g_r.number, t.wholeAt, g.race)) // (GS addressing counts on whole samples)
         return g.whole;
     if (lately(t.squareAt) && !lately(t.tallAt) && !lately(t.wideAt))
         return SquareGrid();
@@ -4690,7 +4692,7 @@ bool SameGrids(uint32_t scene, uint32_t display)
     if (!a || !b || !a->tex || !b->tex || !NativeNow() || SceneSy() * 2.0f != float(g_native.h) / 224.0f || PixelSize(NativeSize()).h != g_native.h || NativeSize().w != g_native.w)
         return false;
     const float x = float(g_native.w) / 640.0f;
-    const auto whole = [](const Target& t) { return t.wholeAt && g_r.number - t.wholeAt < 602; };
+    const auto whole = [](const Target& t) { return whole_grid::Lasts(g_r.number, t.wholeAt, GridsNow().race, 2); };
     return a->sx == x && b->sx == x && a->sy * 2.0f == b->sy && b->sy == float(g_native.h) / 224.0f && !whole(*a) && !whole(*b);
 }
 // x (a Target or a Depth) is drawn to up to w x h GS pixels: usedW, usedH, the most in the last few hundred pictures
