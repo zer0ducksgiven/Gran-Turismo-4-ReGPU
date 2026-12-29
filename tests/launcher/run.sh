@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 python3 tools/evo_features.py --check
 python3 tools/module_features.py --check
+python3 tools/gearbox_table.py --check
 OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
 RUN="dotnet run --project tests/launcher/settings.csproj --artifacts-path"
 # the Spec II save converter (SpecIISaveTests.cs has its own entry point; "convert" works on a folder). A build

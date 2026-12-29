@@ -503,9 +503,12 @@ class GT4Client:
         buttons: int = 0,
         hat: int = 0xFF,
         active: bool = True,
+        **rig: Any,
     ) -> Dict[str, Any]:
+        """rig: a clutch pedal and an H-shifter: rig=True, clutch=0..1, lever=0 (out of gear), 1.. or -1 (reverse)."""
         return self.call(
             "set_wheel",
+            **rig,
             active=active,
             steer=float(steer),
             throttle=float(throttle),

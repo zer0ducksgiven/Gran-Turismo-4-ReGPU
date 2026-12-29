@@ -209,6 +209,9 @@ function reading(key) { // where a control is now: steering -1 to 1, a pedal 0 t
   const span = Math.abs(rest) > 16384 ? 65535 : 32767
   return key === "steer" ? Math.max(-1, Math.min(1, v / 32767)) * (s.endsWith("-") ? -1 : 1) : Math.min(1, Math.abs(v - rest) / span)
 }
+// what of an H-shifter is set up
+const GEARS = ["gear1", "gear2", "gear3", "gear4", "gear5", "gear6", "gear7", "gearr"], HANDBRAKE = 2 + GEARS.length // (step 4's phases: up, down, the gears, the handbrake)
+const gearsSet = () => { const n = GEARS.slice(0, -1).findLastIndex(boundTo) + 1; return (n > 1 ? `Gears 1 to ${n}` : "1st gear") + (boundTo("gearr") ? " and reverse" : "") }
 const step = () => +place.split("/")[2] || 1
 function wheelScreen() {
   const n = step()
@@ -217,7 +220,7 @@ function wheelScreen() {
   wmListen = null
   wz.phase = 0; wz.base = null; wz.said = ""; wz.asked = false
   const pic = (deg) => `<canvas data-art="drive/base.svg" class="wzpic"></canvas><canvas data-art="drive/rim.svg" class="wzpic" id="wz-rim"></canvas>`
-  const bars = ["Throttle", "Brake"].map((t, i) => `<div class="pbar" style="left:${i ? 50.4 : 73.8}rem"><div><i id="wz-${t.toLowerCase()}"></i></div>${t}</div>`).join("")
+  const bars = ["Throttle", "Brake", "Clutch"].map((t, i) => `<div class="pbar" style="left:${[73.8, 50.4, 27][i]}rem"><div><i id="wz-${t.toLowerCase()}"></i></div>${t}</div>`).join("")
   const flat = `<div class="tests"><div><span>Steering</span><div class="lin"><i id="wz-steer"></i></div></div><div><span>Throttle</span><div class="lin"><i id="wz-throttle"></i></div></div><div><span>Brake</span><div class="lin"><i id="wz-brake"></i></div></div></div>`
   const left = [pic(), pic() + `<div class="turn"><div><span id="wz-lock1"></span><span>0°</span><span id="wz-lock2"></span></div><div class="lin"><i id="wz-steer"></i></div></div>`, bars + `<canvas data-art="drive/pedals.svg" class="pedpic"></canvas>`,
     `<canvas data-art="drive/wheel.svg" class="wzpic small"></canvas><canvas data-art="drive/shift.svg" class="shiftpic"></canvas>`, pic(), pic() + flat][n - 1]
@@ -247,16 +250,20 @@ function wheelRows() {
     rows.push(slider("Turning angle", "wheelRotation", 180, 1440, 10, "°"))
     pills.push(next(wz.phase < 3 ? "Skip" : "Continue"))
   } else if (n === 3) {
-    const list = [["throttle", "Throttle"], ["brake", "Brake"]]
-    ask(wz.phase < 2 ? `Press the ${list[wz.phase][1].toLowerCase()} all the way down` : "Your pedals are ready", wz.phase < 2 ? "Let go of all pedals first, then press only this one." : "Press them to see the bars move.")
-    list.forEach(([, t], i) => rows.push(wzRow(t, i < wz.phase ? "✓ Set" : i === wz.phase ? "Waiting for you…" : "Next", i < wz.phase ? "ok" : i === wz.phase ? "go" : "no", () => { wz.phase = i; listen() })))
-    pills.push(next(wz.phase < 2 ? "Skip" : "Continue"))
+    const list = [["throttle", "Throttle"], ["brake", "Brake"], ["clutch", "Clutch"]]
+    ask(wz.phase < 3 ? `Press the ${list[wz.phase][1].toLowerCase()} all the way down` : "Your pedals are ready", wz.phase < 2 ? "Let go of all pedals first, then press only this one." : wz.phase === 2 ? "The one on the left. Without one, go on: the game works the clutch." : "Press them to see the bars move.")
+    list.forEach(([key, t], i) => rows.push(wzRow(t, i === wz.phase ? "Waiting for you…" : i > wz.phase ? "Next" : key === "clutch" && !boundTo(key) ? "None" : "✓ Set", i === wz.phase ? "go" : i < wz.phase && (key !== "clutch" || boundTo(key)) ? "ok" : "no", () => { wz.phase = i; listen() })))
+    if (wz.phase === 2) pills.push(pill("No clutch pedal", "The game works the clutch", () => { wmBindings.clutch = []; wmSave(); wz.phase = 3; listen() }))
+    pills.push(next(wz.phase < 3 ? "Skip" : "Continue"))
   } else if (n === 4) {
     const on = wmListen && wmListen.key, gear = /^gear/.test(on || "")
     ask(on === "shiftup" ? "Pull the paddle you shift up with" : on === "shiftdown" ? "Now the one you shift down with" : gear ? `Put the lever into ${on === "gearr" ? "reverse" : wmTarget(on).name}` : on === "handbrake" ? "Pull your handbrake" : "Your gears are ready", on ? "Or press the button you want for it." : "An H-shifter and a handbrake can be added here.")
     const said = (k) => boundTo(k) ? "✓ " + wmSourceText(boundTo(k)).what : wmDefaultText(wmTarget(k)) || "Not set"
     rows.push(wzRow("Shift up", on === "shiftup" ? "Waiting for you…" : said("shiftup"), on === "shiftup" ? "go" : boundTo("shiftup") ? "ok" : "no", () => { wz.phase = 0; listen() }), wzRow("Shift down", on === "shiftdown" ? "Waiting for you…" : said("shiftdown"), on === "shiftdown" ? "go" : boundTo("shiftdown") ? "ok" : "no", () => { wz.phase = 1; listen() }),
-      wzRow("H-shifter, gears 1 to 6 and reverse", gear ? "Waiting for you…" : boundTo("gear1") ? "✓ Set" : "Set up…", gear ? "go" : boundTo("gear1") ? "ok" : "no", () => { wz.phase = 2; listen() }), wzRow("Handbrake", on === "handbrake" ? "Waiting for you…" : boundTo("handbrake") ? said("handbrake") : "Set up…", on === "handbrake" ? "go" : boundTo("handbrake") ? "ok" : "no", () => { wz.phase = 9; listen() }))
+      wzRow("H-shifter and reverse", gear ? "Waiting for you…" : boundTo("gear1") ? "✓ " + gearsSet() : "Set up…", gear ? "go" : boundTo("gear1") ? "ok" : "no", () => { wz.phase = 2; listen() }), wzRow("Handbrake", on === "handbrake" ? "Waiting for you…" : boundTo("handbrake") ? said("handbrake") : "Set up…", on === "handbrake" ? "go" : boundTo("handbrake") ? "ok" : "no", () => { wz.phase = HANDBRAKE; listen() }))
+    // (a lever has the gates it has: what comes after its last one is taken off, and reverse is next)
+    if (/^gear[2-7]$/.test(on || "")) pills.push(pill("No " + wmTarget(on).name, `No ${wmTarget(on).name}: On to reverse`, () => { for (const k of GEARS.slice(GEARS.indexOf(on), -1)) wmBindings[k] = []; wmSave(); wz.phase = HANDBRAKE - 1; listen() }))
+    else if (on === "gearr") pills.push(pill("No reverse", "My shifter has no gate for reverse", () => { wmBindings.gearr = []; wmSave(); wz.phase = HANDBRAKE + 1; listen() }))
     pills.push(next(on ? "Skip" : "Continue"))
   } else if (n === 5) {
     ask(wz.pulled ? "Did the wheel pull to the left?" : "Hold the wheel loosely", wz.pulled ? "" : "It pulls gently, once, for half a second.")
@@ -265,7 +272,7 @@ function wheelRows() {
     pills.push(pill(wz.said ? "Pull again" : "Pull", "One gentle pull to the left", pull, !wz.said && !wz.pulled), next("", !!wz.said))
   } else {
     ask("Your wheel is ready", "Turn it and press the pedals: the picture follows you.")
-    rows.push(wzRow("Steering", `✓ ${set.wheelRotation}°`, "ok"), wzRow("Shifting", boundTo("gear1") ? "✓ Paddles and gears" : boundTo("shiftup") || wmDefaultText(wmTarget("shiftup")) ? "✓ Paddles" : "Not set up", boundTo("gear1") || boundTo("shiftup") || wmDefaultText(wmTarget("shiftup")) ? "ok" : "no"), wzRow("Force feedback", `✓ ${set.ffbGain} %`, "ok"))
+    rows.push(wzRow("Steering", `✓ ${set.wheelRotation}°`, "ok"), wzRow("Shifting", boundTo("gear1") ? "✓ " + gearsSet() + (boundTo("clutch") ? ", clutch" : "") : boundTo("shiftup") || wmDefaultText(wmTarget("shiftup")) ? "✓ Paddles" : "Not set up", boundTo("gear1") || boundTo("shiftup") || wmDefaultText(wmTarget("shiftup")) ? "ok" : "no"), wzRow("Force feedback", `✓ ${set.ffbGain} %`, "ok"))
     pills.push(pill("Start over", "Set the wheel up again", () => go("drive/wheel/1")), pill("Done", firstTime() ? "Done: On to the garage" : "Done: Back to Controls", driveDone, true))
   }
   const had = document.activeElement, where = had && [...$("s-drive").querySelectorAll("button, input")].indexOf(had)
@@ -289,16 +296,16 @@ function listen() {
   clearTimeout(wz.timer); wz.timer = 0
   const n = step()
   if (!wmLoaded) return
-  if (n === 3 && wz.phase < 2) {
-    const key = ["throttle", "brake"][wz.phase], ignore = wz.phase === 1 ? [boundTo("throttle")] : []
+  if (n === 3 && wz.phase < 3) {
+    const key = ["throttle", "brake", "clutch"][wz.phase], ignore = ["throttle", "brake"].slice(0, wz.phase).map(boundTo)
     wmStartListen(wmTarget(key), false, (src) => {
-      if (key === "throttle" && boundTo("brake") === src) { wmBindings.brake = []; wmSave() }
+      for (const other of ["brake", "clutch"]) if (other !== key && key !== "clutch" && boundTo(other) === src) { wmBindings[other] = []; wmSave() }
       wz.phase++; blip("ok"); wz.timer = setTimeout(listen, 700)
     }, ignore)
   } else if (n === 4) {
-    const gears = ["gear1", "gear2", "gear3", "gear4", "gear5", "gear6", "gearr"], t = wz.phase === 0 ? "shiftup" : wz.phase === 1 ? "shiftdown" : wz.phase === 9 ? "handbrake" : gears[wz.phase - 2]
-    const ignore = wz.phase === 1 ? [boundTo("shiftup")] : wz.phase >= 2 && wz.phase < 9 ? gears.slice(0, wz.phase - 2).map(boundTo) : []
-    if (t && wz.phase < 10) wmStartListen(wmTarget(t), false, () => { blip("ok"); const was = wz.phase; wz.phase = was === 1 || was >= 8 ? 10 : was + 1; if (wz.phase < 10) wz.timer = setTimeout(listen, 500); else wheelRows() }, ignore)
+    const t = wz.phase === 0 ? "shiftup" : wz.phase === 1 ? "shiftdown" : wz.phase === HANDBRAKE ? "handbrake" : GEARS[wz.phase - 2]
+    const ignore = wz.phase === 1 ? [boundTo("shiftup")] : wz.phase >= 2 && wz.phase < HANDBRAKE ? GEARS.slice(0, wz.phase - 2).map(boundTo) : []
+    if (t && wz.phase <= HANDBRAKE) wmStartListen(wmTarget(t), false, () => { blip("ok"); const was = wz.phase; wz.phase = was === 1 || was >= HANDBRAKE - 1 ? HANDBRAKE + 1 : was + 1; if (wz.phase <= HANDBRAKE) wz.timer = setTimeout(listen, 500); else wheelRows() }, ignore)
     else wmListen = null
   } else wmListen = null
   wheelRows()
@@ -339,13 +346,13 @@ function wheelLive() {
         if (i >= 0 && Math.abs(moves[i]) > 5000) { wz.axis = i; wz.sign = moves[i] < 0 ? 1 : -1; wmBindings.steer = [`${wz.id}/a${i}${wz.sign < 0 ? "-" : ""}`]; if (i === wmSteerAxis(wz.id) && wz.sign > 0) wmBindings.steer = []; wmSave(); wz.phase = 1; blip("ok") }
       } else if (wz.phase === 1) { if (s.a[wz.axis] * wz.sign > 5000) { wz.phase = 2; blip("ok") } } else if (Math.abs(s.a[wz.axis]) < 1500) { wz.phase = 3; blip("ok") }
     }
-  } else if ((n === 3 && wz.phase < 2 || n === 4 && wz.phase < 2) && !wmListen && wmLoaded && !wz.asked) { wz.asked = true; listen() }
+  } else if ((n === 3 && wz.phase < 3 || n === 4 && wz.phase < 2) && !wmListen && wmLoaded && !wz.asked) { wz.asked = true; listen() }
   const steer = reading("steer"), lock = state.settings.wheelRotation / 2
   const rim = $("wz-rim"), bar = $("wz-steer")
   if (rim) rim.style.transform = `rotate(${steer * lock}deg)`
   if (bar) { bar.style.left = Math.min(50, 50 + steer * 50) + "%"; bar.style.width = Math.abs(steer * 50) + "%" }
   for (const i of [1, 2]) if ($("wz-lock" + i)) $("wz-lock" + i).textContent = lock + "°"
-  for (const k of ["throttle", "brake"]) { const b = $("wz-" + k); if (b) b.style[b.closest(".pbar") ? "height" : "width"] = reading(k) * 100 + "%" }
+  for (const k of ["throttle", "brake", "clutch"]) { const b = $("wz-" + k); if (b) b.style[b.closest(".pbar") ? "height" : "width"] = reading(k) * 100 + "%" }
   wheelRows()
 }
 

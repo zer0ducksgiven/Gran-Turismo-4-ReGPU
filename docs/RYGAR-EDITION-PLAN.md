@@ -1125,6 +1125,7 @@ What each finished file here comes from:
 | `src/hal/rygar/dealer*`, `event_page*` | Written for this port, on the disc's own pages and scripts; what they do is the author's own design (`docs/usato.md` and screenshots of 1.3.3) |
 | `src/hal/rygar/circuit_data.h` | `game/circuit-experience*.json`, converted by `tools/rygar_circuit.py`: circuits, sectors, medal times, cars, prizes |
 | `src/hal/rygar/circuit*` (the rest), `src/game/runtime/rygar_circuit.c` | Written for this port on GT4's licence pages, records and ghost. The gates, the cup and the medals are made from the disc's own models while the game runs |
+| `src/game/include/gearbox.h`, `src/game/runtime/gearbox.c`, `src/hal/rygar/gearbox*` | Written for this port ([GEARBOX.md](GEARBOX.md)); how it behaves goes by the documentation of BeamNG.drive, with none of its code or data. Which car has which gearbox: [car-gearboxes.csv](car-gearboxes.csv), looked up for this |
 | `src/hal/rygar/tips.*`, `src/hal/mod_switches.h`, `src/hal/data_mods.cpp` | Written for this port |
 | `assets/rygar/*.png`, `src/hal/rygar/icons.h` | Drawn by `tools/rygar_icons.py`, written for this port |
 

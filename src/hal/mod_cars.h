@@ -23,6 +23,9 @@ std::map<std::string, Bytes> BuildCars(const std::filesystem::path& dir, const R
 // The folders with the full-size pictures of the cars and rims BuildCars made or found kept (texpack.h)
 std::vector<std::filesystem::path> PictureDirs();
 
+// The disc's car a mod's car is based on; empty: not a mod's car
+std::string DonorOf(const std::string& label);
+
 // A mod's mod.ini: its priority (the higher one's file is used; 0 without one), and whether it is for this disc
 struct ModInfo
 {

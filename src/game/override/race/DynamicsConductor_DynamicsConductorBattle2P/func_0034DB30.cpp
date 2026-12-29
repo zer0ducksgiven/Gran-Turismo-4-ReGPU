@@ -728,7 +728,9 @@ extern "C" void gt4port_carry_reset(void) throw();
 extern "C" void gt4_damage_reset(void);
 extern "C" float gt4_damage_steer_bias(int car);
 extern "C" void gt4_damage_set_particles(void *mgr);
+extern "C" void gt4_gearbox_reset(void) throw(); /* runtime/gearbox.c */
 extern "C" void gt4port_phys_reset(void) throw() {
+    gt4_gearbox_reset();
     gt4_damage_reset();
     gt4port_wheel_history_reset();
     gt4port_carry_reset();

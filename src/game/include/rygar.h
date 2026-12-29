@@ -28,6 +28,7 @@ int gt4_rygar_crash(void *car, int kind);    /* a contact strong enough (0 wall,
 void gt4_rygar_object(void *object);         /* a car runs into one of the course's movable objects: gt4_rygar_crash (2) follows for that car */
 int gt4_rygar_out(void *conductor);          /* the disqualified car's place in the entry list, or -1 */
 int gt4_rygar_display(void *display, void *message, void *car); /* that car has a message of ours ("Disqualified!") */
+void gt4_rygar_under_is(const char *line);   /* the same for a message of the gearbox */
 const char *gt4_rygar_under(void *message);  /* the line under a message of the race display (the reason), or 0 */
 
 /* src/game/runtime/rygar_start.c: the rolling start in two files. car: an entrant */
