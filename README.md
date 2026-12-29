@@ -8,8 +8,8 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.11.3 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.3-beta)**
-(29 December 2026), a small hotfix for 0.11.2.
+**Latest release: [0.11.4 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.4-beta)**
+(29 December 2026), a small hotfix for 0.11.3.
 The cockpit view described below isn't finished and isn't in 0.11.3.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
