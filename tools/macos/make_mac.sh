@@ -85,7 +85,7 @@ cp "$REPO"/assets/fonts/* "$T/fonts/" 2>/dev/null || true
 cp "$REPO"/assets/courses/*.png "$T/courses/" # (Championship Builder: src/hal/course_photos.h)
 for pair in README.md:README.md LICENSE:LICENSE gt4.ini.example:gt4.ini.example cameras.ini.example:cameras.ini.example \
             docs/MODS.md:MODS.md event.ini.example:event.ini.example patch.ini.example:patch.ini.example paint.ini.example:paint.ini.example third_party/silent-cheats/LICENSE:LICENSE-silent-cheats.txt \
-            src/hal/gt4r/LICENSE:LICENSE-gt4-revisited.txt third_party/libchdr/NOTICE.txt:LICENSE-libchdr.txt third_party/firing-order/LICENSE:LICENSE-firing-order.txt \
+            src/hal/gt4r/LICENSE:LICENSE-gt4-revisited.txt third_party/libchdr/NOTICE.txt:LICENSE-libchdr.txt \
             tools/macos/README-MAC.md:README-MAC.md; do
     cp "$REPO/${pair%%:*}" "$T/${pair##*:}"
 done
