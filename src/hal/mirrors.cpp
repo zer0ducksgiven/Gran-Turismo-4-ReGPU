@@ -10,13 +10,18 @@
 
 namespace
 {
-std::atomic<ULONGLONG> g_wantedAt{ 0 };
+std::atomic<ULONGLONG> g_wantedAt{ 0 }, g_drawnAt{ 0 };
 bool g_drawing = false; // (the game's thread alone)
 }
 
 namespace mirrors
 {
 void Wanted() { g_wantedAt = GetTickCount64(); }
+bool Drawn()
+{
+    const ULONGLONG at = g_drawnAt.load();
+    return at && GetTickCount64() - at < 10000;
+}
 }
 
 extern "C" int GT4_GAME_ABI gt4_cabin_mirror(int view, unsigned step)
@@ -28,7 +33,7 @@ extern "C" int GT4_GAME_ABI gt4_cabin_mirror(int view, unsigned step)
     static ULONGLONG at = 0;
     g_drawing = view <= 0 && (step != last || GetTickCount64() - at > 60);
     if (g_drawing)
-        last = step, at = GetTickCount64();
+        last = step, at = GetTickCount64(), g_drawnAt = at;
     return g_drawing ? 2 : 1;
 }
 extern "C" void GT4_GAME_ABI gt4_cabin_mirror_rect(float* r)

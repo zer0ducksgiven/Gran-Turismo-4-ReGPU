@@ -1,5 +1,6 @@
 // Rygar Edition's night and weather in the race's picture (envlight.h): each picture's own numbers from the game's thread, and
 // the pass that draws them (its shaders: envlight_hlsl.h).
+#include "list_thread.h"
 #include "envlight.h"
 
 #include <d3dcompiler.h>
@@ -840,7 +841,7 @@ bool MaskFor(ID3D12Device* device, UINT w, UINT h)
         clear.Format = rd.Format = made == std::addressof(g.mask) || made == std::addressof(g.sky) ? DXGI_FORMAT_R8G8B8A8_UNORM : made == std::addressof(g.maskDepth) ? DXGI_FORMAT_R32G32_FLOAT : made == std::addressof(g.falling) ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8_UNORM;
         if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(made->ReleaseAndGetAddressOf()))))
             return made->Reset(), false;
-        device->CreateRenderTargetView(made->Get(), nullptr, rtv);
+        host::list_thread::Drain(), device->CreateRenderTargetView(made->Get(), nullptr, rtv);
         rtv.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     }
     g.maskW = w, g.maskH = h;
@@ -869,7 +870,7 @@ bool AirFor(ID3D12Device* device, UINT w, UINT h)
             return g.air[k].Reset(), false;
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
         rtv.ptr += (5 + k) * step;
-        device->CreateRenderTargetView(g.air[k].Get(), nullptr, rtv);
+        host::list_thread::Drain(), device->CreateRenderTargetView(g.air[k].Get(), nullptr, rtv);
     }
     g.airW = w, g.airH = h;
     return true;
@@ -892,7 +893,7 @@ bool MarksFor(ID3D12Device* device, ID3D12Resource* scene)
     clear.Format = rd.Format, clear.DepthStencil.Depth = 1;
     if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, IID_PPV_ARGS(g.marks.ReleaseAndGetAddressOf()))))
         return g.marks.Reset(), false;
-    device->CreateDepthStencilView(g.marks.Get(), nullptr, g.marksAt->GetCPUDescriptorHandleForHeapStart());
+    host::list_thread::Drain(), device->CreateDepthStencilView(g.marks.Get(), nullptr, g.marksAt->GetCPUDescriptorHandleForHeapStart());
     return true;
 }
 // The random numbers behind clouds, puddles and sheets of rain: each beside those to its right, below it and across from it, so that a
@@ -1765,7 +1766,7 @@ void EyesFor(ID3D12Device* device)
         return;
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
     rtv.ptr += 8 * device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-    device->CreateRenderTargetView(g.eyes.Get(), nullptr, rtv);
+    host::list_thread::Drain(), device->CreateRenderTargetView(g.eyes.Get(), nullptr, rtv);
     g_shaded = {};
 }
 // How much of what is there now is new (made.shadeNew); before Bind

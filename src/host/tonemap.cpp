@@ -20,6 +20,7 @@
 //   NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
 //   DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
 //   OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+#include "list_thread.h"
 #include "tonemap.h"
 
 #include <d3dcompiler.h>
@@ -310,7 +311,7 @@ static bool TableReady(ID3D12Device* device, ID3D12GraphicsCommandList* list, in
         vd.Format = format;
         vd.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE3D;
         vd.Texture3D = { 0, z, 1 };
-        device->CreateRenderTargetView(g.table.Get(), &vd, rtv); // (read as the target is set)
+        host::list_thread::Drain(), device->CreateRenderTargetView(g.table.Get(), &vd, rtv); // (read as the target is set)
         list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
         const float slice = float(z);
         list->SetGraphicsRoot32BitConstants(0, 1, &slice, 11);
