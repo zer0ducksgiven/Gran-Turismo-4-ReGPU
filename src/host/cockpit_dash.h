@@ -49,11 +49,16 @@ bool Replacing();
 bool Replaced(const float at[3]);
 // how much higher, further ahead and further right this car's cabin has its driver's eye (metres)
 bool CabinEye(float at[3]);
+bool SeatEye(float at[3]); // where that is in the car (metres); false: not known
 // What to draw this picture, for an eye at this place of the car (metres); light: 0 night .. 1 a sunny day. None: not for
 // this car, or the eye is too near the wheel. turned: that space is the car's turned half round
 void Parts(std::vector<Part>& out, const float eye[3], float light, bool& turned);
 // the lining's colour in the light of the last Parts, as its key light has it (1: the brightest); false: none
 bool Lining(float out[3], bool& painted);
+// The top of its dashboard, for its reflection in the windscreen: how high it is, from where to where it goes (z, metres, the
+// car's space), how light the last Parts were, and it from above (0.8 m to either side, front to back); false: not known
+struct DeckTop { float y = 0, front = 0, back = 0, light = 0; std::shared_ptr<const hal::GsTexture> picture; };
+bool Deck(DeckTop& out);
 // The room inside this car's cabin, where none of the bodywork is unless a crash has pushed it in (metres, the car's space): half
 // its width at the door trims' top, that top's height, how far ahead it goes there (z); false: not known. turned: as Parts has it
 bool Room(float out[3], bool turned);

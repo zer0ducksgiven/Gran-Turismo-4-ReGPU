@@ -81,7 +81,7 @@ public static class Garage
     // the player's settings that change what Home says: Z-tune and Rygar Edition with their features
     static string Added()
     {
-        try { return string.Join('\n', File.ReadLines(Paths.SettingsFile).Select(l => l.Trim()).Where(l => l.Split('=')[0].Trim() is "vspec" or "evo_off" or ['r', 'y', 'g', 'a', 'r', ..])); }
+        try { return string.Join('\n', File.ReadLines(Paths.SettingsFile).Select(l => l.Trim()).Where(l => l.Split('=')[0].Trim() is "vspec" or "evo_off" or "evo_on" or ['r', 'y', 'g', 'a', 'r', ..])); }
         catch (IOException) { return ""; }
     }
 

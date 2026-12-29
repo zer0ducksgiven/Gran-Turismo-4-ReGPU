@@ -1,3 +1,4 @@
+#include "grid_ext.h"
 typedef int s32;
 typedef unsigned int u32;
 typedef unsigned long long u64;
@@ -92,5 +93,6 @@ extern "C" void func_00378CB8(struct Self *self) {
     for (k = 0; k < 6; k++) {
         self->buf[k] = 0;
     }
+    gt4_grid_view_clear(self); /* GT4 port: grid > 6 cars */
     ((struct func_00378CB8_self *)self)->unk168 &= 0xFFFFFFFFFF00FFFFULL;
 }

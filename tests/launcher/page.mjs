@@ -349,6 +349,20 @@ try {
     await r9(turned(-12000), rest); await r9(turned(12000), rest); await r9(turned(100), rest); await wait(60)
     same(await js(`return [$("wz-ask").textContent, test.bindings.steer]`), ["Your wheel turns the right way", ["046d_c24f/a2"]], "steering on another axis, X at " + end)
   }
+  // the same wheel not straight when it is first moved: the game's rest (SettleRest) goes out with it, which is still a turn (reports 135, 140, 141)
+  for (const from of [-6000, 6000]) {
+    let rest = 0
+    const r9 = (v) => { if (!rest) rest = v; else if (v > 0 === rest > 0 && Math.abs(v) > Math.abs(rest)) rest = v; const a = [32767, 0, v, 0, 0, 0, 0, 0]
+      return js(`tell("wheel", ${JSON.stringify({ state: { [G29.id]: { a, r: [32767, 0, rest, 0, 0, 0, 0, 0], b: "0".repeat(25), h: [-1] } } })})`).then(() => wait(20)) }
+    const off = () => js(`tell("wheel", ${JSON.stringify({ state: { [G29.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "0".repeat(25), h: [-1] } } })})`).then(() => wait(20))
+    const turn = async (a, b) => { for (let k = 0; k <= 10; k++) await r9(Math.round(a + (b - a) * k / 10)) }
+    await js(`test.bindings.steer = []; go("drive/wheel/1")`); await js(`go("drive/wheel/2")`); await off()
+    await turn(from, -30000); await turn(-30000, 30000); await turn(30000, 100); await wait(60)
+    same(await js(`return [$("wz-ask").textContent, test.bindings.steer]`), ["Your wheel turns the right way", ["046d_c24f/a2"]], "a wheel first moved from " + from)
+    rest = 0; await js(`wmBindings.steer = []; await wmSave(); go("options/controls/bindings")`); await wait(60); await off()
+    await js(`wmStartListen(wmTarget("steer"), false)`); await turn(from, 30000); await wait(60)
+    same(await js(`return [!!wmListen, test.bindings.steer]`), [false, ["046d_c24f/a2"]], "Bind, first moved from " + from)
+  }
   await js(`wmBindings.steer = []; await wmSave(); go("drive/wheel/1")`); await js(`go("drive/wheel/2")`)
   await js(`wz.id = null`); await wheel({ a: { 0: 16384 } })
   same(await js(`return [wz.id, Math.round(parseFloat($("wz-rim").style.transform.slice(7)))]`), [G29.id, 225], "a wheel found after the page was opened")
@@ -487,14 +501,21 @@ try {
   await js(`$("head-back").click()`); await wait(60); same(await js(`return [place, seen($("bar"))]`), ["home", true], "back: Play and the bar"); await js(`go("ztune")`); await wait(60)
   const first = `document.querySelector("[data-evo-group]")`, says = `[$("evo-count").textContent, $("evo-all").textContent, ${first}.previousElementSibling.textContent, ${first}.textContent, [...${first}.closest(".evo-group").querySelectorAll("[data-evo]")].every((s) => s.classList.contains("on"))]`
   const all = await js(`return EVO_FEATURES.length`), some = await js(`return EVO_FEATURES.filter((f) => f.group === ${first}.dataset.evoGroup).length`)
-  same(await js(`return ${says}`), [`All ${all} on`, "Turn all off", `All ${some} on`, "Turn all off", true], "each group says what is on")
+  same(await js(`return ${says}`), [`${all - 1} of ${all} on`, "Turn all on", `All ${some} on`, "Turn all off", true], "each group says what is on, and all but the simulated engine is")
+  // the simulated engine: off until it is turned on (evo_on), then off again
+  const engine = `document.querySelector("[data-evo=engine_sounds]")`, engineSays = `[${engine}.classList.contains("on"), test.settings.evoOff, test.settings.evoOn]`
+  same(await js(`return ${engineSays}`), [false, "", ""], "the simulated engine is off at first")
+  await js(`${engine}.click()`); await wait(400); same(await js(`return ${engineSays}`), [true, "", "engine_sounds"], "turned on, and saved so")
+  await js(`${engine}.click()`); await wait(400); same(await js(`return ${engineSays}`), [false, "", ""], "and off again")
+  await js(`change({ evoOff: "engine_sounds" })`); await wait(400); await js(`${engine}.click()`); await wait(400)
+  same(await js(`return ${engineSays}`), [true, "", "engine_sounds"], "on again after an older version had it turned off")
   await shot("ztune")
   await js(`${first}.closest(".evo-group").querySelector("[data-evo]").click()`); await wait(50)
   same(await js(`return ${says}`), [`${all - 1} of ${all} on`, "Turn all on", `${some - 1} of ${some} on`, "Turn all on", false], "one of them off")
   await js(`${first}.click()`); await wait(50); await js(`${first}.click()`); await wait(50)
   same(await js(`return ${says}`), [`${all - some} of ${all} on`, "Turn all on", "All off", "Turn all on", false], "a whole group off")
   await js(`$("evo-all").click()`); await wait(400)
-  same(await js(`return [test.settings.evoOff, $("evo-count").textContent]`), ["", `All ${all} on`], "and everything on")
+  same(await js(`return [test.settings.evoOff, test.settings.evoOn, $("evo-count").textContent]`), ["", "engine_sounds", `All ${all} on`], "and everything on")
   // from a switch on the right, left goes to the groups; from what stands beside another button, to that first
   // the cockpit's mirrors: off until asked for, on their own switch, and only with the cockpit view on
   const mirrors = `document.querySelector("[data-cockpit-mirrors]")`, glass = `[${mirrors}.classList.contains("on"), state.settings.cockpitMirrors]`

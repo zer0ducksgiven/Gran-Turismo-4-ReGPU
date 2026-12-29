@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Builds assets/gt4.ico (16, 32, 48, 64, 128 and 256 pixel PNG entries) from assets/icon.png.
+"""Builds assets/gt4.ico (16, 32, 48, 64, 128 and 256 pixel PNG entries) from assets/icon.png,
+the two smallest from assets/icon_small.png (the GT mark alone: the ReGPU badge can't be read at that size). The drawings
+are assets/regpu_icon.svg and assets/regpu_icon_small.svg, rendered at 256 pixels.
 
-  makeico.py [icon.png [out.ico]]
+  makeico.py [icon.png [out.ico [icon_small.png]]]
 
 Needs only numpy: the PNG is read and written here (8-bit RGB or RGBA, no interlacing).
 """
@@ -87,9 +89,10 @@ def resize(img, size):
 def main():
     src = sys.argv[1] if len(sys.argv) > 1 else 'assets/icon.png'
     dst = sys.argv[2] if len(sys.argv) > 2 else 'assets/gt4.ico'
-    img = read_png(src)
+    small = sys.argv[3] if len(sys.argv) > 3 else 'assets/icon_small.png'
+    img, img_small = read_png(src), read_png(small)
     sizes = [16, 32, 48, 64, 128, 256]
-    pngs = [write_png(img if s == img.shape[0] else resize(img, s)) for s in sizes]
+    pngs = [write_png(i if s == i.shape[0] else resize(i, s)) for s in sizes for i in [img_small if s <= 32 else img]]
     header = struct.pack('<HHH', 0, 1, len(sizes))
     offset = 6 + 16 * len(sizes)
     entries = b''

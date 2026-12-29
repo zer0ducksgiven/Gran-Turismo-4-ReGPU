@@ -137,6 +137,36 @@ void gt4_grid_show(void *conductor, int count)
     *(int *)((unsigned char *)conductor + 0xF8A0) = count;
 }
 
+/* A window has one camera at work, so a few are kept, the oldest given up for a new one */
+static struct { void *camera; unsigned char car[GT4_GRID_MAX]; } g_view[16];
+static unsigned char *view_of(void *camera, int make)
+{
+    static unsigned next;
+    for (int i = 0; i < 16; i++)
+        if (g_view[i].camera == camera)
+            return g_view[i].car;
+    if (!make)
+        return 0;
+    unsigned i = next++ % 16;
+    __builtin_memset(&g_view[i], 0, sizeof g_view[i]);
+    g_view[i].camera = camera;
+    return g_view[i].car;
+}
+
+unsigned char *gt4_grid_in_view(void *camera, int car)
+{
+    if (car < GT4_GRID_GAME)
+        return (unsigned char *)camera + 0x164 + car;
+    return &view_of(camera, 1)[car < GT4_GRID_MAX ? car : GT4_GRID_MAX - 1];
+}
+
+void gt4_grid_view_clear(void *camera)
+{
+    unsigned char *car = view_of(camera, 0);
+    if (car)
+        __builtin_memset(car, 0, GT4_GRID_MAX);
+}
+
 #define D_00621D28 ((char *)0x00621D28) /* guest RAM is mapped at its PS2 addresses */
 char *gt4_grid_planes(void)
 {

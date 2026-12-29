@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+#include "hal/engine_gears.h"
+
 namespace hal
 {
 enum { kAsMade, kNone, kTurbo, kBlower }; // what the engine breathes through; kAsMade: Firing Order's own
@@ -20,6 +22,9 @@ struct EngineChoice
     float litres = 0; // 0: as Firing Order has it
     int air = kAsMade;
     bool race = false, open = false, old = false; // a race car; its engine has no silencer to begin with; an old, simple engine
+    bool tuned = false; // a road car, but a tuner's: its turbo is not as a factory fits one
+    float gears = 0; // how much its gearbox whines (engine_gears.h)
+    unsigned seed = 1; // tells one car from another
     unsigned own = 0; // tells one car's pipes from another's; 0: as Firing Order has them
 };
 
@@ -54,6 +59,10 @@ inline constexpr LayoutOf kLayouts[] = {
     { "mazda_suv_concept_05", "L4", 2.3f }, { "zz2_00", "L6", 2.6f }, { "impreza_wrc_01", "Boxer4", 2 }, { "impreza_wrc_03", "Boxer4", 2 }, { "impreza_wrc_prot_01", "Boxer4", 2 },
 };
 
+// Road cars that tuners built
+inline constexpr std::string_view kTuners = "mines_r34_00 mines_evo6_00 murao_rx7_03 rx7_rsr_97 stream_z_04 amuse_carbonr_04 amuse_s2000_gt1_04 blitz_r34_d1_04 hks_d1_silvia_04 "
+    "nismo270r_94 nismo400r_96 hpa_golf_r32_04 r32_gtr_stune_00 r34_gtr_rtune_99 gs300_vertex_us_00 toms_chaser_00 falken_gtr_nur_04 motul_pitwork_z_04 btr_86 ctr_87 ctr2_96";
+
 inline bool InList(std::string_view list, std::string_view word, char between)
 {
     if (word.empty())
@@ -72,7 +81,10 @@ inline bool InList(std::string_view list, std::string_view word, char between)
 inline EngineChoice ChooseEngine(std::string_view car, std::string layout, const std::string& size, const std::string& valves, const std::string& breath, bool race, int top)
 {
     EngineChoice c;
-    c.race = race;
+    c.race = race, c.tuned = InList(kTuners, car, ' '), c.gears = GearWhine(car, race), c.seed = 2166136261u;
+    for (const char ch : car)
+        c.seed = (c.seed ^ uint8_t(ch)) * 16777619u;
+    c.seed |= 1;
     std::string_view code;
     for (const CarEngine& e : kEngines)
         if (InList(e.cars, car, ' '))
@@ -87,10 +99,7 @@ inline EngineChoice ChooseEngine(std::string_view car, std::string layout, const
         }
     if (car == "nike_one_04") // (no engine that burns anything)
         return c;
-    c.own = 2166136261u;
-    for (const char ch : car)
-        c.own = (c.own ^ uint8_t(ch)) * 16777619u;
-    c.own |= 1;
+    c.own = c.seed;
     c.litres = float(std::atof(size.c_str())) / 1000; // ("- cc": 0)
     for (const LayoutOf& l : kLayouts)
         if (car == l.car)
