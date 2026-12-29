@@ -1,7 +1,7 @@
 // Windows: which processes the launcher takes for the player's game ("The game is already running."), and which it ends.
 // The programs stand for gt4pc.exe: the system's cmd.exe under its name, started the ways the game and its helpers are.
-// The Windows workflow runs these; from Linux: dotnet publish tests/launcher/settings.csproj -r win-x64 --self-contained,
-// then "settings.exe running" under Proton (which has no process that stays while it ends: its last test is Windows' own).
+// The Windows workflow runs these: dotnet run --project tests/launcher/settings.csproj -- running. Real Windows only: Wine and
+// Proton don't answer what is asked of the system here (the launcher for Linux looks in /proc instead).
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
