@@ -593,6 +593,33 @@ class TestLampTestsE2E(unittest.TestCase):
 
 
 @unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestSceneLinesE2E(unittest.TestCase):
+    """The cut to a race's start reads the scene's target through the GS's memory, which needs two lines to each column. The race then
+    kept them for 600 pictures: 2.5 times the pixels at 21:9, 15 s at 40 pictures a second in the snow (a player's log)."""
+
+    def test_the_scene_has_the_screens_lines_soon(self) -> None:
+        with gt4_auto.GT4Instance.launch(
+            direct_race={"course": "infineon_nascar", "car": "nsx_s_zero_97", "race": "am_sunday_0001", "opponents": ["today_g_85"] * 5, "grid_cars": 6, "skip_countdown": True},
+            width=1280, height=536, render_scale=0, ini_extra=["rygar = true", "aspect = 0", "ultrawide = 1", "msaa = 1"],
+            extra_env={"GT4_RYGAR_TIME": "4", "GT4_RYGAR_SKY": "5", "GT4_RYGAR_SEED": "5"},  # (snow at dusk: its flakes and lights are in the cut)
+        ) as g:
+            g.wait_for_race(timeout=60, min_cars=2)
+            g.pause()
+            for _ in range(5):
+                g.step(50)
+            grids = {}  # of each target, by its size: the lines a GS pixel it was given, one after the other
+            for line in g.get_logs(8000):
+                if m := re.search(r"a target of (\d+x\d+): [\d.]+ x ([\d.]+) samples a GS pixel from here on \([\d.]+ x ([\d.]+) before", str(line)):
+                    grids.setdefault(m[1], [float(m[3])]).append(float(m[2]))
+            screen = 536 / 448  # (a line of the screen for a line of the scene)
+            scene = [lines for lines in grids.values() if any(abs(n - screen) < .02 for n in lines)]
+            self.assertTrue(scene, f"250 pictures after the start no scene has the screen's lines: {grids}")
+            self.assertTrue(any(max(lines) > 1.5 for lines in scene), f"the cut did not read the scene: {grids}")
+            for lines in scene:
+                self.assertAlmostEqual(lines[-1], screen, delta=.02, msg=str(grids))
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
 class TestStuckGpuE2E(unittest.TestCase):
     """A GPU that never finishes a picture (it is made to wait, not hung) ends the game, whose log says where it was."""
 
