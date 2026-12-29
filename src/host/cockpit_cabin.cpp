@@ -35,6 +35,7 @@ struct Note // an .ini's
     std::filesystem::path model, openModel;
     std::vector<std::string> cars; // (Plain's)
     std::vector<Cabin::Hidden> hidden, openHidden, roof, outside, squash;
+    std::vector<Cabin::Hidden> hiddenToo; // (a closed car's racing one: what goes besides the street one's. An open car's racing one has its own "hide")
     std::vector<uint32_t> hiddenTri, outsideTri;
     float squashLine[5] = { 0, 0, 1, 0, 0.05f };
     bool openAlways = false;
@@ -43,7 +44,8 @@ struct Note // an .ini's
     Cabin::ArmsAt arms;
     std::string driver;
     bool leather = false; // (its seats)
-    float eye[3] = {}, wheelTilt = 0; // (Cabin's)
+    std::string made; // (what the car's own seats, dash, doors, pillars, roof and rim are made of: "seats:leather dash:vinyl")
+    float eye[3] = {}, wheelTilt = 0; bool feet = false; // (Cabin's)
     float gauge[4] = {}; // where a boost gauge stands (metres) and how far it is turned (degrees); all 0: nowhere
     int wheelStyle = 1; // (a racing one's: which of its steering wheels is its standard)
     uint64_t ownLever = 0, ownWheel = 0; // (an open car's racing one's: GT4's own, which the street one may have kept, and which go)
@@ -228,6 +230,8 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                     if (float x = 0; v >> x)
                         q = std::clamp(x, -0.3f, 0.3f);
             }
+            else if (key == "feet") // (on: a cabin without pedals in its model has the driver's legs and feet all the same)
+                n.feet = Plain(value) == "on";
             else if (key == "wheeltilt")
                 n.wheelTilt = std::clamp(float(atof(value.c_str())), -40.0f, 40.0f);
             else if (key == "wheelstyle")
@@ -236,6 +240,8 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                 (key == "ownwheel" ? n.ownWheel : n.ownLever) = strtoull(value.c_str(), nullptr, 16);
             else if (key == "driver")
                 n.driver = Plain(value);
+            else if (key == "made")
+                n.made = value;
             else if (key == "seats") // ("leather"; else cloth)
                 n.leather = Plain(value) == "leather";
             else if (key == "suit")
@@ -261,9 +267,9 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
                     into.push_back(uint32_t(strtoul(h.c_str(), nullptr, 16)));
                 std::sort(into.begin(), into.end());
             }
-            else if (key == "hide" || key == "openhide" || key == "roof" || key == "outsidehide" || key == "squash")
+            else if (key == "hide" || key == "hidetoo" || key == "openhide" || key == "roof" || key == "outsidehide" || key == "squash")
             {
-                std::vector<Cabin::Hidden>& into = key == "hide" ? n.hidden : key == "roof" ? n.roof : key == "outsidehide" ? n.outside : key == "squash" ? n.squash : n.openHidden;
+                std::vector<Cabin::Hidden>& into = key == "hide" ? n.hidden : key == "hidetoo" ? n.hiddenToo : key == "roof" ? n.roof : key == "outsidehide" ? n.outside : key == "squash" ? n.squash : n.openHidden;
                 HiddenOf(value, into);
             }
         }
@@ -297,7 +303,7 @@ void FinishOf(const std::string& material, Live& l)
         { "wheel:rim", 0.80f, 3.2f }, { "wheel:hub", 0.86f, 2.2f }, { "wheel:suede", 1, 0.2f }, { "wheel:dark", 1, 2 }, { "wheel:satin", 1, 3.5f }, { "wheel:bright", 1, 9 },
         { "wheel:metal", 1, 7 }, { "wheel:spoke", 1, 5 }, { "wheel:plate", 1, 4 }, { "wheel:qr", 1, 6 }, { "plastic", 0.88f, 2.6f }, { "satin", 0.80f, 1.0f }, { "black", 1, 1.8f }, { "key", 1, 1.6f }, { "wheel:key", 1, 1.6f }, { "dark", 0.95f, 2 },
         { "bright", 1.1f, 10 }, { "chrome", 1, 9 }, { "brass", 1, 8 }, { "seal", 0.8f, 0.8f }, { "alu", 0.9f, 1.5f }, { "mark", 1, 1 }, { "leather", 0.92f, 2.8f }, { "boot", 1, 2.2f }, { "knob", 0.95f, 2.2f }, { "grab", 0.95f, 2.4f }, { "headrest", 1, 0.4f },
-        { "seat", 1, 0.4f }, { "cushion", 1, 0.3f }, { "rearseat", 1, 0.3f }, { "carpet", 0.9f, 0 }, { "shelf", 0.9f, 0 }, { "lining", 0.94f, 0 }, { "visor", 0.96f, 0.3f }, { "belt", 1, 0.5f }, { "strap", 1, 0.5f },
+        { "seat", 1, 0.4f }, { "cushion", 1, 0.3f }, { "rearseat", 1, 0.3f }, { "carpet", 0.9f, 0 }, { "shelf", 0.9f, 0 }, { "lining", 0.94f, 2.0f } /* the pillars and the rails over the doors; the roof itself is lining2 */, { "visor", 0.96f, 0.3f }, { "belt", 1, 0.5f }, { "strap", 1, 0.5f },
         { "cage", 1, 3 }, { "cagebar", 1, 3 }, { "pad", 1, 0.4f }, { "panel_wood", 1.05f, 6 }, { "panel_carbon", 1, 6 }, { "panel_x", 1, 3 }, { "lever:rod", 1, 10 }, { "lever:bright", 1.05f, 9 }, { "lever:satin", 1, 2.5f },
         { "lever:knob", 1, 4.5f }, { "lever:black", 1, 4 }, { "lever:wood", 1, 6 }, { "lever:leather", 1, 2.8f }, { "lever:boot", 1, 2.4f }, { "lever:dark", 1, 2.4f }, { "doorskin", 1, 2 }, { "tub", 1, 2.2f } };
     const size_t part = std::min({ material.find(":head"), material.find(":arm"), material.find('~') }); // (a mirror's: what it is made of, before that)
@@ -308,20 +314,68 @@ void FinishOf(const std::string& material, Live& l)
     static const struct { const char* names; Live::Stuff stuff; } made[] = {
         { " leather wheel:rim wheel:sage grab boot lever:boot lever:leather armrest ", Live::kLeather },
         { " seat cushion rearseat headrest shellback belt strap tub:strap pad hb:grip ", Live::kCloth },
-        { " plastic grain card dark satin black wheel:hub wheel:dark wheel:key hood pit pillar tower tunnel panelled doorskin lid sill rubber foot shell ", Live::kPlastic },
-        { " carpet mat floor shelf ", Live::kCarpet },
+        { " plastic grain card dark satin black wheel:hub wheel:dark wheel:key hood pit pillar tower tunnel panelled doorskin lid sill rubber foot shell lining satin scuttle tub:side tub:rim stone tubwall tubdeck ", Live::kPlastic },
+        { " carpet mat floor ", Live::kCarpet },
         { " wheel:suede ", Live::kSuede },
-        { " lining visor ", Live::kLining },
+        { " lining2 visor shelf ", Live::kLining },
         { " panel_wood panel_carbon panel_x panel_black gloss knob lever:knob lever:black lever:wood lever:white wheel:wood key lamp:lens cage cagebar tub ", Live::kGlossy },
         { " bright alu wheel:bright wheel:metal wheel:spoke wheel:satin wheel:plate wheel:qr lever:rod lever:bright lever:satin lever:shaft lever:collar silver metal ringmetal chrome alloy panel_metal ringsilver sw:metal bezel ventring ", Live::kMetal } };
-    std::string bare = name;
+    std::string bare = name.compare(0, 4, "belt") == 0 ? "belt" : name.compare(0, 4, "ext:") == 0 ? name.substr(4) : name; // (belt150_20_18: a belt of that colour)
     while (!bare.empty() && bare.back() >= '0' && bare.back() <= '9')
         bare.pop_back();
     for (const auto& f : made)
-        if (std::string(f.names).find(" " + bare + " ") != std::string::npos)
+        if (std::string(f.names).find(" " + (bare == "lining" ? name : bare) + " ") != std::string::npos)
             l.stuff = f.stuff;
     if (l.glow || l.paint)
         l.stuff = Live::kBare;
+}
+// The same as the car really has it, by its .ini: made = seats:leather dash:vinyl doors:cloth pillars:plastic roof:cloth rim:leather
+void MadeOf(const std::string& made, const std::string& material, Live& l)
+{
+    if (l.glow || l.paint || material.find('~') != std::string::npos) // (an option's is its own)
+        return;
+    static const struct { const char *part, *names; } parts[] = {
+        { "seats", " seat cushion rearseat headrest " }, { "dash", " shell grain hood lid " }, { "doors", " card " }, { "pillars", " lining pillar " },
+        { "roof", " roof lining2 visor " }, { "rim", " wheel:rim " } };
+    static const struct { const char* word; Live::Stuff stuff; float shine; } words[] = {
+        { "plastic", Live::kPlastic, 2.2f }, { "vinyl", Live::kVinyl, 2.4f }, { "leather", Live::kLeather, 2.8f }, { "suede", Live::kSuede, 0.2f },
+        { "cloth", Live::kCloth, 0.3f }, { "metal", Live::kGlossy, 1.6f }, { "wood", Live::kGlossy, 2.2f }, { "carbon", Live::kGlossy, 2.2f } };
+    std::string bare = material;
+    while (bare != "lining2" && !bare.empty() && bare.back() >= '0' && bare.back() <= '9')
+        bare.pop_back();
+    std::istringstream in(made);
+    for (std::string one; in >> one;)
+        for (const auto& p : parts)
+            if (const size_t colon = one.find(':'); colon != std::string::npos && one.compare(0, colon, p.part) == 0 && std::string(p.names).find(" " + bare + " ") != std::string::npos)
+                for (const auto& w : words)
+                    if (one.compare(colon + 1, std::string::npos, w.word) == 0)
+                    {
+                        const bool above = p.names[1] == 'l' || p.names[1] == 'r'; // (pillars and roof: their cloth is the flat knit)
+                        l.stuff = above && w.stuff == Live::kCloth ? Live::kLining : w.stuff, l.shine = w.shine;
+                    }
+}
+// A trim panel ("panel_x", whatever the car has there) of a light grey: brushed metal
+bool Silver(const ownwheel::Model& m, const ownwheel::Piece& p)
+{
+    if (p.material.compare(0, 7, "panel_x") != 0 && p.material != "panelled")
+        return false;
+    double sum[3] = {};
+    if (p.picture >= 0 && size_t(p.picture) < m.pictures.size() && m.pictures[size_t(p.picture)] && !m.pictures[size_t(p.picture)]->pixels.empty())
+    {
+        const std::vector<uint32_t>& q = m.pictures[size_t(p.picture)]->pixels;
+        const size_t step = q.size() / 1024 + 1;
+        size_t n = 0;
+        for (size_t i = 0; i < q.size(); i += step, n++)
+            for (int c = 0; c < 3; c++)
+                sum[c] += q[i] >> (c * 8) & 0xFF;
+        for (double& s : sum)
+            s /= double(n) * 255;
+    }
+    else
+        for (int c = 0; c < 3; c++)
+            sum[c] = std::pow(double(p.color[c]), 1 / 2.2);
+    const auto [low, high] = std::minmax({ sum[0], sum[1], sum[2] });
+    return low > 0.28 && high - low < 0.06;
 }
 Live LiveOf(const std::string& whole)
 {
@@ -347,6 +401,8 @@ Live LiveOf(const std::string& whole)
         l.kind = Live::kNeedle, l.shows = w[2] == "revs" ? Live::kOfRevs : w[2] == "mph" ? Live::kOfMph : w[2] == "boost" ? Live::kOfBoost : Live::kOfKmh;
         l.from = n(3), l.to = n(4), l.angle[0] = n(5), l.angle[1] = n(6), l.at[0] = n(7), l.at[1] = n(8), l.at[2] = n(9), l.lean = n(10);
     }
+    else if (w.size() >= 3 && w[1] == "gear")
+        l.kind = Live::kGear, l.figure = atoi(w[2].c_str());
     else if (w.size() >= 3 && w[1] == "unit")
         l.kind = Live::kUnit, l.figure = w[2] == "mph";
     else if (w.size() >= 6 && w[0] == "water")
@@ -555,6 +611,12 @@ void Fitted(Cabin& c, const Note* racing, const fit::Fit& f)
             if ((race || wheel) && racing->ownWheel)
                 c.wheel = racing->ownWheel;
             c.stripped = race;
+            if (race)
+            {
+                c.hidden.insert(c.hidden.end(), racing->hiddenToo.begin(), racing->hiddenToo.end());
+                c.hiddenTri.insert(c.hiddenTri.end(), racing->hiddenTri.begin(), racing->hiddenTri.end());
+                std::sort(c.hiddenTri.begin(), c.hiddenTri.end());
+            }
             if (race && !racing->hidden.empty())
             {
                 c.hidden.insert(c.hidden.end(), racing->hidden.begin(), racing->hidden.end());
@@ -606,7 +668,7 @@ void SplitPedals(Cabin& c)
     for (int k = 0; k < 3; k++)
         have[k] = pad(kPedalX[k], kPedalZ, &c.pedals.at[k][1]), c.pedals.at[k][0] = w[0] + kPedalX[k], c.pedals.at[k][2] = w[2] + kPedalZ;
     const bool model = have[1] && have[2];
-    if (!model && c.wheelAt.set)
+    if (!model && c.wheelAt.set && !c.feet)
         return;
     for (int k = 0; k < 3 && !model; k++) // (an open car whose footwell is dark: his feet are where pedals would be)
         c.pedals.at[k][1] = w[1] - 0.385f, have[k] = true;
@@ -726,7 +788,9 @@ void SplitSeat(Cabin& c)
             }
             const auto its = [&](uint32_t k) { // (his: in the middle behind the wheel, no wider than a seat)
                 const Part& a = parts[root(k)];
-                if (posts && (a.high - a.low > 0.03f || a.back - a.front > 0.06f || a.head - a.foot < 0.04f || a.head - a.foot > 0.20f))
+                // (or a flat badge on the headrest: a black disc hung in the air behind him)
+                const bool badge = a.back - a.front < 0.02f && a.high - a.low < 0.12f && a.head - a.foot < 0.12f && a.foot > over + 0.10f && a.head < w[1] + 0.40f;
+                if (posts && !badge && (a.high - a.low > 0.03f || a.back - a.front > 0.06f || a.head - a.foot < 0.04f || a.head - a.foot > 0.20f))
                     return false;
                 return a.in && std::fabs((a.low + a.high) / 2 - w[0]) < 0.16f && a.high - a.low < 0.80f;
             };
@@ -865,6 +929,9 @@ void MeasureWheel(Cabin& c)
                     c.rimBy[k] = std::max(c.rimBy[k], out - half);
                 }
             }
+    // (a GT wheel's flat bottom is at 0.76 to 0.85 of its radius, a prototype's further in; a road car's merely flattened one at 0.90 up)
+    static const bool allRound = [] { const char* v = std::getenv("GT4_GT_WHEEL"); return v && *v == '0'; }(); // (tests: as it was)
+    c.shaped = c.rim > 0 && !allRound && (*std::min_element(std::begin(c.rimBy), std::end(c.rimBy)) + half) / most < 0.87f;
     for (float& r : c.rimBy) // (nothing there, or a spoke alone: as if it were round)
         r = r > c.rim * 0.6f ? r : c.rim;
     if (c.rim > 0)
@@ -878,7 +945,7 @@ void MeasureWheel(Cabin& c)
         nearby->End();
         c.wheelNear = nearby;
     }
-    Log("cabin: %s: wheel rim %.3f m (outer %.3f)", c.name.c_str(), c.rim, most);
+    Log("cabin: %s: wheel rim %.3f m (outer %.3f)%s", c.name.c_str(), c.rim, most, c.shaped ? ", a GT wheel: 240 degrees" : "");
 }
 
 std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, const fit::Fit& f = {})
@@ -898,7 +965,7 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
     if (c->outside.empty() && !n.leverAt.set && !n.wheelAt.set) // (an open car's own list, made before "outside_hide": GT4's dashboard alone)
         c->outside = n.hidden;
     c->leverAt = n.leverAt, c->wheelAt = n.wheelAt, c->closed = n.leverAt.set || n.wheelAt.set;
-    c->arms = n.arms, c->wheelTilt = n.wheelTilt;
+    c->arms = n.arms, c->wheelTilt = n.wheelTilt, c->feet = n.feet;
     std::copy(n.eye, n.eye + 3, c->eye);
     c->vintage = Vintage(n);
     std::string error;
@@ -911,11 +978,21 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
         {
             Fitted(*c, racing, f);
             c->wheelIs = c->wheelAt; // (an open car's racing wheel has a place too, which its street one has not)
+            const bool tub = std::any_of(c->model.pieces.begin(), c->model.pieces.end(), [](const ownwheel::Piece& p) { return p.material == "tub:side"; });
+            const bool caged = std::any_of(c->model.pieces.begin(), c->model.pieces.end(), [](const ownwheel::Piece& p) { return p.material == "cage" || p.material == "tub:side"; });
             for (const ownwheel::Piece& p : c->model.pieces)
             {
                 c->live.push_back(LiveOf(p.material)), FinishOf(p.material, c->live.back());
                 if (n.leather && c->live.back().stuff == Live::kCloth && p.material.find("belt") == std::string::npos && p.material.find("strap") == std::string::npos)
-                    c->live.back().stuff = Live::kLeather;
+                    c->live.back().stuff = Live::kLeather, c->live.back().shine = 2.8f;
+                if (!n.made.empty())
+                    MadeOf(n.made, p.material, c->live.back());
+                if (const Live::Stuff was = c->live.back().stuff; caged && (was == Live::kCarpet || p.material == "shelf") && p.material.compare(0, 3, "mat") != 0)
+                    c->live.back().stuff = Live::kGlossy, c->live.back().shine = 0.9f; // (a race car's floor is bare or painted metal)
+                if (tub && p.material == "leather" && c->live.back().stuff == Live::kLeather)
+                    c->live.back().stuff = Live::kPlastic, c->live.back().shine = 1.6f; // (the walls about a racing prototype's seat)
+                if (Silver(c->model, p))
+                    c->live.back().stuff = Live::kMetal, c->live.back().shine = 4;
             }
             Colours(*c);
         }

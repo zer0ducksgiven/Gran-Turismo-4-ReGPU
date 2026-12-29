@@ -98,7 +98,7 @@ once; any round can change its own laps or start type.
   engines.
 - **Saved seasons:** eight, in champ/season1..8.ini beside the cards (choices, the season begun, its rivals and its race
   results); champ.ini says which is in use. Changing the Season row puts the last one's results away and brings the
-  new one's back. Continue goes on with the saved season; New Season picks new rivals and clears its results.
+  new one's back. Continue goes on with the saved season, if the car you are in now keeps the rules it was begun with (`cb:resume`; the season keeps its own maker and power limits too), and so does every entry from the menus (`BuilderRules`, at checkEntryTire: `cb:racewhy`); New Season picks new rivals and clears its results.
 - **Rows:** a championship (2 to 10 rounds) and a series of single events for each count: 117 RACE rows. RACE is
   written back packed (PackTable in vspec.cpp), 26 KB with all of them, so the game's heap is not crowded.
 - **Custom Events page:** behind a series of single events' page is a photo of the course pointed at, fading to the

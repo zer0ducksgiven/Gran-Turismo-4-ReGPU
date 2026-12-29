@@ -198,7 +198,7 @@ const boundTo = (key) => (wmBindings[key] || [])[0]
 function reading(key) { // where a control is now: steering -1 to 1, a pedal 0 to 1
   const bound = boundTo(key)
   const other = key === "throttle" ? boundTo("brake") : key === "brake" ? boundTo("throttle") : null
-  const fallback = wz.id && { steer: wz.id + "/a0", throttle: wz.id + "/a1", brake: wz.id + "/a5" }[key]
+  const fallback = wz.id && { steer: wz.id + "/a" + wmSteerAxis(wz.id), throttle: wz.id + "/a1", brake: wz.id + "/a5" }[key]
   const src = bound || (fallback && fallback !== other ? fallback : null)
   if (!src) return 0
   const [id, s] = src.split("/"), now = wmLive.get(id)
@@ -331,12 +331,12 @@ function wheelLive() {
       const rest = s.r || []
       if (!wz.base) { wz.base = [...s.a]; wz.rest = [...rest] }
       // a wheel not touched yet reads 0 everywhere, then jumps to its real positions: not a turn (as in wmCheckListen)
-      rest.forEach((r, i) => { if (Math.abs(r - wz.rest[i]) > 1000) { wz.rest[i] = r; wz.base[i] = s.a[i] } })
+      rest.forEach((r, i) => { if (wmJumped(wz.rest[i], r)) { wz.rest[i] = r; wz.base[i] = s.a[i] } })
       const moves = s.a.map((v, i) => v - wz.base[i])
       if (wz.phase === 0) {
         // (an axis resting at an end is a pedal, or unused: X too, on a wheel that steers on another)
-        const i = moves.reduce((m, v, k) => Math.abs(rest[k] || 0) < 28000 && (m < 0 || Math.abs(v) > Math.abs(moves[m])) ? k : m, -1)
-        if (i >= 0 && Math.abs(moves[i]) > 5000) { wz.axis = i; wz.sign = moves[i] < 0 ? 1 : -1; wmBindings.steer = [`${wz.id}/a${i}${wz.sign < 0 ? "-" : ""}`]; if (i === 0 && wz.sign > 0) wmBindings.steer = []; wmSave(); wz.phase = 1; blip("ok") }
+        const i = moves.reduce((m, v, k) => Math.abs(wz.rest[k] || 0) < 28000 && (m < 0 || Math.abs(v) > Math.abs(moves[m])) ? k : m, -1)
+        if (i >= 0 && Math.abs(moves[i]) > 5000) { wz.axis = i; wz.sign = moves[i] < 0 ? 1 : -1; wmBindings.steer = [`${wz.id}/a${i}${wz.sign < 0 ? "-" : ""}`]; if (i === wmSteerAxis(wz.id) && wz.sign > 0) wmBindings.steer = []; wmSave(); wz.phase = 1; blip("ok") }
       } else if (wz.phase === 1) { if (s.a[wz.axis] * wz.sign > 5000) { wz.phase = 2; blip("ok") } } else if (Math.abs(s.a[wz.axis]) < 1500) { wz.phase = 3; blip("ok") }
     }
   } else if ((n === 3 && wz.phase < 2 || n === 4 && wz.phase < 2) && !wmListen && wmLoaded && !wz.asked) { wz.asked = true; listen() }

@@ -79,8 +79,7 @@ stripe), Lexus IS200 GT1, Mazda MX-5 GMS '05, Nissan Primera 2.0Te '90, Vauxhall
   disc's, and every table has the same row size in both. Spec II's text files are numbered differently, so the
   texts in ENGINE (+0x00..+0x14) and CAR_NAME are renumbered as Vspec's own; their paints (VARIATIONamerican) too.
 - The files they need are served from the image: models, wheels, pictures, their `specdb/.../CARS/` file (two of
-  those keys have an unused retail file, which theirs replaces), engine sounds. Retail's sound needs a `normal0`
-  layer that Spec II's own sounds have as exhaust layers: the first of normal0, exh0..3 or the engine is served.
+  those keys have an unused retail file, which theirs replaces). Their engines sound as the disc's nearest car (4, below).
 - GENERIC_CAR +0x14 = 2 (roof always down, the MX-5) is Spec II's own: retail loaded its open model as well and ran
   out of car places. Set to 1; the MX-5 still races with its roof down.
 - At their makers' (`SellSpecII` in `src/hal/vspec_script.cpp`), where GT4 would have them: road cars by price, then
@@ -91,7 +90,11 @@ stripe), Lexus IS200 GT1, Mazda MX-5 GMS '05, Nissan Primera 2.0Te '90, Vauxhall
 `memcard` beside the cards (2026-12-23), and either is used when the image is not there: a save that has one of these cars
 crashes in the garage without them. To move a save to another folder or computer, take the whole `memcard` folder along.
 
-**4. Engine sounds (2026-12-19).** Spec II's ENGINE table gives 642 of the disc's 723 engines another sound
+**4. Engine sounds (2026-12-19; out of 0.11.0 and 0.11.1, back in 0.11.2).** With `specii_sounds` (on by default with an image;
+`GT4_SPECII_SOUNDS=0` turns it off for a test) every recorded engine is Spec II's. The player's car is Z-tune's simulated engine
+while the feature `engine_sounds` is on (`src/hal/engine_synth.cpp`), and plays its recording with that off. With `specii_sounds`
+off, or without the image, Spec II's ten cars take the sounds of the disc's nearest car (`kSpecIICarSounds` in
+`src/hal/vspec.cpp`): `specii_cars.bin` holds none of the recordings. Spec II's ENGINE table gives 642 of the disc's 723 engines another sound
 number (187 sounds); with the image, those rows take Spec II's number (+0x18), and every sound the cars use is served
 from `carsound/` as the disc's `sound/engine/<n>`, `sound/normal0/<n>` and `sound/turbo0/<n>`. Retail's sound plays the
 engine layer plus normal0 (turbo0 for turbo engines); many of Spec II's sounds have no such layer, only its exhaust

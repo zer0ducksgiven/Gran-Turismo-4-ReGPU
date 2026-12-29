@@ -681,8 +681,7 @@ bool OwnWheelsOn()
 void OwnWheels(hal::GsFrame& f)
 {
     const auto Past = [](float size) { return size * (94.0f / 64.0f); }; // (within three pages: 96 blocks)
-    g_wheels = false;
-    if (!OwnWheelsOn() || hal::InBetweens() || GetSettings().ssLighting || f.view >= 0 || MultiviewCount() > 1)
+    if (f.wheels || !OwnWheelsOn() || hal::InBetweens() || GetSettings().ssLighting || f.view >= 0 || MultiviewCount() > 1)
         return;
     std::vector<hal::GsPrim>& v = f.prims;
     // a draw of the chain: all of 64 x 192 (size x 3 size), opaque, no tests, whole colours
@@ -778,8 +777,8 @@ void OwnWheels(hal::GsFrame& f)
             if (k + 1 < c.b)
                 p.frame |= uint64_t(p.type == 6 ? kRim : kStretched) << 9;
         }
-    g_wheels = true;
-    static std::vector<hal::GsPrim> sorted;
+    f.wheels = true;
+    static std::vector<hal::GsPrim> sorted; // (`passing` held)
     sorted.clear(), sorted.reserve(v.size());
     size_t skip = 0;
     for (size_t i = 0; i < v.size(); i++)

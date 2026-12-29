@@ -5804,13 +5804,22 @@ void GsRendererFrame()
         const uint32_t steps = f.step - std::exchange(last, f.step);
         Sleep(DWORD(slow) * std::min(f.why == uint8_t(hal::GsClose::Vblank) ? steps : steps || f.racePic ? uint32_t(f.merged) : 0u, 8u));
     }
+    // GT4_TEST_LOAD_SLOW=ms[,s] (test runs): from s seconds after the first picture on, every picture before the first race
+    // step takes that long, the loading screen's too
+    if (static const char* const load = getenv("GT4_TEST_LOAD_SLOW"); load && have && !f.step)
+    {
+        static const auto first = std::chrono::steady_clock::now();
+        static const char* const comma = strchr(load, ',');
+        if (!comma || std::chrono::steady_clock::now() - first >= std::chrono::milliseconds(int64_t(atof(comma + 1) * 1000)))
+            Sleep(DWORD(atoi(load)));
+    }
     if (have)
     {
         host::ab::picture++;
         g_own.clear(), g_wheels = false;
         // (what comes before the renderer's own state is asked for: done ahead for a race's pictures)
         // (one frame at a time: the passes keep things from picture to picture)
-        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), MirrorPrims(q), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q); }), true);
+        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), MirrorPrims(q), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q), OwnWheels(q); }), true);
         (void)ahead;
         if (!f.prepared)
         {
@@ -5871,16 +5880,15 @@ void GsRendererFrame()
         if (!f.prepared)
         {
             std::lock_guard one(passing);
-            OwnReflections(f);
+            OwnReflections(f), OwnWheels(f);
         }
-        g_own = std::move(f.own);
+        g_own = std::move(f.own), g_wheels = f.wheels;
         // (the picture's new meshes first: what is near the driver's eye is told by its size, and a mesh not here yet was
         // measured as what lay there before: a panel of the sky, whose middle is the eye, was hidden the first time it was drawn)
         PullMeshes();
         MirrorOwnCar(f);
         CockpitDash(f);
         SmoothDrivers(f);
-        OwnWheels(f);
         CarBox(f);
         FoldLampTests(f); // (asks for the renderer's targets: not done ahead)
         PhaseMark("fold");
@@ -5929,10 +5937,25 @@ void GsRendererFrame()
         replay->Capture(f);
         g_commandReplay = replay.get();
     }
-    g_r.snapshot = plan == 2 || hold || replay != nullptr;
+    // A double-buffered game late by a VBLANK flips no buffer at it. The in-between pictures before went towards the
+    // buffer it was to show; the one shown still is a frame behind them, and the whole page stepped back for a frame
+    // (the World Map scrolling). That buffer stays up until the flip, as it was when it was whole
+    static uint64_t aheadFb = 0;
+    static uint32_t aheadOver = ~0u; // the FBP shown before those pictures; ~0: none went ahead
+    const bool ahead = have && plan == 0 && !hold && aheadOver != ~0u && f.why == uint8_t(hal::GsClose::Vblank) && f.merged == 1 && g_tri.view < 0 && uint32_t(f.displayFb & 0x1FF) == aheadOver &&
+                       std::none_of(f.prims.begin(), f.prims.end(), [&](const hal::GsPrim& b) { return uint32_t(b.frame & 0x1FF) == aheadOver; });
+    bool aheadKept = false; // (its copy made at a frame before this one)
+    if (ahead && g_r.heldGen)
+        if (Renderer::ShadowTarget* s = Find(g_r.snapTargets, g_r.snapTargetAt, uint32_t(aheadFb & 0x1FF), true); s && s->gen == g_r.heldGen)
+            aheadKept = true;
+    if (have && !ahead)
+        aheadOver = ~0u;
+    if (ahead)
+        lastDispFb = aheadFb;
+    g_r.snapshot = plan == 2 || hold || replay != nullptr || (ahead && !aheadKept);
     g_r.snapGen++;
-    if (have) // (a picture with no new frame goes on showing what the last one showed)
-        g_r.heldGen = hold ? g_r.snapGen : 0;
+    if (have && !aheadKept) // (a picture with no new frame goes on showing what the last one showed)
+        g_r.heldGen = hold || ahead ? g_r.snapGen : 0;
     g_triSkipSlot = skipSlot;
     g_drawView = have && !g_tri.untagged && MultiviewCount() > 1 ? f.view : -1;
     if (have && (f.racePic || f.vblankAt) && PresenterFrameLogOn())
@@ -5957,7 +5980,7 @@ void GsRendererFrame()
     if (logged && have && f.vblankAt && !f.prims.empty()) // (nothing drawn: what was shown stays)
         shows = double(f.vblankAt) - (std::any_of(f.prims.begin(), f.prims.end(), [&](const hal::GsPrim& b) { return uint32_t(b.frame & 0x1FF) == uint32_t(f.displayFb & 0x1FF); }) ? 0.0 : 1e9 / 59.94);
     PresenterNext(have ? 0 : 2, have ? g_inPictures : 1, uint32_t(f.prims.size()), f.merged, shows);
-    DrawPicture(f, have, false, f.displayFb);
+    DrawPicture(f, have, false, ahead ? aheadFb : f.displayFb);
     g_drawView = -1;
     g_triSkipSlot = false;
     g_r.snapshot = false;
@@ -5995,6 +6018,7 @@ void GsRendererFrame()
         // shown next), not the one shown before them: that stepped back a frame (L's Home's menu
         // icons jumped back whenever a frame came late)
         lastDispFb = InShownFb();
+        aheadFb = lastDispFb, aheadOver = uint32_t(f.displayFb & 0x1FF);
     }
     // GT4_PROF: frames taken outside the race, the game frames merged into them (the renderer
     // fell behind: those were never shown), and how many had in-between pictures
@@ -6734,7 +6758,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         PhaseMark("draw prep");
         if (std::exchange(g_insideFor, nullptr) != &f)
             InsideCar(f);
-        LiveryBodies(f); // (the draws choose their shaders by it, BakeShape reads it)
+        LiveryBodies(f), InsideOverLivery(f); // (the draws choose their shaders by it, BakeShape reads it)
         // (only now: the cockpit and the liveries know a car's pieces by their triangles as GT4 has them)
         // and for this drawing alone: a menu's picture is drawn again, a little on (InBetweenPictures; both callers' frames
         // are their own to change)
@@ -9003,6 +9027,14 @@ struct InState
     bool on = true;             // in-between pictures (adaptive: InBetweenPlan)
     int n = 1;                  // this frame's pictures (its own included)
     uint64_t shownFb = 0;       // DISPFB the in-between pictures show
+    bool sceneKnown = false;    // the 3D scene's move since the frame before (PairBatchesInPlace)
+    float sceneX = 0.0f, sceneY = 0.0f;
+    struct Scroll { uint64_t scissor; float x, y; };
+    std::vector<Scroll> scrolls;  // how far each part of the page scrolled, those that did (PairScrolled)
+    std::vector<Scroll> pages; // the same, standing ones too (then what most of what moves there goes by)
+    std::vector<uint32_t> flat;   // (a part's 2D primitives)
+    std::vector<uint32_t> ghosts; // the frame before's primitives put into this one (PairEdges), in order
+    size_t ghostTextures = 0;     // (this frame's own textures: those after are theirs)
     uint64_t prevShownBefore = 0; // DISPFB of the frame before the frame before
     double base = 0;            // steady_clock ns: the frame's VBLANK and the usual lag
 } g_in;
@@ -9374,7 +9406,35 @@ size_t PairBatchesInPlace(const hal::GsFrame& p, const hal::GsFrame& f)
         std::nth_element(g_in.runMoveX.begin(), g_in.runMoveX.begin() + ptrdiff_t(mid), g_in.runMoveX.end());
         std::nth_element(g_in.runMoveY.begin(), g_in.runMoveY.begin() + ptrdiff_t(mid), g_in.runMoveY.end());
         sceneX = g_in.runMoveX[mid], sceneY = g_in.runMoveY[mid];
+        // The same goes for a run paired by its batch: icons drawn by one program differ only in their number in
+        // the frame, so one coming on screen shifts those after it. France's flag took Italy's place before and swung in
+        // from it, for one picture; the icons' shadows lay about loose. Such a run is looked for anew, with the rest
+        bool again = false;
+        for (size_t x = 0; x < g_in.fRuns.size(); x += 3)
+        {
+            const uint32_t i = g_in.fRuns[x], len = g_in.fRuns[x + 1], run = g_in.fRuns[x + 2], s = g_in.runStart[run];
+            if (g_in.search[i] || g_in.partner[i] < 0)
+                continue;
+            const hal::GsVertex &a = p.prims[size_t(g_in.partner[i])].v[0], &b = f.prims[i].v[0];
+            const float off = std::max(std::fabs(b.x - a.x - sceneX), std::fabs(b.y - a.y - sceneY));
+            if (off <= 48.0f && (off <= 8.0f || SameImage(p, s, f, i, len)))
+                continue;
+            for (uint32_t k = 0; k < len; k++)
+                g_in.search[i + k] = 1, g_in.listed[s + k] = 1, g_in.used[s + k] = 0, g_in.partner[i + k] = -1;
+            g_in.runClaimed[run] = 0, placed -= len, again = true;
+            g_in.orphans.push_back(i), g_in.orphans.push_back(len);
+        }
+        if (again) // (in drawing order, as the search below takes them)
+        {
+            std::vector<std::pair<uint32_t, uint32_t>> order(g_in.orphans.size() / 2);
+            for (size_t o = 0; o < order.size(); o++)
+                order[o] = { g_in.orphans[o * 2], g_in.orphans[o * 2 + 1] };
+            std::sort(order.begin(), order.end());
+            for (size_t o = 0; o < order.size(); o++)
+                g_in.orphans[o * 2] = order[o].first, g_in.orphans[o * 2 + 1] = order[o].second;
+        }
     }
+    g_in.sceneKnown = sceneKnown, g_in.sceneX = sceneX, g_in.sceneY = sceneY;
     // the batches new to this frame, against the frame before's unclaimed ones: each one's
     // candidates that line up (of the next few unclaimed after the one the new batch before it
     // liked best, and of those about as far into the frame before as it is into this frame), then
@@ -9548,13 +9608,41 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
     const size_t n = f.prims.size();
     std::vector<uint8_t> changed(n, 0);
     bool any = false;
+    const auto glyph = [&](const hal::GsPrim& h) { return !h.batch && Textured(h) && h.type >= 3; };
+    // the first half of the quad whose second is i (two triangles of a strip), else i
+    const auto half = [&](uint32_t i) {
+        if (i == 0 || f.prims[i].count != 3 || f.prims[i - 1].count != 3 || !glyph(f.prims[i]) || !glyph(f.prims[i - 1]) || f.prims[i].tex0 != f.prims[i - 1].tex0)
+            return i;
+        const hal::GsVertex *u = f.prims[i - 1].v, *v = f.prims[i].v; // (a strip's: the next letter's touch another way)
+        return u[1].x == v[0].x && u[1].y == v[0].y && u[2].x == v[1].x && u[2].y == v[1].y ? i - 1 : i;
+    };
+    // What grows or shrinks is no glyph of a line: its corners go different ways. Arcade's car icons stand in a
+    // row, and as one was picked the line's move was one half's and not the other's: a line of the page showed
+    // between the halves for one picture. GT4_INB_GROW=0, for tests: as it was
+    static const bool grow = !getenv("GT4_INB_GROW") || atoi(getenv("GT4_INB_GROW")) != 0;
+    std::vector<uint8_t> grows(n, 0);
+    for (uint32_t i = 0; i < n && grow; i++)
+    {
+        const hal::GsPrim& h = f.prims[i];
+        if (!glyph(h))
+            continue;
+        if (const int32_t j = g_in.partner[i]; j >= 0)
+        {
+            const hal::GsPrim& a = p.prims[size_t(j)];
+            for (int k = 1; k < h.count; k++)
+                if (std::fabs((h.v[k].x - a.v[k].x) - (h.v[0].x - a.v[0].x)) > 0.25f || std::fabs((h.v[k].y - a.v[k].y) - (h.v[0].y - a.v[0].y)) > 0.25f)
+                    grows[i] = 1;
+        }
+        if (const uint32_t o = half(i); o != i)
+            grows[i] = grows[o] = grows[i] | grows[o];
+    }
     // the candidates, by look and then left edge
     struct Cand { uint64_t tex, tex1, alpha, frame; uint32_t shape, i; float x0, y0, x1, y1; };
     std::vector<Cand> cand;
     for (uint32_t i = 0; i < n; i++)
     {
         const hal::GsPrim& h = f.prims[i];
-        if (h.batch || !Textured(h) || h.type < 3)
+        if (!glyph(h) || grows[i])
             continue;
         Cand& c = cand.emplace_back();
         c.tex = TexState(h), c.tex1 = h.tex1, c.alpha = h.alpha, c.frame = h.frame, c.shape = uint32_t(h.type) | uint32_t(h.count) << 8, c.i = i;
@@ -9623,8 +9711,12 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
             if (const int32_t j = g_in.partner[idx[r]]; j >= 0)
             {
                 hal::GsVertex was[3];
-                Was(p, p.prims[size_t(j)], f, f.prims[idx[r]], was);
-                dx[r] = f.prims[idx[r]].v[0].x - was[0].x, dy[r] = f.prims[idx[r]].v[0].y - was[0].y;
+                // (a quad's halves by one corner's move: both go or neither)
+                uint32_t i = idx[r];
+                if (const uint32_t o = grow ? half(i) : i; o != i && g_in.partner[o] >= 0)
+                    i = o;
+                Was(p, p.prims[size_t(g_in.partner[i])], f, f.prims[i], was);
+                dx[r] = f.prims[i].v[0].x - was[0].x, dy[r] = f.prims[i].v[0].y - was[0].y;
                 pairedCount++;
             }
         size_t best = run, votes = 0;
@@ -9898,6 +9990,47 @@ void PairShapes(const hal::GsFrame& p, const hal::GsFrame& f)
             if (uint32_t* v = g_in.shapeKey.Find(WithOcc(k, Occurrence(k, g_in.shapeTotal)), true))
                 *v = i;
         }
+    // Where a shape's origin is on the screen, and how far one went (in b's field). Icons of one model stand all over the
+    // World Map, and one coming on screen or leaving shifts those after it: a shadow went with another icon's and
+    // lay about loose for one picture, a flag swung in from its neighbour's place. Where most shapes move as one
+    // (the page scrolls), each goes with the copy that moved so, and one with none is new: it came along
+    const auto origin = [](const native::ShapeDraw& s, float& x, float& y) {
+        x = s.k[3][0] / s.k[3][3] * s.k[4][0] + s.k[5][0], y = s.k[3][1] / s.k[3][3] * s.k[4][1] + s.k[5][1];
+        return s.k[3][3] > 0.0f && Finite(x) && Finite(y);
+    };
+    const auto went = [&](const hal::GsPrim& a, const hal::GsPrim& b, float& dx, float& dy) {
+        float ax, ay, bx, by;
+        if (!origin(p.shapes[a.shapeIndex], ax, ay) || !origin(f.shapes[b.shapeIndex], bx, by))
+            return false;
+        dx = bx - ax - (offsetX(b) - offsetX(a)), dy = by - ay - (offsetY(f, b) - offsetY(p, a));
+        return true;
+    };
+    bool scene = false;
+    float sceneX = 0.0f, sceneY = 0.0f;
+    {
+        std::vector<float>&mx = g_in.runMoveX, &my = g_in.runMoveY;
+        mx.clear(), my.clear();
+        for (const hal::GsPrim& b : f.prims)
+        {
+            if (b.type != native::kPrimShape)
+                continue;
+            const uint64_t k = key(b, f.shapes[b.shapeIndex]);
+            float dx, dy;
+            if (const uint32_t* v = g_in.shapeKey.Find(WithOcc(k, Occurrence(k, g_in.shapeCount)), false); v && went(p.prims[*v], b, dx, dy))
+                mx.push_back(dx), my.push_back(dy);
+        }
+        g_in.shapeCount.Clear(f.shapes.size());
+        if (mx.size() >= 6)
+        {
+            std::vector<float> sx = mx, sy = my;
+            std::nth_element(sx.begin(), sx.begin() + ptrdiff_t(sx.size() / 2), sx.end()), std::nth_element(sy.begin(), sy.begin() + ptrdiff_t(sy.size() / 2), sy.end());
+            sceneX = sx[sx.size() / 2], sceneY = sy[sy.size() / 2];
+            size_t with = 0;
+            for (size_t x = 0; x < mx.size(); x++)
+                with += std::fabs(mx[x] - sceneX) <= 8.0f && std::fabs(my[x] - sceneY) <= 8.0f;
+            scene = with * 2 > mx.size() && (std::fabs(sceneX) > 0.5f || std::fabs(sceneY) > 0.5f);
+        }
+    }
     size_t cuts = 0;
     const size_t none = g_in.left.size(); // (the shapes left over, listed behind the triangles left)
     for (uint32_t i = 0; i < f.prims.size(); i++)
@@ -9915,7 +10048,14 @@ void PairShapes(const hal::GsFrame& p, const hal::GsFrame& f)
         for (uint32_t o = occ > span ? occ - span : 0, hi = std::min(all, occ + span + 1); o < hi; o++)
             if (const uint32_t* v = g_in.shapeKey.Find(WithOcc(k, o), false); v && !g_in.shapeUsed[*v])
             {
-                const float d = ShapeApart(p.shapes[p.prims[*v].shapeIndex], to);
+                float d = ShapeApart(p.shapes[p.prims[*v].shapeIndex], to), dx, dy;
+                if (scene && went(p.prims[*v], b, dx, dy))
+                {
+                    const float off = std::max(std::fabs(dx - sceneX), std::fabs(dy - sceneY));
+                    if (off > 16.0f && std::max(std::fabs(dx), std::fabs(dy)) > 1.0f) // (or it stands still: no part of the page)
+                        continue;
+                    d = std::min(d, 0.35f) * 1e-3f + off * 1e-3f; // (the one that went as the page did)
+                }
                 if (o == occ)
                     same = *v, sameAt = d;
                 if (d < nearestAt)
@@ -9946,12 +10086,16 @@ void PairShapes(const hal::GsFrame& p, const hal::GsFrame& f)
             const hal::GsPrim& b = f.prims[i];
             const native::ShapeDraw& to = f.shapes[b.shapeIndex];
             const uint32_t* v = g_in.shapeMatrix.Find(matrix(b, to), false);
-            if (!v || !*v)
+            const bool with = v && *v;
+            if (!with && !scene)
                 continue;
             InState::ShapePair q;
             q.prim = i, q.shape = b.shapeIndex, q.to = q.from = to;
-            for (int r = 0; r < 6; r++)
-                memcpy(q.from.k[r], g_in.shapes[*v - 1].from.k[r], r < 4 ? 16 : 12);
+            if (with)
+                for (int r = 0; r < 6; r++)
+                    memcpy(q.from.k[r], g_in.shapes[*v - 1].from.k[r], r < 4 ? 16 : 12);
+            else // (come on screen with the page)
+                q.from.k[5][0] -= sceneX, q.from.k[5][1] -= sceneY;
             q.box[0] = b.v[0], q.box[1] = b.v[1];
             g_in.shapes.push_back(q);
         }
@@ -9983,6 +10127,300 @@ void BlendShape(hal::GsFrame& f, const InState::ShapePair& q, float a)
     const float ox = q.box[0].x - q.to.box[0], oy = q.box[0].y - q.to.box[1]; // (XYOFFSET out)
     b.v[0].x = std::min(q.box[0].x, q.from.box[0] + ox - std::fabs(dx)), b.v[0].y = std::min(q.box[0].y, q.from.box[1] + oy - std::fabs(dy));
     b.v[1].x = std::max(q.box[1].x, q.from.box[2] + ox + std::fabs(dx)), b.v[1].y = std::max(q.box[1].y, q.from.box[3] + oy + std::fabs(dy));
+}
+
+// What scrolls in and out at the edges. The game draws only what shows: a tile of the World Map's ground, a letter, a list's
+// row that has left the screen is not in this frame, yet part of the way it still shows (a pale strip at the map's
+// edge for one picture), and one just come in stood at its end place beside things still on their way. Both
+// go as their neighbour does, where that takes them just off the screen (or in from off it): anything else that went
+// or came is no scrolling. Those gone are put into this frame for the pictures between (off the screen in its own),
+// and taken out again after (DropGhosts)
+bool OffScreen(const hal::GsPrim& b, const hal::GsVertex* v)
+{
+    float x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+    for (int k = 0; k < b.count; k++)
+        x0 = std::min(x0, v[k].x), x1 = std::max(x1, v[k].x), y0 = std::min(y0, v[k].y), y1 = std::max(y1, v[k].y);
+    const float sx0 = float(b.scissor & 0x7FF), sx1 = float((b.scissor >> 16) & 0x7FF), sy0 = float((b.scissor >> 32) & 0x7FF), sy1 = float((b.scissor >> 48) & 0x7FF);
+    return x1 <= sx0 + 0.25f || x0 >= sx1 + 0.25f || y1 <= sy0 + 0.25f || y0 >= sy1 + 0.25f;
+}
+void DropGhosts(hal::GsFrame& f)
+{
+    if (g_in.ghosts.empty())
+        return;
+    size_t at = 0, g = 0;
+    for (size_t i = 0; i < f.prims.size(); i++)
+        if (g < g_in.ghosts.size() && g_in.ghosts[g] == i)
+            g++;
+        else
+        {
+            if (at != i)
+                f.prims[at] = f.prims[i];
+            at++;
+        }
+    f.prims.resize(at), f.textures.resize(g_in.ghostTextures);
+    g_in.ghosts.clear();
+}
+void PairEdges(const hal::GsFrame& p, hal::GsFrame& f)
+{
+    const auto flat = [](const hal::GsPrim& b) { return !b.batch && (b.type >= 3 && b.type <= 6) && !b.Mem() && b.fbTex < 0; };
+    const auto kin = [](const hal::GsPrim& a, const hal::GsPrim& b) { return a.prim == b.prim && a.alpha == b.alpha && a.frame == b.frame && a.scissor == b.scissor && a.xyoffset == b.xyoffset; };
+    const auto touch = [](const hal::GsPrim& a, const hal::GsPrim& b) {
+        int n = 0;
+        for (int k = 0; k < a.count; k++)
+            for (int q = 0; q < b.count; q++)
+                if (std::fabs(a.v[k].x - b.v[q].x) < 0.6f && std::fabs(a.v[k].y - b.v[q].y) < 0.6f)
+                {
+                    n++;
+                    break;
+                }
+        return n >= 2;
+    };
+    // the neighbour of list[i] that was drawn in both: one it touches, else the nearest in drawing order
+    const auto neighbour = [&](const std::vector<hal::GsPrim>& list, size_t i, const auto& paired) -> int64_t {
+        int64_t found = -1;
+        for (size_t d = 1; d <= 64; d++)
+            for (const int64_t j : { int64_t(i) - int64_t(d), int64_t(i + d) })
+                if (j >= 0 && size_t(j) < list.size() && flat(list[size_t(j)]) && paired(size_t(j)) && kin(list[i], list[size_t(j)]))
+                {
+                    if (touch(list[i], list[size_t(j)]))
+                        return j;
+                    if (found < 0)
+                        found = j;
+                }
+        return found;
+    };
+    const auto moved = [&](size_t j, size_t i, float& dx, float& dy) { // (the frame before's j, this one's i)
+        hal::GsVertex was[3];
+        Was(p, p.prims[j], f, f.prims[i], was);
+        dx = f.prims[i].v[0].x - was[0].x, dy = f.prims[i].v[0].y - was[0].y;
+        return std::fabs(dx) > 0.5f || std::fabs(dy) > 0.5f;
+    };
+    constexpr size_t kMost = 512; // (a page's change, not an edge)
+    float dx, dy;
+    size_t came = 0;
+    for (size_t i = 0; i < f.prims.size() && came < kMost; i++)
+    {
+        const hal::GsPrim& b = f.prims[i];
+        if (g_in.partner[i] >= 0 || g_in.paired[i] || !flat(b) || !Shows(b) || OffScreen(b, b.v))
+            continue;
+        came++;
+        const int64_t j = neighbour(f.prims, i, [&](size_t x) { return g_in.partner[x] >= 0; });
+        if (j < 0 || !moved(size_t(g_in.partner[size_t(j)]), size_t(j), dx, dy))
+            continue;
+        InState::Pair q;
+        q.i = uint32_t(i);
+        for (int k = 0; k < b.count; k++)
+            q.to[k] = q.from[k] = b.v[k], q.from[k].x -= dx, q.from[k].y -= dy;
+        if (OffScreen(b, q.from) || std::any_of(g_in.scrolls.begin(), g_in.scrolls.end(), [&](const InState::Scroll& t) { return t.scissor == b.scissor && std::fabs(dx - t.x) <= 1.5f && std::fabs(dy - t.y) <= 1.5f; }))
+            g_in.pairs.push_back(q);
+    }
+    struct Ghost { uint32_t at; hal::GsPrim b; InState::Pair q; };
+    static std::vector<Ghost> ghosts;
+    static std::vector<int32_t> now; // by the frame before's primitive: this frame's
+    ghosts.clear(), now.assign(p.prims.size(), -1);
+    for (size_t i = 0; i < f.prims.size(); i++)
+        if (g_in.partner[i] >= 0)
+            now[size_t(g_in.partner[i])] = int32_t(i);
+    size_t gone = 0;
+    for (size_t i = 0; i < p.prims.size() && gone < kMost; i++)
+    {
+        const hal::GsPrim& a = p.prims[i];
+        if (now[i] >= 0 || !flat(a) || !Shows(a) || OffScreen(a, a.v) || (Textured(a) && (a.tex < 0 || size_t(a.tex) >= p.textures.size())))
+            continue;
+        gone++;
+        const int64_t j = neighbour(p.prims, i, [&](size_t x) { return now[x] >= 0; });
+        if (j < 0 || !moved(size_t(j), size_t(now[size_t(j)]), dx, dy))
+            continue;
+        const hal::GsPrim& nb = f.prims[size_t(now[size_t(j)])];
+        Ghost g{ uint32_t(now[size_t(j)]) + (size_t(j) < i), a, {} };
+        hal::GsVertex was[3];
+        g.b.frame = nb.frame, g.b.zbuf = (a.zbuf & ~uint64_t(0x1FF)) | (nb.zbuf & 0x1FF), g.b.xyoffset = nb.xyoffset;
+        Was(p, a, f, g.b, was);
+        for (int k = 0; k < a.count; k++)
+            g.q.to[k] = g.q.from[k] = was[k], g.q.to[k].x += dx, g.q.to[k].y += dy, g.b.v[k] = g.q.to[k];
+        if (OffScreen(g.b, g.q.to))
+            ghosts.push_back(g);
+    }
+    if (ghosts.empty())
+        return;
+    std::stable_sort(ghosts.begin(), ghosts.end(), [](const Ghost& a, const Ghost& b) { return a.at < b.at; });
+    // everything after one moves up
+    static std::vector<uint32_t> place;
+    place.resize(f.prims.size());
+    for (size_t i = 0, g = 0; i < place.size(); i++)
+    {
+        while (g < ghosts.size() && ghosts[g].at <= i)
+            g++;
+        place[i] = uint32_t(i + g);
+    }
+    for (InState::Pair& q : g_in.pairs)
+        q.i = place[q.i];
+    for (InState::ShapePair& q : g_in.shapes)
+        q.prim = place[q.prim];
+    const size_t n = f.prims.size();
+    g_in.ghostTextures = f.textures.size();
+    f.prims.resize(n + ghosts.size());
+    for (size_t i = n; i-- > 0;)
+        if (place[i] != i)
+            f.prims[place[i]] = f.prims[i];
+    for (size_t g = 0; g < ghosts.size(); g++)
+    {
+        const uint32_t at = ghosts[g].at + uint32_t(g);
+        hal::GsPrim& b = f.prims[at] = ghosts[g].b;
+        if (b.tex >= 0)
+            f.textures.push_back(p.textures[size_t(b.tex)]), b.tex = int(f.textures.size() - 1);
+        ghosts[g].q.i = at;
+        g_in.pairs.push_back(ghosts[g].q), g_in.ghosts.push_back(at);
+    }
+}
+
+// A page that scrolls: how far it went is the move most of what the frame before drew only once goes by (repeated
+// labels say nothing: by them a list all but stopped had gone a whole row's height). What has a copy where it stands goes with that one, and what
+// has one just that far off with that, before any goes with the nearest: the rows of the event list have the same
+// labels, and with one row gone and another come they went with another row's (doubled, or over a title, for one picture).
+// Each part of a page clipped by itself (its scissor) has its own: the list, and the picture drifting behind it
+void PairScrolled(const hal::GsFrame& p, const hal::GsFrame& f)
+{
+    g_in.scrolls.clear(), g_in.pages.clear();
+    static const bool on = !getenv("GT4_INB_SCROLL") || atoi(getenv("GT4_INB_SCROLL")) != 0; // (0, for tests: as it was)
+    if (!on)
+        return;
+    const auto each = [&](uint32_t i, uint32_t most, const auto& take) {
+        const hal::GsPrim& b = f.prims[i];
+        const uint64_t k = BaseKey(b);
+        const uint32_t* t = g_in.total.Find(k, false);
+        const uint32_t all = t ? *t : 0;
+        if (!all || all > most)
+            return;
+        for (uint32_t o = 0; o < all; o++)
+            if (const uint32_t* v = g_in.byKey.Find(WithOcc(k, o), false); v && !g_in.used[*v] && p.prims[*v].count == b.count)
+            {
+                hal::GsVertex was[3];
+                Was(p, p.prims[*v], f, b, was);
+                const float dx = b.v[0].x - was[0].x, dy = b.v[0].y - was[0].y;
+                bool rigid = Finite(dx) && Finite(dy);
+                for (int q = 1; q < b.count; q++)
+                    rigid = rigid && std::fabs(b.v[q].x - was[q].x - dx) < 0.5f && std::fabs(b.v[q].y - was[q].y - dy) < 0.5f;
+                if (rigid && std::fabs(dx) <= 128.0f && std::fabs(dy) <= 128.0f)
+                    take(*v, dx, dy, all);
+            }
+    };
+    // the one copy of it the frame before had, and how far it went; false: none, or more
+    const auto sole = [&](uint32_t i, float& dx, float& dy) {
+        const hal::GsPrim& b = f.prims[i];
+        const uint64_t k = BaseKey(b);
+        const uint32_t* t = g_in.total.Find(k, false);
+        const uint32_t all = t ? *t : 0;
+        if (!all || all > 8)
+            return false;
+        int64_t j = -1;
+        for (uint32_t o = 0; o < all; o++)
+            if (const uint32_t* v = g_in.byKey.Find(WithOcc(k, o), false); v && p.prims[*v].count == b.count && SameTexels(p, p.prims[*v], f, b))
+            {
+                if (j >= 0)
+                    return false;
+                j = *v;
+            }
+        if (j < 0)
+            return false;
+        hal::GsVertex was[3];
+        Was(p, p.prims[size_t(j)], f, b, was);
+        dx = b.v[0].x - was[0].x, dy = b.v[0].y - was[0].y;
+        for (int q = 1; q < b.count; q++)
+            if (!(std::fabs(b.v[q].x - was[q].x - dx) < 0.5f && std::fabs(b.v[q].y - was[q].y - dy) < 0.5f))
+                return false;
+        return std::fabs(dx) <= 128.0f && std::fabs(dy) <= 128.0f;
+    };
+    struct Vote { float x, y; };
+    static std::vector<Vote> voters;
+    // the votes, by whole GS pixels
+    constexpr int kSpan = 257;
+    static std::vector<float> votes(size_t(kSpan) * kSpan, 0.0f);
+    static std::vector<uint32_t> cast;
+    const auto cell = [](float dx, float dy) { return uint32_t(int(std::lround(dy)) + 128) * uint32_t(kSpan) + uint32_t(int(std::lround(dx)) + 128); };
+    std::vector<uint64_t> parts;
+    for (const hal::GsPrim& b : f.prims)
+        if (!b.batch && b.type >= 3 && b.type <= 6 && std::find(parts.begin(), parts.end(), b.scissor) == parts.end() && parts.size() < 8)
+            parts.push_back(b.scissor);
+    for (const uint64_t part : parts)
+    {
+        cast.clear(), g_in.flat.clear();
+        for (uint32_t i = 0; i < f.prims.size(); i++)
+            if (const hal::GsPrim& b = f.prims[i]; g_in.search[i] && b.scissor == part && !b.batch && b.type >= 3 && b.type <= 6 && Shows(b))
+                g_in.flat.push_back(i);
+        const size_t step = g_in.flat.size() / 1500 + 1; // (enough of them)
+        voters.clear();
+        float still = 0.0f;
+        for (size_t x = 0; x < g_in.flat.size(); x += step)
+            if (Vote v; sole(g_in.flat[x], v.x, v.y))
+            {
+                if (std::fabs(v.x) < 0.25f && std::fabs(v.y) < 0.25f)
+                {
+                    still += 1.0f;
+                    continue;
+                }
+                const uint32_t c = cell(v.x, v.y);
+                if (votes[c] == 0.0f)
+                    cast.push_back(c);
+                votes[c] += 1.0f, voters.push_back(v);
+            }
+        // (a move between two whole numbers has its votes in both)
+        float most = 0.0f;
+        uint32_t at = 0;
+        const auto around = [&](uint32_t c) {
+            float n = 0.0f;
+            for (int y = -1; y <= 1; y++)
+                for (int x = -1; x <= 1; x++)
+                    if (const int64_t w = int64_t(c) + y * kSpan + x; w >= 0 && w < int64_t(votes.size()))
+                        n += votes[size_t(w)];
+            return n;
+        };
+        for (const uint32_t c : cast)
+            if (const float n = around(c) + votes[c] * 0.01f; n > most)
+                most = n, at = c;
+        for (const uint32_t c : cast)
+            votes[c] = 0.0f;
+        if (most < 6.0f)
+        {
+            if (still >= 6.0f)
+                g_in.pages.push_back({ part, 0.0f, 0.0f });
+            continue;
+        }
+        // the move itself: the mean of those by it
+        const float cx = float(int(at % uint32_t(kSpan)) - 128), cy = float(int(at / uint32_t(kSpan)) - 128);
+        double mx = 0.0, my = 0.0;
+        size_t n = 0;
+        for (const Vote& v : voters)
+            if (std::fabs(v.x - cx) <= 1.5f && std::fabs(v.y - cy) <= 1.5f)
+                mx += v.x, my += v.y, n++;
+        if (!n)
+            continue;
+        const float scrollX = float(mx / double(n)), scrollY = float(my / double(n));
+        g_in.pages.push_back({ part, scrollX, scrollY });
+        if (most <= still)
+            continue; // (most of it stands)
+        g_in.scrolls.push_back({ part, scrollX, scrollY });
+        // (a slow one's copies are no further than the nearest ones; and a letter's shadow, a pixel off it, is none of them)
+        if (std::max(std::fabs(scrollX), std::fabs(scrollY)) < 2.0f)
+            continue;
+        for (const uint32_t i : g_in.flat)
+        {
+            const hal::GsPrim& b = f.prims[i];
+            int64_t j = -1;
+            float best = 0.76f;
+            each(i, 256, [&](uint32_t v, float dx, float dy, uint32_t) {
+                const float off = std::max(std::fabs(dx - scrollX), std::fabs(dy - scrollY));
+                const float d = std::max(std::fabs(dx), std::fabs(dy)) < 0.07f ? 0.0f : off + 0.01f;
+                float moved;
+                if (d < best && SamePrim(p, p.prims[v], f, b, moved))
+                    j = v, best = d;
+            });
+            if (j < 0)
+                continue;
+            g_in.used[size_t(j)] = 1, g_in.paired[i] = 1, g_in.partner[i] = int32_t(j);
+            AddPair(p, p.prims[size_t(j)], f, b, i, g_in.pairs);
+        }
+    }
 }
 
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt)
@@ -10134,6 +10572,7 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
             g_in.left.insert(g_in.left.end(), g_in.parts[c].left.begin(), g_in.parts[c].left.end());
         }
     }
+    PairScrolled(p, f);
     // the rest by key
     for (uint32_t i = 0; i < f.prims.size(); i++)
     {
@@ -10142,6 +10581,8 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         const hal::GsPrim& b = f.prims[i];
         const uint64_t k = BaseKey(b);
         const uint32_t occ = Occurrence(k, g_in.count);
+        if (g_in.paired[i])
+            continue; // (PairScrolled's)
         int64_t j = -1, pick = -1;
         float moved = 0.0f, pickAt = 0.0f;
         // a thing drawn more than once (the car thumbnails at car select, their boxes) may draw its
@@ -10182,6 +10623,34 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
             if (pick >= 0 && !g_in.used[size_t(pick)] && SamePrim(p, p.prims[size_t(pick)], f, b, moved))
                 j = pick;
         }
+        // (a triangle of a batch goes by the batch's number too: not where the scene did not go, PairBatchesInPlace)
+        if (j >= 0 && b.batch && g_in.sceneKnown)
+        {
+            const hal::GsVertex &u = p.prims[size_t(j)].v[0], &v = b.v[0];
+            if (!(std::max(std::fabs(v.x - u.x - g_in.sceneX), std::fabs(v.y - u.y - g_in.sceneY)) <= 48.0f))
+                j = -1;
+        }
+        // (one of several alike goes with the page or stands: a balloon come in at the World Map's edge had no copy yet, and
+        // swung over from the next one's for one picture)
+        if (j >= 0 && !b.batch)
+            for (const InState::Scroll& w : g_in.pages)
+                if (w.scissor == b.scissor)
+                {
+                    const hal::GsVertex &u = p.prims[size_t(j)].v[0], &v = b.v[0];
+                    const float dx = v.x - u.x, dy = v.y - u.y;
+                    if (std::max(std::fabs(dx), std::fabs(dy)) > 24.0f && std::max(std::fabs(dx - w.x), std::fabs(dy - w.y)) > 24.0f)
+                    {
+                        // (alone in both, it moves by itself: the cursor)
+                        const uint32_t* t = g_in.total.Find(k, false);
+                        bool more = t && *t > 1;
+                        for (uint32_t o = 0; o < f.prims.size() && !more; o++)
+                            if (const hal::GsPrim& c = f.prims[o]; o != i && c.type == b.type && c.count == b.count && !c.batch && c.v[0].s == b.v[0].s && c.v[0].t == b.v[0].t) // (their slots may differ)
+                                more = BaseKey(c) == k && SameTexels(f, c, f, b);
+                        if (more)
+                            j = -1;
+                    }
+                    break;
+                }
         // GT4_INB_DEBUG=d: each 2D primitive's pairing, those that moved more than d GS pixels and
         // those left unpaired (a pairing study: "frame" is the picture number before this frame's)
         static const float dbg = getenv("GT4_INB_DEBUG") ? float(atof(getenv("GT4_INB_DEBUG"))) : -1.0f;
@@ -10352,6 +10821,9 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     // else pictures before the frame only where it draws into the buffer it shows
     if (!flips && !drawsShown)
         return alone(12);
+    static const bool edges = !getenv("GT4_INB_EDGES") || atoi(getenv("GT4_INB_EDGES")) != 0; // (0, for tests: as it was)
+    if (edges)
+        PairEdges(p, f);
     g_in.shownFb = flips ? p.displayFb : f.displayFb;
     g_in.base = double(f.vblankAt) + std::min(g_in.lagNs, 0.5 * kFrameNs);
     return flips ? 2 : 1;
@@ -10425,6 +10897,7 @@ void InBetweenPictures(hal::GsFrame& f, bool after)
         }
     }
     blendAll(1.0f);
+    DropGhosts(f);
     if (!after)
     {
         // this frame, at its time

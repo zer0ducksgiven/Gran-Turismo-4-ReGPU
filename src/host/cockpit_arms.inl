@@ -133,8 +133,15 @@ static void StepHands(float turn, float dt, int away)
         A.h[0] = { rest, true, 0, 0, 0, 0, rest, -35, 142 };
         A.h[1] = { -rest, true, 0, 0, 0, 0, -rest, -142, 35 };
         for (Hand& h : A.h)
-            h.on = h.home - turn;
+            h.on = g_cabin->shaped ? h.home : h.home - turn;
         A.turn = turn, A.set = true;
+    }
+    if (g_cabin->shaped) // (a hand has its place on such a wheel and goes round with it; the other one's stays when it is at the lever)
+    {
+        for (Hand& h : A.h)
+            h.holding = true, h.on = h.home;
+        A.turn = turn;
+        return;
     }
     const float moved = turn - A.turn;
     A.turn = turn;
@@ -331,7 +338,8 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
     const float b = 0.10f + 0.90f * std::clamp(light, 0.0f, 1.0f);
     const Outfit wears = Wears();
     // How he sits: from car to car the wheel is 23 to 83 cm before the eyes, so the shoulders go along the seat until the arms
-    // are bent as a driver's are with the hands at rest (within 17 cm forward, 12 back), then the arms are a little longer
+    // are bent as a driver's are with the hands at rest (within 12 cm forward, 12 back), then the arms are longer: a shoulder
+    // further forward showed its round end to who looked down
     const auto seat = [&](float side) { return eye + V3{ side * 0.185f, -0.255f, 0.09f }; };
     const auto rest = [&](float back) {
         float most = 0;
@@ -345,11 +353,11 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
     };
     const float kNear = 0.44f, kFar = 0.54f, kLean = 0.10f; // (kLean: how much further forward a shoulder goes to reach)
     float back = 0;
-    while (rest(back) > kFar && back > -0.17f)
+    while (rest(back) > kFar && back > -0.12f)
         back -= 0.005f;
     while (rest(back) < kNear && back < 0.12f)
         back += 0.005f;
-    const float scale = set.scale * std::clamp(rest(back) / kFar, 1.0f, 1.10f), upperLen = kUpperLong * scale, foreLen = kForeLong * scale;
+    const float scale = set.scale * std::clamp(rest(back) / kFar, 1.0f, 1.20f), upperLen = kUpperLong * scale, foreLen = kForeLong * scale;
     for (int k = 0; k < 2; k++)
     {
         const float side = k == 0 ? -1.0f : 1.0f; // (left, right)
@@ -371,7 +379,10 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
         const auto reach = [&](V3 to, float lean) {
             const V3 d = to - sits;
             wrist = to, shoulder = sits + Unit(d) * std::clamp(std::sqrt(Dot(d, d)) - (upperLen + foreLen) * 0.985f, 0.0f, lean);
-            elbow = Elbow(shoulder, wrist, shoulder + low, upperLen, foreLen);
+            shoulder.z = std::max(shoulder.z, std::min(sits.z, eye.z - 0.05f));
+            const V3 left = wrist - shoulder;
+            const float longer = std::max(1.0f, std::sqrt(Dot(left, left)) / ((upperLen + foreLen) * 0.985f));
+            elbow = Elbow(shoulder, wrist, shoulder + low, upperLen * longer, foreLen * longer);
         };
         // the hand on the knob, from above: the palm over it, the fingers down its far side
         const auto onKnob = [&](float palm) {
@@ -412,7 +423,7 @@ static void ArmParts(std::vector<dash::Part>& out, V3 c, V3 x, V3 u, V3 n, float
         {
             if (away > 0 ? away < 0.5f && g_shift.hand < 1 : !mine.holding)
             {
-                if (const float to2 = away > 0 ? mine.home - turn : mine.to; (away > 0 || mine.t > mine.take * 0.4f) && std::fabs(to2 - mine.laidTo) > 0.5f)
+                if (const float to2 = away > 0 ? (g_cabin->shaped ? mine.home : mine.home - turn) : mine.to; (away > 0 || mine.t > mine.take * 0.4f) && std::fabs(to2 - mine.laidTo) > 0.5f)
                     HoldThere(k, to2, mine.held), mine.laidTo = to2, mine.laid = {};
             }
             else if (away <= 0)

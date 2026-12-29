@@ -107,6 +107,7 @@ static bool BodyTint(const hal::GsFrame& f, const std::vector<size_t>& of, float
     // From the seat GT4 draws a part of the body only, where the trim may be more than the paint: what the whole car said when it was
     // seen from outside (before each race) stands, told by its pictures; without that, all the pieces seen from the seat so far count
     static std::unordered_map<uint64_t, std::pair<std::array<float, 6>, size_t>> outside; // (a picture: its car's colour, of how many samples)
+    static std::unordered_set<uint64_t> shared; // (pictures seen on cars of two colours, trim the same in all: they say nothing)
     static std::unordered_map<uint64_t, Samples> own;
     static std::unordered_map<uint64_t, int> ownPictures;
     static uint64_t ownKey = 0;
@@ -120,12 +121,16 @@ static bool BodyTint(const hal::GsFrame& f, const std::vector<size_t>& of, float
         if (!many)
             return false;
         std::map<std::array<float, 6>, size_t> votes;
+        size_t say = 0;
         for (const size_t k : of)
-            if (painted(k))
+            if (painted(k) && !shared.count(picture(f.prims[k])->hash))
+            {
+                say++;
                 if (const auto at = outside.find(picture(f.prims[k])->hash); at != outside.end())
                     votes[at->second.first]++;
+            }
         const auto most = std::max_element(votes.begin(), votes.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
-        if (most != votes.end() && most->second * 2 > many)
+        if (most != votes.end() && most->second * 2 > say)
         {
             std::copy(most->first.begin(), most->first.begin() + 3, tint);
             shine[0] = most->first[4], shine[1] = most->first[5];
@@ -252,11 +257,17 @@ static bool BodyTint(const hal::GsFrame& f, const std::vector<size_t>& of, float
         if (!shine && best[3] > 0)
         {
             if (outside.size() > 4096)
-                outside.clear();
+                outside.clear(), shared.clear();
             for (const size_t k : of)
                 if (painted(k))
-                    if (auto& at = outside[picture(f.prims[k])->hash]; at.second < seen.size())
+                {
+                    const uint64_t hash = picture(f.prims[k])->hash;
+                    auto& at = outside[hash];
+                    if (at.second && std::min(at.second, seen.size()) * 2 > std::max(at.second, seen.size()) && std::fabs(at.first[0] - best[0]) + std::fabs(at.first[1] - best[1]) + std::fabs(at.first[2] - best[2]) > 0.3f)
+                        shared.insert(hash);
+                    if (at.second < seen.size())
                         at = { best, seen.size() };
+                }
         }
     }
     for (int c = 0; c < 3; c++)
@@ -894,6 +905,8 @@ static void OwnCarAside(hal::GsFrame& f, uint64_t mark)
 }
 void MirrorPrims(hal::GsFrame& f)
 {
+    if (!Cockpits()) // (here and below: each looks at every one of a picture's prims, 5 % of a race's frame rate in all on an old PC)
+        return;
     using namespace mirrors;
     constexpr uint64_t mark = uint64_t(kLeft) | uint64_t(kLeft + kWide - 1) << 16 | uint64_t(kTop) << 32 | uint64_t(kTop + kHigh - 1) << 48;
     // A frame can close amid the picture (its rest is then the first thing in the next) and can hold the start of another after
@@ -934,6 +947,8 @@ void MirrorPrims(hal::GsFrame& f)
 // (apart from it: MirrorPrims may run ahead on a thread of its own, GsPrepareWith, and this uses what the renderer draws with)
 void MirrorOwnCar(hal::GsFrame& f)
 {
+    if (!Cockpits())
+        return;
     using namespace mirrors;
     OwnCarAside(f, uint64_t(kLeft) | uint64_t(kLeft + kWide - 1) << 16 | uint64_t(kTop) << 32 | uint64_t(kTop + kHigh - 1) << 48);
 }
@@ -1034,6 +1049,143 @@ static void SunOnPart(const SunWays& w, const dash::Part& p, const native::Shape
     g_sunOf[shape] = int32_t(g_sunLit.size()), g_sunLit.push_back(l);
 }
 
+// The car's windows as the glass they are, seen from inside: GT4 has them as see-through pieces with the pillars and frames
+// printed on them, drawn from outside alone. Their whole shapes, before the cabin's lists take triangles away
+struct Pane { native::ShapeDraw shape; hal::GsPrim prim; bool half; };
+static std::vector<Pane> g_panes;
+static bool g_panesDrawn = false; // (in the last picture: a cut one with few of the car's pieces has no cabin, and so no glass)
+// GT4 sometimes closes a frame amid the car: that picture has none of the windows, or one, and the glass was gone for it. Those of
+// the last whole one stand in, each where the pieces are now that lay with it then (by their meshes)
+struct PaneWas { Pane pane; std::vector<uint32_t> with; };
+static void PanesStandIn(const hal::GsFrame& f)
+{
+    static std::vector<PaneWas> was;
+    static ULONGLONG at = 0;
+    static size_t whole = 0, cut = 0; // (the car's pieces in a whole picture, and in the cut one before this: the rest of it comes
+    // next, over the same picture, and has its glass already)
+    constexpr size_t kPose = sizeof(float) * 4 * 5; // (k's first rows: where the piece is, and the view)
+    if (g_insideRun.empty())
+        return;
+    const ULONGLONG now = GetTickCount64();
+    const size_t run = g_insideRun.size(), last = std::exchange(cut, 0), before = std::exchange(g_panesDrawn, false) ? last : 0;
+    if (before && run < whole && before + run <= whole + 2 && now - at <= 250)
+    {
+        g_panes.clear();
+        return;
+    }
+    if ((g_panes.size() >= was.size() && run + 2 >= whole) || now - at > 250)
+    {
+        whole = run, at = now, was.clear();
+        for (const Pane& pane : g_panes)
+        {
+            PaneWas w{ pane, {} };
+            for (const size_t k : g_insideRun)
+                if (const native::ShapeDraw& s = f.shapes[f.prims[k].shapeIndex]; s.pre == pane.shape.pre && std::memcmp(s.k, pane.shape.k, kPose) == 0)
+                    w.with.push_back(s.mesh);
+            std::sort(w.with.begin(), w.with.end());
+            was.push_back(std::move(w));
+        }
+        return;
+    }
+    if (run + 2 < whole)
+        cut = run;
+    for (const PaneWas& w : was)
+    {
+        if (std::any_of(g_panes.begin(), g_panes.end(), [&](const Pane& p) { return p.shape.mesh == w.pane.shape.mesh && p.shape.index == w.pane.shape.index; }))
+            continue;
+        for (const size_t k : g_insideRun)
+        {
+            const native::ShapeDraw& s = f.shapes[f.prims[k].shapeIndex];
+            if (s.pre != w.pane.shape.pre || !std::binary_search(w.with.begin(), w.with.end(), s.mesh))
+                continue;
+            Pane p = w.pane;
+            std::memcpy(p.shape.k, s.k, kPose);
+            const hal::GsPrim& now_ = f.prims[k]; // (the buffers of this picture: they are taken in turn)
+            p.prim.frame = (p.prim.frame & ~0x1FFull) | (now_.frame & 0x1FF), p.prim.zbuf = now_.zbuf, p.prim.scissor = now_.scissor, p.prim.xyoffset = now_.xyoffset;
+            g_panes.push_back(p);
+            break;
+        }
+    }
+    if (static const bool trace = getenv("GT4_INSIDE_LOG") != nullptr; trace)
+        Log("glass: %zu of %zu pieces stand in a cut picture (%zu in the run)", g_panes.size(), was.size(), g_insideRun.size());
+}
+static void CollectPanes(const hal::GsFrame& f)
+{
+    g_panes.clear();
+    dash::DeckTop top;
+    if (g_insideCabin == SIZE_MAX || !GetSettings().cockpitGlass || !dash::Deck(top))
+        return;
+    for (const size_t k : g_insideRun)
+    {
+        const hal::GsPrim& p = f.prims[k];
+        const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
+        if (!((p.prim >> 6) & 1) || sd.light < 1 || sd.light > 4 || p.tex < 0 || sd.pre > 2 || sd.indices < 6)
+            continue;
+        const float to = sd.pre ? 1.0f / g_insideUnit : 1.0f;
+        float hi = -1e9f, wide = 0;
+        for (uint32_t v = 0; v < sd.verts; v++)
+        {
+            float q[3];
+            ShapePoint(sd, v, q);
+            hi = std::max(hi, q[1] * to), wide = std::max(wide, std::fabs(q[0] * to));
+        }
+        if (hi < top.y + 0.12f || wide < 0.3f) // (not by the eye's height: the head moves, and a pane came and went with it)
+            continue;
+        g_panes.push_back({ sd, p, InsideOf(p.shapeIndex) == 3 });
+    }
+    static const bool trace = getenv("GT4_INSIDE_LOG") != nullptr;
+    if (static size_t was = 0; trace && was != g_panes.size())
+        Log("glass: %zu pieces were %zu, of %zu in the run; view %d, %zu prims in the picture", g_panes.size(), was, g_insideRun.size(), f.view, f.prims.size()), was = g_panes.size();
+    PanesStandIn(f);
+}
+// The panes put after the car's pieces. The shader (gs.hlsl, kind 10) wants: the dashboard's top, how bright it is outside
+static void PanePictures(hal::GsFrame& f, const SunWays& sun, bool turned, std::vector<hal::GsPrim>& out)
+{
+    static const float much = getenv("GT4_CABIN_GLASS") ? float(atof(getenv("GT4_CABIN_GLASS"))) : 1.0f; // (tests: 0 none, 5 plain to see)
+    dash::DeckTop top;
+    if (much <= 0 || g_panes.empty() || !dash::Deck(top))
+        return;
+    if (static const bool trace = getenv("GT4_INSIDE_LOG") != nullptr; trace)
+        if (static const void* of = nullptr; of != top.picture.get())
+            of = top.picture.get(), Log("glass: %zu window pieces, light %.2f, outside %.2f, sun %d", g_panes.size(), top.light, g_insideBright, int(sun.on));
+    g_panesDrawn = true;
+    float sky[3];
+    const bool daylight = SsLightSunGet(MultiviewCount() > 1 ? f.view : -1, sky); // (a night course has no sun)
+    const int picture = int(f.textures.size());
+    f.textures.push_back(top.picture);
+    for (const Pane& pane : g_panes)
+    {
+        native::ShapeDraw s = pane.shape;
+        const float unit = s.pre ? 1.0f / g_insideUnit : 1.0f, way = pane.half != turned ? -1.0f : 1.0f;
+        SunLit l;
+        for (int r = 0; r < 3 && sun.on; r++)
+            for (int c = 0; c < 4; c++)
+                l.at[r][c] = sun.at[r][c] * (c == 3 ? 1.0f : c == 1 ? unit : unit * way);
+        for (int c = 0; c < 3; c++)
+            l.colour[c] = sun.on ? sun.strong[c] : 0.0f;
+        l.key[0] = top.y, l.key[1] = top.back, l.key[2] = top.front;
+        l.stuff = float(cabin::Live::kPane), l.gloss = unit * way;
+        // (lit: one colour all over: how light the dashboard is, and outside; how much of the effect in its alpha)
+        for (int i = 7; i < 23; i++)
+            s.k[i][0] = s.k[i][1] = s.k[i][2] = s.k[i][3] = 0;
+        // (it is the sky that lights a dashboard's top. At night there is none, and the cabin is drawn lighter than it would be, to
+        // be seen at all: a trace, the same under each street lamp, or the glass would flash with them)
+        const float real = daylight ? std::clamp(g_insideBright, 0.02f, 1.0f) : 0.32f;
+        s.k[10][0] = top.light * real * real * 255, s.k[10][1] = real * 255, s.k[15][0] = s.k[15][1] = s.k[15][2] = 255;
+        s.k[10][3] = std::min(much * 20, 127.0f), s.k[15][3] = 255;
+        s.light = 2, s.cull = 0, s.clips = 0, s.pad = kOursMark, s.alphaMin = 0;
+        hal::GsPrim q = pane.prim;
+        q.shapeIndex = uint32_t(f.shapes.size());
+        q.prim = (q.prim & ~0x70u) | 0x50;
+        q.tex = picture, q.fbTex = q.memIdx = q.memPal = q.memIdxFbp = q.memClutFbp = q.pack = -1;
+        q.tex0 = (q.tex0 & 0x3FFFull) | 16ull << 14 | uint64_t(std::bit_width(top.picture->w - 1)) << 26 | uint64_t(std::bit_width(top.picture->h - 1)) << 30 | 1ull << 34, q.tex1 = 1ull << 5 | 1ull << 6, q.clamp = 5;
+        q.alpha = 0x44, q.test = 5ull << 16, q.zbuf |= 1ull << 32;
+        g_sunOf.resize(std::max(g_sunOf.size(), f.shapes.size() + 1), -1);
+        g_sunOf[f.shapes.size()] = int32_t(g_sunLit.size()), g_sunLit.push_back(l);
+        f.shapes.push_back(s), out.push_back(q);
+    }
+}
+
 // The cockpit view's dashboard (host/cockpit_dash.h) put among the picture's shapes, right after the car's own: its parts as
 // native shapes of our own meshes, which lie in the mesh buffer after GT4's and the livery's (kDashAt).
 static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
@@ -1069,6 +1221,7 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
                 }
             }
         }
+    CollectPanes(f);
     for (const InsideTrim& s : g_insideTrim)
     {
         const hal::GsPrim p = f.prims[s.prim];
@@ -1143,11 +1296,24 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
         return;
     }
     // (some cars' first few pieces come in small frames of their own before the rest, the Caterham's: the cabin waits for that one)
-    if (static size_t most = 0; f.view < 0)
+    // Known by a few small ones and then the rest: few pieces for longer are the driver looking up, where the cabin went for a second
+    if (static size_t most = 0, small_ = 0; f.view < 0)
     {
+        static bool parts = false;
         most = std::max(g_insideRun.size(), most - (most > 0));
         if (g_insideRun.size() * 4 < most)
-            return;
+        {
+            if (++small_ > 3)
+                parts = false;
+            if (parts)
+                return;
+        }
+        else
+        {
+            if (small_)
+                parts = small_ <= 3;
+            small_ = 0;
+        }
     }
     drew = true;
     // a solid piece of the car that is tested and written as depth goes: ours are drawn as it is
@@ -1157,6 +1323,10 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
         for (const size_t k : g_insideRun)
             if (const hal::GsPrim& p = f.prims[k]; like == SIZE_MAX && InsideOf(p.shapeIndex) == 2 && (blended ? f.shapes[p.shapeIndex].light == 4 : !((p.prim >> 6) & 1)) && ((p.test >> 16) & 7) == 5 && !((p.zbuf >> 32) & 1) && f.shapes[p.shapeIndex].light != 7)
                 like = k;
+    // (looking up, all of the car that is in the picture can be glass, or what the cabin's list takes away: a Colt '02. Ours take
+    // the place, the target and the scissor from it alone)
+    if (like == SIZE_MAX && g_insideAny < f.prims.size())
+        like = g_insideAny;
     if (like == SIZE_MAX)
         return;
     static std::vector<dash::Part> parts;
@@ -1199,7 +1369,8 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
     if (parts.empty())
         return;
     const SunWays sun = SunOver(f, turned);
-    const hal::GsPrim base = f.prims[like];
+    hal::GsPrim base = f.prims[like];
+    base.zbuf &= ~(1ull << 32);
     const native::ShapeDraw car = f.shapes[base.shapeIndex];
     // Depths: all of it nearer than anything of the car's (its blank shell lies just here), yet in its own order: a depth
     // falls with 1 / w, so this is one more plane for the matrix' z column
@@ -1208,7 +1379,7 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
     const double metre = g_insideUnit * std::sqrt(double(car.k[0][3]) * car.k[0][3] + double(car.k[1][3]) * car.k[1][3] + double(car.k[2][3]) * car.k[2][3]); // w's
     if (!(metre > 0) || car.k[4][2] == 0)
         return;
-    const float za = float((zmax * 0.94 - car.k[5][2]) / car.k[4][2]), zb = float(zmax * 0.05 * 0.15 * metre / car.k[4][2]); // (up to 0.99 at 15 cm)
+    const float za = float((zmax * 0.94 - car.k[5][2]) / car.k[4][2]), zb = float(zmax * 0.05 * 0.06 * metre / car.k[4][2]); // (up to 0.99 at 6 cm: a driver low in the seat, an RX-7's, has an elbow at 12)
     static std::vector<int> pictures; // each part's in the frame's textures
     pictures.assign(4096, -1); // (the driver's from 3072: cockpit_dash.cpp)
     static std::vector<hal::GsPrim> prims, cabin;
@@ -1434,6 +1605,13 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
             f.shapes.push_back(s), cabin.push_back(over);
         }
     }
+    if (!cabin.empty())
+    {
+        static std::vector<hal::GsPrim> panes;
+        panes.clear();
+        PanePictures(f, sun, turned, panes);
+        prims.insert(prims.begin(), panes.begin(), panes.end());
+    }
     g_insideSkip.resize(f.shapes.size(), 0);
     f.prims.insert(f.prims.begin() + ptrdiff_t(*std::max_element(g_insideRun.begin(), g_insideRun.end())) + 1, prims.begin(), prims.end());
     // (the 3D dashboard where the car's own was: what is see-through at its edges, as the steering wheel, comes after it)
@@ -1508,6 +1686,18 @@ struct WorldBehindAside
 // himself where a cabin's own place for the eye is before his. Near enough to touch they are this car's: left out
 static void FiguresAside(hal::GsFrame& f)
 {
+    static const bool trace = getenv("GT4_INSIDE_LOG") != nullptr;
+    if (trace)
+    {
+        static std::unordered_set<uint64_t> seen;
+        if (static ULONGLONG since = 0; GetTickCount64() - since > 3000)
+            since = GetTickCount64(), seen.clear();
+        for (const hal::GsPrim& p : f.prims)
+            if (p.type >= 2 && p.type <= 5 && p.tex >= 0 && size_t(p.tex) < f.textures.size() && f.textures[size_t(p.tex)])
+                if (const float q = std::max({ p.v[0].q, p.v[1].q, p.v[2].q }); q > 0.7f && q != 1.0f && seen.insert(f.textures[size_t(p.tex)]->hash * 8 + uint64_t(p.type)).second)
+                    Log("inside: flat type %d prim %x test %llx tex %016llx %ux%u at %.0f %.0f .. %.0f %.0f q %.3f", int(p.type), p.prim, (unsigned long long)p.test, (unsigned long long)f.textures[size_t(p.tex)]->hash, f.textures[size_t(p.tex)]->w, f.textures[size_t(p.tex)]->h,
+                        double(p.v[0].x), double(p.v[0].y), double(p.v[2].x), double(p.v[2].y), double(q));
+    }
     static std::vector<uint8_t> is; // (which of the frame's pictures are it: there may be several)
     is.assign(f.textures.size(), 0);
     bool any = false;
@@ -1523,6 +1713,8 @@ static void FiguresAside(hal::GsFrame& f)
 }
 void CockpitDash(hal::GsFrame& f)
 {
+    if (!Cockpits())
+        return;
     const WorldBehindAside aside(f);
     OutsideCabins(f);
     g_sunOf.clear(), g_sunLit.clear(), g_sunDraws.clear();
@@ -1534,9 +1726,41 @@ void CockpitDash(hal::GsFrame& f)
     // (any of a frame's pictures may be the one shown, the display's buffers being taken in turn: each gets its own cabin)
     std::vector<size_t> from = InsidePictures(f);
     // GT4_CUT_TEST=n (tests): as if each frame had closed after the first n of the car's pieces; -n: before the last n; one in four stays whole
-    if (static const int cut = getenv("GT4_CUT_TEST") ? std::clamp(atoi(getenv("GT4_CUT_TEST")), -20, 20) : 0; cut && from.size() == 1 && g_insideRun.size() > 40)
+    if (static const int cut = getenv("GT4_CUT_TEST") ? std::clamp(atoi(getenv("GT4_CUT_TEST")), -60, 60) : 0; cut && from.size() == 1 && g_insideRun.size() > 61)
         if (static unsigned frames = 0; ++frames & 3)
             from.push_back(g_insideRun[size_t(cut > 0 ? cut : ptrdiff_t(g_insideRun.size()) + cut)]);
+    if (static const bool trace = getenv("GT4_INSIDE_LOG") != nullptr; trace)
+    {
+        static std::unordered_set<uint64_t> seen;
+        if (static ULONGLONG since = 0; GetTickCount64() - since > 1500)
+        {
+            since = GetTickCount64(), seen.clear();
+            for (const hal::GsPrim& p : f.prims)
+                if (Gt4Shape(f, p))
+                {
+                    const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
+                    const float m = std::sqrt(sd.k[0][3] * sd.k[0][3] + sd.k[1][3] * sd.k[1][3] + sd.k[2][3] * sd.k[2][3]);
+                    double eye[3];
+                    if (!EyeOf(sd, eye))
+                        continue;
+                    float near_ = 1e30f, away = 0, lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+                    for (uint32_t v = 0; v < sd.verts; v++)
+                    {
+                        float q[3], d = 0;
+                        ShapePoint(sd, v, q);
+                        for (int c = 0; c < 3; c++)
+                        {
+                            const float at = float(q[c] - eye[c]) * m;
+                            d += at * at, lo[c] = std::min(lo[c], at), hi[c] = std::max(hi[c], at);
+                        }
+                        near_ = std::min(near_, d), away = std::max(away, d);
+                    }
+                    if (away < 1.7f * 1.7f || (near_ < 0.9f * 0.9f && InsideOf(p.shapeIndex) != 1))
+                        Log("inside: reach state %d scale %.4f light %u pre %u test %llx prim %x verts %u from the eye %.2f .. %.2f box %.2f %.2f %.2f .. %.2f %.2f %.2f tex %016llx", int(InsideOf(p.shapeIndex)), double(m), sd.light, sd.pre, (unsigned long long)p.test, p.prim, sd.verts,
+                            std::sqrt(double(near_)), std::sqrt(double(away)), double(lo[0]), double(lo[1]), double(lo[2]), double(hi[0]), double(hi[1]), double(hi[2]), p.tex >= 0 ? (unsigned long long)f.textures[size_t(p.tex)]->hash : 0ull);
+                }
+        }
+    }
     if (from.size() == 1)
         CockpitPicture(f);
     else

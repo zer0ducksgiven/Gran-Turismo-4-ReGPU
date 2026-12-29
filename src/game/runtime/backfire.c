@@ -565,10 +565,12 @@ int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
 {
     const int count = *(s32 *)(data + 0x38);
     const Pipe *pipes = *(const Pipe **)(data + 0x3C);
+    extern void gt4_engine_pipes(char *emitter, const float *pipes, int stride, int n); /* engine_synth.c */
     float age, light = 0, lr = 0, lb = 0, crowd;
     const float day = gt4_rygar_scene_day();
     Car *c;
     int i, j, n, pass, any = 0;
+    if (!ground && pipes) gt4_engine_pipes(emitter, &pipes->x, 6, count);
     if (!on() || *(char **)emitter != g_bf_state) return 0;
     if (!(c = find(emitter, 0)) || !c->count) return 1;
     age = c->age + t * c->dt;
