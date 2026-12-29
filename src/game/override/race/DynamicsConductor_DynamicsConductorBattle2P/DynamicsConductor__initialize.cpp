@@ -188,6 +188,7 @@ extern "C" { int gt4port_start_used = GT4_START_GAME; }
    race of more than six; a replay as its race did: the replays from before that have no mark of it (func_0034DB30.cpp). */
 extern "C" { int gt4port_grid_boxes = 0; }
 extern "C" int gt4_course_cannot_roll(void);
+extern "C" int gt4_solo_begin(void *conductor, int replay); /* runtime/solo_start.c: time trials and practice runs */
 /* GT4 port: full car damage acts on driving only in races against other cars, missions and split screen. Licences, time trials
    and the other timed runs alone, and LAN and online races, have it visual only. (Co-op's shared races must be so too: when
    that branch comes in, add !gt4_coop_shared() here.) */
@@ -220,6 +221,8 @@ static int gt4_choose_start(Conductor *self) { /* 1: the race rolls */
     bool free = self->vtbl == DynamicsConductorSinglePlayer__vtable && gt4_start_free(info[0x40], self->count, ((u8 *)self)[0xCBDE]);
     for (i = 0; free && i < self->xF858 + 1; i++)
         free = !GRID_DELAY(self, i) && !GRID_F86C(self, i) && !GRID_F866(self, i);
+    if (gt4_solo_begin(self, replay))
+        return rolls;
     const int now = gt4_start_rolls(want, rolls, gt4_course_cannot_roll(), free);
     if (now == rolls)
         return rolls;

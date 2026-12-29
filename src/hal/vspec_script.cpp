@@ -995,6 +995,69 @@ bool BuilderRules(std::string& d)
         })");
 }
 
+// Rolling or standing (src/hal/solo_start.cpp): asked with GT4's own dialogue as a time trial (GT Mode's Free Run, Arcade's
+// Time Trial) or a practice run starts, before it is paid for. Back leaves the box and stays on the page
+size_t BeforeSound(const std::string& d, const Function& f, const std::string& what, Op op, size_t back)
+{
+    for (size_t i = back; i < f.list.size(); i++)
+        if (f.list[i].op == op && !d.compare(f.list[i].operands, what.size(), what))
+            return i - back;
+    return 0;
+}
+std::string SoloQuestion(const char* race, const char* course)
+{
+    return std::string("vspecBox = main::menu::MUtility::GetFormatString(\"@synth\", \"solo:ask|\" + ") + race + " + \"|\" + " + course + R"();
+        if (vspecBox != "") {
+            main::sound.play("ok");
+            vspecStart = openConfirmDialog(context, vspecBox.toInt(), "Rolling or standing start?", "Start", "Rolling", "Standing");
+            if (vspecStart == 2) { return 2; }
+            main::menu::MUtility::GetFormatString("@synth", "solo:" + vspecStart.toString());
+        })";
+}
+bool SoloStart(std::string& d)
+{
+    for (const char* info : { "freerun_info", "practice_info" })
+    {
+        Function f;
+        const std::string known = std::string(info) + "|sureEnoughMoney";
+        if (!Find(d, "onActivate", known.c_str(), f))
+            return false;
+        const size_t at = BeforeSound(d, f, Text("next"), kStringConst, 4);
+        if (!at || !InsertText(d, "onActivate", known.c_str(), at, { { "context", 0 } },
+                ("if (page_title != \"PowerAndSpeed\") {" + SoloQuestion((std::string(info) + ".race_code").c_str(), "main::game.course_code") + "}").c_str()))
+            return false;
+    }
+    return true;
+}
+bool SoloStartArcade(std::string& d)
+{
+    Function f;
+    const char* known = "fadeOutMusic|unset_col_select";
+    if (!Find(d, "onActivate", known, f))
+        return false;
+    const size_t at = BeforeSound(d, f, Text("fadeOutMusic"), kAttributePush, 2);
+    return at && InsertText(d, "onActivate", known, at, { { "context", 0 } },
+        ("if (GameRoot::current_game == \"TimeTrial\") {" + SoloQuestion("\"\"", "CourseRoot::getCurrentCourse()") + "}").c_str());
+}
+// GT4's dialogue: Back does nothing in a box with button names of its own; in ours it leaves (the answer 2)
+bool SoloStartBox(std::string& d)
+{
+    Function f;
+    if (!Find(d, "open", "yes_text", f) && !Find(d, "open", "cancel_disable|open_motion", f))
+        return false;
+    const size_t at = BeforeSound(d, f, Path({ "open_motion" }, 29), kVariablePush, 0);
+    return at && InsertText(d, "open", "cancel_disable|open_motion", at, {}, R"(
+            if (main::menu::MUtility::GetFormatString("@synth", "solo:back") == "1") { global cancel_disable = 2; }
+        )") && InsertText(d, "onCancel", "cancel_disable", 0, { { "context", 0 } }, R"(
+            if (cancel_disable == 2) {
+                main::sound.play("cancel");
+                global result = 2;
+                close(context);
+                return 2;
+            }
+        )");
+}
+
 // An event whose races you have all won takes any car: its entry rules are dropped, all but the tires its road needs.
 // On its page, which is where GT4 checks them, after  regulation = getViolatedRegulatoin(riding_car, code[0]);
 //   won = 1;  for (i = 0; i < code.size; i++) if (main::game.race_record.getUnit(code[i]).result != "1") won = 0;
@@ -5344,6 +5407,9 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "L2 and R2 on the world map", MapShortcuts, "map_shortcuts" },
     { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint, "prize_paint" },
     { "projects/gtmode/gtmode.adc", "Best A-spec points on event pages", BestPoints, "best_points" },
+    { "projects/gtmode/gtmode.adc", "Rolling or standing time trials and practice", SoloStart, "solo_starts" },
+    { "projects/arcade/arcade.adc", "Rolling or standing time trials", SoloStartArcade, "solo_starts" },
+    { "projects/cursor/cursor.adc", "Rolling or standing time trials, the box", SoloStartBox, "solo_starts" },
     { "projects/gtmode/gtmode.adc", "Any car in events already won", WonAnyCar, "any_car_won" },
     { "projects/gtmode/gtmode.adc", "The prize car on event pages", PrizeCar, "prize_car" },
     { "projects/gtmode/gtmode.adc", "Opponents on event pages", Opponents, "opponents" },
