@@ -30,6 +30,7 @@ struct Casters
     {
         float low[3], high[3];
         uint32_t first, count; // corners
+        bool far_ = false;     // of the hills and houses round the course, not of the course
     };
     std::vector<roofs::Point> solid; // three corners a triangle, piece by piece
     std::vector<Leaf> leaves;
@@ -44,6 +45,9 @@ struct Casters
     };
     std::vector<Paint> paint;
     uint32_t scene = 0;              // the light's place in the file (Env0), 0: none
+    // The hills painted on the course's sky (Mid-Field's): how high they are, radians, all the way round from z towards x. Empty: none
+    static constexpr int kHills = 720;
+    std::vector<float> hills;
     // GT4's roads shine by day where one looks towards the sun (RacePS2Base__render_reflection): this bright, and as much as a map of
     // the course says, seen from above. 0: GT4's own stays
     float shine[3]{};
@@ -204,6 +208,149 @@ inline std::vector<Shape> Shapes(std::span<const uint8_t> d)
     }
     return out;
 }
+// The model set in a slot of the course's file: 0x54 its sky, 0x58 the hills and houses round it, which GT4 draws behind it
+inline std::span<const uint8_t> ModelsAt(std::span<const uint8_t> file, uint32_t slot)
+{
+    const uint32_t set = Read<uint32_t>(file, slot);
+    return !set || set >= file.size() || file.size() - set < 0x70 || memcmp(file.data() + set, "MDLS", 4) ? std::span<const uint8_t>() : file.subspan(set);
+}
+inline Casters::Leaf LeafOf(std::span<const uint8_t> d, const Packet& p, size_t i, uint32_t picture)
+{
+    const float u = p.uvWhole ? float(Read<int16_t>(d, p.uv + i * 4)) / 4096 : Read<float>(d, p.uv + i * 8), v = p.uvWhole ? float(Read<int16_t>(d, p.uv + i * 4 + 2)) / 4096 : Read<float>(d, p.uv + i * 8 + 4);
+    return { p.v[i].x, p.v[i].y, p.v[i].z, u, v, picture };
+}
+// What stands round the course: the sun goes down behind it. What of a picture isn't there (the sky over a row of trees) hides nothing, and
+// neither does a haze or a cloud
+inline void Round(std::span<const uint8_t> d, Casters& c, std::vector<Point>& solid, std::vector<Casters::Leaf>& leaves)
+{
+    Pictures pictures{ d, {} };
+    std::unordered_map<uint32_t, Matrix> places;
+    for (const Drawn& s : DrawnShapes(d))
+        if (s.placed)
+            places.emplace(s.shape, s.at);
+    std::vector<Shape> shapes = Shapes(d);
+    std::stable_sort(shapes.begin(), shapes.end(), [](const Shape& a, const Shape& b) { return a.set < b.set; });
+    std::map<uint64_t, uint32_t> numbers; // of a set's picture: kNone, kAll, or its number in c.pictures
+    constexpr uint32_t kNone = ~0u, kAll = ~1u;
+    std::unordered_map<uint32_t, uint8_t> been;
+    for (const Shape& s : shapes)
+        if (been.emplace(s.shape, uint8_t(1)).second)
+            ShapePackets(d, s.shape, [&](const Packet& p) {
+                const auto [at, fresh] = numbers.emplace(uint64_t(s.set) << 16 | p.texture, kAll);
+                if (std::array<uint8_t, size_t(Casters::kSide) * Casters::kSide> picture; fresh && s.set && p.uv && pictures.Alpha(s.set, p.texture, picture.data()))
+                {
+                    const size_t there = size_t(std::count_if(picture.begin(), picture.end(), [](uint8_t v) { return v > 114; })); // (castshadow.cpp's kAlphaCut)
+                    if (there * 50 < picture.size() || (there * 50 < picture.size() * 49 && c.pictureCount >= 1024))
+                        at->second = kNone;
+                    else if (there * 50 < picture.size() * 49)
+                        at->second = c.pictureCount++, c.pictures.insert(c.pictures.end(), picture.begin(), picture.end());
+                }
+                if (at->second == kNone || (at->second != kAll && !p.uv))
+                    return;
+                const auto place = places.find(s.shape);
+                size_t from = 0;
+                for (const size_t corners : p.strips)
+                {
+                    for (size_t i = from; i + 2 < std::min(from + corners, p.v.size()); i++)
+                    {
+                        Point t[3] = { p.v[i], p.v[i + 1], p.v[i + 2] };
+                        bool sane = true;
+                        for (Point& q : t)
+                        {
+                            if (place != places.end())
+                                q = place->second.At(q);
+                            sane = sane && std::fabs(q.x) < 5e4f && std::fabs(q.y) < 5e3f && std::fabs(q.z) < 5e4f;
+                        }
+                        if (!sane)
+                            continue;
+                        if (at->second == kAll)
+                            solid.insert(solid.end(), t, t + 3);
+                        else
+                            for (size_t k = 0; k < 3; k++)
+                            {
+                                Casters::Leaf l = LeafOf(d, p, i + k, at->second);
+                                l.x = t[k].x, l.y = t[k].y, l.z = t[k].z;
+                                leaves.push_back(l);
+                            }
+                    }
+                    from += corners;
+                }
+            });
+}
+// Hills in the sky itself: pictures all round, whose upper part isn't there. GT4 draws its sun over them
+inline std::vector<float> HillsOf(std::span<const uint8_t> d)
+{
+    constexpr int kUp = 300; // a tenth of a degree each, from -5
+    std::vector<uint8_t> there;
+    Pictures pictures{ d, {} };
+    std::map<uint64_t, std::array<uint8_t, size_t(Casters::kSide) * Casters::kSide>> known;
+    std::vector<Shape> shapes = Shapes(d);
+    std::stable_sort(shapes.begin(), shapes.end(), [](const Shape& a, const Shape& b) { return a.set < b.set; });
+    std::unordered_map<uint32_t, uint8_t> been;
+    for (const Shape& s : shapes)
+        if (s.set && been.emplace(s.shape, uint8_t(1)).second)
+            ShapePackets(d, s.shape, [&](const Packet& p) {
+                if (!p.uv)
+                    return;
+                const auto [at, fresh] = known.try_emplace(uint64_t(s.set) << 16 | p.texture);
+                auto& picture = at->second;
+                if (fresh)
+                {
+                    if (!pictures.Alpha(s.set, p.texture, picture.data()))
+                        picture.fill(0);
+                    const auto count = [&](auto&& is) { return size_t(std::count_if(picture.begin(), picture.end(), is)); };
+                    if (count([](uint8_t v) { return v < 8; }) * 50 < picture.size() || count([](uint8_t v) { return v >= 240; }) * 10 < picture.size())
+                        picture.fill(0); // (the sky, and its clouds)
+                }
+                if (picture == std::array<uint8_t, size_t(Casters::kSide) * Casters::kSide>{})
+                    return;
+                size_t from = 0;
+                for (const size_t corners : p.strips)
+                {
+                    for (size_t i = from; i + 2 < std::min(from + corners, p.v.size()); i++)
+                    {
+                        const Casters::Leaf t[3] = { LeafOf(d, p, i, 0), LeafOf(d, p, i + 1, 0), LeafOf(d, p, i + 2, 0) };
+                        const auto way = [](const Casters::Leaf& l) { return Point{ std::atan2(l.x, l.z), std::atan2(l.y, std::hypot(l.x, l.z)), 0 }; };
+                        const Point a = way(t[0]), b = way(t[1]), e = way(t[2]);
+                        const auto turn = [](float v) { return std::fabs(std::remainder(v, 6.2831853f)); };
+                        const float wide = std::max({ turn(a.x - b.x), turn(b.x - e.x), turn(e.x - a.x) }), high = std::max({ std::fabs(a.y - b.y), std::fabs(b.y - e.y), std::fabs(e.y - a.y) });
+                        if (!(wide < 3 && high < 1.6f) || std::max({ a.y, b.y, e.y }) < 0)
+                            continue;
+                        there.resize(size_t(kUp) * Casters::kHills);
+                        const int n = std::clamp(int(std::max(wide * Casters::kHills / 6.2831853f, high * 573) * 1.6f), 2, 400);
+                        for (int x = 0; x <= n; x++)
+                            for (int y = 0; x + y <= n; y++)
+                            {
+                                const float u = float(x) / n, v = float(y) / n, w = 1 - u - v;
+                                const auto mix = [&](float Casters::Leaf::* m) { return t[0].*m * w + t[1].*m * u + t[2].*m * v; };
+                                const auto part = [](float f) { const float k = (f - std::floor(f)) * Casters::kSide; return k > 0 && k < Casters::kSide ? size_t(k) : size_t(0); };
+                                if (picture[part(mix(&Casters::Leaf::v)) * Casters::kSide + part(mix(&Casters::Leaf::u))] < 128)
+                                    continue;
+                                const Point at_ = way({ mix(&Casters::Leaf::x), mix(&Casters::Leaf::y), mix(&Casters::Leaf::z), 0, 0, 0 });
+                                if (const int up = int((at_.y * 57.29578f + 5) * 10); up >= 0 && up < kUp)
+                                    there[size_t(up) * Casters::kHills + size_t(int((at_.x / 6.2831853f + 1) * Casters::kHills)) % Casters::kHills] = 1;
+                            }
+                    }
+                    from += corners;
+                }
+            });
+    std::vector<float> hills;
+    if (there.empty())
+        return hills;
+    for (int way = 0; way < Casters::kHills; way++) // from the horizon up, as far as they go on
+    {
+        float top = -1;
+        for (int up = 0, none = 0; up < kUp && (none < 15 || up < 60); up++)
+            if (there[size_t(up) * Casters::kHills + size_t(way)])
+                top = (up + 1) * .1f - 5, none = 0;
+            else
+                none++;
+        hills.push_back(top / 57.29578f);
+    }
+    if (std::all_of(hills.begin(), hills.end(), [](float v) { return v <= 0; }))
+        hills.clear();
+    return hills;
+}
 struct Corner
 {
     Point p;
@@ -265,11 +412,7 @@ inline Casters MakeCasters(std::span<const uint8_t> file, std::span<const uint32
                 }
                 if (at->second == ~0u)
                     return;
-                const auto corner = [&](size_t i) {
-                    const bool whole = p.uvWhole;
-                    const float u = whole ? float(Read<int16_t>(d, p.uv + i * 4)) / 4096 : Read<float>(d, p.uv + i * 8), v = whole ? float(Read<int16_t>(d, p.uv + i * 4 + 2)) / 4096 : Read<float>(d, p.uv + i * 8 + 4);
-                    return Casters::Leaf{ p.v[i].x, p.v[i].y, p.v[i].z, u, v, at->second };
-                };
+                const auto corner = [&](size_t i) { return LeafOf(d, p, i, at->second); };
                 size_t from = 0;
                 for (const size_t corners : p.strips)
                 {
@@ -763,30 +906,37 @@ inline Casters MakeCasters(std::span<const uint8_t> file, std::span<const uint32
     }
 
     // --- in pieces, so that only those round a place are drawn ---
-    const auto pieces = [](auto& corners, std::vector<Casters::Piece>& to) {
-        using One = std::remove_reference_t<decltype(corners[0])>;
+    const auto pieces = [](const auto& corners, auto& all, std::vector<Casters::Piece>& to, bool far_) {
+        using One = std::remove_cvref_t<decltype(corners[0])>;
         std::map<std::pair<int, int>, std::vector<One>> cells;
+        const float wide = far_ ? Casters::kCell * 5 : Casters::kCell;
         for (size_t i = 0; i + 2 < corners.size(); i += 3)
         {
             const float x = (corners[i].x + corners[i + 1].x + corners[i + 2].x) / 3, z = (corners[i].z + corners[i + 1].z + corners[i + 2].z) / 3;
-            auto& cell = cells[{ int(std::floor(x / Casters::kCell)), int(std::floor(z / Casters::kCell)) }];
+            auto& cell = cells[{ int(std::floor(x / wide)), int(std::floor(z / wide)) }];
             cell.insert(cell.end(), corners.begin() + ptrdiff_t(i), corners.begin() + ptrdiff_t(i + 3));
         }
-        corners.clear();
         for (const auto& [place, cell] : cells)
         {
-            Casters::Piece p{ { 1e9f, 1e9f, 1e9f }, { -1e9f, -1e9f, -1e9f }, uint32_t(corners.size()), uint32_t(cell.size()) };
+            Casters::Piece p{ { 1e9f, 1e9f, 1e9f }, { -1e9f, -1e9f, -1e9f }, uint32_t(all.size()), uint32_t(cell.size()), far_ };
             for (const One& k : cell)
                 for (int a = 0; a < 3; a++)
                     p.low[a] = std::min(p.low[a], (&k.x)[a]), p.high[a] = std::max(p.high[a], (&k.x)[a]);
-            corners.insert(corners.end(), cell.begin(), cell.end());
+            all.insert(all.end(), cell.begin(), cell.end());
             to.push_back(p);
         }
     };
+    std::vector<Point> corners;
     for (const Triangle& t : solid)
-        c.solid.insert(c.solid.end(), t.p, t.p + 3);
-    c.leaves = std::move(leaves);
-    pieces(c.solid, c.solidPieces), pieces(c.leaves, c.leafPieces);
+        corners.insert(corners.end(), t.p, t.p + 3);
+    pieces(corners, c.solid, c.solidPieces, false), pieces(leaves, c.leaves, c.leafPieces, false);
+    // --- what stands round the course (after the painted shadows are found: GT4 has made those without it) ---
+    corners.clear(), leaves.clear();
+    if (const std::span<const uint8_t> round_ = ModelsAt(file, 0x58); !round_.empty())
+        Round(round_, c, corners, leaves);
+    pieces(corners, c.solid, c.solidPieces, true), pieces(leaves, c.leaves, c.leafPieces, true);
+    if (const std::span<const uint8_t> sky = ModelsAt(file, 0x54); !sky.empty())
+        c.hills = HillsOf(sky);
     return c;
 }
 }

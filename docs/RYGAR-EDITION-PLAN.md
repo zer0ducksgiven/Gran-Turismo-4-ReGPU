@@ -574,6 +574,23 @@ sets and brightens by its phase (dark at new moon, opposition surge at full). It
 (scene flag 0x400) and the cars' shadows go with it (`gt4_rygar_env_sun`, `rygar_weather_sun_at`, `TestSunByDay`, `TestNoSunAtNight`,
 `TestNoSunBehindClouds`). A test of the rays needs a race that runs: stepped, they blink.
 
+**The sun is one thing in the world, and what is before it hides all of it** ([sunlight.h](../src/hal/rygar/sunlight.h)): the disc, the rays, the
+light, the shadows, and what a car gets of them. GT4 has several suns: one painted on the road, one in each car's light, a disc that is drawn before
+the scenery and rays that look for it some pictures late.
+
+- *Hills painted on the sky.* Mid-Field's and some others' are part of the sky's picture, without a depth, and a low sun shone in front of them. How
+  high they stand is read from the sky's pictures all round (`casters::HillsOf`, half a degree each); the sun goes down behind them with its disc,
+  its rays, its light and its shadows (`OverHills`, `gt4_rygar_env_sunlight`, `TestTheSunIsBehindTheHills`). A sky whose hills are painted into an
+  opaque picture of it can't be told from one with clouds: none are known there.
+- *Mountains beyond the course* (the scene's far set, slot 0x58) throw shadows too: El Capitan's valley has none of the morning's sun
+  (`TestTheMountainsKeepTheSunAway`).
+- *The rays* go by a few rays from the camera through what stands there (`SunBlocks`, `gt4_rygar_env_sunseen`), besides GT4's own test, which comes
+  late: behind a crest or a house they are gone at once. Leaves are left to GT4's.
+- *A car's shadow* was as strong as the shade that GT4 has painted on the road below it (a byte in the collision mesh), for a sun that never
+  moves: at Seattle at noon it was in the shade in the sun, and the other way round. Now five rays from the car to the sun say it
+  (`gt4_rygar_env_car_sun`, `TestACarIsInTheSunItself`). *Its light* is the full one, as the picture's shadows are laid on it as on the road
+  (func_0038EFF8): both together made a car in the shade a fifth as bright, and the road half.
+
 **Shadows** ([casters.h](../src/hal/rygar/casters.h), [castshadow.cpp](../src/host/castshadow.cpp)). GT4's shadows are flat dark shapes painted
 on the road and the walls, and stay there at noon and at night.
 
@@ -584,9 +601,14 @@ on the road and the walls, and stay there at noon and at night.
   their hard edge on, the dark part of the road gets the brightness of the road beside it.
 - Real ones are drawn from what stands on the course, leaves and fences with the holes of their pictures (whose mipmaps keep their
   alpha-test coverage across cascades so foliage and catch fences do not disappear from afar), into three maps shifted ahead of the
-  camera along its view direction; a map is made anew only when the camera or the sun has moved far enough, and at low sun its vertical
-  extent fits the course's height span rather than wasting resolution on empty sky. A fourth map looks straight down: how much sky a
-  place sees (under a bridge it is darker) and whether a bridge is between a mast's lamp and the road.
+  camera along its view direction, and one of 4.4 km for what lies past them; a map is made anew only when the camera or the sun has moved far enough, and at low sun its vertical
+  extent fits the course's height span rather than wasting resolution on empty sky. Another map looks straight down: how much sky a
+  place sees (under a bridge it is darker, but not by night, when the sky has no light to keep off) and whether a bridge is between a mast's lamp and the road.
+- *A tunnel is no bridge.* GT4 has painted its tunnels dark, with their lamps' light on road and walls, and darkens a car in there: nothing comes on
+  top of that. Under a bridge it is the sun's shadow. What tells them apart is how much of the sky is seen from below, worked out once a course by 48
+  rays from each place under a roof (`OpenUnder`, `RoofMap::open`): tunnels .00 to .03, bridges and viaducts .04 to .5, and a tunnel's mouth goes
+  from the one to the other (`TestATunnelIsAsPainted`). The map from above, blurred over 13 m, took the ground beside a tunnel for open sky, and half
+  of its light was gone.
 - Sampling uses a center-inclusive blocker search (so thin poles, gantry beams and branches cannot fall into a blind spot), a bounded
   normal offset with analytical receiver-plane depth slope, and world-consistent penumbra scaling so shadows do not retract or appear
   only when the car enters the near cascades (`TestSunriseShadowsKeepTheirShape`).

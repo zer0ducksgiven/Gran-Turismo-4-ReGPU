@@ -1,4 +1,4 @@
-"""What the unit tests read of a disc: unit_files.py GT4.iso FOLDER. Each course's objects behind a course's first bytes, eleven courses whole, a car, and the cup."""
+"""What the unit tests read of a disc: unit_files.py GT4.iso FOLDER. Each course's objects behind a course's first bytes, thirteen courses whole, a car, and the cup."""
 import pathlib
 import re
 import struct
@@ -24,7 +24,7 @@ def main():
         at, = struct.unpack_from("<I", course, 0xBC)
         size, = struct.unpack_from("<I", course, at + 8)
         (to / ("crs_" + name)).write_bytes(bytes(0xBC) + struct.pack("<I", 0xC0) + course[at:at + size])
-    for name in ("highspeedring", "tsukuba", "seattle", "r_autumn", "newyork", "yosemite", "kashiwa", "fisco", "grandvalley", "suzuka", "capri"):  # (a tunnel, and none; shadows of bridges painted on the road, and in its own colours; black pictures with bright corners; lamps, and flat ones)
+    for name in ("highspeedring", "tsukuba", "seattle", "r_autumn", "newyork", "yosemite", "kashiwa", "fisco", "grandvalley", "suzuka", "capri", "midfield", "trialmt"):  # (a tunnel, and none; shadows of bridges painted on the road, and in its own colours; black pictures with bright corners; lamps, and flat ones; hills painted on the sky; tunnels)
         (to / ("whole_" + name)).write_bytes(get("crs/" + name))
     (to / "car").write_bytes(get("car/lod/hond0002"))
     (to / "trophy.mdl").write_bytes(get("race/trophy.mdl"))
