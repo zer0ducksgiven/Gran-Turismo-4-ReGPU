@@ -312,7 +312,7 @@ const char *gt4_rygar_under(void *message) { return message == g.message && g.un
 typedef struct Tag /* fits in 0x108..0x147 (64 bytes) */
 {
     char magic[8];
-    u8 version, penalties, dq, rolling, room[2]; /* rolling: the start in two files (g_replay_surveyed), and the room they had when it began */
+    u8 version, penalties, dq, rolling, room[2]; /* rolling: the start in two files (0 none, else GT4_ROLL_*), and the room they had when it began */
     u8 fresh, cones; /* cones: 1 g_replay_cones, 2 its drivers change to snow tyres (rygar_tyres.c) */
     RygarWeatherSeed weather;
     int check;
@@ -320,7 +320,7 @@ typedef struct Tag /* fits in 0x108..0x147 (64 bytes) */
 typedef char gt4_rygar_tag_fits[REPLAY_TAG_OFFSET + sizeof(Tag) <= 0x148 ? 1 : -1];
 static const char kMagic[8] = { 'G', 'T', '4', 'P', 'C', 'R', 'Y', 0 };
 static u8 g_room[2], g_replay_room[2];
-static int g_replay_surveyed; /* tag.rolling 2: its files went by the road as it is measured; 1, from before that: by g_room alone, and its cars went at full throttle past TCS */
+static int g_replay_way; /* GT4_ROLL_* */
 static int check_of(const Tag *t)
 {
     unsigned h = 2166136261u;
@@ -355,7 +355,7 @@ void gt4_rygar_replay_load(const char *replay)
         g_replay.start = t->rolling ? GT4_START_ROLLING : GT4_START_GAME;
         g_replay_room[0] = t->room[0];
         g_replay_room[1] = t->room[1];
-        g_replay_surveyed = t->rolling == 2;
+        g_replay_way = t->rolling;
         gt4_rygar_weather_replay(&t->weather);
     }
     else
@@ -396,7 +396,7 @@ void gt4_rygar_start_chosen(void *conductor, int rolls)
         rules(conductor, &r);
     r.start = P(conductor, 0x10140) == DynamicsConductorSinglePlayer__vtable && rolls
         && (r.start == GT4_START_ROLLING || r.files) ? GT4_START_ROLLING : GT4_START_GAME;
-    gt4_rygar_roll_begin(r.start == GT4_START_ROLLING ? conductor : 0, again ? g_replay_room : 0, g_replay_surveyed);
+    gt4_rygar_roll_begin(r.start == GT4_START_ROLLING ? conductor : 0, again ? g_replay_room : 0, g_replay_way);
     gt4_rygar_roll_room(g_room); /* (as it begins: a wall met on the way changes it) */
     if (!again) /* the race just driven is shown again from memory: nothing is loaded then */
     {
@@ -404,6 +404,6 @@ void gt4_rygar_start_chosen(void *conductor, int rolls)
         g_replay_cones = 1;
         g_replay_room[0] = g_room[0];
         g_replay_room[1] = g_room[1];
-        g_replay_surveyed = 1;
+        g_replay_way = GT4_ROLL_NOW;
     }
 }
