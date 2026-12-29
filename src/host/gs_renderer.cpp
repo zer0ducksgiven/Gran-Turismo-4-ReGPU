@@ -9608,13 +9608,41 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
     const size_t n = f.prims.size();
     std::vector<uint8_t> changed(n, 0);
     bool any = false;
+    const auto glyph = [&](const hal::GsPrim& h) { return !h.batch && Textured(h) && h.type >= 3; };
+    // the first half of the quad whose second is i (two triangles of a strip), else i
+    const auto half = [&](uint32_t i) {
+        if (i == 0 || f.prims[i].count != 3 || f.prims[i - 1].count != 3 || !glyph(f.prims[i]) || !glyph(f.prims[i - 1]) || f.prims[i].tex0 != f.prims[i - 1].tex0)
+            return i;
+        const hal::GsVertex *u = f.prims[i - 1].v, *v = f.prims[i].v; // (a strip's: the next letter's touch another way)
+        return u[1].x == v[0].x && u[1].y == v[0].y && u[2].x == v[1].x && u[2].y == v[1].y ? i - 1 : i;
+    };
+    // What grows or shrinks is no glyph of a line: its corners go different ways. Arcade's car icons stand in a
+    // row, and as one was picked the line's move was one half's and not the other's: a line of the page showed
+    // between the halves for one picture. GT4_INB_GROW=0, for tests: as it was
+    static const bool grow = !getenv("GT4_INB_GROW") || atoi(getenv("GT4_INB_GROW")) != 0;
+    std::vector<uint8_t> grows(n, 0);
+    for (uint32_t i = 0; i < n && grow; i++)
+    {
+        const hal::GsPrim& h = f.prims[i];
+        if (!glyph(h))
+            continue;
+        if (const int32_t j = g_in.partner[i]; j >= 0)
+        {
+            const hal::GsPrim& a = p.prims[size_t(j)];
+            for (int k = 1; k < h.count; k++)
+                if (std::fabs((h.v[k].x - a.v[k].x) - (h.v[0].x - a.v[0].x)) > 0.25f || std::fabs((h.v[k].y - a.v[k].y) - (h.v[0].y - a.v[0].y)) > 0.25f)
+                    grows[i] = 1;
+        }
+        if (const uint32_t o = half(i); o != i)
+            grows[i] = grows[o] = grows[i] | grows[o];
+    }
     // the candidates, by look and then left edge
     struct Cand { uint64_t tex, tex1, alpha, frame; uint32_t shape, i; float x0, y0, x1, y1; };
     std::vector<Cand> cand;
     for (uint32_t i = 0; i < n; i++)
     {
         const hal::GsPrim& h = f.prims[i];
-        if (h.batch || !Textured(h) || h.type < 3)
+        if (!glyph(h) || grows[i])
             continue;
         Cand& c = cand.emplace_back();
         c.tex = TexState(h), c.tex1 = h.tex1, c.alpha = h.alpha, c.frame = h.frame, c.shape = uint32_t(h.type) | uint32_t(h.count) << 8, c.i = i;
@@ -9683,8 +9711,12 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
             if (const int32_t j = g_in.partner[idx[r]]; j >= 0)
             {
                 hal::GsVertex was[3];
-                Was(p, p.prims[size_t(j)], f, f.prims[idx[r]], was);
-                dx[r] = f.prims[idx[r]].v[0].x - was[0].x, dy[r] = f.prims[idx[r]].v[0].y - was[0].y;
+                // (a quad's halves by one corner's move: both go or neither)
+                uint32_t i = idx[r];
+                if (const uint32_t o = grow ? half(i) : i; o != i && g_in.partner[o] >= 0)
+                    i = o;
+                Was(p, p.prims[size_t(g_in.partner[i])], f, f.prims[i], was);
+                dx[r] = f.prims[i].v[0].x - was[0].x, dy[r] = f.prims[i].v[0].y - was[0].y;
                 pairedCount++;
             }
         size_t best = run, votes = 0;
