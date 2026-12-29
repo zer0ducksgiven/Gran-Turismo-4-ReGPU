@@ -1092,6 +1092,101 @@ class TestDayOverANightCourse(Race):
         self.assertGreater(blue, red * 1.1)
 
 
+class NightCourse(Race):
+    """A course painted as a night, at an hour of the picture's own."""
+    cars, minute = 1, 720
+
+    @classmethod
+    def setUpClass(cls):
+        cls.when = ROOT / "build" / "rygar" / "weather" / f"{cls.__name__}.txt"  # (the picture's hour alone)
+        cls.env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(cls.when))
+        cls.hour(cls.minute)
+        super().setUpClass()
+
+    @classmethod
+    def hour(cls, minute):
+        cls.when.parent.mkdir(parents=True, exist_ok=True)
+        cls.when.write_text(f"{minute} 0 0 0 0 0 1000")
+
+    def look(self, part, minute=720, settle=12):
+        """The picture so far round the lap: its parts' mean colours, and how bright the brightest is there."""
+        from PIL import Image, ImageStat
+        self.hour(minute)
+        time.sleep(0.3)
+        name = f"{type(self).__name__}_{part}_{minute}"
+        self.picture(name, part * self.track.length)
+        if settle > 12:  # (GT4's flares come up by and by: some time after the hour, and up to 30 frames after the car is put there)
+            self.g.step(settle - 12)
+            self.track.put(part * self.track.length - 3, 0, 10)
+            self.g.step(30)
+            self.g.screenshot(str(SHOTS / f"{name}.png"))
+        im = Image.open(SHOTS / f"{name}.png").convert("RGB").resize((640, 448))
+        return lambda *box: (ImageStat.Stat(im.crop(box)).mean, im.crop(box).convert("L").getextrema()[1])
+
+
+class TestNightCourseByDay(NightCourse):
+    """Clubman Stage Route 5 by day has a day's colours, its street lamps and its houses' windows are dark; its tunnel is lit as ever, and by
+    night all of it is as it was. It was a grey veil over the night's picture, with every lamp on."""
+    settings = {"course": "route5_club", "car": "nsx_95"}
+
+    def test_1_its_colours(self):
+        (red, _, blue), _ = self.look(.7)(430, 325, 500, 350)  # (the orange and grey beside the road)
+        self.assertGreater(red, blue * 1.25, (red, blue))  # (1.5; it was 1.0)
+
+    def test_2_its_lamps(self):
+        for minute, lit in ((720, False), (1380, True)):
+            see = self.look(.7, minute, 150)
+            _, star = see(400, 40, 430, 80)
+            house, _ = see(10, 180, 80, 215)
+            with self.subTest(minute=minute):
+                self.assertEqual(star > 185, lit, star)
+                self.assertEqual(sum(house) / 3 < 60, lit, house)  # (black walls with lit windows, or concrete)
+
+    def test_3_its_tunnel(self):
+        (red, _, blue), _ = self.look(.2)(330, 230, 560, 300)
+        self.assertGreater(red, blue * 1.3, (red, blue))  # (its lamps are yellow)
+        self.assertLess(red, 90)
+
+    def test_4_a_white_car(self):
+        from PIL import Image
+        self.look(.05)
+        im = Image.open(SHOTS / f"{type(self).__name__}_0.05_720.png").convert("L").resize((640, 448)).crop((215, 330, 425, 420))
+        n = sum(im.histogram()[245:]) / (im.width * im.height)
+        self.assertLess(n, .15, n)  # (.11; it was .19)
+
+
+class TestNightInParisByDay(NightCourse):
+    """George V: the lamps of the avenue and the lights in its trees are out by day."""
+    settings = {"course": "paris_rally"}
+
+    def test_its_lamps(self):
+        for minute, lit in ((720, False), (1380, True)):
+            see = self.look(.1, minute, 150)
+            (lamp, _, sky_), _ = see(140, 5, 170, 40)  # (it is orange, and so is the air round it)
+            (red, green, _), _ = see(50, 40, 120, 130)  # (a tree)
+            with self.subTest(minute=minute):
+                self.assertGreater(lamp / sky_, 1.2) if lit else self.assertLess(lamp / sky_, .8)  # (by day .7; it was .93)
+                self.assertEqual(red > green, lit, (red, green))
+
+
+class TestNightCourseOfGT4(NightCourse):
+    """Without the weather Route 5 is GT4's own night, whatever the hour: its lamps shine and its houses are dark."""
+    settings = {"course": "route5_club", "ini": ("rygar = true", "rygar_off = weather,penalties,disqualification")}
+
+    def shaders(self):
+        pass
+
+    def test_it_is_a_night(self):
+        see = self.look(.7, 720, 150)
+        self.assertGreater(see(400, 40, 430, 80)[1], 185)
+        self.assertLess(sum(see(10, 180, 80, 215)[0]) / 3, 60)
+        self.assertFalse(logged(self.g, "corners of a night"))
+
+
+class TestNightCourseWithoutRygar(TestNightCourseOfGT4):
+    settings = {"course": "route5_club", "ini": ("rygar = false", "vspec = false")}
+
+
 class TestGlowBehindACar(Race):
     """The headlights of a car that is hidden by the one before it don't shine through that one: through a replay's long lens a lamp
     took the light of its neighbour (GT4_FLARE_LOG: what each lamp's glow is made of)."""

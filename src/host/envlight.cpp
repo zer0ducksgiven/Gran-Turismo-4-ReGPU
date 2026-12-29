@@ -70,6 +70,7 @@ struct Picture
     uint32_t id = 0;
     int view = -1;
     float own = 0;       // the course is painted as a night itself (1), or as an evening
+    bool painted = false; // and its corners have the day's light by day (src/hal/rygar/day_paint.h)
     bool mirror = false; // the mirror's: with its own camera, in a rectangle of the picture (GS pixels)
     float camera[4]{}, rect[4]{};
     float depthK = 0, depthBase = 0; // a point's depth at the distance w: depthK / w + depthBase
@@ -405,6 +406,21 @@ extern "C" float GT4_GAME_ABI gt4_rygar_env_day()
     return std::pow(day + (.075f - day) * n, 1 - g_now->own * n); // (.075: the root of Fill's dark)
 }
 
+extern "C" float GT4_GAME_ABI gt4_rygar_env_night(float* lamps)
+{
+    *lamps = g_now ? rygar_weather_street_lamps(g_now->shown.plan.now.minute, hal::rygar::kSunRise, hal::rygar::kSunSet) : 1;
+    return g_now ? NightOf(g_now->shown.plan) : 0;
+}
+// is -1: as the picture before it (the mirror's)
+extern "C" void GT4_GAME_ABI gt4_rygar_env_painted(int is)
+{
+    static bool last = false;
+    if (is >= 0)
+        last = is != 0;
+    if (g_now)
+        g_now->painted = last;
+}
+
 // How much of its light a lamp that is lit has lost to it so many metres away: 0 to 255, 128 all
 extern "C" int GT4_GAME_ABI gt4_rygar_env_lit(float metres)
 {
@@ -559,7 +575,7 @@ struct Constants // the shader's C
     Vec fallFlake; float flakeSpeed;
     Vec flakeAt; float nearMost;
     float blown[2], castWide[2];
-    uint32_t roofOpen; float pad[3];
+    uint32_t roofOpen; float dayPaint, pad[2];
 };
 static_assert(sizeof(Constants) == 55 * 16);
 
@@ -1388,7 +1404,7 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     c.skyDay = Times(Mix({ .045f, .080f, .140f }, { .105f, .112f, .125f }, grey), daylight(grey));
     static const float debug = getenv("GT4_ENV_DEBUG") ? float(atof(getenv("GT4_ENV_DEBUG"))) : 0;
     c.aside = { p.axes[0].x, p.axes[1].x, p.axes[2].x }, c.onward = { p.axes[0].z, p.axes[1].z, p.axes[2].z };
-    c.debug = debug, c.flash = p.flash * (.10f + .30f * n), c.own = p.own;
+    c.debug = debug, c.flash = p.flash * (.10f + .30f * n), c.own = p.own, c.dayPaint = p.painted;
 }
 
 // The course's shadows for this picture: around the camera, or around the car a long lens looks at
@@ -1416,7 +1432,7 @@ void Shadows(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Pictur
     memcpy(c.cast, maps.map, sizeof c.cast), memcpy(c.castTexel, maps.texel, sizeof c.castTexel), memcpy(c.castTexelV, maps.texelV, sizeof c.castTexelV);
     c.castWide[0] = maps.texel[castshadow::kWide], c.castWide[1] = maps.texelV[castshadow::kWide];
     const float* own = p.ground->casters.sun;
-    c.sun = { p.sun.to[0], p.sun.to[1], p.sun.to[2] }, c.sunOn = p.sun.strength * p.risen * (1 - p.cloudy), c.cloudSun = p.sun.strength, c.sunOwn = { own[0], own[1], own[2] }, c.castOn = 1;
+    c.sun = { p.sun.to[0], p.sun.to[1], p.sun.to[2] }, c.sunOn = p.sun.strength * p.risen * (1 - p.cloudy), c.cloudSun = p.sun.strength, c.sunOwn = Vec{ own[0], own[1], own[2] } * (p.painted ? 0.0f : 1.0f), c.castOn = 1;
     c.shadeAt = centre;
     const float* shine = p.ground->casters.shine;
     if (g.shine)

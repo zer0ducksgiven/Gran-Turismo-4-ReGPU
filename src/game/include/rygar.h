@@ -122,6 +122,11 @@ void gt4_rygar_env_flame(const float *matrix, const float *place, float strength
 void gt4_rygar_env_drawn(int picture, const unsigned *shapes, const unsigned *models, int words);
 const void *gt4_rygar_course_models(void); /* the course's in memory (src/hal/rygar/weather.cpp), after: */
 int gt4_rygar_course_paint(void *scene, int away); /* 1: they are away; the shadows GT4 has painted on the course (src/hal/rygar/weather.cpp) */
+int gt4_rygar_course_day(void *scene, float day, float lamps); /* behind that: a course painted as a night is lit by the day; day < 0: as GT4 has it. 1: it is one */
+int gt4_rygar_lamp_shines(const float *at, float lamps, unsigned number); /* a lamp of the course at its place on it is lit */
+float gt4_rygar_env_night(float *lamps); /* the picture's: 0 by day to 1 by night, and the same of the lamps beside the course */
+float gt4_rygar_scene_lamps(void); /* that, or 1 without weather (src/game/runtime/rygar_scene.c) */
+void gt4_rygar_env_painted(int is); /* the picture's course has the day's light in its own colours */
 float gt4_rygar_env_sunlight(void); /* 1, less while a cloud passes before the sun or it goes down behind the hills on the course's sky */
 float gt4_rygar_env_sunseen(void); /* how much of the sun is seen from the camera: 0 behind the road, a house or a mountain */
 /* how far a car there (x east, y up, z south) is out of the shade; shade: as GT4 has it painted on the road; light: the same for the light on
