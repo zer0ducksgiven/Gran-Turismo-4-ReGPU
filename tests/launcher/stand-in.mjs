@@ -6,7 +6,7 @@ const settings = {
   triggerEffects: true, controllerBackground: true, showroomRotate: true, stickDeadzoneLeft: -1, stickDeadzoneRight: -1,
   clearSound: true, sharpUi: true, uiUpscale: "off", uiFont: "", gt3Camera: false, chaseCamera: true, gridCars: 6, lapMultiplier: 1, startType: "original", aiDrivers: "auto", aiStrength: 100, skipMissionWait: false, padLayout: "", padButtons: "", wheelButtons: "", drivingAids: "original", damageDriving: false, cockpitMirrors: "off",
   raceGauge: "original", wheel: "auto", wheelRotation: 900, wheelDeadzone: 0, wheelSteer: "x", wheelThrottle: "", wheelBrake: "", wheelClutch: "", ffbGain: 50, ffbSpring: 100, ffbDamper: 100, ffbConstant: 100, ffbInvert: false, vspec: true, evoOff: "", rygar: false, rygarOff: "",
-  rygarValues: {}, useSpecIIImage: false, specIIEventChanges: true, randomPrizes: false, randomTracks: false, randomSeed: "", tripleResolution: "same", tripleFullscreen: true, tripleMode: "auto", tripleFov: 0, tripleDiag: 27, tripleDist: 60, tripleBezelMm: 0,
+  rygarValues: {}, useSpecIIImage: false, specIISounds: true, specIIEventChanges: true, randomPrizes: false, randomTracks: false, randomSeed: "", tripleResolution: "same", tripleFullscreen: true, tripleMode: "auto", tripleFov: 0, tripleDiag: 27, tripleDist: 60, tripleBezelMm: 0,
   tripleGapMm: 0, tripleAngleLeft: 0, tripleAngleRight: 0, tripleCarSize: 100, telemetry: false, telemetryTarget: "127.0.0.1:5300", telemetryFormat: "fm7", discordStatus: true, vrMode: "stereo", vrResolution: "same", vrScreenWidth: 2.2, vrScreenDistance: 2.5, vrIpd: 0, vrEyeScale: 1,
   vrHudDistance: 1.5, vrHudSize: 50, disc: "/games/gt4.iso", memoryCard: "",
 }
