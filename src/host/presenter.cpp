@@ -990,7 +990,6 @@ bool PresenterInit()
         Check(g_p.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "CreateCommandAllocator");
     Check(g_p.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g_p.allocators[0].Get(), nullptr, IID_PPV_ARGS(&g_p.list)),
         "CreateCommandList");
-    GpuLifetimeList(g_p.list.Get(), g_p.allocators[0].Get());
     if (HungLately() || getenv("GT4_DRAW_MARKS"))
         StartDrawMarks();
     g_p.list->Close();
@@ -1696,6 +1695,7 @@ static void UseList(UINT at, ID3D12CommandAllocator* a)
         g_p.list = host::list_thread::Begin(g_p.lists[at].Get(), a);
     else
         g_p.list = g_p.lists[at];
+    GpuLifetimeList(g_p.list.Get(), g_p.lists[at].Get(), a);
     if (g_drawAt) // (the draw notes go into the list being written)
         g_drawAtList.Reset(), g_p.list.As(&g_drawAtList);
 }

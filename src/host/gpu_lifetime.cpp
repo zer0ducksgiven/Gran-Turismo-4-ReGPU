@@ -10,7 +10,9 @@
 //  - a texture is copied, cleared, drawn on or put through a barrier in another state than it is in (GT4_GPU_LIFETIME=2: read
 //    through a table as well, which a table the shader does not read may be too)
 //  - a buffer bound by its bare address is not there, or ends before what is bound of it
-// Only the lists the pictures are drawn with are followed (not the copy and compute queues', with fences of their own).
+// Only the lists the pictures are drawn with are followed (not the copy and compute queues', with fences of their own), as the
+// renderer calls them: where a thread of its own writes them (list_thread.h), the stand-in's methods are the ones taken over, since
+// by the time the real ones are called the renderer may be a picture further.
 #include "gpu_lifetime.h"
 #include "log.h"
 #include "presenter.h"
@@ -24,6 +26,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include <windows.h>
 #include <wrl/client.h>
@@ -347,13 +350,6 @@ bool Followed(List* l) { return l->GetType() == D3D12_COMMAND_LIST_TYPE_DIRECT; 
         lock.unlock();            \
     if (lock)
 
-HOOK(HRESULT, Reset, List* l, ID3D12CommandAllocator* a, ID3D12PipelineState* p)
-{
-    {
-        FOLLOW(l) UseOther(a, "command allocator", at), UseOther(p, "pipeline", at);
-    }
-    return REAL(Reset, l, a, p);
-}
 HOOK(HRESULT, AllocatorReset, ID3D12CommandAllocator* a)
 {
     {
@@ -582,18 +578,22 @@ void GpuLifetimeDevice(ID3D12Device* device)
     Log("gpu lifetime: following the GPU's memory");
 }
 
-void GpuLifetimeList(ID3D12GraphicsCommandList* list, ID3D12CommandAllocator* allocator)
+void GpuLifetimeList(ID3D12GraphicsCommandList* list, ID3D12GraphicsCommandList* real, ID3D12CommandAllocator* allocator)
 {
-    if (!GpuLifetimeOn() || !list)
+    if (!GpuLifetimeOn())
+        return;
+    std::lock_guard lock(g_m);
+    UseOther(allocator, "command allocator", AT);
+    if (static bool taken = false; std::exchange(taken, true))
         return;
     TAKE(allocator, 8, AllocatorReset);
-    TAKE(list, 10, Reset), TAKE(list, 12, DrawInstanced), TAKE(list, 13, DrawIndexedInstanced), TAKE(list, 25, SetPipelineState), TAKE(list, 28, SetDescriptorHeaps);
+    TAKE(list, 12, DrawInstanced), TAKE(list, 13, DrawIndexedInstanced), TAKE(list, 25, SetPipelineState), TAKE(list, 28, SetDescriptorHeaps);
     TAKE(list, 15, CopyBufferRegion), TAKE(list, 16, CopyTextureRegion), TAKE(list, 17, CopyResource), TAKE(list, 19, ResolveSubresource);
     TAKE(list, 26, ResourceBarrier), TAKE(list, 30, SetGraphicsRootSignature), TAKE(list, 32, SetGraphicsRootDescriptorTable);
     TAKE(list, 38, SetGraphicsRootConstantBufferView), TAKE(list, 40, SetGraphicsRootShaderResourceView), TAKE(list, 43, IASetIndexBuffer);
     TAKE(list, 44, IASetVertexBuffers), TAKE(list, 46, OMSetRenderTargets), TAKE(list, 47, ClearDepthStencilView);
     TAKE(list, 48, ClearRenderTargetView), TAKE(list, 59, ExecuteIndirect);
-    if (ComPtr<ID3D12GraphicsCommandList1> l1; SUCCEEDED(list->QueryInterface(IID_PPV_ARGS(&l1))))
+    if (ComPtr<ID3D12GraphicsCommandList1> l1; SUCCEEDED(real->QueryInterface(IID_PPV_ARGS(&l1)))) // (no one asks the stand-in for it: it gives the real one)
         TAKE(l1.Get(), 64, ResolveSubresourceRegion);
 }
 
