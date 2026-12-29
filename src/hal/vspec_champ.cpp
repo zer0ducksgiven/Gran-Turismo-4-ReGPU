@@ -462,7 +462,7 @@ struct Season
 {
     int rounds = 0, format = 0, type = 0;
     std::vector<int> courses; // places in Courses()
-    int laps = 3, level = 5, grid = 0, era = 0, country = 0, drive = 0, asp = 0;
+    int laps = 3, level = 5, grid = 0, era = 0, country = 0, drive = 0, asp = 0, maker = -1, power = 0;
     std::vector<uint32_t> rivals;
     std::vector<std::string> prizes; // the cars the season can give (one, or a choice of two or three by driver level)
     int prize = 0;                   // the one picked
@@ -881,6 +881,16 @@ void Apply(const std::map<std::string, std::string>& k) // a saved season's choi
     num("season_country", g_season.country, 0, int(std::size(kCountries)) - 1);
     num("season_drive", g_season.drive, 0, int(std::size(kDrives)) - 1);
     num("season_aspiration", g_season.asp, 0, int(std::size(kAsps)) - 1);
+    // (a season begun before these were kept: as the choices are)
+    g_season.maker = g_maker, g_season.power = g_power;
+    num("season_power", g_season.power, 0, int(std::size(kPowers)) - 1);
+    if (const auto at = k.find("season_maker"); at != k.end())
+    {
+        g_season.maker = -1;
+        for (const auto& [number, name] : g_makerNames)
+            if (name == at->second)
+                g_season.maker = number;
+    }
     list("season_prizes", [&](const std::string& c) {
         if (!c.empty())
             g_season.prizes.push_back(c);
@@ -919,7 +929,8 @@ std::string Saved() // the live choices and season, and the season's results, as
                 }
         text += "\r\nseason_laps=" + std::to_string(g_season.laps) + "\r\nseason_level=" + std::to_string(g_season.level) + "\r\nseason_start=" +
             std::to_string(g_season.grid) + "\r\nseason_era=" + std::to_string(g_season.era) + "\r\nseason_country=" + std::to_string(g_season.country) +
-            "\r\nseason_drive=" + std::to_string(g_season.drive) + "\r\nseason_aspiration=" + std::to_string(g_season.asp) + "\r\nseason_prizes=";
+            "\r\nseason_drive=" + std::to_string(g_season.drive) + "\r\nseason_aspiration=" + std::to_string(g_season.asp) + "\r\nseason_maker=" +
+            (g_season.maker >= 0 ? g_makerNames[g_season.maker] : std::string("any")) + "\r\nseason_power=" + std::to_string(g_season.power) + "\r\nseason_prizes=";
         for (size_t i = 0; i < g_season.prizes.size(); i++)
             text += std::string(i ? "," : "") + g_season.prizes[i];
         text += "\r\nseason_prize=" + std::to_string(g_season.prize) + "\r\nseason_rate=" + std::to_string(g_season.rate) + "\r\nseason_prize_taken=" + std::to_string(g_season.taken && !g_given.count(g_slot) ? 1 : 0) +
@@ -1021,6 +1032,20 @@ std::string CarProblem(const std::string& car, int hp, int weight, double km, do
     if (type.lemons && oil > kLemonOil)
         return "Needs a worn engine";
     return "";
+}
+// whether a car can race the season begun, by its own rules (the choices may have been changed since): "" or why not
+std::string SeasonProblem(const std::string& car, int hp, int weight, double km, double oil)
+{
+    if (std::getenv("GT4_CB_ANY_CAR")) // (tests, as Start's)
+        return "";
+    const auto swap = [] {
+        std::swap(g_type, g_season.type), std::swap(g_era, g_season.era), std::swap(g_country, g_season.country), std::swap(g_drive, g_season.drive);
+        std::swap(g_asp, g_season.asp), std::swap(g_maker, g_season.maker), std::swap(g_power, g_season.power);
+    };
+    swap();
+    const std::string why = CarProblem(car, hp, weight, km, oil);
+    swap();
+    return why;
 }
 // a distance as the game shows it ("12,345.6 km", or miles), in km
 double Km(const std::string& shown)
@@ -1131,7 +1156,7 @@ std::string Start()
         }
         s.courses.push_back(c);
     }
-    s.laps = g_laps, s.level = g_level, s.grid = g_grid, s.era = g_era, s.country = g_country, s.drive = g_drive, s.asp = g_asp;
+    s.laps = g_laps, s.level = g_level, s.grid = g_grid, s.era = g_era, s.country = g_country, s.drive = g_drive, s.asp = g_asp, s.maker = g_maker, s.power = g_power;
     s.rate = int(std::lround(hal::PayRate(g_carPower, g_carWeight)));
 
     // the rivals: of the player's kind, keeping the rules, nearest the level's power to weight; then the nearest others
@@ -1418,7 +1443,20 @@ const char* hal::ChampCommand(const char* what)
     else if (w == "start")
         text = Start();
     else if (w == "resume") // the season saved goes on: "" or why not
-        text = g_season.rounds ? "" : "Not started";
+        text = g_season.rounds ? SeasonProblem(g_car, g_carPower, g_carWeight, g_carKm, g_carOil) : "Not started";
+    else if (!w.compare(0, 8, "racewhy|")) // racewhy|race code|label|power|weight|km|oil used up: why a car cannot enter one of the season's races, "" when it can (or it is no race of the builder's)
+    {
+        std::vector<std::string> f;
+        for (size_t at = 8; at <= w.size();)
+        {
+            const size_t bar = std::min(w.find('|', at), w.size());
+            f.push_back(w.substr(at, bar - at));
+            at = bar + 1;
+        }
+        f.resize(6);
+        text = g_season.rounds && !f[0].compare(0, strlen(kPrefix), kPrefix)
+            ? SeasonProblem(f[1], atoi(f[2].c_str()), atoi(f[3].c_str()), Km(f[4]), f[5].empty() ? 1 : 1 - atof(f[5].c_str())) : "";
+    }
     else if (w == "begun")
         text = g_season.rounds ? "1" : "";
     else if (w == "code")

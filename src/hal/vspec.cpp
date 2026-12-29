@@ -604,6 +604,11 @@ constexpr const char* kSpecIICarTables[] = { "GENERIC_CAR", "CAR_NAME_american",
     "BRAKECONTROLLER", "CHASSIS", "CLUTCH", "COMPUTER", "DEFAULT_PARAM", "DEFAULT_PARTS", "DRIVETRAIN", "ENEMY_CARS", "ENGINE",
     "ENGINEBALANCE", "FLYWHEEL", "FRONTTIRE", "GEAR", "LIGHTWEIGHT", "LSD", "MUFFLER", "NATUNE", "NOS", "PORTPOLISH", "PROPELLERSHAFT",
     "RACINGMODIFY", "REARTIRE", "SUPERCHARGER", "SUSPENSION", "TURBINEKIT" };
+// Their engines' sound with specii_sounds off, or without the image: that of the disc's car nearest to each
+constexpr std::pair<const char*, const char*> kSpecIICarSounds[] = { { "_206_wrc_99", "_206_wrc_exxon_99" },
+    { "_905b_evo1_92", "_905b_evo1_exxon_92" }, { "click_r_04", "xsara_vtr_03" }, { "fpv_gt_no_stripe_04", "fpv_gt_04" },
+    { "lexus_is200_gt1_race_04", "altezza_lm_race_00" }, { "mx5_gms_05", "miata_18rs_98" }, { "primera_20te_90", "s14_silvia_qs_aero_93" },
+    { "tascani_ccs_03", "tiburon_gt_v6_01" }, { "tiburon_turbulence_99", "megane_20_16v_02" }, { "vauxhall_astra_race_00", "opel_astra_race_00" } };
 constexpr char kSpecIIDir[] = "specdb/GT4_PREMIUM_US2560/";
 bool SpecIICar(const std::string& name)
 {
@@ -639,7 +644,7 @@ std::set<std::string> g_specIIReplaces; // those that take the place of the disc
 // A save with one of Spec II's cars must still load without the image (moved, left out of the settings, or Z-tune off: the
 // garage's car page crashed on a car with no rows). Whenever the image gives them, the new cars' rows and files are kept
 // beside the program in specii_cars.bin, and that is used when the image is not there. (Not their opponents' rows, nor the
-// disc cars' extra paints and engine sounds: those are the image's alone.) So are the rows of Spec II's parts that Z-tune
+// disc cars' extra paints: those are the image's alone.) So are the rows of Spec II's parts that Z-tune
 // makes none of its own for (a fourth turbo stage, ...): a save's car may be fitted with one.
 std::vector<std::pair<std::string, Bytes>> g_cachedFiles;
 const std::map<std::string, std::pair<std::string, Bytes>>& SpecIIParts();
@@ -707,7 +712,7 @@ void CopySpecIICache(const std::filesystem::path& from, const std::filesystem::p
         DeleteFileW(temp.c_str()), Log("Spec II image: specii_cars.bin could not be copied beside %s", to == SpecIICacheFile() ? "the game" : "the cards");
 }
 void SaveSpecIICache(const std::vector<Edit>& edits, size_t firstEdit, size_t firstFile, const std::set<std::string>& newModels,
-    const std::set<uint16_t>& newSounds, const std::set<std::string>& newWheels)
+    const std::set<std::string>& newWheels)
 {
     std::vector<const Edit*> keep;
     for (size_t i = firstEdit; i < edits.size(); i++)
@@ -732,8 +737,7 @@ void SaveSpecIICache(const std::vector<Edit>& edits, size_t firstEdit, size_t fi
         if (last.size() > 4 && !last.compare(last.size() - 4, 4, ".pat"))
             last.resize(last.size() - 4);
         if (!path.compare(0, 6, "wheel/") ? newModels.count(last) > 0 || newWheels.count(last) > 0 :
-            !path.compare(0, 4, "car/") ? newModels.count(last) > 0 :
-            !path.compare(0, 6, "sound/") ? newSounds.count(uint16_t(atoi(last.c_str()))) > 0 : true)
+            !path.compare(0, 4, "car/") ? newModels.count(last) > 0 : path.compare(0, 6, "sound/") != 0) // (its recordings are the image's alone)
             files.push_back(&g_specIIFiles[i]);
     }
     // the cache's stamp: what it holds, so the image's files are read again only when that changes
@@ -787,6 +791,31 @@ void SaveSpecIICache(const std::vector<Edit>& edits, size_t firstEdit, size_t fi
     else
         DeleteFileW(temp.c_str()), Log("Spec II image: specii_cars.bin could not be written");
 }
+// An ENGINE row of one of Spec II's cars: the number of its sound (+0x18) becomes the disc's nearest car's
+void DiscSound(const std::string& name, Bytes& row)
+{
+    static const std::map<std::string, uint16_t> numbers = [] {
+        std::map<std::string, uint16_t> out;
+        Names names;
+        Table t;
+        const Bytes i = hal::DiscVolumeFile((kDir + std::string("ENGINE.idi")).c_str()), d = hal::DiscVolumeFile((kDir + std::string("ENGINE.dbt")).c_str());
+        if (ReadNames(i.data(), i.size(), names) && ReadTable(d.data(), d.size(), t))
+            for (const auto& [car, like] : kSpecIICarSounds)
+                if (const auto k = names.find(std::string("en_") + like + "_a"); k != names.end())
+                    if (const auto r = t.rows.find(k->second); r != t.rows.end() && r->second.size() >= 0x1A)
+                        out[car] = uint16_t(r->second[0x18] | r->second[0x19] << 8);
+        if (out.size() != std::size(kSpecIICarSounds))
+            Log("Spec II image: %u of its %u cars have a sound of the disc's", unsigned(out.size()), unsigned(std::size(kSpecIICarSounds)));
+        return out;
+    }();
+    if (row.size() < 0x1A)
+        return;
+    uint16_t number = numbers.empty() ? 0 : numbers.begin()->second;
+    for (const auto& [car, n] : numbers)
+        if (name.find(car) != std::string::npos)
+            number = n;
+    row[0x18] = uint8_t(number), row[0x19] = uint8_t(number >> 8);
+}
 // Without the image: the cars' rows into edits, their files into g_cachedFiles (when there is a specii_cars.bin at the path)
 bool ReadSpecIICache(const std::filesystem::path& path, std::vector<Edit>& edits)
 {
@@ -815,13 +844,18 @@ bool ReadSpecIICache(const std::filesystem::path& path, std::vector<Edit>& edits
                 memcpy(&e.rows[r][o], &v, 4);
             }
         }
+        if (e.table == "ENGINE")
+            for (Bytes& r : e.rows)
+                DiscSound(e.name, r); // (it may have Spec II's, whose recordings are not kept)
         rows.push_back(std::move(e));
     }
     std::vector<std::pair<std::string, Bytes>> files;
     for (uint32_t n = u32(); n-- && !bad;)
     {
         std::string name = text();
-        files.emplace_back(std::move(name), bytes());
+        Bytes data = bytes();
+        if (name.compare(0, 6, "sound/")) // (nor its recordings)
+            files.emplace_back(std::move(name), std::move(data));
     }
     if (bad)
         return Log("Spec II image: not there; specii_cars.bin beside %s is damaged, left out", path == SpecIICacheFile() ? "the game" : "the cards"), false;
@@ -854,6 +888,8 @@ void SpecIICars(std::vector<Edit>& edits)
         return ReadNames(i.data(), i.size(), names) && ReadTable(d.data(), d.size(), t, list);
     };
     std::set<uint32_t> variations;
+    char off[4] = {}; // specii_sounds (main.cpp); off: the disc's own sounds
+    const bool theirSounds = !GetEnvironmentVariableA("GT4_SPECII_SOUNDS", off, sizeof off) || off[0] != '0';
     std::set<uint16_t> sounds;
     unsigned rows = 0;
     for (const char* name : kSpecIICarTables)
@@ -877,7 +913,10 @@ void SpecIICars(std::vector<Edit>& edits)
                         const uint32_t v = text(unistr, U32(&b[o]));
                         memcpy(&b[o], &v, 4);
                     }
-                    sounds.insert(uint16_t(b[0x18] | b[0x19] << 8));
+                    if (theirSounds && b.size() >= 0x1A)
+                        sounds.insert(uint16_t(b[0x18] | b[0x19] << 8));
+                    else
+                        DiscSound(n, b);
                 }
                 else if (tn == "CAR_NAME_american" && b.size() >= 12)
                     for (int o = 0; o < 12; o += 4)
@@ -903,7 +942,6 @@ void SpecIICars(std::vector<Edit>& edits)
                 edits.push_back(std::move(e)), rows++;
             }
     }
-    const std::set<uint16_t> newSounds = sounds; // (the new cars' engines: before the disc's engines' are added)
     // the shared rows Spec II added that its cars use (the IS200 GT1's tyres are sz302): every one the disc has not
     for (const char* name : { "TIRESIZE", "TIRECOMPOUND" })
     {
@@ -1045,8 +1083,7 @@ void SpecIICars(std::vector<Edit>& edits)
                     file(f + std::string(c) + ".img", f + std::string(c) + ".img");
             }
     // Spec II's engine sounds for the disc's cars too: ENGINE +0x18 as Spec II has it (GT4_SPECII_SOUNDS=0: the disc's)
-    char off[4] = {};
-    if (!GetEnvironmentVariableA("GT4_SPECII_SOUNDS", off, sizeof off) || off[0] != '0')
+    if (theirSounds)
     {
         Names theirs, disc;
         Table t, ours;
@@ -1092,7 +1129,7 @@ void SpecIICars(std::vector<Edit>& edits)
         }
     }
     Log("Spec II image: %u car rows, %u paint sets, %u models, %u engine sounds", rows, unsigned(variations.size()), unsigned(models.size()), unsigned(sounds.size()));
-    SaveSpecIICache(edits, firstEdit, firstFile, newModels, newSounds, newWheels);
+    SaveSpecIICache(edits, firstEdit, firstFile, newModels, newWheels);
     CopySpecIICache(SpecIICacheFile(), SpecIICacheCopy());
 }
 
@@ -1799,13 +1836,14 @@ bool hal::VspecOn()
     return on;
 }
 extern "C" int GT4_GAME_ABI gt4_vspec_on(void) { return hal::VspecOn(); }
-// one feature of Z-tune (src/hal/vspec_features.h): on unless evo_off (or GT4_EVO_OFF) lists it
+// one feature of Z-tune (src/hal/vspec_features.h): on unless evo_off (or GT4_EVO_OFF) lists it; one that is off at first,
+// only when evo_on (or GT4_EVO_ON) lists it
 bool hal::VspecFeature(const char* key)
 {
-    static const std::set<std::string> off = [] {
+    static const auto listed = [](const char* env, const std::string& setting, const char* name, const char* state) {
         char e[2048];
-        const DWORD n = GetEnvironmentVariableA("GT4_EVO_OFF", e, sizeof e);
-        const std::string list = n && n < sizeof e ? std::string(e) : GetSettings().evoOff;
+        const DWORD n = GetEnvironmentVariableA(env, e, sizeof e);
+        const std::string list = n && n < sizeof e ? std::string(e) : setting;
         std::set<std::string> keys;
         for (size_t at = 0; at <= list.size();)
         {
@@ -1818,16 +1856,21 @@ bool hal::VspecFeature(const char* key)
             if (!k.empty())
             {
                 if (std::none_of(std::begin(kVspecFeatures), std::end(kVspecFeatures), [&](const VspecFeatureInfo& f) { return k == f.key; }))
-                    Log("Z-tune: evo_off: no feature %s", k.c_str());
+                    Log("Z-tune: %s: no feature %s", name, k.c_str());
                 else
-                    Log("Z-tune: %s is off", k.c_str());
+                    Log("Z-tune: %s is %s", k.c_str(), state);
                 keys.insert(k);
             }
             at = end + 1;
         }
         return keys;
-    }();
-    return VspecOn() && key && !off.count(key);
+    };
+    static const std::set<std::string> off = listed("GT4_EVO_OFF", GetSettings().evoOff, "evo_off", "off");
+    static const std::set<std::string> on = listed("GT4_EVO_ON", GetSettings().evoOn, "evo_on", "on");
+    if (!VspecOn() || !key || off.count(key))
+        return false;
+    const auto f = std::find_if(std::begin(kVspecFeatures), std::end(kVspecFeatures), [&](const VspecFeatureInfo& i) { return !strcmp(key, i.key); });
+    return f == std::end(kVspecFeatures) || !f->offAtFirst || on.count(key);
 }
 extern "C" int GT4_GAME_ABI gt4_vspec_feature(const char* key) { return hal::VspecFeature(key); }
 

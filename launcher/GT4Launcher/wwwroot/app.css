@@ -200,7 +200,7 @@ input[type=range][data-end][data-push=more]:not(:disabled) { --cap-r: linear-gra
 .item.on, .item.pick.on { background: #c6c5cb; box-shadow: inset .9rem 0 0 #e59d1f; } .item.pick.on:focus { background: linear-gradient(#dfa740, #b97f1c); }
 .item.off .title, .item.off .meta { opacity: .65; }
 .panel.text p, .panel.text ul { padding: 1rem 3.4rem; font-size: 2.2rem; font-weight: 550; line-height: 1.5; } .panel.text ul { padding-left: 6rem; } .panel.text h3 { padding: 1.6rem 3.4rem 0; font-size: 2.4rem; }
-.about-head { display: flex; gap: 2.4rem; align-items: center; padding: 2.4rem 3.4rem 1rem; font-size: 2.8rem; } .about-head img { width: 8rem; } .about-ver { font-size: 2.1rem; font-weight: 550; }
+.about-head { display: flex; gap: 2.4rem; align-items: center; padding: 2.4rem 3.4rem 1rem; font-size: 2.8rem; } .about-head img { width: 22rem; } .about-ver { font-size: 2.1rem; font-weight: 550; }
 
 /* the panel on the right: what the row under the pointer does */
 #side-body:has(> #info:not([hidden])) { display: flex; flex-direction: column; } #info { display: flex; flex-direction: column; min-height: 0; } #info > * { flex: none; }
@@ -283,6 +283,7 @@ body.mac .dcards { grid-template-columns: repeat(2, minmax(0, 32%)); justify-con
 .pillar { background: linear-gradient(90deg, #2e2e30, #8d8d90 14%, #55555a 24%, #d6d6d9 46%, #f2f2f3 58%, #b9b9bc 76%, #77777b); z-index: 1; }
 .wall { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #17171a; padding: 0 3rem; }
 .wall::before { content: ""; position: absolute; left: 21rem; top: -26rem; width: 110rem; height: 110rem; border-radius: 50%; background: #0000001c; } .wall > * { position: relative; background: none; }
+.wall-logo { width: 33rem; margin-bottom: 4.6rem; }
 .play { width: 43rem; height: 10.4rem; line-height: 10rem; border-radius: 5.2rem; font-size: 5.2rem; font-weight: 800; background: var(--silver); box-shadow: 0 .5rem 1.4rem #0009, 0 0 0 .4rem #f0a92e66, inset 0 .3rem .2rem #fff; } .play:is(:disabled, [data-why]) { opacity: .55; }
 .after { margin-top: 2.6rem; font-size: 2.9rem; font-weight: 750; } .after small { display: block; margin-top: .4rem; font-size: 2.4rem; color: var(--ink-2); font-weight: 600; }
 .sale { margin-top: 3.4rem; font-size: 2.2rem; color: var(--ink-2); font-weight: 600; line-height: 1.45; } .sale b { display: block; color: #17171a; font-weight: 750; } .wall .status { padding: 1rem 0 0; }

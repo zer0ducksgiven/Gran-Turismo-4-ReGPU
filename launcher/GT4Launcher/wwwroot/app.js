@@ -355,6 +355,8 @@ const EVO_MORE = {
   cars_owned_count: "Game Status counts the different cars you own out of all there are, for example 3 cars (3 of 721).",
   confirm_theater: "Asks before the Replay Theater opens, so that a wrong press doesn't take you there.",
   arcade_laps: "Up to 99 laps in Arcade and 2 Player races, where GT4 stops at 50. Set in the game's Options.",
+  modern_pad: "Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself, or chose on the launcher's Controls page, stays as it is.",
+  engine_sounds: "Off until you turn it on. Your car's engine is simulated as you drive, not played from a recording. Exhausts, turbos and other tuning parts change its sound, and race cars' gearboxes whine. The other cars play recordings. Off: your car plays its recording too, GT4's own or Spec II's if you added them. Made with Firing Order, by Meenic.",
   synth: "Make your own races: the course, laps, difficulty, rivals and number of cars.",
   champ: "Make your own championships: the courses, entry rules, length and difficulty. They are saved, and winning one wins a prize car.",
   awd: "All-wheel drive for two-wheel-drive road cars, 25,000 Cr. in the tune shop.",
@@ -367,13 +369,17 @@ const GAUGE_TIPS = {
   heritage: "A painted dial, as in classic sports cars, with the speed on a drum counter.",
   ring: "The gear, large, with a thin line for the revs round it.",
 }
-const evoOffSet = (set) => new Set((set.evoOff || "").split(",").map((k) => k.trim()).filter(Boolean))
+const keysOf = (list) => (list || "").split(",").map((k) => k.trim()).filter(Boolean)
+const evoOffAtFirst = () => EVO_FEATURES.filter((f) => f.offAtFirst).map((f) => f.key)
+// the features that are off: those turned off, and those off at first (evo_on lists the ones turned on)
+const evoOffSet = (set) => { const on = keysOf(set.evoOn); return new Set([...keysOf(set.evoOff), ...evoOffAtFirst().filter((k) => !on.includes(k))]) }
+const evoSet = (off) => { const first = evoOffAtFirst(); change({ evoOff: [...off].filter((k) => !first.includes(k)).join(","), evoOn: first.filter((k) => !off.has(k)).join(",") }) }
 // Z-tune's pages: which groups each has, in how many columns, and whether what a feature does is on its row (else in the help below)
 const EVO_PAGES = [
   { at: "rules", name: "GT Mode rules", about: "Licences, entry rules, prices and prizes", groups: ["GT Mode rules"], cols: 2, full: true },
   { at: "cars", name: "Cars and parts", about: "The dealers, the tune shop and GT Auto", groups: ["Cars and parts", "GT Auto"], cols: 3 },
   { at: "menus", name: "Menus", about: "Shortcuts, and what the game's pages show", groups: ["Menus"], cols: 3 },
-  { at: "races", name: "Races", about: "Races of your own, damage and backfires", groups: null, cols: 2, full: true }, // (and any other group)
+  { at: "races", name: "Races", about: "Races of your own, engine sounds and damage", groups: null, cols: 2, full: true }, // (and any other group)
 ]
 const evoOf = (page) => EVO_FEATURES.filter((f) => page.groups ? page.groups.includes(f.group) : !EVO_PAGES.some((p) => p.groups && p.groups.includes(f.group)))
 // a feature's row: its name alone, or full, with what it does
@@ -389,7 +395,7 @@ function evoRow(f, full) {
   sw.onclick = () => {
     const off = evoOffSet(state.settings)
     if (off.has(f.key)) off.delete(f.key); else off.add(f.key)
-    change({ evoOff: [...off].join(",") })
+    evoSet(off)
   }
   row.append(text, sw)
   return row
@@ -522,7 +528,7 @@ function evoRows() {
 function evoAll(features) {
   const off = evoOffSet(state.settings), on = features.some((f) => off.has(f.key))
   for (const f of features) if (on) off.delete(f.key); else off.add(f.key)
-  change({ evoOff: [...off].join(",") })
+  evoSet(off)
 }
 function renderEvo(set) {
   evoRows()
