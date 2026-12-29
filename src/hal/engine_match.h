@@ -62,7 +62,9 @@ inline constexpr LayoutOf kLayouts[] = {
 
 // Road cars that tuners built
 inline constexpr std::string_view kTuners = "mines_r34_00 mines_evo6_00 murao_rx7_03 rx7_rsr_97 stream_z_04 amuse_carbonr_04 amuse_s2000_gt1_04 blitz_r34_d1_04 hks_d1_silvia_04 "
-    "nismo270r_94 nismo400r_96 hpa_golf_r32_04 r32_gtr_stune_00 r34_gtr_rtune_99 gs300_vertex_us_00 toms_chaser_00 falken_gtr_nur_04 motul_pitwork_z_04 btr_86 ctr_87 ctr2_96";
+    "nismo270r_94 nismo400r_96 hpa_golf_r32_04 r32_gtr_stune_00 r34_gtr_rtune_99 gs300_vertex_us_00 toms_chaser_00 falken_gtr_nur_04 motul_pitwork_z_04 btr_86 ctr_87 ctr2_96 "
+    "amuse_s2000_04 amuse_s2000_circuit_04 arist_v300_vertex_00 mugen_s2000_00 opera_s2000_04 opera_z_04 spoon_civic_00 spoon_integra_r_99 spoon_s2000_00 "
+    "nismo_fairlady_z_ztune_03 trd_celica_sportm_00 trial_celica_ss2_03 trueno_gt_apex_shigeno_00";
 
 inline bool InList(std::string_view list, std::string_view word, char between)
 {

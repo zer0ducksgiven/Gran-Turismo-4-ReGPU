@@ -189,7 +189,7 @@ public:
         family.reset();
         if (code == "RB26DETT" || code == "2JZ-GTE") // (they have their own, above)
             return;
-        for (const char* old : { "S20", "G7", "L24", "L28E", "3M", "XK" }) // (sixes of the sixties and seventies: a new one's tone took the 240ZG further from its own)
+        for (const char* old : { "S20", "G7", "L24", "L28E", "3M", "XK", "Blue Flame 6", "M198" }) // (sixes of the fifties to the seventies: a new one's tone took the 240ZG further from its own)
             if (code == old)
                 return;
         for (const Family& f : kFamilies)

@@ -1499,7 +1499,7 @@ static void FamilyTone()
     CHECK(response(1, true, "", 0, 6500, 580) == 0);
     for (const char* code : { "2JZ-GTE", "RB26DETT" }) // (their own tone)
         CHECK(response(8, true, code, 0, 6500, 580) == 0);
-    for (const char* code : { "L24", "S20" })
+    for (const char* code : { "L24", "S20", "Blue Flame 6", "M198" })
         CHECK(response(8, false, code, 0, 6500, 435) == 0);
     CHECK(response(8, false, "S54B32", 0, 6500, 435) < -8);
 }
@@ -1510,7 +1510,7 @@ static void MotorBalance()
     const auto over = [](float db, int stage, bool open) {
         const float engine = 1e6f, exhaust = engine * std::pow(10.0f, -db / 10), muffled = stage || open ? exhaust : exhaust / 2;
         MotorGain g;
-        g.Start(open);
+        g.Start(MotorGoal(stage, open));
         for (int i = 0; i < 6000; i++)
             g.Learn(engine, exhaust, muffled, MotorGoal(stage, open), false, 0.01f);
         const Where w;
@@ -1522,13 +1522,15 @@ static void MotorBalance()
         CHECK(std::abs(over(db, 3, false) + 3) < 0.3f);
         CHECK(std::abs(over(db, 0, true) + 3) < 0.3f);
     }
+    // A racing exhaust starts where a race car does, not where the silenced car did
+    const auto start = [](int stage, bool open) { MotorGain g; g.Start(MotorGoal(stage, open)); return g.Db(); };
+    CHECK(start(0, false) == 10 && start(3, false) == start(0, true) && start(0, true) == 5 && start(1, false) < 10 && start(1, false) > 5);
     // The more open the pipe, the more of it; and nothing heard yet leaves the gain where it starts
     CHECK(MotorGoal(0, false) > MotorGoal(1, false) && MotorGoal(1, false) > MotorGoal(2, false) && MotorGoal(2, false) > MotorGoal(3, false));
     MotorGain g;
-    g.Start(false);
-    const float start = g.Db();
+    g.Start(MotorGoal(0, false));
     g.Learn(0, 0, 0, 6, false, 1);
-    CHECK(g.Db() == start);
+    CHECK(g.Db() == start(0, false));
 }
 
 int main(int argc, char** argv)

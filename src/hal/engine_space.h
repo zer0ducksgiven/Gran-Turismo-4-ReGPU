@@ -72,7 +72,8 @@ class MotorGain
     float db = 0, sure = 0;
 
 public:
-    void Start(bool open) { db = open ? 5.0f : 10.0f, sure = 0.5f; }
+    // goal: MotorGoal. It is near its top for moments only, so the first guess is heard for long: about where cars with such a goal end up
+    void Start(float goal) { db = 5 + 5 * std::clamp((goal + 3) / 9, 0.0f, 1.0f), sure = 0.5f; }
     // engine, exhaust: their power as made, the exhaust's also behind its silencer (muffled)
     void Learn(float engine, float exhaust, float muffled, float goal, bool factory, float seconds)
     {

@@ -103,7 +103,6 @@ float g_front[kRing];                              // what of it is the engine's
 std::atomic<uint32_t> g_engines{0}; // made so far
 std::atomic<bool> g_factory{false}; // its turbo is as the factory fitted it
 std::atomic<float> g_motorGoal{6}; // (hal::MotorGoal)
-std::atomic<bool> g_open{false};    // its exhaust is a race car's or a tuner's
 std::atomic<float> g_mild{0};       // 1: its exhaust is (hal::MildExhaust)
 float g_turbo[kRing], g_valve[kRing], g_bangs_[kRing], g_gears[kRing]; // over it (engine_extras.h, engine_gears.h), 1: as loud as the engine under power
 std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
@@ -282,7 +281,7 @@ void Work()
             if (factory)
                 hal::FactoryTurbo(spec);
             g_factory = factory;
-            g_open = racer || match.tuned, g_motorGoal = hal::MotorGoal(parts.exhaust, g_open);
+            g_motorGoal = hal::MotorGoal(parts.exhaust, racer || match.tuned);
             g_mild = !racer && !match.tuned && !parts.exhaust ? 1.0f : 0.0f;
             tone.Set(hal::Silenced(shape, !shaped, silenced));
             g_weight = racer ? 1.0f : std::clamp((louder - 1) / 4, 0.0f, 1.0f) * (parts.exhaust >= 3 ? 1.0f : 0.6f);
@@ -548,7 +547,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
             aims[i] = hal::AimOf(w, hal::Part(i));
         const uint32_t engine = g_engines;
         if (std::exchange(engines, engine) != engine)
-            engineSlow = exhaustSlow = muffledSlow = 0, motorGain.Start(g_open); // (another car's)
+            engineSlow = exhaustSlow = muffledSlow = 0, motorGain.Start(g_motorGoal); // (another car's)
         if (ok)
         {
             const float k = exhaustSlow > 0 ? ease(0.8f) : 1.0f;
