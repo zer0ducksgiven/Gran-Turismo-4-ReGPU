@@ -61,6 +61,30 @@ inline float EngineLift(const Where& w, float ratio, bool factory)
     const float is = 10 * std::log10(std::max(ratio, 1e-6f)), up = std::clamp(-12 - is, 0.0f, 10.0f);
     return up + Behind(w) * std::clamp((factory ? -8 : -6) - (is + up), 0.0f, 6.0f);
 }
+// How loud the engine and its intake are to be over the exhaust from behind the car, under power, dB. A silenced car is mostly its
+// engine; an open pipe is heard over it. stage: the exhaust fitted, 0 as sold to 3 racing
+inline float MotorGoal(int stage, bool open) { return open ? -3.0f : 6 - 3.0f * float(std::clamp(stage, 0, 3)); }
+// What gets it there: one gain for each engine, found while it pulls near its top and then all but fixed, so that the balance still changes with
+// the revs and the throttle. It comes after the car's loudness is settled, and what else is heard stays as loud as it was
+class MotorGain
+{
+    static constexpr float kMost = 18, kSure = 10; // (dB; seconds)
+    float db = 0, sure = 0;
+
+public:
+    void Start(bool open) { db = open ? 5.0f : 10.0f, sure = 0.5f; }
+    // engine, exhaust: their power as made, the exhaust's also behind its silencer (muffled)
+    void Learn(float engine, float exhaust, float muffled, float goal, bool factory, float seconds)
+    {
+        if (engine <= 1 || exhaust <= 1 || muffled <= 1)
+            return;
+        static const float place = [] { const Where w; return 20 * std::log10(AimOf(w, kFromEngine).loud / AimOf(w, kFromExhaust).loud); }();
+        const float is = 10 * std::log10(engine / muffled) + place + EngineLift(Where{}, engine / exhaust, factory);
+        sure = std::min(sure + seconds, kSure);
+        db += seconds / sure * (std::clamp(goal - is, 0.0f, kMost) - db);
+    }
+    float Db() const { return db; }
+};
 // The turbo's whistle, from behind: louder while the throttle is open, dB. (Not its valve, which has nothing to be heard over)
 inline float WhistleLift(const Where& w, float gas) { return 5 * Behind(w) * std::clamp(gas, 0.0f, 1.0f); }
 

@@ -26,6 +26,7 @@
 #include "hal/rygar/gadgets.h"
 #include "hal/mod_switches.h"
 #include "hal/engine_body.h"
+#include "hal/engine_space.h"
 #include "hal/rygar/scope.h"
 #include <array>
 #include <cmath>
@@ -1459,8 +1460,36 @@ static void SixCylinderTone()
     CHECK(response("1JZ-GTE", 0, 6300, 630)[0] == 0);
 }
 
+static void MotorBalance()
+{
+    // Two engines, one far more under its exhaust than the other, end up equally far over it
+    const auto over = [](float db, int stage, bool open) {
+        const float engine = 1e6f, exhaust = engine * std::pow(10.0f, -db / 10), muffled = stage || open ? exhaust : exhaust / 2;
+        MotorGain g;
+        g.Start(open);
+        for (int i = 0; i < 6000; i++)
+            g.Learn(engine, exhaust, muffled, MotorGoal(stage, open), false, 0.01f);
+        const Where w;
+        return 10 * std::log10(engine / muffled) + 20 * std::log10(AimOf(w, kFromEngine).loud / AimOf(w, kFromExhaust).loud) + EngineLift(w, engine / exhaust, false) + g.Db();
+    };
+    for (float db : { -8.0f, -14.0f, -20.0f })
+    {
+        CHECK(std::abs(over(db, 0, false) - 6) < 0.3f);
+        CHECK(std::abs(over(db, 3, false) + 3) < 0.3f);
+        CHECK(std::abs(over(db, 0, true) + 3) < 0.3f);
+    }
+    // The more open the pipe, the more of it; and nothing heard yet leaves the gain where it starts
+    CHECK(MotorGoal(0, false) > MotorGoal(1, false) && MotorGoal(1, false) > MotorGoal(2, false) && MotorGoal(2, false) > MotorGoal(3, false));
+    MotorGain g;
+    g.Start(false);
+    const float start = g.Db();
+    g.Learn(0, 0, 0, 6, false, 1);
+    CHECK(g.Db() == start);
+}
+
 int main(int argc, char** argv)
 {
+    MotorBalance();
     SixCylinderTone();
     Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
     if (argc > 1)

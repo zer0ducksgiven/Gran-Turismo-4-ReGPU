@@ -8,6 +8,7 @@ The game measures it itself (GT4_ENGINE_LOG): its recording of the car's engine,
 played there, every second and weighted as the ear hears. So these games run at the speed of time.
 """
 import re
+import statistics
 import tempfile
 import time
 import unittest
@@ -21,7 +22,7 @@ BUMPER, CHASE = 0, 2
 CARS = "zonda_c12s_gmv_02", "civic_sir2_95", "supra_rz_97", "impreza_wrc_03"
 
 
-def drive(car, view, parts=None, seconds=18, dump=None):
+def drive(car, view, parts=None, seconds=18, dump=None, log=None):
     """[(GT4's dB, what is played, the throttle, the eye's distance, what of it is over 2 kHz, dB)], a second each, without those with a bang in them"""
     env = {"GT4_ENGINE_LOG": "1", "GT4_ENGINE_ANY": "1", **({"GT4_ENGINE_PARTS": str(parts)} if parts is not None else {})}
     if dump:
@@ -31,8 +32,10 @@ def drive(car, view, parts=None, seconds=18, dump=None):
         g.wait_for_race(timeout=60, min_cars=1)
         g.set_car_ai(0, mode="ai")
         time.sleep(seconds)
-        log = inst.log_path.read_text(errors="replace")
-    found = [tuple(float(x or -99) for x in m.groups()) for m in map(SECOND.search, log.splitlines()) if m]
+        lines = inst.log_path.read_text(errors="replace").splitlines()
+    if log is not None:
+        log += lines
+    found = [tuple(float(x or -99) for x in m.groups()) for m in map(SECOND.search, lines) if m]
     return [(gt4, played, gas, eye, over) for gt4, played, _, gas, rpm, bangs, pops, eye, over in found[1:] if not bangs + pops and rpm > 2500]
 
 
@@ -107,6 +110,40 @@ class TestTuned(unittest.TestCase):
             level[parts] = sum(played - gt4 for gt4, played, *_ in s) / len(s)
         print({k: round(v, 1) for k, v in level.items()}, flush=True)
         self.assertGreater(level[3], level[0] - 0.5)
+
+
+PULLS = re.compile(r"played -[\d.]+ dB peak ([\d.]+).* gas 1.00 rpm (\d+).* exhaust (-[\d.]+) engine (-[\d.]+) turbo")
+
+
+def balance(car, parts=0):
+    """How far the engine and its intake are over the exhaust near the top of the revs, dB, and the highest peak"""
+    log = []
+    drive(car, CHASE, parts, log=log)
+    s = [tuple(map(float, m.groups())) for m in map(PULLS.search, log) if m]
+    top = max(rpm for _, rpm, _, _ in s)
+    pulls = [engine - exhaust for _, rpm, exhaust, engine in s if rpm > .85 * top]
+    print(f"{car} {parts}: engine {statistics.median(pulls):+.1f} dB to the exhaust, peak {max(p for p, *_ in s)}", flush=True)
+    return statistics.median(pulls), max(p for p, *_ in s)
+
+
+class TestEngineOverExhaust(unittest.TestCase):
+    """From behind, a car as sold is mostly its engine, whichever it has"""
+
+    def test_as_sold(self):
+        for car in ("supra_rz_97", "r34_skyline_gtr_00", "civic_sir2_95", "lancer_evo8_mr_gsr_04"):
+            with self.subTest(car=car):
+                db, peak = balance(car)
+                self.assertTrue(2.5 < db < 10, f"{db:.1f} dB")
+                self.assertLess(peak, .8, "flattened by the limit")
+
+
+class TestExhaustOverEngine(unittest.TestCase):
+    """... and with a racing exhaust, or as a race car, mostly its exhaust"""
+
+    def test_open(self):
+        for car, parts in (("supra_rz_97", 3), ("civic_sir2_95", 3), ("impreza_wrc_03", 0)):
+            with self.subTest(car=car):
+                self.assertTrue(-7 < balance(car, parts)[0] < 0)
 
 
 class TestSwitchedOff(unittest.TestCase):

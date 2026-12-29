@@ -88,15 +88,8 @@ class EngineBody
     {
         Pass note[3], ring[3];
         float lining;
-        Pass air{ Pass::Band, 1250, 1.15 }, air2{ Pass::Band, 1250, 1.15 };
         Pass silencer[2] = { { Pass::Low, 2900, .7 }, { Pass::Low, 2900, .7 } };
         float amount = 0;
-        // Keep the air between the notes in step with the pulses. Open pipes lose this
-        // muffled sound and let more of the sharp edge through instead.
-        double Flow(double flow)
-        {
-            return .85 * lining * amount * air2.Run(air.Run(flow));
-        }
         float Run(float x, int channel)
         {
             double y = ring[channel].Run(note[channel].Run(x));
@@ -106,6 +99,20 @@ class EngineBody
         }
     };
     std::optional<SixTone> six;
+    // The air between the notes of a factory turbo's exhaust, in step with the pulses. Open pipes lose this
+    // muffled sound and let more of the sharp edge through instead.
+    struct Airflow
+    {
+        float lining, from, over; // (it comes in from these revs, over so many)
+        Pass air{ Pass::Band, 1250, 1.15 }, air2{ Pass::Band, 1250, 1.15 };
+        float amount = 0;
+        double Run(double flow, float rpm)
+        {
+            amount += .001f * (std::clamp((rpm - from) / over, 0.0f, 1.0f) - amount);
+            return .85 * lining * amount * air2.Run(air.Run(flow));
+        }
+    };
+    std::optional<Airflow> airflow;
 
 public:
     // The racing RB26 already has the desired balance. The 2JZ still rings with an open pipe.
@@ -120,6 +127,12 @@ public:
         const Pass exhaust(Pass::Bell, rb ? 760 : 735, 1.3, rb ? -14 * (1 - open) : -14 + 6 * open);
         const Pass engine(Pass::Bell, rb ? 760 : 735, 1.3, rb ? -17 * (1 - open) : -11 + 5 * open);
         six = SixTone{ { note, note, note }, { exhaust, exhaust, engine }, float(1 - open) };
+    }
+
+    // top: its rev limit
+    void SetAirflow(int stage, float top)
+    {
+        airflow = Airflow{ 1 - std::clamp(stage, 0, 3) / 3.0f, .4f * top, .35f * top };
     }
 
     void BalanceSix(float* out, float* front, int frames, float rpm)
@@ -137,7 +150,7 @@ public:
     }
 
     // part: a part of the sound (one channel) that has the same tone. The noise is not its own: it is the rest's, the exhaust's
-    void Run(float* out, int frames, float* part = nullptr)
+    void Run(float* out, int frames, float* part = nullptr, float rpm = 0)
     {
         if (!BodyOn())
             return;
@@ -149,7 +162,7 @@ public:
             seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5;
             wind += .046 * (double(seed) / 2147483648.0 - 1 - wind);
             const double flow = pulses.Run(.5 * (l + r)) * wind * 11.29, gas = rush.Run(flow);
-            const double rough = .17 * gas + .41 * shell.Run(gas) + (six ? six->Flow(flow) : 0);
+            const double rough = .17 * gas + .41 * shell.Run(gas) + (airflow ? airflow->Run(flow, rpm) : 0);
             out[0] = float(l + rough), out[1] = float(r + rough);
         }
     }
