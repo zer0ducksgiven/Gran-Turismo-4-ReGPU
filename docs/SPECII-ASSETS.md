@@ -91,8 +91,7 @@ stripe), Lexus IS200 GT1, Mazda MX-5 GMS '05, Nissan Primera 2.0Te '90, Vauxhall
 crashes in the garage without them. To move a save to another folder or computer, take the whole `memcard` folder along.
 
 **4. Engine sounds (2026-12-19; out of 0.11.0 and 0.11.1, back in 0.11.2).** With `specii_sounds` (on by default with an image;
-`GT4_SPECII_SOUNDS=0` turns it off for a test) every recorded engine is Spec II's. The player's car is Z-tune's simulated engine
-while the feature `engine_sounds` is on (`src/hal/engine_synth.cpp`), and plays its recording with that off. With `specii_sounds`
+`GT4_SPECII_SOUNDS=0` turns it off for a test) every recorded engine is Spec II's. With `specii_sounds`
 off, or without the image, Spec II's ten cars take the sounds of the disc's nearest car (`kSpecIICarSounds` in
 `src/hal/vspec.cpp`): `specii_cars.bin` holds none of the recordings. Spec II's ENGINE table gives 642 of the disc's 723 engines another sound
 number (187 sounds); with the image, those rows take Spec II's number (+0x18), and every sound the cars use is served

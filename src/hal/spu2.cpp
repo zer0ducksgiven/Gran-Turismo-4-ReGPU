@@ -26,10 +26,7 @@ void (*g_music)(int16_t*, uint32_t);
 bool (*g_ambience)(int16_t* out, uint32_t frames) = nullptr;
 void (*g_movieAudio)(int16_t*, uint32_t);
 void (*g_shotsPull)(int16_t*, uint32_t);
-void (*g_engineSwap)(int32_t*, int32_t*, uint32_t) = nullptr;
-uint32_t g_engineVoices[2]{};
-int32_t g_engineFor = 0; // frames still
-void (*g_pagePulls[4])(int16_t*, uint32_t); // as many as there are, then null
+void (*g_pagePull)(int16_t*, uint32_t);
 std::vector<uint8_t> g_ram(kRamBytes);
 
 // A volume register: fixed (bit 15 clear: bits 0-14 are half the signed volume) or a sweep.
@@ -312,46 +309,6 @@ const uint16_t kRevSize[10] = { 0x0002, 0x04D8, 0x03E8, 0x0908, 0x0DFC, 0x15BC, 
 enum { dAPF1, dAPF2, vIIR, vCOMB1, vCOMB2, vCOMB3, vCOMB4, vWALL, vAPF1, vAPF2, mLSAME, mRSAME, mLCOMB1, mRCOMB1, mLCOMB2, mRCOMB2,
     dLSAME, dRSAME, mLDIFF, mRDIFF, mLCOMB3, mRCOMB3, mLCOMB4, mRCOMB4, dLDIFF, dRDIFF, mLAPF1, mRAPF1, mLAPF2, mRAPF2, vLIN, vRIN };
 
-// The whole mix into 16 bits. Several loud sounds at once go over: they are turned down together just before the peak, and
-// let up again over a tenth of a second or two. (The PS2 cuts the peaks off, which crackles; so does this without a simulated
-// engine: soft false.)
-void Fit(const int32_t* in, int16_t* out, uint32_t frames, bool soft)
-{
-    constexpr float kMost = 31500;
-    static float gain = 1;
-    uint32_t top = 0;
-    float peak = 0;
-    if (!soft && gain == 1)
-    {
-        for (uint32_t i = 0; i < frames * 2; i++)
-            out[i] = int16_t(std::clamp(in[i], -32768, 32767));
-        return;
-    }
-    for (uint32_t f = 0; f < frames; f++)
-        if (const float p = float(std::max(std::abs(in[f * 2]), std::abs(in[f * 2 + 1]))); p > peak)
-            peak = p;
-    const float need = peak > kMost ? kMost / peak : 1;
-    if (gain == 1 && need == 1)
-    {
-        for (uint32_t i = 0; i < frames * 2; i++)
-            out[i] = int16_t(in[i]);
-        return;
-    }
-    if (need < gain) // there by the first sample that would not fit
-        while (top < frames && float(std::max(std::abs(in[top * 2]), std::abs(in[top * 2 + 1]))) * gain <= kMost)
-            top++;
-    const float down = top ? (need - gain) / float(top) : 0;
-    for (uint32_t f = 0; f < frames; f++)
-    {
-        if (need < gain)
-            gain = f < top ? std::max(need, gain + down) : need;
-        else if ((gain += (need - gain) * (1 / 7200.0f)) > 0.9995f && need == 1)
-            gain = 1;
-        for (int c = 0; c < 2; c++)
-            out[f * 2 + c] = int16_t(std::clamp(float(in[f * 2 + c]) * gain, -32767.0f, 32767.0f));
-    }
-}
-
 // One reverb step (half the output rate) on the core's work area: the PS1 SPU's algorithm, which
 // the SPU2 keeps per core. Register addresses are 8-byte units from the buffer address; '-1' is the
 // halfword before.
@@ -403,17 +360,11 @@ void ReverbStep(Core& c, int32_t inL, int32_t inR, int32_t& outL, int32_t& outR)
 
 constexpr uint32_t kMixChunk = 256;
 
-struct Apart // a car's engine, out of the mix (SetEngineVoices)
-{
-    int32_t l[kMixChunk], r[kMixChunk], wet[kMixChunk]; // (wet: not kept)
-    bool room;
-};
-
 // Voice-outer mix of one core for n <= kMixChunk frames: bit-identical to frame-by-frame CoreFrame,
 // hoisting clearSound/SincWeights/band/routing/noise/sweep checks out of the sample loop and skipping
 // SincSample when noise, zero envelope, zero volume, or unrouted voices make the filtered sample unused.
 void MixCoreVoices(uint32_t ci, uint32_t n, bool clear, const SincTable& sinc, bool logVoices,
-                   int32_t* dryL, int32_t* dryR, int32_t* wetL, int32_t* wetR, uint32_t apart, Apart& engine)
+                   int32_t* dryL, int32_t* dryR, int32_t* wetL, int32_t* wetR)
 {
     Core& c = g_cores[ci];
     memset(dryL, 0, n * sizeof(int32_t));
@@ -459,10 +410,6 @@ void MixCoreVoices(uint32_t ci, uint32_t n, bool clear, const SincTable& sinc, b
             continue;
         }
 
-        const bool own = (apart & bit) != 0; // the engine being swapped: kept to itself
-        int32_t *toDryL = own ? engine.l : dryL, *toDryR = own ? engine.r : dryR, *toWetL = own ? engine.wet : wetL, *toWetR = own ? engine.wet : wetR;
-        if (own && ((c.vmixel | c.vmixer) & bit))
-            engine.room = true;
         const bool isNoise = (c.non & bit) != 0;
         const bool mDryL = (c.vmixl & bit) != 0;
         const bool mDryR = (c.vmixr & bit) != 0;
@@ -512,10 +459,10 @@ void MixCoreVoices(uint32_t ci, uint32_t n, bool clear, const SincTable& sinc, b
                 const int32_t o = (sample * v.env) >> 15;
                 v.out = o;
                 const int32_t l = (o * volL) >> 15, r = (o * volR) >> 15;
-                if (mDryL) toDryL[f] += l;
-                if (mDryR) toDryR[f] += r;
-                if (mWetL) toWetL[f] += l;
-                if (mWetR) toWetR[f] += r;
+                if (mDryL) dryL[f] += l;
+                if (mDryR) dryR[f] += r;
+                if (mWetL) wetL[f] += l;
+                if (mWetR) wetR[f] += r;
             }
             v.counter = counter;
             v.histPos = histPos;
@@ -578,13 +525,13 @@ void MixCoreVoices(uint32_t ci, uint32_t n, bool clear, const SincTable& sinc, b
                 if (logVoices)
                     peak = std::max(peak, std::max(std::abs(l), std::abs(r)));
                 if (mDryL)
-                    toDryL[f] += l;
+                    dryL[f] += l;
                 if (mDryR)
-                    toDryR[f] += r;
+                    dryR[f] += r;
                 if (mWetL)
-                    toWetL[f] += l;
+                    wetL[f] += l;
                 if (mWetR)
-                    toWetR[f] += r;
+                    wetR[f] += r;
             }
         }
         v.peak = peak;
@@ -803,11 +750,6 @@ void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, in
 }
 
 std::atomic<float> g_room{ 1.0f };
-std::atomic<float> g_hall{ 1.0f };
-void SetHall(float times)
-{
-    g_hall = times;
-}
 void SetRoom(float times)
 {
     g_room = times;
@@ -883,15 +825,8 @@ void Mix(int16_t* out, uint32_t frames)
     static std::vector<int16_t> music, movie, ambience, shots, page;
     if (g_shotsPull)
         shots.resize(size_t(frames) * 2), g_shotsPull(shots.data(), frames);
-    if (g_pagePulls[0])
-        page.resize(size_t(frames) * 2), g_pagePulls[0](page.data(), frames);
-    for (size_t i = 1; i < std::size(g_pagePulls) && g_pagePulls[i]; i++)
-    {
-        static std::vector<int16_t> more;
-        more.resize(size_t(frames) * 2), g_pagePulls[i](more.data(), frames);
-        for (size_t k = 0; k < more.size(); k++)
-            page[k] = int16_t(std::clamp(page[k] + more[k], -32768, 32767));
-    }
+    if (g_pagePull)
+        page.resize(size_t(frames) * 2), g_pagePull(page.data(), frames);
     if (g_music)
         music.resize(size_t(frames) * 2), g_music(music.data(), frames);
     if (g_movieAudio)
@@ -901,37 +836,19 @@ void Mix(int16_t* out, uint32_t frames)
     const bool around = g_ambience && g_ambience(ambience.data(), frames);
     const bool clear = GetSettings().clearSound;
     const SincTable& sinc = SincWeights();
-    int32_t all[kMixChunk * 2];
     int32_t dryL[2][kMixChunk], dryR[2][kMixChunk], wetL[2][kMixChunk], wetR[2][kMixChunk];
     for (uint32_t base = 0; base < frames; base += kMixChunk)
     {
         const uint32_t n = std::min(kMixChunk, frames - base);
-        static Apart engine;
-        const bool swap = g_engineSwap && g_engineFor > 0;
-        if (!swap)
-            g_hall = 1;
-        if (swap)
-            memset(&engine, 0, sizeof engine);
-        MixCoreVoices(0, n, clear, sinc, logVoices, dryL[0], dryR[0], wetL[0], wetR[0], swap ? g_engineVoices[0] : 0, engine);
-        MixCoreVoices(1, n, clear, sinc, logVoices, dryL[1], dryR[1], wetL[1], wetR[1], swap ? g_engineVoices[1] : 0, engine);
-        if (swap)
-        {
-            g_engineFor -= int32_t(n);
-            g_engineSwap(engine.l, engine.r, n);
-            for (uint32_t f = 0; f < n; f++)
-            {
-                dryL[1][f] += engine.l[f], dryR[1][f] += engine.r[f];
-                if (engine.room)
-                    wetL[1][f] += engine.l[f], wetR[1][f] += engine.r[f];
-            }
-        }
+        MixCoreVoices(0, n, clear, sinc, logVoices, dryL[0], dryR[0], wetL[0], wetR[0]);
+        MixCoreVoices(1, n, clear, sinc, logVoices, dryL[1], dryR[1], wetL[1], wetR[1]);
         if (g_shotsPull)
             for (uint32_t f = 0; f < n; f++)
             {
                 const int32_t l = shots[(base + f) * 2], r = shots[(base + f) * 2 + 1];
                 dryL[1][f] += l, dryR[1][f] += r, wetL[1][f] += l / 2, wetR[1][f] += r / 2;
             }
-        if (g_pagePulls[0]) // (with their own room in them)
+        if (g_pagePull) // (with their own room in them)
             for (uint32_t f = 0; f < n; f++)
                 dryL[1][f] += page[(base + f) * 2], dryR[1][f] += page[(base + f) * 2 + 1];
         for (uint32_t f = 0; f < n; f++)
@@ -976,7 +893,7 @@ void Mix(int16_t* out, uint32_t frames)
                     const int32_t dl = c.effDepthL ? c.effDepthL : c.evolL, dr = c.effDepthR ? c.effDepthR : c.evolR;
                     if (logVoices)
                         g_peak[ci][1] = std::max(g_peak[ci][1], std::abs((el * dl) >> 15));
-                    const float room = g_room.load(std::memory_order_relaxed) * g_hall.load(std::memory_order_relaxed);
+                    const float room = g_room.load(std::memory_order_relaxed);
                     dL += int32_t(float((el * dl) >> 15) * room);
                     dR += int32_t(float((er * dr) >> 15) * room);
                 }
@@ -984,9 +901,9 @@ void Mix(int16_t* out, uint32_t frames)
                 L += (dL * c.mvolL.level) >> 15;
                 R += (dR * c.mvolR.level) >> 15;
             }
-            all[f * 2] = L, all[f * 2 + 1] = R;
+            out[idx * 2] = int16_t(std::clamp(L, -0x8000, 0x7FFF));
+            out[idx * 2 + 1] = int16_t(std::clamp(R, -0x8000, 0x7FFF));
         }
-        Fit(all, out + base * 2, n, swap);
     }
 }
 }
@@ -1005,30 +922,10 @@ void hal::spu2::SetShots(void (*pull)(int16_t* out, uint32_t frames))
     std::lock_guard lock(g_mutex);
     g_shotsPull = pull;
 }
-void hal::spu2::SetEngine(void (*swap)(int32_t*, int32_t*, uint32_t))
-{
-    std::lock_guard lock(g_mutex);
-    g_engineSwap = swap;
-}
-void hal::spu2::SetEngineVoices(uint32_t core0, uint32_t core1)
-{
-    std::lock_guard lock(g_mutex);
-    g_engineVoices[0] = core0, g_engineVoices[1] = core1;
-}
-void hal::spu2::KeepEngine()
-{
-    std::lock_guard lock(g_mutex);
-    g_engineFor = 12000;
-}
 void hal::spu2::SetPageSounds(void (*pull)(int16_t* out, uint32_t frames))
 {
     std::lock_guard lock(g_mutex);
-    for (auto& p : g_pagePulls)
-        if (!p || p == pull)
-        {
-            p = pull;
-            return;
-        }
+    g_pagePull = pull;
 }
 void hal::spu2::SetMovieAudio(void (*pull)(int16_t* out, uint32_t frames))
 {

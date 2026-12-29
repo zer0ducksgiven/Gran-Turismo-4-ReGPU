@@ -501,21 +501,15 @@ try {
   await js(`$("head-back").click()`); await wait(60); same(await js(`return [place, seen($("bar"))]`), ["home", true], "back: Play and the bar"); await js(`go("ztune")`); await wait(60)
   const first = `document.querySelector("[data-evo-group]")`, says = `[$("evo-count").textContent, $("evo-all").textContent, ${first}.previousElementSibling.textContent, ${first}.textContent, [...${first}.closest(".evo-group").querySelectorAll("[data-evo]")].every((s) => s.classList.contains("on"))]`
   const all = await js(`return EVO_FEATURES.length`), some = await js(`return EVO_FEATURES.filter((f) => f.group === ${first}.dataset.evoGroup).length`)
-  same(await js(`return ${says}`), [`${all - 1} of ${all} on`, "Turn all on", `All ${some} on`, "Turn all off", true], "each group says what is on, and all but the simulated engine is")
-  // the simulated engine: off until it is turned on (evo_on), then off again
-  const engine = `document.querySelector("[data-evo=engine_sounds]")`, engineSays = `[${engine}.classList.contains("on"), test.settings.evoOff, test.settings.evoOn]`
-  same(await js(`return ${engineSays}`), [false, "", ""], "the simulated engine is off at first")
-  await js(`${engine}.click()`); await wait(400); same(await js(`return ${engineSays}`), [true, "", "engine_sounds"], "turned on, and saved so")
-  await js(`${engine}.click()`); await wait(400); same(await js(`return ${engineSays}`), [false, "", ""], "and off again")
-  await js(`change({ evoOff: "engine_sounds" })`); await wait(400); await js(`${engine}.click()`); await wait(400)
-  same(await js(`return ${engineSays}`), [true, "", "engine_sounds"], "on again after an older version had it turned off")
+  same(await js(`return ${says}`), [`All ${all} on`, "Turn all off", `All ${some} on`, "Turn all off", true], "each group says what is on, and all is")
+  await js(`change({ evoOn: "engine_sounds" })`); await wait(50) // (a feature of 0.11: forgotten with the next switch)
   await shot("ztune")
   await js(`${first}.closest(".evo-group").querySelector("[data-evo]").click()`); await wait(50)
   same(await js(`return ${says}`), [`${all - 1} of ${all} on`, "Turn all on", `${some - 1} of ${some} on`, "Turn all on", false], "one of them off")
   await js(`${first}.click()`); await wait(50); await js(`${first}.click()`); await wait(50)
   same(await js(`return ${says}`), [`${all - some} of ${all} on`, "Turn all on", "All off", "Turn all on", false], "a whole group off")
   await js(`$("evo-all").click()`); await wait(400)
-  same(await js(`return [test.settings.evoOff, test.settings.evoOn, $("evo-count").textContent]`), ["", "engine_sounds", `All ${all} on`], "and everything on")
+  same(await js(`return [test.settings.evoOff, test.settings.evoOn, $("evo-count").textContent]`), ["", "", `All ${all} on`], "and everything on")
   // from a switch on the right, left goes to the groups; from what stands beside another button, to that first
   // held back in 0.10.13: no cockpit view, no mirrors, and the 3D interiors are never downloaded
   await js(`Object.assign(test.interiors, { installed: false, current: false }); change({ vspec: true, evoOff: "", wantInteriors: true })`); await wait(300)

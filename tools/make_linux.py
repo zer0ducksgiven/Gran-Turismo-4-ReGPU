@@ -34,7 +34,6 @@ REPO_DOCS = [('README.md', 'README.md'), ('LICENSE', 'LICENSE'), ('gt4.ini.examp
              ('cameras.ini.example', 'cameras.ini.example'), ('docs/MODS.md', 'MODS.md'),
              ('third_party/silent-cheats/LICENSE', 'LICENSE-silent-cheats.txt'),
              ('src/hal/gt4r/LICENSE', 'LICENSE-gt4-revisited.txt'), ('third_party/libchdr/NOTICE.txt', 'LICENSE-libchdr.txt'),
-             ('third_party/firing-order/LICENSE', 'LICENSE-firing-order.txt'),
              *((f'docs/sample-mod/{f}', f'sample-mod/{f}') for f in ('Longer Sundays/' + n for n in (
                  'mod.ini', 'laps.ini', 'readme.txt', 'events/sunday_sprint.ini', 'events/sunday_finale.ini')))]
 LAUNCHER_NEEDS = ('GT4Launcher', 'Photino.Native.so', 'wwwroot/index.html', 'wwwroot/app.js')

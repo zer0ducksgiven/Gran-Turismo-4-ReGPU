@@ -438,8 +438,7 @@ int gt4_backfire_heard(char *emitter, int near)
     if (g_heard && !near) g_heard->heard = g_heard->hits, g_heard = 0;
     return 1;
 }
-void gt4_engine_bang(int size); /* src/hal/engine_synth.cpp */
-void gt4_backfire_play(void *self, float gain, float x, float y, int simulated)
+void gt4_backfire_play(void *self, float gain, float x, float y)
 {
     Car *c = g_heard;
     g_heard = 0;
@@ -450,11 +449,7 @@ void gt4_backfire_play(void *self, float gain, float x, float y, int simulated)
     for (; c->heard < c->hits && c->hit[c->heard].at <= c->age; c->heard++) {
         const float power = c->hit[c->heard].power, own = 0.93f + 0.14f * (float)(c->trait >> 12 & 255) / 255;
         const int kind = c->hit[c->heard].kind;
-        float loud = 3 * gain, pitch;
-        if (simulated) { /* the simulated engine bangs itself (engine_synth.c) */
-            if (c->age - c->hit[c->heard].at <= 0.2f) gt4_engine_bang((int)(1000 * (kind == kLick ? 0.3f : 1) * power));
-            continue;
-        } /* (3: GT4's own bang against the engine) */
+        float loud = 3 * gain, pitch; /* (3: GT4's own bang against the engine) */
         if (c->age - c->hit[c->heard].at > 0.2f) continue; /* (missed: a pause) */
         if (loud > 1) loud = 1;
         loud *= power > 1.15f ? 1.15f : power;
@@ -565,12 +560,10 @@ int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
 {
     const int count = *(s32 *)(data + 0x38);
     const Pipe *pipes = *(const Pipe **)(data + 0x3C);
-    extern void gt4_engine_pipes(char *emitter, const float *pipes, int stride, int n); /* engine_synth.c */
     float age, light = 0, lr = 0, lb = 0, crowd;
     const float day = gt4_rygar_scene_day();
     Car *c;
     int i, j, n, pass, any = 0;
-    if (!ground && pipes) gt4_engine_pipes(emitter, &pipes->x, 6, count);
     if (!on() || *(char **)emitter != g_bf_state) return 0;
     if (!(c = find(emitter, 0)) || !c->count) return 1;
     age = c->age + t * c->dt;
