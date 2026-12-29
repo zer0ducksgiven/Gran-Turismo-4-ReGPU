@@ -578,6 +578,7 @@ function renderEvo(set) {
   $("evo-image-sub").textContent = !set.vspec ? "Turn Z-tune on first" : image ? `Reads ${spec.discName}` : "Choose your Spec II 1.10 disc image first"
 }
 $("evo-all").onclick = () => evoAll(EVO_FEATURES)
+$("evo-story-count").textContent = EVO_FEATURES.length
 $("evo-story-open").onclick = () => openLayer($("evo-story"))
 $("evo-story-close").onclick = () => closeLayer()
 

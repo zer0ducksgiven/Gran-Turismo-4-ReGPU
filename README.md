@@ -72,7 +72,7 @@ your own GT4 disc and your existing GT4 save.
 ![The title screen with Z-tune on](docs/screenshots/ztune-title.jpg)
 
 **To turn it on,** choose **Z-Tune** when the launcher first starts (it is the recommended choice), or use the switch on the
-launcher's **Z-tune** page or under ReGPU, Enhancements on the game's own Options screen. Each of its 66 features has its own switch on that page, so you can keep
+launcher's **Z-tune** page or under ReGPU, Enhancements on the game's own Options screen. Each of its 65 features has its own switch on that page, so you can keep
 the ones you like and leave the rest.
 
 ### On the track
@@ -151,7 +151,7 @@ the ones you like and leave the rest.
 ### Every feature
 
 <details>
-<summary><b>All 66 features, as they are on the launcher's Z-tune page</b></summary>
+<summary><b>All 65 features, as they are on the launcher's Z-tune page</b></summary>
 
 **GT Mode rules**
 

@@ -573,7 +573,11 @@ try {
   await js(`go("ztune/rules"); document.querySelectorAll("[data-evo]")[1].focus()`); await key("ArrowLeft")
   same(await js(`return document.activeElement === document.querySelectorAll("[data-evo]")[0]`), true, "left: the other column"); await key("ArrowLeft")
   same(await js(`return ${focus}`), "ztune/rules", "then the groups"); await js(`go("ztune")`); await wait(60)
-  await js(`$("evo-all").focus()`); await key("ArrowLeft"); same(await js(`return ${focus}`), "evo-story-open", "left: the button beside it"); await key("ArrowLeft"); same(await js(`return ${focus}`), "ztune", "then the groups")
+  await js(`$("evo-all").focus()`); await key("ArrowLeft"); same(await js(`return ${focus}`), "evo-story-open", "left: the button beside it"); 
+  await key("Enter"); await wait(300); await shot("ztune-story")
+  same(await js(`const d = document.querySelector("#evo-story .dialog").getBoundingClientRect(); return [seen($("evo-story")), Number($("evo-story-count").textContent) === EVO_FEATURES.length, d.top >= 0 && d.bottom <= innerHeight]`), [true, true, true], "why it is called Z-tune: the features counted, all of it on the screen")
+  await key("Escape"); await wait(300); same(await js(`return ${focus}`), "evo-story-open", "and back to its button")
+  await key("ArrowLeft"); same(await js(`return ${focus}`), "ztune", "then the groups")
 
   // Rygar Edition's own page
   await js(`go("ztune/rygar"); test.saves = 0`); await wait(60)
