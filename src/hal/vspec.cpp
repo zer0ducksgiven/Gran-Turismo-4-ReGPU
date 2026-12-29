@@ -1836,13 +1836,14 @@ bool hal::VspecOn()
     return on;
 }
 extern "C" int GT4_GAME_ABI gt4_vspec_on(void) { return hal::VspecOn(); }
-// one feature of Z-tune (src/hal/vspec_features.h): on unless evo_off (or GT4_EVO_OFF) lists it
+// one feature of Z-tune (src/hal/vspec_features.h): on unless evo_off (or GT4_EVO_OFF) lists it; one that is off at first,
+// only when evo_on (or GT4_EVO_ON) lists it
 bool hal::VspecFeature(const char* key)
 {
-    static const std::set<std::string> off = [] {
+    static const auto listed = [](const char* env, const std::string& setting, const char* name, const char* state) {
         char e[2048];
-        const DWORD n = GetEnvironmentVariableA("GT4_EVO_OFF", e, sizeof e);
-        const std::string list = n && n < sizeof e ? std::string(e) : GetSettings().evoOff;
+        const DWORD n = GetEnvironmentVariableA(env, e, sizeof e);
+        const std::string list = n && n < sizeof e ? std::string(e) : setting;
         std::set<std::string> keys;
         for (size_t at = 0; at <= list.size();)
         {
@@ -1855,16 +1856,21 @@ bool hal::VspecFeature(const char* key)
             if (!k.empty())
             {
                 if (std::none_of(std::begin(kVspecFeatures), std::end(kVspecFeatures), [&](const VspecFeatureInfo& f) { return k == f.key; }))
-                    Log("Z-tune: evo_off: no feature %s", k.c_str());
+                    Log("Z-tune: %s: no feature %s", name, k.c_str());
                 else
-                    Log("Z-tune: %s is off", k.c_str());
+                    Log("Z-tune: %s is %s", k.c_str(), state);
                 keys.insert(k);
             }
             at = end + 1;
         }
         return keys;
-    }();
-    return VspecOn() && key && !off.count(key);
+    };
+    static const std::set<std::string> off = listed("GT4_EVO_OFF", GetSettings().evoOff, "evo_off", "off");
+    static const std::set<std::string> on = listed("GT4_EVO_ON", GetSettings().evoOn, "evo_on", "on");
+    if (!VspecOn() || !key || off.count(key))
+        return false;
+    const auto f = std::find_if(std::begin(kVspecFeatures), std::end(kVspecFeatures), [&](const VspecFeatureInfo& i) { return !strcmp(key, i.key); });
+    return f == std::end(kVspecFeatures) || !f->offAtFirst || on.count(key);
 }
 extern "C" int GT4_GAME_ABI gt4_vspec_feature(const char* key) { return hal::VspecFeature(key); }
 

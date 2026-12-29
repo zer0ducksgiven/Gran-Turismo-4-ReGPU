@@ -2,11 +2,13 @@
 // Z-tune's features, each with its own switch: gt4.ini evo_off lists the ones turned off (comma-separated keys), and
 // vspec turns them all off together. The launcher's Z-tune tab shows this list (made from this file by
 // tools/evo_features.py into launcher/GT4Launcher/wwwroot/evo_features.js: run it after changing a row here).
-// GT4_EVO_OFF overrides evo_off for test runs.
+// A feature that is off at first is on only when evo_on lists it (and evo_off does not).
+// GT4_EVO_OFF and GT4_EVO_ON override the two for test runs.
 
 struct VspecFeatureInfo
 {
     const char *key, *group, *name, *about;
+    bool offAtFirst = false;
 };
 
 inline constexpr VspecFeatureInfo kVspecFeatures[] = {
@@ -77,7 +79,7 @@ inline constexpr VspecFeatureInfo kVspecFeatures[] = {
     { "champ", "New races", "Championship Builder", "Make your own championships." },
     // on track
     { "modern_pad", "On track", "Modern controller layout", "Accelerate with R2 and brake with L2, shift up with Cross and down with Square. Buttons you set up yourself stay as they are." },
-    { "engine_sounds", "On track", "Simulated engine sounds", "Your car's engine and tuning parts are simulated as you drive, not played from recordings." },
+    { "engine_sounds", "On track", "Simulated engine sounds", "Your car's engine and tuning parts are simulated as you drive, not played from recordings.", true },
     { "backfires", "On track", "New exhaust flames", "Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs." },
     { "backfire_sounds", "On track", "New backfire sounds", "A bang for every flash of the new exhaust flames, and a different one for each kind of car." },
     { "car_damage", "On track", "Car damage", "Crashes dent the bodywork, scrapes scratch the paint, hard hits break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee." },
@@ -85,6 +87,6 @@ inline constexpr VspecFeatureInfo kVspecFeatures[] = {
 
 namespace hal
 {
-// the feature is on: Z-tune (vspec) is on and evo_off does not list it
+// the feature is on: Z-tune (vspec) is on and evo_off does not list it (off at first: and evo_on does)
 bool VspecFeature(const char* key);
 }

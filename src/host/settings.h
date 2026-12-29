@@ -137,6 +137,7 @@ struct Settings
     bool vspec = false;
     int turboFlutter = 0;     // turbo_flutter: of a simulated engine: auto (by the turbo's size), soft, deep, pigeon, rapid, chirp, falling
     bool damageDriving = false; // damage_driving: Z-tune's car damage (car_damage) also acts on driving; read once, at the first race
+    std::string evoOn; // evo_on: the Z-tune features that are off at first, turned on
     std::string evoOff; // evo_off: the Z-tune features turned off, comma-separated keys (src/hal/vspec_features.h)
     // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other
     // rygar_<option>: one of its numbers, in moduleValues by its whole key ("rygar_penalty_s")

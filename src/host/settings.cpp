@@ -234,6 +234,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "trigger_response_right") s.triggerResponse[1] = ParseFloat(value, 0.5f, 3.0f, 1.0f);
         else if (key == "lap_multiplier") s.lapMultiplier = std::clamp(float(std::atof(value.c_str())), 1.0f, 10.0f);
         else if (key == "evo_off") s.evoOff = value;
+        else if (key == "evo_on") s.evoOn = value;
         else if (key == "rygar") s.rygar = ParseBool(value);
         else if (key == "rygar_off") s.rygarOff = value;
         else if (key.rfind("rygar_", 0) == 0) s.moduleValues[key] = value;
