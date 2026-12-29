@@ -419,7 +419,12 @@ Recorder g_recorder;
 
 bool On()
 {
-    static const bool on = getenv("GT4_LIST_THREAD") && atoi(getenv("GT4_LIST_THREAD")) != 0;
+    // (by itself with four processors or more; with four alone it was as fast or a little faster, with eight 6 %, on an
+    // FX-8350, where the renderer was what pictures waited for, 23 %)
+    static const bool on = [] {
+        const char* e = getenv("GT4_LIST_THREAD");
+        return e ? atoi(e) != 0 : std::thread::hardware_concurrency() >= 4;
+    }();
     return on;
 }
 
