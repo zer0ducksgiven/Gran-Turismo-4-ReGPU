@@ -192,7 +192,7 @@ MadeCourse mods::MakeCourse(const Course& c, const Reader& read, const std::file
     uint64_t key = 14695981039346656037ull;
     const auto mix = [&](const void* p, size_t n) { for (size_t i = 0; i < n; i++) key = (key ^ static_cast<const uint8_t*>(p)[i]) * 1099511628211ull; key = (key ^ n) * 1099511628211ull; };
     const auto say = [&](const std::string& s) { mix(s.data(), s.size()); };
-    say("made tracks 7"), say(c.label), say(c.base), say(c.own), say(c.like), say(c.wet ? *c.wet ? "wet" : "dry" : "");
+    say("made tracks 8"), say(c.label), say(c.base), say(c.own), say(c.like), say(c.wet ? *c.wet ? "wet" : "dry" : "");
     const auto stamp = [&](const std::string& f) {
         std::error_code ec;
         const auto p = c.root / std::filesystem::path(std::u8string(f.begin(), f.end()));

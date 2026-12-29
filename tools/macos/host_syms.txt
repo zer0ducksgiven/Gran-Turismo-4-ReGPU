@@ -397,3 +397,4 @@ gt4_wide_squeeze
 gt4_x87_drop
 gt4port_cross_min_out_frames
 gt4port_cross_note
+gt4_race_on_mod_course

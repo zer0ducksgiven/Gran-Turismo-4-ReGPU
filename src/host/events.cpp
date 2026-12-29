@@ -133,6 +133,9 @@ extern "C" void GT4_GAME_ABI gt4_event(const char* tag, const char* a, const cha
 // a race about to load, and later its start (run mode 0, 1 with the B-Spec driver) or replay (2, 3), with the
 // cars' codes
 static char g_raceCourse[64];
+static int g_raceOnModCourse;
+extern "C" int GT4_GAME_ABI gt4_mod_course_label(const char* label, int length); // src/hal/mod_cars.cpp
+extern "C" int GT4_GAME_ABI gt4_race_on_mod_course(void) { return g_raceOnModCourse; }
 // Courses whose rolling start never hands the car over: Spec II's Valencia (its course data asks for one; the run-up
 // drives on). They stand on the grid instead (DynamicsConductor__initialize.cpp).
 extern "C" int GT4_GAME_ABI gt4_course_never_rolls(const char* course) { return course && (!strcmp(course, "tt_valencia") || mods::CourseStands(course)); }
@@ -140,6 +143,7 @@ extern "C" int GT4_GAME_ABI gt4_course_cannot_roll(void) { return gt4_course_nev
 extern "C" void GT4_GAME_ABI gt4_event_race(const char* course, const char* event, int cars)
 {
     snprintf(g_raceCourse, sizeof g_raceCourse, "%s", course ? course : "");
+    g_raceOnModCourse = gt4_mod_course_label(g_raceCourse, int(strlen(g_raceCourse)));
     Event("race", "loading: course %s, event %s, %d cars", course ? course : "?", event ? event : "?", cars);
 }
 extern "C" void GT4_GAME_ABI gt4_event_cars(int mode, int cars, const char* codes)

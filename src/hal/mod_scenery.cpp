@@ -407,12 +407,50 @@ bool mods::OrderScenery(std::vector<uint8_t>& d)
     return true;
 }
 
+// GT4 Revisited draws a model that doesn't say which textures it has with the set's first; GT4 keeps the ones last used, those of
+// another set even (Odawara Pikes Peak's mist came out as walls). Such models say it here. One with anything unknown stays as it is
+static void NameTextures(Bytes& d)
+{
+    const size_t size = d.size(), models = Get<uint16_t>(d.data(), 0x16), records = Get<uint32_t>(d.data(), 0x38);
+    if (!Get<uint16_t>(d.data(), 0x1C) || !Get<uint16_t>(d.data(), 0x1E) || records + models * 0x28 > size) return;
+    Bytes added;
+    std::vector<std::pair<size_t, size_t>> moved; // a model's record, its program's place in added
+    for (size_t m = 0; m < models; m++)
+    {
+        const size_t record = records + m * 0x28, start = Get<uint32_t>(d.data(), record + 0x18);
+        bool shapes = false, done = false, known = true;
+        size_t at = start;
+        while (known && !done && at + 4 <= size)
+            switch (d[at])
+            {
+            case 0x00: done = true, at++; break;
+            case 0x04: shapes = true, at += 2; break;
+            case 0x05: shapes = true, at += 3; break;
+            case 0x0A: at += 2 + d[at + 1] * 12 + 2; break; // the box, and how far to go past what is in it
+            case 0x1C: at += 3; break;                      // the alpha test
+            case 0x0B: case 0x25: case 0x26: case 0x2D: case 0x2E: at++; break;
+            default: known = false; // (0x2B and 0x2C, which name them, too)
+            }
+        if (!known || !done || !shapes) continue;
+        moved.push_back({ record, added.size() });
+        added.push_back(0x2B), added.push_back(0);
+        added.insert(added.end(), d.begin() + start, d.begin() + at);
+    }
+    if (moved.empty()) return;
+    Align(d, 16);
+    for (const auto& [record, at] : moved) Set<uint32_t>(d, record + 0x18, uint32_t(d.size() + at));
+    d.insert(d.end(), added.begin(), added.end());
+    Align(d, 128);
+    Set<uint32_t>(d, 0x10, uint32_t(d.size()));
+}
+
 bool mods::CompleteSet(std::vector<uint8_t>& d)
 {
     const auto u32 = [&](size_t at) { uint32_t v = 0; if (at + 4 <= d.size()) memcpy(&v, &d[at], 4); return v; };
     const auto u16 = [&](size_t at) { uint16_t v = 0; if (at + 2 <= d.size()) memcpy(&v, &d[at], 2); return uint32_t(v); };
     if (d.size() < 0x80 || memcmp(d.data(), "MDLS", 4)) return false;
     if (u32(8)) return true; // (the disc's: it has its list)
+    NameTextures(d);
     const uint32_t size = u32(0x10), models = u16(0x16), shapes = u16(0x18), sets = u16(0x1C), lists = u16(0x1E);
     const uint32_t modelsAt = u32(0x38), shapesAt = u32(0x3C), materialsAt = u32(0x40), listsAt = u32(0x44);
     if (size > d.size() || uint64_t(modelsAt) + models * 0x28 > size || uint64_t(shapesAt) + shapes * 4 > size || uint64_t(materialsAt) + u16(0x1A) * 0x50 > size ||
