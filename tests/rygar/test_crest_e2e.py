@@ -121,6 +121,9 @@ class TestReplay(career.TestReplayOfTheClubmanCup):
         self.assertTrue(self.s.logged("the line has no road at"))
         return seen
 
+    def test_after_demo_and_saved_replay(self):  # (named here too: tools/dev test finds only what is in the file)
+        super().test_after_demo_and_saved_replay()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
