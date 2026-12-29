@@ -64,7 +64,7 @@ enum { STATIONS = 6400, PIECES = 256, CONTACTS = 256 };
 #define STEP 4.0f
 #define AIM_LOST 7.0f /* how far away a car aims that finds its way back */
 #define AIM_GAIN 1.3f /* how far beyond its place a car aims that is beside it, a metre for each metre */
-#define VERSION 3 /* of the drivers: a replay is driven by the ones it was made with (1: 0.10.7 and 0.10.8, ai_driver_1.h; 2: up to 0.10.12, ai_driver_2.h) */
+#define VERSION 3 /* of the drivers: a replay is driven by the ones it was made with (1: 0.10.7 and 0.10.8, ai_driver_1.h; 2: up to 0.11.3, ai_driver_2.h) */
 #define FAULT 0x80 /* a contact's penalty asks whose fault it was */
 
 typedef struct Contact

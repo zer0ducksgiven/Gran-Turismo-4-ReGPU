@@ -1,4 +1,4 @@
-/* The computer drivers as they were from 0.10.9 to 0.10.12 (VERSION 2 in ai_driver.c), who looked for room for others also beside the road:
+/* The computer drivers as they were from 0.10.9 to 0.11.3 (VERSION 2 in ai_driver.c), who looked for room for others also beside the road:
  * for the replays of then, as ai_driver_1.h. Not for new races, and not to be changed. GT4_AI_VERSION=2 (tests) races with these. */
 #ifndef GT4_AI_DRIVER_2_H
 #define GT4_AI_DRIVER_2_H
