@@ -281,7 +281,7 @@ void Work()
             if (factory)
                 hal::FactoryTurbo(spec, factorySix);
             g_factory = factory;
-            g_motorGain = factorySix ? 1.41254f : 1.0f; // +3 dB
+            g_motorGain = factorySix ? 2.23872f : 1.0f; // +7 dB
             g_mild = !racer && !match.tuned && !parts.exhaust ? 1.0f : 0.0f;
             tone.Set(hal::Silenced(shape, !shaped, silenced));
             g_weight = racer ? 1.0f : std::clamp((louder - 1) / 4, 0.0f, 1.0f) * (parts.exhaust >= 3 ? 1.0f : 0.6f);
