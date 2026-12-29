@@ -62,7 +62,8 @@ bool RygarRoom(const Settings& s) { return s.rygar && (s.rygarOff.find("dealer")
 
 // Is there a mod that adds a car (docs/MODS.md)? Their models can be far bigger than the disc's, and every car of a race has
 // a place as big as the biggest (gt4_car_room, mod_cars.cpp).
-bool ModCarsEarly()
+// And a mod's new tracks (mod_courses.cpp) can need ten times the disc's biggest.
+bool ModsEarly(const wchar_t* kind)
 {
 #ifndef GT4_SPECII
     wchar_t path[MAX_PATH];
@@ -73,7 +74,7 @@ bool ModCarsEarly()
         GetModuleFileNameW(nullptr, path, MAX_PATH), dir = std::filesystem::path(path).parent_path() / L"mods";
     std::error_code ec;
     for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
-        if (_wcsicmp(it->path().extension().c_str(), L".ini") == 0 && _wcsicmp(it->path().parent_path().filename().c_str(), L"cars") == 0)
+        if (_wcsicmp(it->path().extension().c_str(), L".ini") == 0 && _wcsicmp(it->path().parent_path().filename().c_str(), kind) == 0)
             return true;
 #endif
     return false;
@@ -126,7 +127,7 @@ uint32_t GuestRamSizeInit()
         const Settings settings = MemorySettings();
         const uint32_t cars = settings.gridCars;
         uint32_t more = cars > 8 ? (cars - 8) * 2 : 0; // 2 MB a car past eight
-        if (ModCarsEarly())
+        if (ModsEarly(L"cars"))
             more += 10 + cars * 3 / 2; // 1.5 MB a car, and the menus' and the longer display lists
 #if !GT4_SPECII
         // Some races fill the PS2's heap almost to the last byte (Laguna Seca with six cars leaves under
@@ -135,6 +136,10 @@ uint32_t GuestRamSizeInit()
         more = std::max(more, 16u);
         if (RygarRoom(settings))
             more += 16;
+#endif
+#if !GT4_SPECII
+        if (ModsEarly(L"courses"))
+            more = 160;
 #endif
         mb = std::min(32 + (more + 15) / 16 * 16, 192u); // in 16 MB steps, below the EE registers at 256 MB
     }
