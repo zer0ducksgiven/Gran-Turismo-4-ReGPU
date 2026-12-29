@@ -64,9 +64,13 @@ inline void SilenceEngine(EngineSpec& s, double much)
 
 // A turbo as the factory fits it. Firing Order's engines with one are tuned cars': an open filter or trumpets, and a valve that lets go
 // into the air. This one draws through a filter box and a silenced pipe, and little of its wheel is heard. Its valve: hal::kFactory
-inline void FactoryTurbo(EngineSpec& s)
+inline void FactoryTurbo(EngineSpec& s, bool six)
 {
-    s.whistle *= 0.85, s.turboHiss *= 0.5, s.intakeHiss *= 0.5, s.inLevel *= 0.6;
+    // On the RB26 and 2JZ, the wheel at full boost rang through the mix at 2.06 and 4.13 kHz.
+    // Firing Order multiplies the rush by BOTH factors: keep most of the air as the tones fall.
+    s.whistle *= six ? 0.14 : 0.85;
+    s.turboHiss *= six ? 2.0 : 0.5;
+    s.intakeHiss *= 0.5, s.inLevel *= 0.6;
 }
 
 // ... and how much louder it is than as sold, in dB

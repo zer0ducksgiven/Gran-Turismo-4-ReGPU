@@ -86,6 +86,15 @@ class TestSixTone(unittest.TestCase):
                     db = 10 * np.log10(np.median(ratio))
                     print(f"{car}: 450–1000 Hz relative to 180–450 Hz {db:.1f} dB", flush=True)
                     self.assertLess(db, -4)
+                    # The stock compressor tops out at 2066 Hz. Follow its strongest 15 Hz
+                    # as it spools, and check the octave separately in the actual stereo mix.
+                    total = power[:, 9:1200].sum(axis=1)
+                    for low, high, limit in ((1600, 2120, -25), (3500, 4250, -33)):
+                        band = power[:, low // 5:high // 5]
+                        peak = (band[:, :-2] + band[:, 1:-1] + band[:, 2:]).max(axis=1)
+                        level = 10 * np.log10(np.median(peak / total))
+                        print(f"{car}: {low}–{high} Hz peak {level:.1f} dB", flush=True)
+                        self.assertLess(level, limit)
 
 
 class TestTuned(unittest.TestCase):

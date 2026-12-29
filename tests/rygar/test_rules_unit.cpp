@@ -1449,6 +1449,10 @@ static void SixCylinderTone()
             CHECK(ring[i] - note[i] < -7);
         }
         CHECK(response(code, 0, 2000, 700)[0] == 0);
+        // The stock silencer rolls off the exhaust only. Opening it restores the top end.
+        const auto stock = response(code, 0, rpm, 5000), open = response(code, 3, rpm, 5000);
+        CHECK(stock[0] < -8 && stock[1] > -1);
+        CHECK(open[0] > -1);
     }
     CHECK(response("RB26DETT", 3, 7400, 740)[1] == 0);
     CHECK(response("2JZ-GTE", 3, 6300, 630)[0] < -2);

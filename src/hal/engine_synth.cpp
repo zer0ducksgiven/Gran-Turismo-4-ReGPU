@@ -209,7 +209,7 @@ void Work()
     std::unique_ptr<Engine> engine;
     std::unique_ptr<Studio> studio;
     Lab lab;
-    bool shaped = false, restOn = false;
+    bool shaped = false, restOn = false, factorySix = false;
     hal::EngineParts rest(0);
     float restLouder = 0;
     double silenced = 0; // (hal::Silenced: how much of a car's own silencer is on it)
@@ -276,8 +276,9 @@ void Work()
             else
                 louder = hal::TuneEngine(spec, parts);
             const bool factory = !racer && !match.tuned && !parts.turbo && spec.blown == Blown::Turbo;
+            factorySix = factory && (match.code == "RB26DETT" || match.code == "2JZ-GTE");
             if (factory)
-                hal::FactoryTurbo(spec);
+                hal::FactoryTurbo(spec, factorySix);
             g_factory = factory;
             g_mild = !racer && !match.tuned && !parts.exhaust ? 1.0f : 0.0f;
             tone.Set(hal::Silenced(shape, !shaped, silenced));
@@ -293,7 +294,7 @@ void Work()
             hal::MadeEngine m = hal::MakeEngine(spec);
             engine = std::move(m.engine), studio = std::move(m.studio);
             body = {}, edge.Reset(), g_engines++;
-            if (factory)
+            if (factorySix)
                 body.SetSixTone(match.code, exhaust);
             made = car, gear = car.gear, clock = Seconds() - kBehind;
             Log("engine synth: %s, %.1f l%s%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms, valve %d", spec.name.c_str(), spec.litres, match.race ? ", race" : "", factory ? ", factory turbo" : "", car.idle, car.top, car.parts, louder, int(Now() - t0), extras.ValveKind());
@@ -310,7 +311,7 @@ void Work()
                     hal::ShapeEngine(spec, now);
                     restOn = !lab.sheet.follow, restLouder = restOn ? hal::TuneEngine(spec, rest) : 0;
                     if (g_factory)
-                        hal::FactoryTurbo(spec);
+                        hal::FactoryTurbo(spec, factorySix);
                     Chosen(spec, turboSound, flutter);
                     extras.Set(spec, flutter);
                     next = std::async(std::launch::async, [spec] { flushDenormals(); return hal::MakeEngine(spec); });
@@ -352,6 +353,9 @@ void Work()
         studio->render(*engine, out, int(kBlock));
         float extra[kBlock], valve[kBlock], bangs[kBlock], whine[kBlock]{}; // (the turbo's, its valve's, the exhaust's, the gears')
         extras.Run(hal::Frames(blower, int(kBlock)), 1 / 0.2f, car.throttle, car.top > 0 ? car.rpm / float(car.top) : 0, car.gear, extra, bangs, valve, int(kBlock));
+        if (factorySix) // the recirculating valve behind the air box, about 4 dB down on lift-off
+            for (float& x : valve)
+                x *= 0.63f;
         if ((match.race || match.open) && match.engine != 8) // (its bangs come down with its exhaust)
             for (float& x : bangs)
                 x *= 0.75f;

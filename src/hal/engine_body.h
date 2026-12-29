@@ -87,10 +87,22 @@ class EngineBody
     struct SixTone
     {
         Pass note[3], ring[3];
+        float lining;
+        Pass air{ Pass::Band, 1250, 1.15 }, air2{ Pass::Band, 1250, 1.15 };
+        Pass silencer[2] = { { Pass::Low, 2900, .7 }, { Pass::Low, 2900, .7 } };
         float amount = 0;
+        // Keep the air between the notes in step with the pulses. Open pipes lose this
+        // muffled sound and let more of the sharp edge through instead.
+        double Flow(double flow)
+        {
+            return .85 * lining * amount * air2.Run(air.Run(flow));
+        }
         float Run(float x, int channel)
         {
-            return x + amount * (float(ring[channel].Run(note[channel].Run(x))) - x);
+            double y = ring[channel].Run(note[channel].Run(x));
+            if (channel < 2)
+                y += lining * (silencer[channel].Run(y) - y);
+            return x + amount * (float(y) - x);
         }
     };
     std::optional<SixTone> six;
@@ -107,7 +119,7 @@ public:
         const Pass note(Pass::Bell, rb ? 350 : 305, 1.5, rb ? 6 * (1 - open) : 6 - 3 * open);
         const Pass exhaust(Pass::Bell, rb ? 760 : 735, 1.3, rb ? -14 * (1 - open) : -14 + 6 * open);
         const Pass engine(Pass::Bell, rb ? 760 : 735, 1.3, rb ? -17 * (1 - open) : -11 + 5 * open);
-        six = SixTone{ { note, note, note }, { exhaust, exhaust, engine } };
+        six = SixTone{ { note, note, note }, { exhaust, exhaust, engine }, float(1 - open) };
     }
 
     void BalanceSix(float* out, float* front, int frames, float rpm)
@@ -136,7 +148,8 @@ public:
             const double l = tones[0].Run(out[0]), r = tones[1].Run(out[1]);
             seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5;
             wind += .046 * (double(seed) / 2147483648.0 - 1 - wind);
-            const double gas = rush.Run(pulses.Run(.5 * (l + r)) * wind * 11.29), rough = .17 * gas + .41 * shell.Run(gas);
+            const double flow = pulses.Run(.5 * (l + r)) * wind * 11.29, gas = rush.Run(flow);
+            const double rough = .17 * gas + .41 * shell.Run(gas) + (six ? six->Flow(flow) : 0);
             out[0] = float(l + rough), out[1] = float(r + rough);
         }
     }
