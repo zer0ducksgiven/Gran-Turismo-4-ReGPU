@@ -10264,6 +10264,7 @@ L_0038EF98:;
     *(int *)(s2 + 560) = v0;
     *(int *)(s2 + 576) = f1;
     *(int *)(s2 + 580) = f0;
+    { extern void gt4_rygar_scene_car_sun(void *, void *, float); gt4_rygar_scene_car_sun((void *)s2, (void *)s3, FL(f20)); }
     *(int *)(s2 + 568) = 0;
 L_0038EFB0:;
     s0 = *(int *)(sp + 320); h_s0 = s0 >> 31;
