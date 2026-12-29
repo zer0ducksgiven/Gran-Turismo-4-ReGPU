@@ -189,6 +189,8 @@ public sealed class GameSettings
     public bool Vspec { get; set; }
     /// <summary>Z-tune tab, Features: the features turned off, comma-separated keys (evo_off; src/hal/vspec_features.h).</summary>
     public string EvoOff { get; set; } = "";
+    /// <summary>The features that are off at first, turned on (evo_on).</summary>
+    public string EvoOn { get; set; } = "";
     /// <summary>Mods tab, Built in: Rygar Edition (rygar), its features turned off (rygar_off) and its options (rygar_&lt;key&gt;;
     /// src/hal/rygar/features.h). An option at its normal value has no line.</summary>
     public bool Rygar { get; set; }
@@ -196,7 +198,7 @@ public sealed class GameSettings
     public Dictionary<string, string> RygarValues { get; set; } = [];
     /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
     public bool UseSpecIIImage { get; set; }
-    /// <summary>With the image: the disc's cars take Spec II's engine sounds (specii_sounds).</summary>
+    /// <summary>With the image: recorded engines are Spec II's (specii_sounds).</summary>
     public bool SpecIISounds { get; set; } = true;
     /// <summary>With the image: GT4's own events as Spec II changed them (specii_event_changes).</summary>
     public bool SpecIIEventChanges { get; set; } = true;
@@ -417,6 +419,7 @@ public sealed class GameSettings
                 case "ffb_invert": s.FfbInvert = Bool(v); break;
                 case "vspec": s.Vspec = Bool(v); break;
                 case "evo_off": s.EvoOff = EvoOffOf(v); break;
+                case "evo_on": s.EvoOn = EvoOffOf(v); break;
                 case "rygar": s.Rygar = Bool(v); break;
                 case "rygar_off": s.RygarOff = EvoOffOf(v); break;
                 case var o when o.StartsWith("rygar_") && ModuleValue(o, v): s.RygarValues[o["rygar_".Length..]] = v; break;
@@ -547,6 +550,7 @@ public sealed class GameSettings
             ("random_tracks", B(RandomTracks)),
             ("random_seed", Options.SeedOf(RandomSeed)),
             ("evo_off", EvoOffOf(EvoOff)),
+            ("evo_on", EvoOffOf(EvoOn)),
             ("rygar", B(Rygar)),
             ("rygar_off", EvoOffOf(RygarOff)),
             ("use_specii_image", B(UseSpecIIImage)),
