@@ -102,6 +102,7 @@ float g_ring[kRing * 2];
 float g_front[kRing];                              // what of it is the engine's own and its intake's: the rest is the exhaust's
 std::atomic<uint32_t> g_engines{0}; // made so far
 std::atomic<bool> g_factory{false}; // its turbo is as the factory fitted it
+std::atomic<float> g_mild{0};       // 1: its exhaust is (hal::MildExhaust)
 float g_turbo[kRing], g_valve[kRing], g_bangs_[kRing], g_gears[kRing]; // over it (engine_extras.h, engine_gears.h), 1: as loud as the engine under power
 std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
 std::atomic<bool> g_ready{ false }; // it is this car's
@@ -278,6 +279,7 @@ void Work()
             if (factory)
                 hal::FactoryTurbo(spec);
             g_factory = factory;
+            g_mild = !racer && !match.tuned && !parts.exhaust ? 1.0f : 0.0f;
             tone.Set(hal::Silenced(shape, !shaped, silenced));
             g_weight = racer ? 1.0f : std::clamp((louder - 1) / 4, 0.0f, 1.0f) * (parts.exhaust >= 3 ? 1.0f : 0.6f);
             if (racer) // (as loud as a road car: it has the edge to be heard by)
@@ -556,6 +558,10 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     hal::spu2::SetHall(1 + 2 * roofed); // (the other cars, the tyres and the rest)
     // The bangs and the turbo keep to the engine's loudness under power, whatever the throttle
     static float extraGain = 0;
+    static hal::MildExhaust mildL, mildR;
+    static float mild = 0;
+    const float mildFrom = mild;
+    mild = g_mild; // (it changes with the engine only)
     // (the camera's place is known: GT4's own side of the car is not needed)
     const float eachL = sideL + (1 - sideL) * known, eachR = sideR + (1 - sideR) * known;
     float wantL = level * eachL, wantR = level * eachR;
@@ -579,7 +585,8 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         const uint32_t k = (read + i) & (kRing - 1);
         const bool in = i < have;
         const float gl = gainL + (wantL - gainL) * t, gr = gainR + (wantR - gainR) * t, ge = in ? extraGain + (wantExtra - extraGain) * t : 0;
-        const float xl = in ? exhaust(i, 0) * gl : 0, xr = in ? exhaust(i, 1) * gr : 0, front = in ? g_front[k] * 0.5f * (gl + gr) : 0;
+        const float much = mildFrom + (mild - mildFrom) * t;
+        const float xl = mildL.Run(in ? exhaust(i, 0) * gl : 0, much), xr = mildR.Run(in ? exhaust(i, 1) * gr : 0, much), front = in ? g_front[k] * 0.5f * (gl + gr) : 0;
         const auto crack = [](float e) { return std::abs(e) > 10000 ? std::copysign(10000 + 6000 * std::tanh((std::abs(e) - 10000) / 6000), e) : e; }; // (a bang's; the gears' whine stays below)
         float part[hal::kParts][2];
         places[hal::kFromExhaust].Run((0.5f * (xl + xr) * made + crack(ge * g_bangs_[k])), 0.5f * (xl - xr) * made, part[0][0], part[0][1]);
