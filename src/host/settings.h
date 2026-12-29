@@ -46,6 +46,16 @@ struct WheelSettings
     // the pedals' axes: x y z rx ry rz s0 s1; '+' or '-' in front says which way is pressed, none: the
     // way away from where the pedal rests when the game starts. Empty: the wheel maker's usual axis.
     std::string throttle, brake, clutch;
+    // wheel_clutch_sim: the clutch pedal (wheel_clutch's axis) works a slipping clutch in the human-driven car's
+    // drivetrain (src/game/include/gt4port_clutch.h). Off: the pedal is read and ignored, as before. A clutch
+    // bound in wheel_bindings.ini (the launcher's Wheel buttons page) turns the simulation on by itself. Live
+    // races only: a replay does not hold the pedal, so replays of a race driven with it will not match.
+    bool clutchSim = false;
+    // wheel_clutch_engaged / wheel_clutch_grip: where on the pedal's travel (0 up .. 1 pressed all the way) the
+    // clutch is fully engaged (up to there) and fully open (from there); it slips in between. At least 0.05 apart.
+    float clutchEngaged = 0.05f, clutchGrip = 0.95f;
+    // wheel_clutch_log: write gt4_clutch_trace.csv, one line a physics tick for the human-driven car (diagnosis)
+    bool clutchLog = false;
     std::string steer = "x";     // wheel_steer: the steering axis ('-' in front: turned the other way)
     float gain = 50.0f;          // ffb_gain: overall force feedback strength (%)
     float spring = 100.0f;       // ffb_spring: GT4's centring spring (%)

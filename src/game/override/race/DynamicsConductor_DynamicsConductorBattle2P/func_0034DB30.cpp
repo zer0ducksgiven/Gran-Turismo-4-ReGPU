@@ -12,6 +12,7 @@
 #include "grid_ext.h"
 #include "rygar.h"
 #include "ai_race.h"
+#include "gt4port_clutch.h"
 typedef signed char s8;
 typedef unsigned char u8;
 typedef short s16;
@@ -85,6 +86,7 @@ int gt4port_phys_tick = 0;  /* the tick being run, 0..n-1 */
 int gt4port_phys_last = 1;  /* it is the frame's last */
 int gt4port_phys_half = 0;  /* func_00344530: 0 all, 1 its physics, 2 its frame part */
 unsigned gt4port_phys_serial = 0; /* counts ticks (func_00369DE8 keys its history on it) */
+GT4Clutch gt4port_clutch;         /* the clutch simulation's state (gt4port_clutch.h; func_00350FB8, func_0036D818, func_003519B8) */
 /* Replays hold one control packet a 60 Hz frame and re-run the physics, so
    they only replay true at the tick rate they were recorded at. Live races
    note theirs here; the replay loaders below set it from the replay's tag
@@ -378,6 +380,9 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
     const int solo_ai_div = gt4port_phys_ai_div;
     if (solitary)
         gt4port_phys_serial = solo_serial - 1; /* its first tick is the serial of the tick it is in */
+    /* the clutch simulation (gt4port_clutch.h) runs in live, non-network race steps only: a replay re-runs the
+       physics from control packets that do not hold the pedal */
+    gt4port_clutch.live = !(self->race->course && (unsigned)self->race->course->xCC8 >= 2) && !func_003C0E78(self->race);
 
     gt4port_phys_ai_div = div;
     if (self->count > GT4_GRID_GAME && div > 1 && !solitary && gt4_phys_car_div_env())
@@ -732,4 +737,5 @@ extern "C" void gt4port_phys_reset(void) throw() {
     gt4_damage_reset();
     gt4port_wheel_history_reset();
     gt4port_carry_reset();
+    gt4_clutch_reset(&gt4port_clutch);
 }

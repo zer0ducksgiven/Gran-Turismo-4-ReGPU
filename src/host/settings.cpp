@@ -332,6 +332,10 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "wheel_throttle") s.wheel.throttle = value;
         else if (key == "wheel_brake") s.wheel.brake = value;
         else if (key == "wheel_clutch") s.wheel.clutch = value;
+        else if (key == "wheel_clutch_sim") s.wheel.clutchSim = ParseBool(value);
+        else if (key == "wheel_clutch_engaged") s.wheel.clutchEngaged = ParseFloat(value, 0.0f, 0.95f, s.wheel.clutchEngaged);
+        else if (key == "wheel_clutch_grip") s.wheel.clutchGrip = ParseFloat(value, 0.05f, 1.0f, s.wheel.clutchGrip);
+        else if (key == "wheel_clutch_log") s.wheel.clutchLog = ParseBool(value);
         else if (key == "ffb_gain") s.wheel.gain = ParseFloat(value, 0.0f, 100.0f, s.wheel.gain);
         else if (key == "ffb_spring") s.wheel.spring = ParseFloat(value, 0.0f, 200.0f, s.wheel.spring);
         else if (key == "ffb_damper") s.wheel.damper = ParseFloat(value, 0.0f, 200.0f, s.wheel.damper);

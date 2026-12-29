@@ -716,6 +716,9 @@ The steering wheel's keys (the launcher writes them, under Options, Controls):
 | `wheel_deadzone` | 0 | 0 to 20 | % of the steering travel around the centre |
 | `wheel_steer` | `x` | an axis | the steering axis; `-x` turns it round |
 | `wheel_throttle`, `wheel_brake`, `wheel_clutch` | `y`, `rz`, `s0` | an axis | the pedals: `x y z rx ry rz s0 s1`, with `+` or `-` in front for the way pressed (none: away from where the pedal rests at the start) |
+| `wheel_clutch_sim` | `0` | `0` or `1` | `1`: the clutch pedal on `wheel_clutch`'s axis (which must be set) works the clutch of your car in a manual gearbox ([docs/WHEELS.md](docs/WHEELS.md)). A clutch bound under Wheel buttons in the launcher needs none of this: it turns the clutch on by itself. Live races only: replays of a race driven with it do not match |
+| `wheel_clutch_engaged`, `wheel_clutch_grip` | `0.05`, `0.95` | 0 to 0.95, 0.05 to 1 | where on the pedal's travel (0 up, 1 all the way down) the clutch is fully engaged (up to there) and fully open (from there); it slips in between |
+| `wheel_clutch_log` | `0` | `0` or `1` | `1`: write `gt4_clutch_trace.csv`, one line a physics tick for your car (for finding out what the drivetrain does; needs the clutch simulation on: a bound clutch or `wheel_clutch_sim = 1`) |
 | `ffb_gain` | 50 | 0 to 100 | % overall force feedback strength |
 | `ffb_constant`, `ffb_damper`, `ffb_spring` | 100 | 0 to 200 | % of GT4's road and tyre forces, its damping and its centring spring |
 | `ffb_invert` | `false` | true, false | the road and tyre forces push the other way (for a wheel that pulls the wrong way) |

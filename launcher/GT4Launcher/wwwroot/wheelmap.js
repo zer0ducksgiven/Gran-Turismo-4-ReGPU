@@ -13,6 +13,7 @@ const WM_TARGETS = [
   { key: "steerright", name: "Steer right", role: "A button or key: full lock right" },
   { key: "throttle", name: "Accelerator", def: "throttle" },
   { key: "brake", name: "Brake", def: "brake" },
+  { key: "clutch", name: "Clutch", role: "Works a manual car's clutch; unbound, GT4 does" },
   { key: "handbrake", name: "Handbrake", role: "GT4's handbrake, whatever its set-up has on the buttons" },
   { group: "H-shifter", note: "Puts that gear in with GT4's own shifts (manual transmission). Reverse is held while the lever is in R." },
   { key: "gear1", name: "1st gear" }, { key: "gear2", name: "2nd gear" }, { key: "gear3", name: "3rd gear" },
