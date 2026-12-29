@@ -14,6 +14,13 @@
 // renderer calls them: where a thread of its own writes them (list_thread.h), the stand-in's methods are the ones taken over, since
 // by the time the real ones are called the renderer may be a picture further.
 #include "gpu_lifetime.h"
+#if GT4_MACOS // (its Direct3D is the port's own Metal layer: no driver's methods to take over)
+bool GpuLifetimeOn() { return false; }
+void GpuLifetimeDevice(ID3D12Device*) {}
+void GpuLifetimeList(ID3D12GraphicsCommandList*, ID3D12GraphicsCommandList*, ID3D12CommandAllocator*) {}
+void GpuLifetimeGone(ID3D12Resource*) {}
+void GpuLifetimeTell() {}
+#else
 #include "log.h"
 #include "presenter.h"
 #include <algorithm>
@@ -614,3 +621,4 @@ void GpuLifetimeTell()
     std::lock_guard lock(g_m);
     Log("gpu lifetime: %llu pictures, %llu uses, %zu resources and pipelines, %u faults", (unsigned long long)PresenterLastFence(), (unsigned long long)g_uses, g_live.size(), g_found.load());
 }
+#endif
