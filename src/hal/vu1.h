@@ -8,6 +8,9 @@ namespace hal
 // One VIFcode for VU1 with its payload words (UNPACK/MPG/STMASK/STROW/STCOL); the caller has
 // gathered the whole payload. Returns false if the code isn't a VU1 command.
 bool Vu1Command(uint32_t code, const uint32_t* payload, uint32_t words);
+// VIFcodes one after another with their data between them, as they lie in memory: all of them commands that
+// Vu1Command knows, or NOP and the flushes
+void Vu1Commands(const uint32_t* at, uint32_t words);
 bool Vu1Handles(uint32_t code); // whether Vu1Command takes it
 
 uint8_t* Vu1Data();  // 16 KB data memory

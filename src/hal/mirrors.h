@@ -14,6 +14,8 @@ constexpr int kLeft = 1, kTop = 1, kWide = 509, kHigh = 175; // (a rectangle GT4
 constexpr uint32_t kFramePage = 0x1FE, kDepthPage = 0x1FF;  // where the renderer has it: pages GT4 draws no picture at
 // The cockpit view with mirrors of ours is on screen (the dashboard says so each picture): GT4 should draw behind
 void Wanted();
+// GT4 has drawn it these last ten seconds (long after the last picture that has it is through): else no picture need be looked through for it
+bool Drawn();
 }
 extern "C"
 {
