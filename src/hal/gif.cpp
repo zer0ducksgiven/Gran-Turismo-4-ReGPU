@@ -487,7 +487,7 @@ void FlushStage()
     if (!g_gsq.started)
     {
         g_gsq.started = true;
-        CloseHandle(hal::CreateGameThread(1u << 20, GsThread, nullptr));
+        CloseHandle(hal::NeedGameThread(1u << 20, GsThread, nullptr, "GS"));
     }
     if (g_gsq.Size() >= kQueueLimit)
     {
@@ -544,7 +544,7 @@ void QueueGsWith(uint32_t kind, uint32_t qwc, bool wait, uint64_t tag, F&& fill)
     if (!g_gsq.started)
     {
         g_gsq.started = true;
-        CloseHandle(hal::CreateGameThread(1u << 20, GsThread, nullptr));
+        CloseHandle(hal::NeedGameThread(1u << 20, GsThread, nullptr, "GS"));
     }
     if (wait)
     {
@@ -657,7 +657,7 @@ void RingStart() // (g_vr.m held)
     if (g_vr.started)
         return;
     g_vr.started = true;
-    CloseHandle(hal::CreateGameThread(1u << 20, VuThread, nullptr));
+    CloseHandle(hal::NeedGameThread(1u << 20, VuThread, nullptr, "VU1"));
 }
 // the VIF1 walker's own records to the ring
 void RingKick()
@@ -876,7 +876,7 @@ void CommitSegment(std::vector<Bytes>& out, const VuSeg& seg)
     if (!g_gsq.started)
     {
         g_gsq.started = true;
-        CloseHandle(hal::CreateGameThread(1u << 20, GsThread, nullptr));
+        CloseHandle(hal::NeedGameThread(1u << 20, GsThread, nullptr, "GS"));
     }
     if (g_gsq.Size() >= kQueueLimit)
     {
@@ -988,7 +988,7 @@ void VuDispatch(const std::shared_ptr<Bytes>& batch)
         for (int w = 0; w < 2; w++)
         {
             g_vw[w].ctx = hal::Vu1CtxNew(true, true);
-            CloseHandle(hal::CreateGameThread(1u << 20, VuWorkerThread, reinterpret_cast<void*>(intptr_t(w))));
+            CloseHandle(hal::NeedGameThread(1u << 20, VuWorkerThread, reinterpret_cast<void*>(intptr_t(w)), "VU1 worker"));
         }
         g_spareCap = 48;
         Log("vu1: GT4_VU_WORKERS=2, race pictures on two workers");

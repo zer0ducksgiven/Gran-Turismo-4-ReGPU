@@ -982,8 +982,8 @@ void IpuInit()
         Log("ipu: cannot protect the register pages (error %lu): the IPU will not work", GetLastError());
 #endif
     g_signalEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    CloseHandle(hal::CreateGameThread(1u << 20, SignalThread, nullptr));
-    CloseHandle(hal::CreateGameThread(1u << 20, IpuThread, nullptr));
+    CloseHandle(hal::NeedGameThread(1u << 20, SignalThread, nullptr, "IPU signals"));
+    CloseHandle(hal::NeedGameThread(1u << 20, IpuThread, nullptr, "IPU"));
 }
 }
 

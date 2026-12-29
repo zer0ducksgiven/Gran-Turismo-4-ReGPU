@@ -1674,6 +1674,11 @@ Value HandleCommand(const Value& req)
         r.Set("phys_step_max_us", Value::Num(physMax));
         r.Set("phys_step_samples", Value::Int(int64_t(physSamples)));
         r.Set("avail_virtual_mb", Value::Int(int64_t(mem.ullAvailVirtual >> 20)));
+#if defined(_M_X64) && !GT4_MACOS
+        const hal::LowRoom low = hal::LowMemoryRoom();
+        r.Set("low_free_mb", Value::Int(int64_t(low.free >> 20)));       // below 2 GB, where the game's threads have their stacks
+        r.Set("low_largest_mb", Value::Int(int64_t(low.largest >> 20)));
+#endif
         r.Set("avail_phys_mb", Value::Int(int64_t(mem.ullAvailPhys >> 20)));
         r.Set("game_seconds", Value::Num(hal::GameSeconds()));
         r.Set("frame_seconds", Value::Num(hal::FrameSeconds()));
