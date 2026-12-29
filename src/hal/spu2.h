@@ -37,6 +37,7 @@ uint16_t GetCoreAttr(uint16_t entry);
 void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, int feedback, bool clear);
 
 // sound RAM (2 MB), byte addresses
+void SetHall(float times); // ... and this again: a race in a tunnel
 void SetRoom(float times); // the echo of the game's sound, times what the game asks for
 void WriteRam(uint32_t byteAddr, const void* src, uint32_t bytes);
 void ReadRam(uint32_t byteAddr, void* dst, uint32_t bytes);
@@ -63,7 +64,7 @@ void SetGearbox(bool (*pull)(int16_t* out, uint32_t frames));
 void SetEngineVoices(uint32_t core0, uint32_t core1);
 void KeepEngine();
 void SetEngine(void (*swap)(int32_t* l, int32_t* r, uint32_t n));
-void SetPageSounds(void (*pull)(int16_t* out, uint32_t frames)); // the same, for a menu page's (the Auction's)
+void SetPageSounds(void (*pull)(int16_t* out, uint32_t frames)); // one more, for menu pages' (the Auction's, the turbo sounds')
 
 // One 16-byte SPU2 ADPCM block: 28 samples, with the decoder's two history samples carried in s1, s2.
 inline void DecodeAdpcmBlock(const uint8_t* b, int32_t& s1, int32_t& s2, int16_t* out)
