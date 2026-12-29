@@ -1674,8 +1674,10 @@ int wmain(int argc, wchar_t** argv)
     { // Spec II's own image, the user's (docs/SPECII-ASSETS.md); test runs: GT4_SPECII_IMAGE
         const char* e = getenv("GT4_SPECII_IMAGE");
         const std::string& set = GetSettings().specIIImage;
+        if (!GetSettings().specIISounds && !getenv("GT4_SPECII_SOUNDS"))
+            SetEnvironmentVariableA("GT4_SPECII_SOUNDS", "0"); // read by vspec.cpp
         if (!GetSettings().specIIEventChanges && !getenv("GT4_SPECII_EVENT_CHANGES"))
-            SetEnvironmentVariableA("GT4_SPECII_EVENT_CHANGES", "0"); // read by vspec.cpp
+            SetEnvironmentVariableA("GT4_SPECII_EVENT_CHANGES", "0");
         if (e && *e)
             hal::SpecIIImage(std::filesystem::path(e));
         else if (!set.empty())

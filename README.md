@@ -268,7 +268,8 @@ choose it on the launcher's Z-tune page, under **Spec II content**, and the game
 - Ten more cars at the dealers and in Arcade, and more paints for 13 of GT4's cars.
 - 21 more events, and Spec II's changes to GT4's own.
 - Circuit de la Comunitat Valenciana.
-- Its turbo kits, AWD conversions and supercharger. (Its engine sounds are no longer used.)
+- Its turbo kits, AWD conversions and supercharger.
+- Its engine and exhaust sounds. Rivals always use them; your own car does when **Simulated engine sounds** is off.
 
 ## Rygar Edition
 
@@ -471,7 +472,7 @@ longer supported, and it is gone from 0.9.10 on: [Z-tune](#z-tune) replaces it. 
 for you, it stays on your PC, and the launcher's Options still have it.
 
 If you have your own Spec II 1.10 disc image, Z-tune can still
-[add its cars and events](#spec-ii-content-from-your-own-copy).
+[add its cars, events and engine sounds](#spec-ii-content-from-your-own-copy).
 
 ### Bring your Spec II career to Z-tune
 
