@@ -269,10 +269,11 @@ void gt4_ai_look(void *conductor)
 
 /* ---- What the ground gives ---- */
 
-static int ground_at(int station, int kind, float *grip)
+static int ground_at(char *car, int station, int kind, float *grip, float *left)
 {
-    *grip = 1;
-    return g_at[station].triangle == 0xFFFF ? kind : gt4_rygar_weather_at(g.conductor, g_at[station].triangle, g_at[station].surface, kind, grip);
+    const AiStation *a = g_at + station;
+    *grip = 1, *left = -1;
+    return a->triangle == 0xFFFF ? kind : gt4_rygar_weather_at(g.conductor, car, a->triangle, a->surface, kind, station / (float)g.line.count, a->x, -a->y, grip, left);
 }
 int gt4_ai_ground(const char *pilot, int node, int kind, float *grip)
 {
@@ -287,9 +288,9 @@ int gt4_ai_ground(const char *pilot, int node, int kind, float *grip)
         int k;
         for (k = 0; k < 5; k++)
         {
-            float here;
-            const int s = ground_at((i + step * k / 5) % g.line.count, kind, &here);
-            const float rank = here * (s == kind ? 1 : s == 5 ? .45f : .8f);
+            float here, left;
+            const int s = ground_at(P(pilot, 0xE8), (i + step * k / 5) % g.line.count, kind, &here, &left);
+            const float rank = left >= 0 ? left : here * (s == kind ? 1 : s == 5 ? .45f : .8f);
             if (rank < least)
                 least = rank, best = s, *grip = here;
         }
@@ -304,8 +305,8 @@ static float brakes(char *car, int station, float *grip)
     u8 *axles = func_00359510(data);
     const int dry = g_at[station].surface, slot = axles[0x10] * 4;
     int i, n = 0, kind, pass;
-    float k, wear = 0, mu[2], air, skill, a;
-    kind = ground_at(station, dry, &k);
+    float k, wear = 0, mu[2], air, skill, a, left;
+    kind = ground_at(car, station, dry, &k, &left);
     for (pass = 0; pass < 2; pass++)
     {
         const int on = pass ? dry : kind;

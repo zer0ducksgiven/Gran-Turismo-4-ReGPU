@@ -9,7 +9,7 @@
 #ifndef GT4_RYGAR_WEATHER_H
 #define GT4_RYGAR_WEATHER_H
 
-#define RYGAR_WEATHER_VERSION 4 /* 4: rain and snow form only where it falls, seasonal daylight and twilight; 3: some skies without a cloud (rygar_weather_clear); 2: a wet road is GT4's own wet road, a white one its snow; 1: the tyres' grip alone, coming slowly */
+#define RYGAR_WEATHER_VERSION 5 /* 5: a sky and a ground without steps (rygar_climate.h); 4: rain and snow form only where it falls, seasonal daylight and twilight; 3: some skies without a cloud (rygar_weather_clear); 2: a wet road is GT4's own wet road, a white one its snow; 1: the tyres' grip alone, coming slowly */
 #define RW_MAX_ROWS 24
 /* RW_LIGHT: Professional and regional cups without a licence or with B. A raises the odds of rain and snow, IB changes during the
  * race, IA has a little more of both and more weather in a part of the lap only. */
@@ -23,6 +23,35 @@ typedef struct RygarWeatherRow
     unsigned ground_seed, air_seed, transition_ms;
     int ground_mode, air_mode;
 } RygarWeatherRow;
+/* Way 5 (rygar_climate.h): when it falls. Milliseconds from the line, below 0 before it */
+#define RW_FRONTS 12
+typedef struct RygarFront
+{
+    float from, full, ease, gone, power;
+} RygarFront;
+typedef struct RygarClimate
+{
+    int fronts, steady, scripted, fog_lifts; /* steady: a sky that was chosen; scripted: the hours, clouds and mist are the rows' */
+    float whole, minute, pace, slow;         /* the race, ms; the hour at the line, minutes of it a minute; how fast weather goes (the endurance races': 1/5) */
+    float lead, open, cloud_speed, fog;      /* how long the clouds are there before; the clouds without a front */
+    float wind_x, wind_z, degrees, swing;    /* at the line; how much warmer the day makes it */
+    float scatter, size, gaps, drift_x, drift_z; /* of the showers: 0 everywhere alike; metres; how much stays dry between; metres a second */
+    unsigned shower_seed;
+    float heavy;                             /* the second half of the lap beside the first (heavy_rain) */
+    float wet0, snow0, keep_wet, keep_snow;  /* on the ground at the start; no less than that */
+    float shown_wet, shown_snow;             /* what the ground is like now, all round (rygar_ground_go) */
+    RygarFront front[RW_FRONTS];
+} RygarClimate;
+/* The ground of way 5, in stretches of the lap */
+#define RW_CELLS 256
+typedef struct RygarGround
+{
+    float wet[RW_CELLS], line[RW_CELLS], pool[RW_CELLS], snow[RW_CELLS], track[RW_CELLS], beside[RW_CELLS]; /* line, track: on the racing line; beside: the snow off the road */
+    float at[RW_CELLS];              /* how much of the sky's rain falls there */
+    unsigned char passed[RW_CELLS];  /* cars since the last step */
+    int begun, shown, steps;
+    float most_wet, most_snow, mean_wet, mean_pool, mean_snow, mean_beside;
+} RygarGround;
 typedef struct RygarWeatherPlan
 {
     unsigned seed;
@@ -32,7 +61,8 @@ typedef struct RygarWeatherPlan
     int way;       /* RYGAR_WEATHER_VERSION it is driven by */
     float heavy_rain, heavy_loss; /* the second half of the lap: more rain, and at once less grip */
     RygarWeatherRow rows[RW_MAX_ROWS], now;
-    float wet_out, wet_in, cover_out, cover_in; /* way >= 4: outside vs inside the shower (rygar_weather_at) */
+    float wet_out, wet_in, cover_out, cover_in; /* way 4: outside vs inside the shower (rygar_weather_at) */
+    RygarClimate climate;                       /* way >= 5 */
 } RygarWeatherPlan;
 
 static inline float rw_unit(float a) { return a < 0 ? 0 : a > 1 ? 1 : a; }
@@ -328,6 +358,7 @@ static inline int rygar_weather_shower_span(const RygarWeatherPlan *p, float *st
 
 /* The moment elapsed_ms into the race: p->now. The clock runs evenly between two rows; the rest changes over the transition before the
  * second one, rain and snow in its first half, the road in its second (snow falls before the road whitens and stops before it melts). */
+static inline void rygar_climate_at(RygarWeatherPlan *p, unsigned ms);
 static inline void rygar_weather_at(RygarWeatherPlan *p, unsigned elapsed_ms)
 {
     int i, k;
@@ -335,6 +366,11 @@ static inline void rygar_weather_at(RygarWeatherPlan *p, unsigned elapsed_ms)
     const RygarWeatherRow *a, *b;
     if (p->count < 1 || p->count > RW_MAX_ROWS)
         return;
+    if (p->way >= 5 && !p->climate.scripted)
+    {
+        rygar_climate_at(p, elapsed_ms);
+        goto lamps;
+    }
     for (i = 0; i + 1 < p->count && p->rows[i + 1].at_ms <= elapsed_ms; ++i)
         ;
     a = p->rows + i;
@@ -358,7 +394,9 @@ static inline void rygar_weather_at(RygarWeatherPlan *p, unsigned elapsed_ms)
     }
     /* way >= 4: track pre-existing ground moisture/snow outside the shower (can start with puddles/snow and dry, never grow where it
      * doesn't fall) separately from inside-shower accumulation. */
-    if (p->way >= 4)
+    if (p->way >= 5)
+        rygar_climate_at(p, elapsed_ms);
+    else if (p->way == 4)
     {
         float wo[RW_MAX_ROWS], co[RW_MAX_ROWS], wi[RW_MAX_ROWS], ci[RW_MAX_ROWS];
         float peak_w = 0.0f, peak_c = 0.0f, s0, sl;
@@ -455,6 +493,7 @@ static inline void rygar_weather_at(RygarWeatherPlan *p, unsigned elapsed_ms)
         p->wet_out = p->wet_in = p->now.wet;
         p->cover_out = p->cover_in = p->now.cover;
     }
+lamps:
     minute = p->now.minute;
     minute -= (int)(minute / 1440) * 1440;
     if (minute >= 1080 || minute <= 360 || p->now.fog > .35f)
@@ -851,5 +890,22 @@ static inline int rygar_weather_ground(const RygarWeatherPlan *p, const RygarGri
     if (r->wet <= 0 && r->rain <= 0)
         return RYGAR_DRY;
     return weight < rygar_weather_wet_at(r, along) && !(roofed & RYGAR_ROOF_LISTED && p->sheltered && p->way < 2) ? RYGAR_WET : RYGAR_DRY;
+}
+
+#include "rygar_climate.h"
+
+/* A race's plan from what it is worked out from */
+static inline void rygar_weather_make(RygarWeatherPlan *p, const RygarWeatherSeed *s)
+{
+    static const char *const sunday[] = { "", "am_sunday_0001", "am_sunday_0002", "am_sunday_0003" };
+    rygar_weather_plan(p, sunday[s->sunday & 3], s->category, s->seed, s->year, s->month, s->day, s->duration_ms, s->odds * .1f);
+    p->way = s->way;
+    if (s->way >= 5)
+        rygar_climate_plan(p, sunday[s->sunday & 3], s->duration_ms, s->odds * .1f);
+    else if (s->way >= 3 && !(s->sunday & 3))
+        rygar_weather_clear(p);
+    rygar_weather_choose(p, s->time, s->sky);
+    if (s->way >= 5)
+        rygar_climate_choose(p, s->time, s->sky), rygar_weather_at(p, 0);
 }
 #endif

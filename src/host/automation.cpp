@@ -622,8 +622,8 @@ Value BuildRaceStateJson()
         for (int i = 0; i < 8; i++)
             r.Set(names[i], Value::Int(gt4_rygar_state(i)));
         res.Set("rygar", r);
-        static const char* const weather[] = { "on", "kind", "seed", "ms", "minute", "rain", "wet", "snow", "white", "fog", "clouds", "grip_wet", "grip_snow", "road_triangles", "lamps", "where", "splash", "wet_noise", "on_snow", "snow_noise" };
-        Value w = Value::Object(); // its weather (src/game/runtime/rygar_weather.c), in thousandths, the grip in ten thousandths
+        static const char* const weather[] = { "on", "kind", "seed", "ms", "minute", "rain", "wet", "snow", "white", "fog", "clouds", "grip_wet", "grip_snow", "road_triangles", "lamps", "where", "splash", "wet_noise", "on_snow", "snow_noise", "film", "pool", "lying", "degrees", "fronts", "here_film", "here_pool", "here_white", "here_grip", "here_line", "here_off" };
+        Value w = Value::Object(); // its weather (src/game/runtime/rygar_weather.c), in thousandths, the grip in ten thousandths; here_: under the player's wheels
         for (int i = 0; i < int(std::size(weather)); i++)
             w.Set(weather[i], Value::Int(gt4_rygar_weather_state(i)));
         const envlight::Count seen = envlight::Counted(); // the pictures that got it, those that didn't, the cars with their lamps in the last

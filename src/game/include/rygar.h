@@ -89,7 +89,7 @@ void gt4_rygar_weather_picture(void);
 const RygarWeatherSeed *gt4_rygar_weather_kept(void); /* the race's, for its replay; 0: none */
 void gt4_rygar_weather_replay(const RygarWeatherSeed *seed);
 int gt4_rygar_weather_surface(void *car, int wheel, int surface); /* the one under the wheel, wet or white as the weather has it */
-int gt4_rygar_weather_at(void *conductor, int triangle, int own, int kind, float *grip); /* the surface of a piece of its road, and what is left of the grip */
+int gt4_rygar_weather_at(void *conductor, void *car, int triangle, int own, int kind, float along, float x, float z, float *grip, float *left); /* the surface of a piece of its road, and what is left of the grip */
 int gt4_rygar_weather_noises(void);                                /* the banks of its noises this race can need (func_00360348) */
 int gt4_rygar_weather_lamps(void);
 char *gt4_rygar_weather_smoke(char *scene); /* what the tyres throw up there, with the water and the snow a course hasn't got */
@@ -141,8 +141,12 @@ void gt4_rygar_lamps_place(const void *scene);
 /* the host's (src/hal/rygar/weather.cpp) */
 void gt4_rygar_weather_seed(const char *label, int year, int month, int day, RygarWeatherSeed *to); /* category RW_NONE: this event has none */
 void gt4_rygar_weather_log(const char *label, const RygarWeatherSeed *seed, const RygarWeatherPlan *plan);
-void gt4_rygar_weather_shown(int on, int racing, unsigned ms, const RygarWeatherPlan *plan);
+void gt4_rygar_weather_shown(int on, int racing, unsigned ms, const RygarWeatherPlan *plan, const RygarGround *ground);
+void gt4_rygar_weather_line(const float *points, int count); /* the course's racing line, x, height and z each; before the next */
 const RygarRoadTriangle *gt4_rygar_weather_road(const char *course, const void *runway, int mode, unsigned seed, int *triangles);
+void gt4_rygar_weather_stretches(float *x, float *z, int count); /* where so many equal parts of its lap are */
+/* a place on one of its triangles: how far round the lap (0..1, or a little past it), metres from the racing line, how level (0..1) */
+void gt4_rygar_weather_place(int triangle, float x, float z, float *along, float *aside, float *flat);
 
 void gt4_rygar_replay_load(const char *replay); /* the replay's rules from its header, and into it */
 void gt4_rygar_replay_save(char *replay);

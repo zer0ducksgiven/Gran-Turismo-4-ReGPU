@@ -7,6 +7,7 @@
 
 #include "game/include/rygar_weather.h"
 #include "hal/rygar/casters.h"
+#include "hal/rygar/ground_map.h"
 #include "hal/rygar/lamp_heads.h"
 #include "hal/rygar/road_place.h"
 #include "hal/rygar/roofs.h"
@@ -19,6 +20,7 @@ struct WeatherShown
     bool on = false, racing = false; // racing: a race or its replay, else a menu around it
     uint32_t ms = 0;
     RygarWeatherPlan plan{};
+    std::shared_ptr<const RygarGround> ground; // way >= 5: what lies on the road
 };
 WeatherShown Weather(); // the game thread's
 int WeatherOdds();      // the switch and "How often" in tenths, -1 off: in a championship those it began with
@@ -32,6 +34,7 @@ struct CourseGround
     RoadPlaces places;
     std::vector<float> vertices;    // x, y, z each
     std::vector<uint32_t> indices;  // three a triangle
+    GroundMap map;                  // its corners' places on the lap
     RoofMap roofs;                  // what it has overhead
     Casters casters;                // what throws shadows, and the ones GT4 has painted
     SunBlocks blocks;               // the same for a ray: who is in the sun

@@ -287,10 +287,13 @@ gt4_rygar_road
 gt4_rygar_rules
 gt4_rygar_say
 gt4_rygar_text
+gt4_rygar_weather_line
 gt4_rygar_weather_log
+gt4_rygar_weather_place
 gt4_rygar_weather_road
 gt4_rygar_weather_seed
 gt4_rygar_weather_shown
+gt4_rygar_weather_stretches
 gt4_scratch_heal
 gt4_scratch_reset
 gt4_scratch_rub
