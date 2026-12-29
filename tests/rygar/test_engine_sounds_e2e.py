@@ -22,7 +22,7 @@ CARS = "zonda_c12s_gmv_02", "civic_sir2_95", "supra_rz_97", "impreza_wrc_03"
 def drive(car, view, parts=None, seconds=18):
     """[(GT4's dB, what is played, the throttle, the eye's distance, what of it is over 2 kHz, dB)], a second each, without those with a bang in them"""
     env = {"GT4_ENGINE_LOG": "1", "GT4_ENGINE_ANY": "1", **({"GT4_ENGINE_PARTS": str(parts)} if parts is not None else {})}
-    inst = race(course="tsukuba", car=car, cars=1, ini=("rygar = true", "vspec = true"), env=env, speed=1.0, camera=view, laps=3)
+    inst = race(course="tsukuba", car=car, cars=1, ini=("rygar = true", "vspec = true", "evo_on = engine_sounds"), env=env, speed=1.0, camera=view, laps=3)
     with inst as g:
         g.wait_for_race(timeout=60, min_cars=1)
         g.set_car_ai(0, mode="ai")
@@ -76,7 +76,8 @@ class TestTuned(unittest.TestCase):
 
 class TestSwitchedOff(unittest.TestCase):
     def test_gt4s_own(self):
-        for ini in (("rygar = false", "vspec = false"), ("rygar = true", "vspec = true", "evo_off = engine_sounds")):
+        for ini in (("rygar = false", "vspec = false"), ("rygar = true", "vspec = true"),
+                    ("rygar = true", "vspec = true", "evo_on = engine_sounds", "evo_off = engine_sounds")):
             with self.subTest(ini=ini):
                 inst = race(course="tsukuba", car="civic_sir2_95", cars=1, ini=ini, env={"GT4_ENGINE_LOG": "1"}, speed=4.0)
                 with inst as g:
