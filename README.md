@@ -8,9 +8,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.11.4 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.4-beta)**
-(29 December 2026), a small hotfix for 0.11.3.
-The cockpit view described below isn't finished and isn't in 0.11.3.
+**Latest release: [0.11.5 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.5-beta)**
+(29 December 2026), which is faster in crowded races and adds changing weather, snow tyres and real gearboxes to Rygar Edition.
+The cockpit view described below isn't finished and isn't in 0.11.5.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -275,8 +275,12 @@ the two work together, or each without the other. Its heart is time and weather 
 **Rygar Edition**. Each part has a switch of its own.
 
 - **Dynamic time and weather:** the clock runs and the sky changes as you race: dawn, noon, dusk and night, with rain,
-  storms, snow and fog, a road that gets wet and dries, and less grip on it. It needs the native renderer, and a night
-  storm can halve the frame rate.
+  storms, sleet, snow and fog. The road wets, floods, whitens and dries little by little, with less grip on it. It needs the
+  native renderer, and a night storm can halve the frame rate.
+- **Snow tyres for every car:** buy them, start any race on them, and change to them and back in the pits. The modern computer
+  drivers do the same. They hold far better on snow, and less on tarmac.
+- **Real clutch and gearbox:** with a clutch pedal and an H-shifter, each car is driven with the gearbox it really has, and it can
+  stall, grind its gears and wear its clutch. This part is off until you switch it on. See [docs/GEARBOX.md](docs/GEARBOX.md).
 - **Race weekend:** a qualifying session, alone on the track, sets the grid. The Beginner cups start standing on the grid,
   and the open car and wagon cups roll off.
 - **Rules:** time penalties for contact, walls, cones and leaving the track with all four wheels. A very hard impact
