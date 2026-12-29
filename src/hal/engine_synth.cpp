@@ -102,6 +102,7 @@ float g_ring[kRing * 2];
 float g_front[kRing];                              // what of it is the engine's own and its intake's: the rest is the exhaust's
 std::atomic<uint32_t> g_engines{0}; // made so far
 std::atomic<bool> g_factory{false}; // its turbo is as the factory fitted it
+std::atomic<float> g_motorGain{1}; // engine and intake only
 std::atomic<float> g_mild{0};       // 1: its exhaust is (hal::MildExhaust)
 float g_turbo[kRing], g_valve[kRing], g_bangs_[kRing], g_gears[kRing]; // over it (engine_extras.h, engine_gears.h), 1: as loud as the engine under power
 std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
@@ -280,6 +281,7 @@ void Work()
             if (factory)
                 hal::FactoryTurbo(spec, factorySix);
             g_factory = factory;
+            g_motorGain = factorySix ? 1.41254f : 1.0f; // +3 dB
             g_mild = !racer && !match.tuned && !parts.exhaust ? 1.0f : 0.0f;
             tone.Set(hal::Silenced(shape, !shaped, silenced));
             g_weight = racer ? 1.0f : std::clamp((louder - 1) / 4, 0.0f, 1.0f) * (parts.exhaust >= 3 ? 1.0f : 0.6f);
@@ -557,6 +559,8 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         const float to = now > 1 ? std::clamp(std::sqrt(was / now), 0.6f, 1.7f) * (1 - 0.1f * rear) : 1.0f;
         made += ease(0.08f) * (to - made);
     }
+    // Keep the motor lift out of the shared normalization so the exhaust stays put.
+    const float motor = made * g_motorGain.load();
     weight = g_weight;
     const float roofed = seen ? g_roofed.load() : 0.0f;
     static int64_t before = 0;
@@ -597,7 +601,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         const auto crack = [](float e) { return std::abs(e) > 10000 ? std::copysign(10000 + 6000 * std::tanh((std::abs(e) - 10000) / 6000), e) : e; }; // (a bang's; the gears' whine stays below)
         float part[hal::kParts][2];
         places[hal::kFromExhaust].Run((0.5f * (xl + xr) * made + crack(ge * g_bangs_[k])), 0.5f * (xl - xr) * made, part[0][0], part[0][1]);
-        places[hal::kFromEngine].Run(front * made, 0, part[1][0], part[1][1]);
+        places[hal::kFromEngine].Run(front * motor, 0, part[1][0], part[1][1]);
         places[hal::kFromTurbo].Run(crack(ge * (g_turbo[k] * (whistle + (wantWhistle - whistle) * t) + g_valve[k])), 0, part[2][0], part[2][1]);
         places[hal::kFromGears].Run(crack(ge * g_gears[k]), 0, part[3][0], part[3][1]);
         const float x = part[0][0] + part[1][0] + part[2][0] + part[3][0], y = part[0][1] + part[1][1] + part[2][1] + part[3][1];
