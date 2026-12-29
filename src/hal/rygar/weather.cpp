@@ -258,7 +258,8 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
         ground->casters = rygar::MakeCasters(file, bodies ? rygar::LampPicturesGone() : std::vector<uint32_t>());
         ground->blocks.Make(ground->casters);
         rygar::OpenUnder(ground->roofs, ground->blocks, low);
-        ground->lights = rygar::MakeCourseLights(file, ground->places.course);
+        ground->lights = rygar::MakeCourseLights(file, ground->places.course, &ground->roofs);
+        rygar::LitUnder(ground->roofs, ground->lights);
         if (bodies)
             rygar::GlassOf(*bodies, ground->lights);
         ground->day = rygar::MakeDayPaint(file, ground->places, ground->roofs, ground->casters);

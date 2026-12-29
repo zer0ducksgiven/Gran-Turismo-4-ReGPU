@@ -1594,7 +1594,7 @@ static void BehindTheSun(const std::string& folder)
         const float part = SunSeen(b, edge, up, false, 32, .2f);
         CHECK(part > .2f && part < .8f);
     }
-    for (const std::string name : { "midfield", "yosemite", "tsukuba", "highspeedring", "trialmt", "seattle" })
+    for (const std::string name : { "midfield", "yosemite", "tsukuba", "highspeedring", "trialmt", "seattle", "grandvalley" })
     {
         const std::vector<uint8_t> d = File(folder + "/whole_" + name);
         const uint8_t* p = d.data() + std::string_view(reinterpret_cast<const char*>(d.data()), d.size()).find("RNW4");
@@ -1617,6 +1617,30 @@ static void BehindTheSun(const std::string& folder)
         RoofMap map = MakeRoofMap(d, ground);
         OpenUnder(map, b, ground);
         const RoadPlaces places = MakeRoadPlaces(m);
+        // a tunnel's lamps shine, whether or not the author's list has a light for them, and only what they are near is lit by them
+        {
+            const CourseLights lights = MakeCourseLights(d, places.course, &map), listed = MakeCourseLights(d, places.course);
+            LitUnder(map, lights);
+            size_t tunnel = 0;
+            for (const CourseLight& l : lights.lights)
+                if (l.tunnel)
+                {
+                    tunnel++;
+                    CHECK(l.count == 1 && l.shines && map.Under(l.light.x, l.light.y - 1.5f, l.light.z));
+                }
+            CHECK(lights.lights.size() == listed.lights.size() + tunnel && lights.heads.size() == listed.heads.size() + tunnel);
+            SAME(tunnel, name == "grandvalley" ? 105u : name == "trialmt" ? 61u : 0u);
+            struct Part { const char* course; float at; bool lit; };
+            for (const Part& s : { Part{ "grandvalley", 2450, true }, Part{ "grandvalley", 2900, true }, Part{ "grandvalley", 3450, true }, Part{ "trialmt", 1716, true }, Part{ "trialmt", 2239, false }, Part{ "trialmt", 2631, false } })
+                if (name == s.course)
+                    for (const RoadPlace& t : places.places)
+                        if (t.road && std::fabs(t.along * places.lap - s.at) < 3 && map.Under(t.x, t.y, t.z))
+                        {
+                            const int cx = int(std::floor(t.x - map.x0)), cz = int(std::floor(t.z - map.z0)), side = RoofMap::kSide;
+                            const int is = map.lit[(size_t(map.tiles[size_t(cz / side) * map.nx + cx / side] - 1) * side + cz % side) * side + cx % side];
+                            CHECK((s.lit ? is > 180 : is < 20) || printf("%s at %.0f m: lit %d\n", s.course, s.at, is) < 0);
+                        }
+        }
         // the part of the road that the sun reaches, in the open
         const auto lit = [&](float minute) {
             RygarWeatherRow now{};

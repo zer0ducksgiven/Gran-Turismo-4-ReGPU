@@ -542,7 +542,8 @@ tell: GT4 draws leaves, wires and whole rows of far trees over the sky without a
   by the check value of the picture a lamp is painted with, and where on that picture it is. Each lamp belongs to the nearest light. The road is lit
   as before, and the glow is at every lamp, seen from the side it faces. From 120, 180 or 260 m on (by the weather's quality) a rig is one glow
   again. A light with only other lights' lamps around it does not glow (Kashiwa's loudspeakers, `TestLoudspeakersAreDark`); one with no
-  lamp we know of near it (tunnels, city streets) glows where it is, as it did. A part of the picture has room for 159 lights
+  lamp we know of near it (tunnels, city streets) glows where it is, as it did. The lamps of a tunnel that the list leaves out (both of Grand Valley's, Trial Mountain's) get a weak light
+  each, `TunnelLight`: 8, 16 or 32 of them at a time, beside the listed ones. A part of the picture has room for 159 lights
   (`TestLampsOfATower`).
 - The glass of each lamp shines too, as on the courses that GT4 has painted for the night (Special Stage Route 5): white in its middle, its
   light's colour towards its edge. `lamp_heads.h` says where on a lamp's picture the glass is, and gives it as pieces of the course's
@@ -609,6 +610,10 @@ on the road and the walls, and stay there at noon and at night.
   rays from each place under a roof (`OpenUnder`, `RoofMap::open`): tunnels .00 to .03, bridges and viaducts .04 to .5, and a tunnel's mouth goes
   from the one to the other (`TestATunnelIsAsPainted`). The map from above, blurred over 13 m, took the ground beside a tunnel for open sky, and half
   of its light was gone.
+- *A tunnel at night* is as by day: GT4 has painted what its lamps light, and the night's dark is not for that (`TestTunnelsAtNight`; the lamps went
+  dark with the rest). That is so only near its lamps (`LitUnder`, `RoofMap::lit`: whole up to 16 m from one, none from 28 m): Trial Mountain's leaves keep the sky
+  out as well and have none (`TestTheWoodsAtNight`), and what is painted bright and grey by a mouth is daylight. The beams of cars find a road there
+  that is as light as the one outside, not the near black it is painted with.
 - Sampling uses a center-inclusive blocker search (so thin poles, gantry beams and branches cannot fall into a blind spot), a bounded
   normal offset with analytical receiver-plane depth slope, and world-consistent penumbra scaling so shadows do not retract or appear
   only when the car enters the near cascades (`TestSunriseShadowsKeepTheirShape`).

@@ -879,6 +879,44 @@ class TestATunnelIsAsPainted(SunOf):
         self.assertGreater(seen[1438], 14, seen)  # (20; it was 7)
 
 
+class TestTunnelsAtNight(Race):
+    """Grand Valley Speedway's tunnels at night: their lamps burn and light the walls as they do by day, and the car's own beams light the road.
+    The night darkened what GT4 has painted there, the lamps with it, and the black road threw no beam back. Outside it stays dark."""
+    settings, env, cars = {"course": "grandvalley"}, sky(NIGHT, CLEAR), 2
+
+    def at(self, d):
+        self.picture(f"night_tunnel_{d}", d)
+        from PIL import Image
+        path = SHOTS / f"night_tunnel_{d}.png"
+        lamp = Image.open(path).convert("L").resize((640, 448)).crop((500, 20, 550, 60)).getextrema()[1]
+        return lamp, *mean(path, (440, 150, 600, 330), (130, 250, 225, 290))
+
+    def test_1_inside(self):
+        lamp, wall, road = self.at(2450)
+        self.assertGreater(lamp, 230)  # (255; it was 13)
+        self.assertGreater(wall, 22)  # (34; 1.7)
+        self.assertGreater(road, 28)  # (40; 12)
+
+    def test_2_the_gallery(self):
+        _, wall, road = self.at(3450)  # (open on one side)
+        self.assertGreater(wall, 22)  # (33; 1.6)
+        self.assertGreater(road, 27)  # (36; 18)
+
+    def test_3_outside(self):
+        self.at(2300)
+        rock, = mean(SHOTS / "night_tunnel_2300.png", (330, 122, 520, 150))  # (above what the car's beams light, however strong)
+        self.assertLess(rock, 16)  # (12, as it was)
+
+
+class TestTheWoodsAtNight(Race):
+    """The leaves over Trial Mountain's road keep the sky out as a tunnel does, but have no lamps: they are as dark as the night."""
+    settings, env, cars = {"course": "trialmt"}, sky(NIGHT, CLEAR), 1
+
+    def test_they_are_dark(self):
+        self.picture("night_woods", 2631)
+        self.assertLess(max(mean(SHOTS / "night_woods.png", (180, 60, 420, 120), (60, 330, 200, 400))), 16)
+
+
 class TestShadowsKeepTheirLight(Race):
     """A stretch of road in New York's shade is as bright from 26 m nearer: how dark the shadows are goes by the shade around the camera,
     and jumped with every crossing (a sort of flicker, all over the picture)."""
