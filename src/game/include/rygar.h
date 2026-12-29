@@ -89,7 +89,7 @@ void gt4_rygar_weather_picture(void);
 const RygarWeatherSeed *gt4_rygar_weather_kept(void); /* the race's, for its replay; 0: none */
 void gt4_rygar_weather_replay(const RygarWeatherSeed *seed);
 int gt4_rygar_weather_surface(void *car, int wheel, int surface); /* the one under the wheel, wet or white as the weather has it */
-int gt4_rygar_weather_at(void *conductor, int triangle, int own, int kind, float *grip); /* the surface of a piece of its road, and what is left of the grip */
+int gt4_rygar_weather_at(void *conductor, void *car, int triangle, int own, int kind, float along, float x, float z, float *grip, float *left); /* the surface of a piece of its road, and what is left of the grip */
 int gt4_rygar_weather_noises(void);                                /* the banks of its noises this race can need (func_00360348) */
 int gt4_rygar_weather_lamps(void);
 char *gt4_rygar_weather_smoke(char *scene); /* what the tyres throw up there, with the water and the snow a course hasn't got */
@@ -127,7 +127,11 @@ int gt4_rygar_lamp_shines(const float *at, float lamps, unsigned number); /* a l
 float gt4_rygar_env_night(float *lamps); /* the picture's: 0 by day to 1 by night, and the same of the lamps beside the course */
 float gt4_rygar_scene_lamps(void); /* that, or 1 without weather (src/game/runtime/rygar_scene.c) */
 void gt4_rygar_env_painted(int is); /* the picture's course has the day's light in its own colours */
-float gt4_rygar_env_sunlight(void); /* 1, less while a cloud passes before the sun */
+float gt4_rygar_env_sunlight(void); /* 1, less while a cloud passes before the sun or it goes down behind the hills on the course's sky */
+float gt4_rygar_env_sunseen(void); /* how much of the sun is seen from the camera: 0 behind the road, a house or a mountain */
+/* how far a car there (x east, y up, z south) is out of the shade; shade: as GT4 has it painted on the road; light: the same for the light on
+ * it, without the shadows that the picture gets (envlight.h) */
+float gt4_rygar_env_car_sun(const void *car, const float *at, float shade, float *light);
 int gt4_rygar_env_sun(float *to); /* towards the picture's sun, a unit vector, and its height and way in degrees (func_00398438); 0: none */
 /* how much of its light a lamp that is lit has lost to the night in the picture so many metres away, 0 to 255, 128: all */
 int gt4_rygar_env_lit(float metres);
@@ -142,8 +146,12 @@ void gt4_rygar_lamps_place(const void *scene);
 /* the host's (src/hal/rygar/weather.cpp) */
 void gt4_rygar_weather_seed(const char *label, int year, int month, int day, RygarWeatherSeed *to); /* category RW_NONE: this event has none */
 void gt4_rygar_weather_log(const char *label, const RygarWeatherSeed *seed, const RygarWeatherPlan *plan);
-void gt4_rygar_weather_shown(int on, int racing, unsigned ms, const RygarWeatherPlan *plan);
+void gt4_rygar_weather_shown(int on, int racing, unsigned ms, const RygarWeatherPlan *plan, const RygarGround *ground);
+void gt4_rygar_weather_line(const float *points, int count); /* the course's racing line, x, height and z each; before the next */
 const RygarRoadTriangle *gt4_rygar_weather_road(const char *course, const void *runway, int mode, unsigned seed, int *triangles);
+void gt4_rygar_weather_stretches(float *x, float *z, int count); /* where so many equal parts of its lap are */
+/* a place on one of its triangles: how far round the lap (0..1, or a little past it), metres from the racing line, how level (0..1) */
+void gt4_rygar_weather_place(int triangle, float x, float z, float *along, float *aside, float *flat);
 
 void gt4_rygar_replay_load(const char *replay); /* the replay's rules from its header, and into it */
 void gt4_rygar_replay_save(char *replay);

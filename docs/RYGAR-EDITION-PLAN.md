@@ -246,7 +246,9 @@ The replay header has room at +0xC8 to +0x147. Three port tags use it up to +0xF
 tag holds: magic, version, weather plan version, seed, date, start time, weather frequency, and a check value.
 
 The weather table itself does not fit, so it is **computed again from the seed**. The planner is therefore versioned: a
-change to it gets a new number, and old versions stay in the code.
+change to it gets a new number, and old versions stay in the code (`OldWays` in [test_rules_unit.cpp](../tests/rygar/test_rules_unit.cpp) keeps
+them to the last bit). The ground of version 5 is not in the replay either: it is worked out from the seed in fixed steps, whatever the frame rate, and from where the cars
+have been, which the replay has.
 
 **A trial's replay** is a licence test's to GT4, which names it by a mode and a small number. Trials have numbers of their own
 there (100 the full lap, 101 on the sectors), so the analyzer, the memory card's pages and Replay Theater say "Sector 1". With
@@ -422,8 +424,37 @@ smallest spacing does not fit, the grid starts further back or the race stands, 
 
 ### 5.8 Weather and night (XL)
 
-**Kept from the mod**: the planner (up to 24 rows a race), season and licence odds, endurance fronts, the Christmas and July
-weeks, the Sunday Cup presets, and the real-time 24-hour clock.
+**Kept from the mod**: season and licence odds, endurance fronts, the Christmas and July weeks, the Sunday Cup presets, and the
+real-time 24-hour clock. Its planner (up to 24 rows a race, with something between them) made the weather up to version 4, and still
+does for the replays of those.
+
+**A sky without steps, a ground that fills** (weather version 5, [rygar_climate.h](../src/game/include/rygar_climate.h)). The mod's rows were
+made for a PS2: one row a race in the first cups (so nothing ever changed there), the road from dry to soaked in 12 to 37 seconds, a shower's edge as sharp as
+a kerb, and a place on the road either wet or dry to the tyres. There are no rows now:
+
+- The sky is worked out for any millisecond of the race. A front builds its clouds, begins, swells and eases in gusts and lulls, and clears;
+  a race has up to a handful, each with a beginning, an end and a strength of its own. The odds are the mod's. The clock runs in every race
+  but Arcade's with a chosen hour.
+- It falls everywhere alike, in broad bands, or in showers that drift over the course with the wind and have soft edges
+  (`rygar_climate_shower`). How cold it is, which goes with the hour, says how much is snow: around 1 degree it is sleet.
+- The ground is the lap in 256 stretches, taken on in steps of a quarter of a second (four seconds in endurance races, whose weather is five times
+  as slow). Each has a film of water in millimetres, the film on the racing line, which the cars drive dry, the water in the
+  hollows, which comes last and stays longest, and the snow on the road and beside it (the grass is white first). Water is on its way
+  to what so much rain keeps there: a drizzle never floods a road, however long it lasts; a cloudburst does in minutes.
+- A place's own film, puddle and white come from its stretch and from the ground's unevenness (`rygar_climate_spot`). The tyres
+  and the picture work out the same numbers, one in C, the other in the shader (`Spot`): **change both**.
+- Where along the lap a place is, and how far from the racing line, comes from the course's corners
+  ([ground_map.h](../src/hal/rygar/ground_map.h)): GT4's own racing line laid along them.
+
+| Steady rain, 15 minutes of it | Film | Road under puddles | Grip, of a dry road's |
+|---|---|---|---|
+| Drizzle (0.08) | 0.2 mm | 1 % | 0.94 |
+| Light (0.17) | 0.5 mm | 2 % | 0.80 |
+| Rain (0.30) | 0.8 mm | 6 % | 0.66 |
+| Heavy (0.55) | 1.5 mm | 22 % | 0.61 |
+| Storm (0.95) | 2.4 mm | 56 % | 0.54 |
+
+Snow makes a road white in one minute (heavy) to seven (light). A race's whole ground costs 5 to 45 ms, a few microseconds a step.
 
 **The road under a wheel.** GT4 has a wet road and snow of its own (Tsukuba Wet, the snow courses): each is a surface, with its tyre
 curves, its noise and its spray, and the AI knows them. So a wet or white place on the road *is* that surface for the wheel that
@@ -431,14 +462,17 @@ stands on it ([func_00369888](../src/game/override/race/unit_00364818/func_00369
 wet asphalt, kerbs and paint the wet ones, all of them snow under a cover. Grass and gravel stay what they are. The course's tyre
 noises for them are loaded with the race ([func_00360348](../src/game/override/race/unit_0034E9A0/func_00360348.cpp)).
 
-**Grip.** A factor on top of that surface's own curves, applied in [func_003535B0](../src/game/override/race/unit_0034E9A0/func_003535B0.cpp), right after the tyre curve
+**Grip.** Since weather version 5 it goes from the dry road's to the wet one's with the film, on to a cloudburst's, and to the snow's with the white
+(`rygar_climate_hold`). GT4 has no tyre curves between a dry road and a wet one, so the wheel has the nearer one's, with the factor that makes this
+tyre's grip what it should be: nothing jumps where the one takes over from the other. A puddle takes up to 13 % more from a fast tyre.
+Below is what a full film, a cloudburst and snow come to, and all there was before: a factor on top of that surface's own curves, applied in [func_003535B0](../src/game/override/race/unit_0034E9A0/func_003535B0.cpp), right after the tyre curve
 (`func_00351850`). Retail already scales wheel values at this place for its handicap.
 
 | Surface | Factor (R and S: how much rain and snow falls, 0 to 1) |
 |---|---|
 | Wet | 1.10 - 0.18 R: a damp road is better than Tsukuba Wet, a cloudburst worse |
 | Snow | 0.74 - 0.10 S |
-| Ice | 0.50 |
+| Ice | 0.50 (since version 5 snow gets as slippery as 0.66 little by little, from -1 to -6 degrees) |
 
 It counts from the start. Braking takes about 1.6 times as long as on a dry road in rain, 1.8 times in a storm, twice on snow.
 (1.3.3's own formulas lose up to 28 % on the *dry* road's curves over minutes; a replay from before keeps them: `way` in the plan.)
@@ -540,6 +574,23 @@ sets and brightens by its phase (dark at new moon, opposition surge at full). It
 (scene flag 0x400) and the cars' shadows go with it (`gt4_rygar_env_sun`, `rygar_weather_sun_at`, `TestSunByDay`, `TestNoSunAtNight`,
 `TestNoSunBehindClouds`). A test of the rays needs a race that runs: stepped, they blink.
 
+**The sun is one thing in the world, and what is before it hides all of it** ([sunlight.h](../src/hal/rygar/sunlight.h)): the disc, the rays, the
+light, the shadows, and what a car gets of them. GT4 has several suns: one painted on the road, one in each car's light, a disc that is drawn before
+the scenery and rays that look for it some pictures late.
+
+- *Hills painted on the sky.* Mid-Field's and some others' are part of the sky's picture, without a depth, and a low sun shone in front of them. How
+  high they stand is read from the sky's pictures all round (`casters::HillsOf`, half a degree each); the sun goes down behind them with its disc,
+  its rays, its light and its shadows (`OverHills`, `gt4_rygar_env_sunlight`, `TestTheSunIsBehindTheHills`). A sky whose hills are painted into an
+  opaque picture of it can't be told from one with clouds: none are known there.
+- *Mountains beyond the course* (the scene's far set, slot 0x58) throw shadows too: El Capitan's valley has none of the morning's sun
+  (`TestTheMountainsKeepTheSunAway`).
+- *The rays* go by a few rays from the camera through what stands there (`SunBlocks`, `gt4_rygar_env_sunseen`), besides GT4's own test, which comes
+  late: behind a crest or a house they are gone at once. Leaves are left to GT4's.
+- *A car's shadow* was as strong as the shade that GT4 has painted on the road below it (a byte in the collision mesh), for a sun that never
+  moves: at Seattle at noon it was in the shade in the sun, and the other way round. Now five rays from the car to the sun say it
+  (`gt4_rygar_env_car_sun`, `TestACarIsInTheSunItself`). *Its light* is the full one, as the picture's shadows are laid on it as on the road
+  (func_0038EFF8): both together made a car in the shade a fifth as bright, and the road half.
+
 **Shadows** ([casters.h](../src/hal/rygar/casters.h), [castshadow.cpp](../src/host/castshadow.cpp)). GT4's shadows are flat dark shapes painted
 on the road and the walls, and stay there at noon and at night.
 
@@ -550,9 +601,14 @@ on the road and the walls, and stay there at noon and at night.
   their hard edge on, the dark part of the road gets the brightness of the road beside it.
 - Real ones are drawn from what stands on the course, leaves and fences with the holes of their pictures (whose mipmaps keep their
   alpha-test coverage across cascades so foliage and catch fences do not disappear from afar), into three maps shifted ahead of the
-  camera along its view direction; a map is made anew only when the camera or the sun has moved far enough, and at low sun its vertical
-  extent fits the course's height span rather than wasting resolution on empty sky. A fourth map looks straight down: how much sky a
-  place sees (under a bridge it is darker) and whether a bridge is between a mast's lamp and the road.
+  camera along its view direction, and one of 4.4 km for what lies past them; a map is made anew only when the camera or the sun has moved far enough, and at low sun its vertical
+  extent fits the course's height span rather than wasting resolution on empty sky. Another map looks straight down: how much sky a
+  place sees (under a bridge it is darker, but not by night, when the sky has no light to keep off) and whether a bridge is between a mast's lamp and the road.
+- *A tunnel is no bridge.* GT4 has painted its tunnels dark, with their lamps' light on road and walls, and darkens a car in there: nothing comes on
+  top of that. Under a bridge it is the sun's shadow. What tells them apart is how much of the sky is seen from below, worked out once a course by 48
+  rays from each place under a roof (`OpenUnder`, `RoofMap::open`): tunnels .00 to .03, bridges and viaducts .04 to .5, and a tunnel's mouth goes
+  from the one to the other (`TestATunnelIsAsPainted`). The map from above, blurred over 13 m, took the ground beside a tunnel for open sky, and half
+  of its light was gone.
 - Sampling uses a center-inclusive blocker search (so thin poles, gantry beams and branches cannot fall into a blind spot), a bounded
   normal offset with analytical receiver-plane depth slope, and world-consistent penumbra scaling so shadows do not retract or appear
   only when the car enters the near cascades (`TestSunriseShadowsKeepTheirShape`).
@@ -629,13 +685,17 @@ endlessly, so the camera moves among the drops and none moves with it. A streak 
 the camera goes (`TestRainInTheWorld`). They are drawn as quads into a picture of their own, against
 the course's depth, and that is laid over the scene (`DropVS`, `DropPS` in [envlight_hlsl.h](../src/host/envlight_hlsl.h)).
 
-**A shower is seen from outside it.** The renderer has a map of how hard it rains or snows over the whole course, 128 cells square, made from
-the lap's plan whenever that changes (`MakeField`, `FieldAt`). A drop or flake is drawn when it falls where the particle is, not where the
+**A shower is seen from outside it.** The renderer has a map of how hard it rains or snows over the whole course, 64 or 128 cells square, made from
+the lap's plan whenever that changes (`MakeField`, `FieldAt`; since version 5 from the drifting showers themselves, `Showers`). A drop or flake is drawn when it falls where the particle is, not where the
 camera is, and the precipitation between the camera and what it looks at greys the view with the distance (`Veil`, `TestShowerFromAfar`),
 in sheets that stand in the world and drift with the wind. Under a roof there is neither rain nor mist in the way (`TestTunnel`).
 Since weather version 4, new puddles and snow cover form only where rain or snow actually falls (`TestNoPuddlesWithoutRain`,
-`TestLocalizedSnow`); pre-existing puddles or snow from the start of a race remain and gradually dry outside any shower. Snowflakes flutter
+`TestLocalizedSnow`, both with version 4's weather, as an old replay has it); pre-existing puddles or snow from the start of a race remain and gradually dry outside any shower. Snowflakes flutter
 gently as they fall.
+
+**Drops and flakes at once.** In sleet each of them is one or the other, by its own number against the share of snow: there is one set, not two.
+Only as many are drawn as the hardest rain near the camera asks for, and none where it does not fall. A thin film darkens the road before
+it shines, and its mirror is dull; where white and water meet there is slush.
 
 **What the wet road mirrors** it mirrors along its own slope: the collision mesh's normals, smooth over the triangles that meet, are drawn
 beside the mask's depths (`Slopes`, `SlopeIn`). Taken as level, High Speed Ring's banking had a dark wedge across it

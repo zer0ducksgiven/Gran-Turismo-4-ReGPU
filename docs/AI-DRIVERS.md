@@ -8,6 +8,8 @@ With `ai_drivers = modern` (or `auto`, which is that with Rygar Edition on) the 
 
 - they know how wide the road is, up to the first wall, and use it;
 - they see every car near them, the player's above all: they leave room beside them, stop behind them, and go by where there is room;
+- they want to get by a player who is slower than they are, and keep at it;
+- they leave the room there is on the road, and don't leave the road for it: at its edge they keep their place, or fall in behind;
 - they brake and corner for the ground there is, wet, white or dry, corner by corner;
 - whoever runs into another car has the penalty, not the one who was hit.
 
@@ -38,7 +40,8 @@ aims at a point near it (GT4: 40 m on, behind the wall in a hairpin) and keeps t
 again it is slower and further from that wall each time.
 
 **The road.** When a race is set up, the line is sampled every 4 m: its place, heading and bend, and the paved road on both sides.
-The width is walked out on the course's triangles, 25 cm at a time, until the paving or a wall ends it (15 m at most). The line's own
+The width is walked out on the course's triangles, 25 cm at a time, until the paving, the track's limits (`road_map.h`, the ones the player is
+judged by: an escape road or a cut is no road) or a wall ends it (15 m at most). The line's own
 height is rough, metres off the tarmac in some dips and on some crests, so the road is followed from one point to the next.
 
 **Looking.** Once a game frame, before anybody drives, every car's place on the line, its offset, speeds and size as it stands are
@@ -51,10 +54,12 @@ their own and vary a little from lap to lap. What the brakes can do comes from t
 
 **Traffic** (`ai_plan`), once a frame for each car:
 
-1. How far may it go to each side: the road for the next two seconds, and the cars beside it or diving up alongside before
+1. How far may it go to each side: the road (`ai_lane`: wherever it is now, it can still be back on the road where that gets narrow),
+   and the cars beside it or diving up alongside before
    turn-in. Two cars that share a corner share its road: the one outside reserves the inside car's apex corridor ahead of time,
    keeps a small grip reserve instead of inflating outside corner speed, and steers out urgently without overshoot. Where there
-   is no room for both, the one behind lifts; where there is none for three, the one in the middle.
+   is no room for both, the one behind lifts, early enough to fall in; where there is none for three, the one in the middle. The road
+   comes before the others: the one ahead comes as near to them as it must to stay on it, and keeps its place there.
 2. Where to: the line, where it is now, past a car ahead on either side, or smoothly off the racing line when a clearly faster
    or lapping car closes from behind (committing to one clear side without moving under braking or crossing the faster car's
    path). Each is weighed: the time lost behind the slower car, the longer way, whether the road is wide enough until it is
@@ -63,7 +68,17 @@ their own and vary a little from lap to lap. What the brakes can do comes from t
 3. How fast: never faster than it can stop behind the car before it, should that one brake as hard as it can. Behind one that stands it
    stops far enough back to drive round it, at walking pace if it has to.
 
-The player gets 30 cm more room, a longer gap and more patience than another computer's car: nobody can tell what they will do.
+**Keeping to it.** A car comes a third of a second after the point it steers for, and cuts bends. So it aims beyond its place by 1.3 m for each metre
+it is beside it, and in from the edge when it is about to be over it (`gt4_ai_aim`); carried wide, it lifts.
+
+**Getting by the player.** A driver that is held up by a slower player for a second or two goes for it. It follows closer (`ai_chase`), since nobody
+gets alongside from far back; a gap counts that is wide enough between the player and the road's edge for the next seconds (`ai_beside`), not only one
+where it could hold one and the same place all the way; it goes for the inside of the corner to come; and once it has begun it stays on its side
+instead of going back to the line before each bend. On the inside, with its nose no more than a metre behind the player's, the place is its own;
+further back, or on the outside, it is the one to give way, by as much as it takes to fall in and no more. For 15 s it doesn't
+move over for the one it has just passed.
+
+The player gets 30 cm more room than another computer's car, and a longer gap as long as nobody wants to get by: nobody can tell what they will do.
 A car about to be lapped — or clearly outpaced on a straight or gentle bend — moves smoothly off the racing line and holds a
 predictable side until the faster car is past.
 
@@ -79,7 +94,8 @@ the wall, the grass or the impact in the two seconds after it. A player who is, 
 A replay holds the player's inputs, and the computer's cars drive again. The word that says whose drivers they were and how strong is
 kept in the upper bytes of the physics rate's tag (`func_0034DB30.cpp`), where older replays have 0: GT4's own. When the drivers change in a way that
 makes them drive otherwise, `VERSION` in `ai_driver.c` goes up; a replay of drivers this build doesn't have is driven by GT4's. The drivers of 0.10.7
-and 0.10.8 (`VERSION` 1) are kept in `include/ai_driver_1.h` for the replays of then; `GT4_AI_VERSION=1` races with them (tests).
+and 0.10.8 (`VERSION` 1) are kept in `include/ai_driver_1.h` for the replays of then, those of 0.10.9 to 0.11.3 (2) in `include/ai_driver_2.h`;
+`GT4_AI_VERSION=1` or `2` races with them (tests).
 
 ## Looking at it
 

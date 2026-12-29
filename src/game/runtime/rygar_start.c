@@ -138,7 +138,7 @@ static void survey(void)
         a->heading = func_004649F0(conductor + 0xDA50, LINE, 0, &a->x, &a->y, &a->z, s);
         a->minus = a->plus = 0.0f;
     }
-    gt4_ai_road(CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), g_road, g.points);
+    gt4_ai_road(CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), g_road, g.points, 0);
     for (i = 0; i < g.points; i++)
     {
         const int a = i > 1 ? i - 2 : 0, b = i < g.points - 2 ? i + 2 : g.points - 1;

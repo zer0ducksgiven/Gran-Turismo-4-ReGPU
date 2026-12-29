@@ -52,6 +52,8 @@ inline bool MeshOf(const void* runway, RoadMesh& m)
     return m.triangles && m.triangleCount && m.vertices;
 }
 
+const RoadMap& LimitsOf(const RoadMesh& m, uint32_t hash); // the track's limits on it (rygar.cpp); hash: RoadMeshHash of its triangles
+
 // FNV-1a over the triangles, a 32-bit word at a time: which mesh it is
 inline uint32_t RoadMeshHash(const uint8_t* triangles, int count)
 {

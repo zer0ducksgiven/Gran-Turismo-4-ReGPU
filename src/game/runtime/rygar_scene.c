@@ -136,6 +136,20 @@ static void sun(char *scene, int ours)
         F(scene, at[i]) = g.now[i];
 }
 
+/* A car's light (func_0038E7F8 has just made it, without a night course's lamps): +0x240 how far it is out of the shade, as GT4 has it painted
+ * on the road; its shadow is as strong. +0x234: the same for the light on it (func_0038EFF8) */
+void gt4_rygar_scene_car_sun(void *light, void *car, float t)
+{
+    F(light, 0x234) = F(light, 0x240);
+    if (g_id || g_mirror)
+    {
+        const char *place = P(car, 0) + 0x28; /* (func_003D6FE0) */
+        float at[4];
+        (*(void *(**)(float *, void *, int, float))(place + 4))(at, (char *)car + *(const short *)place, 0, t);
+        F(light, 0x240) = gt4_rygar_env_car_sun(car, at, F(light, 0x240), &F(light, 0x234));
+    }
+}
+
 /* A mark: the GS register LABEL (0x62), which GT4 never writes, behind what is drawn so far */
 static void mark(int what, int id)
 {

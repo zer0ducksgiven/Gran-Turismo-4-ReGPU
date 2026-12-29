@@ -20,7 +20,6 @@
 #include <string>
 #include <thread>
 #include <utility>
-#include <unordered_map>
 #include <vector>
 
 #include "castshadow.h"
@@ -100,11 +99,14 @@ struct Picture
     float shelter = 0;        // the camera is under a roof
     Vec fall;                              // how the drops fall with the wind, in the world, metres a second: a streak lies along that, however the camera moves
     Vec dropAt;                            // and where it is among them (envlight_hlsl.h)
+    Vec fallFlake, flakeAt;                // the same of the flakes
+    float blown[2]{};                      // how far the wind has carried the sheets of rain
     float clock = 0;
     float drift = 0, cloudAt[2]{}; // how far the wind has carried the clouds
     float flash = 0;
     hal::rygar::SunPlace sun;
     float cloudy = 0; // how much of the sun's light a single cloud before it keeps away
+    float risen = 1;  // how much of it is over the hills painted on the sky
     // How grey the day's light is: by all the clouds, and under one that is before the sun nearly as under a closed sky
     float Grey() const
     {
@@ -120,6 +122,11 @@ std::atomic<bool> g_notDry{ false }; // (GT4_ENV_LIVE: Dry says no)
 std::map<uint32_t, std::shared_ptr<Picture>> g_pictures; // the last ones
 std::shared_ptr<Picture> g_now;                          // (the game's thread's)
 
+float Smooth(float from, float to, float x)
+{
+    x = std::clamp((x - from) / (to - from), 0.0f, 1.0f);
+    return x * x * (3 - 2 * x);
+}
 double Seconds()
 {
     static LARGE_INTEGER f = [] { LARGE_INTEGER v; QueryPerformanceFrequency(&v); return v; }();
@@ -159,11 +166,18 @@ Vec Drops(const RygarWeatherRow& now, bool flakes) { return flakes ? Vec{ now.wi
 // How hard it rains or snows there
 float RainAt(const RygarWeatherPlan& p, float along)
 {
+    if (p.way >= 5) // (the first Sunday Cup's two halves of the lap; showers: ShowerAt)
+        return p.now.rain * (p.heavy_rain > 0 ? rw_mix(1, p.climate.heavy, rygar_weather_heavy(&p, along)) : 1);
     return (p.now.rain + (p.heavy_rain - p.now.rain) * rygar_weather_heavy(&p, along)) * rygar_weather_precip_shower(&p, along);
 }
 float SnowAt(const RygarWeatherPlan& p, float along)
 {
     return p.way >= 4 ? p.now.snow * rygar_weather_precip_shower(&p, along) : p.now.snow;
+}
+// How much of the sky's rain or snow falls there (way >= 5; else 1)
+float ShowerAt(const hal::rygar::WeatherShown& w, float x, float z)
+{
+    return w.plan.way >= 5 && !(w.plan.heavy_rain > 0) ? rygar_climate_shower(&w.plan.climate, x, z, float(w.ms)) : 1;
 }
 float NightOf(const RygarWeatherPlan& p)
 {
@@ -179,6 +193,16 @@ float HazeOf(const Picture& p)
 {
     const RygarWeatherRow& now = p.shown.plan.now;
     return now.fog * now.fog * .030f + (p.rain * .0014f + p.snow * .0045f + std::max(p.rain, p.snow) * .0004f) * (1 - p.shelter * .7f);
+}
+
+// (GT4_ENV_LIVE) a ground with so much water all over
+std::shared_ptr<const RygarGround> Everywhere(float wet)
+{
+    const auto g = std::make_shared<RygarGround>();
+    for (int i = 0; i < RW_CELLS; i++)
+        g->wet[i] = g->line[i] = g->pool[i] = wet;
+    g->most_wet = g->mean_wet = g->mean_pool = wet;
+    return g;
 }
 
 struct Eye // of each screen
@@ -213,7 +237,7 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
     {
         RygarWeatherRow& r = p->shown.plan.now;
         if (float v[7]{ 0, 0, 0, 0, 0, 0, -1 }; fscanf(f, "%f %f %f %f %f %f %f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6) >= 5)
-            r.minute = v[0], r.clouds = v[1], r.fog = v[2], r.rain = v[3], r.wet = v[4], p->shown.plan.wet_out = p->shown.plan.wet_in = v[4], p->shown.plan.lamps = v[0] < 420 || v[0] > 1060, g_notDry = v[5] > 0, stay = v[6];
+            r.minute = v[0], r.clouds = v[1], r.fog = v[2], r.rain = v[3], r.wet = v[4], p->shown.plan.wet_out = p->shown.plan.wet_in = v[4], p->shown.ground = Everywhere(v[4] * 1.4f), p->shown.plan.climate.scatter = 0, p->shown.plan.lamps = v[0] < 420 || v[0] > 1060, g_notDry = v[5] > 0, stay = v[6];
         fclose(f);
     }
     p->ground = hal::rygar::Ground();
@@ -256,21 +280,34 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
     const RygarWeatherRow& now = p->shown.plan.now;
     Eye& e = g_eyes[p->mirror ? 4 : screen >= 0 && screen < 3 ? screen : 3];
     const double t = Seconds(), dt = std::clamp(t - e.when, 0.0, 0.1);
-    if (p->ground)
+    if (p->ground && (p->shown.plan.way < 5 || p->shown.plan.heavy_rain > 0)) // (else the showers go by the place itself)
         Find(e.place, *p->ground, p->eye, t);
     // how hard it falls here
     const bool under = p->ground && p->ground->roofs.Under(p->eye.x, p->eye.y - hal::rygar::RoofMap::kHead, p->eye.z);
     e.shelter += (float(under) - e.shelter) * float(std::min(1.0, dt * 4));
-    p->rain = RainAt(p->shown.plan, e.place.along);
-    p->snow = SnowAt(p->shown.plan, e.place.along), p->shelter = e.shelter;
+    const float shower = ShowerAt(p->shown, p->eye.x, p->eye.z);
+    p->rain = RainAt(p->shown.plan, e.place.along) * shower;
+    p->snow = SnowAt(p->shown.plan, e.place.along) * shower, p->shelter = e.shelter;
     e.when = t;
     // the drops fall the same for every screen and mirror; their boxes repeat every 384 m
-    static double fell[3]{}, fellAt = 0;
-    const Vec falls = p->fall = Drops(now, p->snow > p->rain);
-    for (int a = 0; a < 3; a++)
+    static double fell[2][3]{}, blown[2]{}, fellAt = 0;
+    const double passed = std::clamp(t - fellAt, 0.0, .1);
+    const bool both = p->shown.plan.way >= 5; // (sleet: some of each; the ways before have either)
+    for (int kind = 0; kind < 2; kind++)
     {
-        fell[a] = std::fmod(fell[a] + (&falls.x)[a] * std::clamp(t - fellAt, 0.0, .1), 384.0);
-        (&p->dropAt.x)[a] = float(std::fmod((&p->eye.x)[a] - fell[a], 384.0));
+        const Vec falls = Drops(now, both ? kind != 0 : p->snow > p->rain);
+        (kind ? p->fallFlake : p->fall) = falls;
+        for (int a = 0; a < 3; a++)
+        {
+            fell[kind][a] = std::fmod(fell[kind][a] + (&falls.x)[a] * passed, 384.0);
+            (&(kind ? p->flakeAt : p->dropAt).x)[a] = float(std::fmod((&p->eye.x)[a] - fell[kind][a], 384.0));
+        }
+    }
+    const float white = p->rain + p->snow > 0 ? p->snow / (p->rain + p->snow) : 0;
+    for (int a = 0; a < 2; a++)
+    {
+        const float rain = (&p->fall.x)[a * 2], snow = (&p->fallFlake.x)[a * 2];
+        blown[a] = std::fmod(blown[a] - (rain + (snow - rain) * white) * passed, 100000.0), p->blown[a] = float(blown[a]);
     }
     fellAt = t;
     static double drift = 0, driftAt = 0;
@@ -304,6 +341,7 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
     }
     p->flash = g_flash;
     p->sun = hal::rygar::SunAt(p->ground ? p->ground->casters.sun : Vec{}.Data(), now, p->shown.plan.way);
+    p->risen = p->ground ? hal::rygar::OverHills(p->ground->casters, p->sun.to) : 1;
     p->cloudy = p->sun.strength > 0 ? hal::rygar::CloudBefore(p->sun.to, now.clouds, p->cloudAt) : 0;
     p->clock = float(std::fmod(t, 1000.0));
     p->quality = int(hal::ModuleOptionValue("rygar", "weather_quality"));
@@ -391,8 +429,63 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_lit(float metres)
     const float gone = 1 - gt4_rygar_env_day();
     return gone > .03f ? int(std::clamp(gone * 128 * std::exp(-HazeOf(*g_now) * metres), 0.0f, 255.0f)) : 0;
 }
-// How much of the sun's light the clouds that pass before it let through (the weather's own amount of them: rygar_weather_sun)
-extern "C" float GT4_GAME_ABI gt4_rygar_env_sunlight() { return g_now ? 1 - g_now->cloudy : 1; }
+// How much of the sun's light the hills on the course's sky and the clouds that pass before it let through (the weather's own amount of
+// them: rygar_weather_sun)
+extern "C" float GT4_GAME_ABI gt4_rygar_env_sunlight() { return g_now ? (1 - g_now->cloudy) * g_now->risen : 1; }
+
+// How much of the sun is seen from the camera, by what stands on the course and round it. GT4's own test of it (src/hal/gs.cpp, FlareHold)
+// says so some pictures late, and knows only what has left a depth. Leaves are left to that one
+extern "C" float GT4_GAME_ABI gt4_rygar_env_sunseen()
+{
+    if (!g_now || !g_now->ground)
+        return 1;
+    const float seen = std::min(hal::rygar::SunSeen(g_now->ground->blocks, g_now->eye.Data(), g_now->sun.to, false, 8, .008f) * 2.5f, 1.0f);
+    return seen * seen * (3 - 2 * seen);
+}
+
+// How far a car is out of the shade, 0 to 1: its shadow goes by it. shade: what GT4 has painted on the road there for a sun that never
+// moves, which still counts in its tunnels and by the lamps of its night courses. light: the same for the light on the car, which gets the
+// sun's shadows with the rest of the picture (ShadeStep) and none of them here
+extern "C" float GT4_GAME_ABI gt4_rygar_env_car_sun(const void* car, const float* at, float shade, float* light)
+{
+    if (!g_now || !g_now->ground || !g_now->ground->blocks.Any() || g_now->ground->casters.sun[1] <= 0)
+        return shade;
+    const auto& ground = *g_now->ground;
+    struct Known
+    {
+        uint32_t ground = 0, picture = 0;
+        double when = 0;
+        float at[3]{}, seen = 1, now = 1;
+    };
+    static std::map<const void*, Known> known;
+    if (known.size() > 64)
+        known.clear();
+    Known& k = known[car];
+    if (k.picture != g_now->id || k.ground != ground.serial)
+    {
+        const double t = Seconds();
+        const float moved = std::hypot(at[0] - k.at[0], at[1] - k.at[1], at[2] - k.at[2]);
+        const bool new_ = k.ground != ground.serial || moved > 15 || t - k.when > .5;
+        if (new_ || moved > .2f || g_now->id % 32 == 0)
+        {
+            static constexpr float kPlaces[5][2] = { { 0, 0 }, { 1.3f, .9f }, { -1.3f, -.9f }, { -.9f, 1.3f }, { .9f, -1.3f } };
+            float seen = 0;
+            for (const auto& p : kPlaces)
+            {
+                const float from[3] = { at[0] + p[0], at[1] + .7f, at[2] + p[1] };
+                seen += !ground.blocks.Blocked(from, g_now->sun.to, true, .3f) * .2f;
+            }
+            k.seen = seen, std::copy_n(at, 3, k.at);
+        }
+        k.now = new_ ? k.seen : k.now + (k.seen - k.now) * float(1 - std::exp(-std::clamp(t - k.when, 0.0, .1) / .06)); // (it drives into a shadow, not from one picture to the next)
+        k.when = t, k.picture = g_now->id, k.ground = ground.serial;
+    }
+    const float sun = g_now->sun.strength * g_now->risen * (1 - g_now->cloudy) * k.now, room = ground.roofs.Open(at[0], at[1] + .3f, at[2]);
+    const float ours = Smooth(.015f, .06f, room) * (1 - g_now->own);
+    // (the sky's own shade under a bridge, as the road has it there)
+    *light = shade + (1 - .5f * (1 - sun) * (1 - Smooth(0, .6f, room)) * (1 - NightOf(g_now->shown.plan)) - shade) * ours;
+    return shade + (1 - g_now->sun.strength * g_now->risen * (1 - g_now->cloudy) * (1 - k.now) - shade) * ours;
+}
 
 // Where its sun stands: x, y, z towards it, and in GT4's degrees (func_00398438). 0: no picture of ours
 extern "C" int GT4_GAME_ABI gt4_rygar_env_sun(float* to)
@@ -433,8 +526,9 @@ struct Corner
     float pos[3], along;
     uint32_t what;
     float slopeX, slopeZ; // the ground's upward normal there, smooth over the triangles that meet
+    float lapAt, aside;   // (hal/rygar/ground_map.h)
 };
-static_assert(sizeof(Corner) == 28);
+static_assert(sizeof(Corner) == 36);
 struct GlassCorner // the shader's Glass: of the glass of a lamp beside the track
 {
     static constexpr uint32_t kSquare = 1, kOneSide = 2;
@@ -477,9 +571,13 @@ struct Constants // the shader's C
     float shineAt[2], shineSize[2];
     Vec shadeAt; float shadeNew;
     float wetOut, wetIn, coverOut, coverIn;
-    float way4, snowMost, dayPaint, pad1;
+    float way4, snowMost, fieldGain, snowShare;
+    Vec fallFlake; float flakeSpeed;
+    Vec flakeAt; float nearMost;
+    float blown[2], castWide[2];
+    uint32_t roofOpen; float dayPaint, pad[2];
 };
-static_assert(sizeof(Constants) == 48 * 16);
+static_assert(sizeof(Constants) == 55 * 16);
 
 struct Pass
 {
@@ -507,15 +605,19 @@ struct Pass
     ComPtr<ID3D12Resource> corners, staging, roofs, shine, shineStaging;
     UINT64 roofTiles = 0, roofTops = 0; // how many of each: the tiles' numbers (32 bits), then the heights (16)
     std::vector<float> fieldAlong; // of the rain's map: where on the lap the road nearest to each place is
+    std::vector<uint8_t> showers;  // the map of the last showers (Showers), and what it is of
+    uint32_t showersOf = 0, showersAt = 0, showersSeed = 0;
+    float showersMost = 0;
     float fieldX = 0, fieldZ = 0, fieldCell = 1;
     uint32_t course = 0;
     UINT cornerCount = 0;
 };
 Pass g;
 constexpr int kField = 128; // the rain's map: places a side
+constexpr int kShowers = 64; // since way 5: showers have no sharp edges
 constexpr UINT kHeld = 1024; // lamps
 std::atomic<uint32_t> g_lit{ 0 }, g_unlit{ 0 }, g_cars{ 0 }; // (Counted)
-constexpr UINT kViews = 21, kRing = 256 * kViews; // descriptors, so many a pass, two passes a world
+constexpr UINT kViews = 22, kRing = 256 * kViews; // descriptors, so many a pass, two passes a world
 
 // GT4_GPU_SECTIONS: what the GPU does from here on is counted as `line 90NN` (0 the sky's copy, 1 the course's shadows, 2 the road's
 // mask, 3 the rain, 4 the lamps' masts, 5 the lamps at half size, 6 the first light pass, 7 the second, 8 the depths' copy they read,
@@ -600,7 +702,7 @@ bool Make(ID3D12Device* device)
     // hang), t8 the depths of the mask, t9 the drops, t10 the sky alone,
     // t11 which lamps hang on something, t12 the rain's map, t13 random numbers,
     // t14..t16 the lamps and the mist at half the width and height (AirPS), t17 the sun's shadows (castshadow.h), t18 how much the road mirrors, t19 how much
-    // shade the eye is used to, t20 the glass of the lamps beside the track
+    // shade the eye is used to, t20 the glass of the lamps beside the track, t21 what lies on the stretches of the lap
     const D3D12_DESCRIPTOR_RANGE range{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kViews, 0, 0, 0 };
     D3D12_ROOT_PARAMETER params[2]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
@@ -859,41 +961,6 @@ void MakeField(const hal::rygar::CourseGround& ground)
     for (size_t i = 0; i < nearest.size(); i++)
         g.fieldAlong[i] = nearest[i] ? nearest[i]->along : 0;
 }
-// Which way is up on the ground at each corner: that of the triangles that meet there together, but for a sharp edge
-void Slopes(const hal::rygar::CourseGround& ground, size_t n, Corner* corners)
-{
-    const auto at = [&](size_t i) { const float* v = &ground.vertices[ground.indices[i] * 3]; return Vec{ v[0], v[1], v[2] }; };
-    const auto key = [&](size_t i) {
-        const Vec v = at(i);
-        const auto part = [](float f) { return uint64_t(int64_t(std::lround(f * 50)) & 0x1FFFFF); }; // (2 cm)
-        return part(v.x) << 42 | part(v.y) << 21 | part(v.z);
-    };
-    std::unordered_map<uint64_t, Vec> all[2]; // the road's, the rest's
-    std::vector<Vec> own(n / 3);
-    for (size_t t = 0; t < n / 3; t++)
-    {
-        const Vec a = at(t * 3), b = at(t * 3 + 1) - a, c = at(t * 3 + 2) - a;
-        Vec up{ b.y * c.z - b.z * c.y, b.z * c.x - b.x * c.z, b.x * c.y - b.y * c.x }; // (as long as it is large)
-        if (up.y < 0)
-            up = up * -1.0f;
-        own[t] = up;
-        for (size_t k = 0; k < 3; k++)
-        {
-            Vec& sum = all[ground.places.places[t].road ? 0 : 1][key(t * 3 + k)];
-            sum = sum + up;
-        }
-    }
-    for (size_t i = 0; i < n; i++)
-    {
-        const Vec& mine = own[i / 3];
-        Vec up = all[ground.places.places[i / 3].road ? 0 : 1][key(i)];
-        const float a = up.Length(), b = mine.Length();
-        if (a < 1e-9f || up.x * mine.x + up.y * mine.y + up.z * mine.z < .85f * a * b)
-            up = mine;
-        const float l = std::max(up.Length(), 1e-9f);
-        corners[i].slopeX = up.x / l, corners[i].slopeZ = up.z / l;
-    }
-}
 // How much the road mirrors by day, seen from above
 void ShineFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal::rygar::Casters& c)
 {
@@ -931,11 +998,11 @@ void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal:
         PresenterRetire(g.staging.Detach());
     MakeField(*ground);
     ShineFor(device, list, ground->casters);
-    const size_t n = std::min(ground->places.places.size() * 3, ground->indices.size());
+    const size_t n = ground->map.corners.size();
     if (!n)
         return;
     const hal::rygar::RoofMap& roofs = ground->roofs;
-    const UINT64 size = n * sizeof(Corner), tiles = roofs.tiles.size() * 4, blank = hal::rygar::RoofMap::kSide * hal::rygar::RoofMap::kSide * 2, all = roofs.Any() ? tiles + blank + roofs.tops.size() * 2 : 0;
+    const UINT64 size = n * sizeof(Corner), tiles = roofs.tiles.size() * 4, blank = hal::rygar::RoofMap::kSide * hal::rygar::RoofMap::kSide * 2, tops = blank + roofs.tops.size() * 2, all = roofs.Any() ? tiles + tops * (roofs.open.empty() ? 1 : 2) : 0;
     g.corners = Buffer(device, size, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
     g.staging = Buffer(device, size + all, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
     Corner* to = nullptr;
@@ -946,15 +1013,19 @@ void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal:
     {
         const hal::rygar::RoadPlace& p = ground->places.places[i / 3];
         memcpy(to[i].pos, &ground->vertices[ground->indices[i] * 3], 12);
+        const hal::rygar::GroundCorner& k = ground->map.corners[i];
         to[i].along = p.along, to[i].what = p.road ? 1u : 2u;
+        to[i].slopeX = k.slopeX, to[i].slopeZ = k.slopeZ, to[i].lapAt = k.along, to[i].aside = k.aside;
     }
-    Slopes(*ground, n, to);
     if (all)
     {
         g.roofs = Buffer(device, all, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
         memcpy(reinterpret_cast<uint8_t*>(to) + size, roofs.tiles.data(), tiles);
         memset(reinterpret_cast<uint8_t*>(to) + size + tiles, 0, blank);
         memcpy(reinterpret_cast<uint8_t*>(to) + size + tiles + blank, roofs.tops.data(), roofs.tops.size() * 2);
+        uint16_t* open = reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(to) + size + tiles + tops); // (as many places as the tops have)
+        if (!roofs.open.empty())
+            std::fill_n(open, blank / 2, uint16_t(255)), std::copy(roofs.open.begin(), roofs.open.end(), open + blank / 2);
     }
     g.staging->Unmap(0, nullptr);
     if (g.roofs)
@@ -1290,15 +1361,27 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     c.clouds = now.clouds, c.rain = p.rain, c.snow = p.snow, c.stars = n;
     c.wet = now.wet, c.white = now.cover, c.wetMode = float(now.ground_mode), c.rainLevel = rygar_weather_rain_level(p.rain);
     c.wetOut = plan.wet_out, c.wetIn = plan.wet_in, c.coverOut = plan.cover_out, c.coverIn = plan.cover_in;
-    c.way4 = plan.way >= 4 ? 1.0f : 0.0f, c.snowMost = p.snow;
-    const float speed = p.fall.Length();
-    const Vec f = speed > .01f ? p.fall * (1 / speed) : Vec{ 0, -1, 0 };
-    c.fall = { p.to[0][0] * f.x + p.to[0][1] * f.y + p.to[0][2] * f.z, p.to[1][0] * f.x + p.to[1][1] * f.y + p.to[1][2] * f.z, p.to[2][0] * f.x + p.to[2][1] * f.y + p.to[2][2] * f.z };
-    c.fallSpeed = speed, c.dropAt = p.dropAt, c.albedo = 1;
+    c.way4 = plan.way >= 5 ? 2.0f : plan.way >= 4 ? 1.0f : 0.0f, c.snowMost = p.snow, c.fieldGain = 1;
+    if (plan.way >= 5)
+    {
+        const RygarGround* const on = p.shown.ground.get();
+        c.wet = on ? on->most_wet : 0, c.white = on ? on->most_snow : 0, c.wetOut = c.wetIn = c.coverOut = 0;
+        c.coverIn = on ? rw_smooth((on->mean_beside - .06f) / .40f) : 0; // (FieldFor: in showers its own at each place)
+    }
+    const auto falling = [&](const Vec& falls, Vec& to, float& speed) {
+        speed = falls.Length();
+        const Vec f = speed > .01f ? falls * (1 / speed) : Vec{ 0, -1, 0 };
+        to = { p.to[0][0] * f.x + p.to[0][1] * f.y + p.to[0][2] * f.z, p.to[1][0] * f.x + p.to[1][1] * f.y + p.to[1][2] * f.z, p.to[2][0] * f.x + p.to[2][1] * f.y + p.to[2][2] * f.z };
+    };
+    falling(p.fall, c.fall, c.fallSpeed), falling(p.fallFlake, c.fallFlake, c.flakeSpeed);
+    c.dropAt = p.dropAt, c.flakeAt = p.flakeAt, c.albedo = 1;
+    c.blown[0] = p.blown[0], c.blown[1] = p.blown[1];
     c.cloudAt[0] = p.cloudAt[0], c.cloudAt[1] = p.cloudAt[1];
     c.drift = p.drift;
-    c.groundSeed = now.ground_seed, c.airSeed = now.air_seed, c.quality = uint32_t(std::clamp(p.quality, 0, 2));
-    if (plan.way >= 4)
+    c.groundSeed = plan.way >= 5 ? plan.seed : now.ground_seed, c.airSeed = now.air_seed, c.quality = uint32_t(std::clamp(p.quality, 0, 2));
+    if (plan.way >= 5)
+        c.showerLength = 1;
+    else if (plan.way >= 4)
     {
         float s0 = 0, sl = 1;
         if (rygar_weather_shower_span(&plan, &s0, &sl))
@@ -1311,11 +1394,13 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     if (p.ground && g.roofTops && p.ground->serial == g.course)
     {
         const hal::rygar::RoofMap& r = p.ground->roofs;
-        c.roofAt[0] = r.x0, c.roofAt[1] = r.z0, c.roofLow = r.low, c.roofX = uint32_t(r.nx), c.roofZ = uint32_t(r.nz);
+        c.roofAt[0] = r.x0, c.roofAt[1] = r.z0, c.roofLow = r.low, c.roofX = uint32_t(r.nx), c.roofZ = uint32_t(r.nz), c.roofOpen = r.open.empty() ? 0 : uint32_t(g.roofTops / 2);
     }
     // a metre up, how far back to where a drop or a flake was
-    if (p.fall.y < -.01f) // (else nothing comes down)
-        c.lean[0] = p.fall.x / p.fall.y, c.lean[1] = p.fall.z / p.fall.y;
+    const float white = p.rain + p.snow > 0 ? p.snow / (p.rain + p.snow) : 0;
+    if (p.fall.y < -.01f && p.fallFlake.y < -.01f) // (else nothing comes down)
+        for (int a = 0; a < 2; a++)
+            c.lean[a] = rw_mix((&p.fall.x)[a * 2] / p.fall.y, (&p.fallFlake.x)[a * 2] / p.fallFlake.y, white);
     c.skyDay = Times(Mix({ .045f, .080f, .140f }, { .105f, .112f, .125f }, grey), daylight(grey));
     static const float debug = getenv("GT4_ENV_DEBUG") ? float(atof(getenv("GT4_ENV_DEBUG"))) : 0;
     c.aside = { p.axes[0].x, p.axes[1].x, p.axes[2].x }, c.onward = { p.axes[0].z, p.axes[1].z, p.axes[2].z };
@@ -1345,8 +1430,9 @@ void Shadows(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Pictur
     if (!castshadow::Draw(device, list, *p.ground, centre.Data(), (!p.mirror && !longLens) ? p.forward.Data() : nullptr, p.mirror, p.sun.to, p.sun.strength > 0, int(c.quality), maps))
         return;
     memcpy(c.cast, maps.map, sizeof c.cast), memcpy(c.castTexel, maps.texel, sizeof c.castTexel), memcpy(c.castTexelV, maps.texelV, sizeof c.castTexelV);
+    c.castWide[0] = maps.texel[castshadow::kWide], c.castWide[1] = maps.texelV[castshadow::kWide];
     const float* own = p.ground->casters.sun;
-    c.sun = { p.sun.to[0], p.sun.to[1], p.sun.to[2] }, c.sunOn = p.sun.strength * (1 - p.cloudy), c.cloudSun = p.sun.strength, c.sunOwn = Vec{ own[0], own[1], own[2] } * (p.painted ? 0.0f : 1.0f), c.castOn = 1;
+    c.sun = { p.sun.to[0], p.sun.to[1], p.sun.to[2] }, c.sunOn = p.sun.strength * p.risen * (1 - p.cloudy), c.cloudSun = p.sun.strength, c.sunOwn = Vec{ own[0], own[1], own[2] } * (p.painted ? 0.0f : 1.0f), c.castOn = 1;
     c.shadeAt = centre;
     const float* shine = p.ground->casters.shine;
     if (g.shine)
@@ -1362,11 +1448,86 @@ Piece PieceAt(const envlight::Target& t, D3D12_GPU_VIRTUAL_ADDRESS gpu)
     ID3D12Resource* memory = g.uploads[t.slot % 8].memory.Get();
     return { memory, gpu - memory->GetGPUVirtualAddress() };
 }
+// What of the rain comes down in showers since way 5, all of it as a share of the hardest: they drift over the course with the wind. And
+// how white the land is beside the nearest road. Made four times a second, for every view
+void Showers(const Picture& p, float hardest)
+{
+    const RygarWeatherPlan& plan = p.shown.plan;
+    const uint32_t at = p.shown.ms / 250 + 1;
+    if (g.showersOf == g.course && g.showersAt == at && g.showersSeed == plan.seed && !g.showers.empty())
+        return;
+    g.showersOf = g.course, g.showersAt = at, g.showersSeed = plan.seed, g.showersMost = 0;
+    g.showers.assign(size_t(kShowers) * kShowers * 2, 0);
+    const float cell = g.fieldCell * kField / kShowers;
+    const RygarGround* const on = p.shown.ground.get();
+    for (int z = 0; z < kShowers; z++)
+        for (int x = 0; x < kShowers; x++)
+        {
+            const float along = g.fieldAlong[size_t(z * (kField / kShowers) + kField / kShowers / 2) * kField + x * (kField / kShowers) + kField / kShowers / 2];
+            const float falls = plan.heavy_rain > 0 ? rw_mix(1, plan.climate.heavy, rygar_weather_heavy(&plan, along)) : ShowerAt(p.shown, g.fieldX + (x + .5f) * cell, g.fieldZ + (z + .5f) * cell);
+            uint8_t* const to = &g.showers[size_t(z * kShowers + x) * 2];
+            g.showersMost = std::max(g.showersMost, falls);
+            to[0] = uint8_t(std::lround(std::clamp(falls / hardest, 0.0f, 1.0f) * 255));
+            to[1] = on && on->most_snow > 0 ? uint8_t(std::lround(rw_smooth((on->beside[int(along * RW_CELLS) & (RW_CELLS - 1)] - .06f) / .40f) * 255)) : uint8_t(0);
+        }
+}
+Piece ShowersFor(ID3D12Device* device, const envlight::Target& t, const Picture& p, Constants& c)
+{
+    const RygarWeatherPlan& plan = p.shown.plan;
+    const float all = plan.now.rain + plan.now.snow, white = all > 0 ? plan.now.snow / all : 0;
+    c.snowShare = white, c.nearMost = p.rain + p.snow;
+    if (g.fieldAlong.empty() || (!(plan.heavy_rain > 0) && !(plan.climate.scatter > 0)) || (all <= 0 && !(c.white > 0)))
+        return {}; // (everywhere alike)
+    const float hardest = plan.heavy_rain > 0 ? std::max(plan.climate.heavy, 1.0f) : RW_SHOWER_MOST;
+    Showers(p, hardest);
+    c.fieldGain = hardest * all;
+    c.rainMost = std::max(c.rainMost, plan.now.rain * g.showersMost), c.snowMost = std::max(c.snowMost, plan.now.snow * g.showersMost);
+    D3D12_GPU_VIRTUAL_ADDRESS gpu;
+    uint8_t* const to = Take(device, t, g.showers.size(), gpu);
+    if (!to)
+        return {};
+    memcpy(to, g.showers.data(), g.showers.size());
+    c.fieldAt[0] = g.fieldX, c.fieldAt[1] = g.fieldZ, c.fieldCell = g.fieldCell * kField / kShowers, c.fieldSide = float(kShowers);
+    c.coverIn = c.white > 0 ? 1.0f : 0.0f;
+    // the hardest of it as far as there are drops: what falls elsewhere needs none
+    constexpr float kDrops = 200;
+    const auto cell = [&](float at) { return std::clamp(int(std::floor(at / c.fieldCell)), 0, kShowers - 1); };
+    int most = 0;
+    for (int z = cell(p.eye.z - g.fieldZ - kDrops) - 1; z <= cell(p.eye.z - g.fieldZ + kDrops) + 1; z++)
+        for (int x = cell(p.eye.x - g.fieldX - kDrops) - 1; x <= cell(p.eye.x - g.fieldX + kDrops) + 1; x++)
+            if (x >= 0 && z >= 0 && x < kShowers && z < kShowers)
+                most = std::max(most, int(g.showers[size_t(z * kShowers + x) * 2]));
+    c.nearMost = std::max(c.nearMost, float(most) / 255 * c.fieldGain);
+    // (Veil has the rain and the snow of the air then)
+    c.fog = std::max(c.fog - (p.rain * .0014f + p.snow * .0045f + std::max(p.rain, p.snow) * .0004f) * (1 - p.shelter * .7f), 0.0f);
+    return PieceAt(t, gpu);
+}
+// What lies on the stretches of the lap, for GroundPS
+Piece LapFor(ID3D12Device* device, const envlight::Target& t, const Picture& p, const Constants& c)
+{
+    const RygarGround* const on = p.shown.ground.get();
+    D3D12_GPU_VIRTUAL_ADDRESS gpu;
+    if (!on || c.way4 < 1.5f || (c.wet <= 0 && c.white <= 0))
+        return {};
+    std::vector<float> rows(RW_CELLS * 8);
+    for (size_t i = 0; i < RW_CELLS; i++)
+    {
+        const float row[8]{ on->wet[i], on->line[i], on->pool[i], 0, on->snow[i], on->track[i], on->beside[i], 0 };
+        std::copy_n(row, 8, &rows[i * 8]);
+    }
+    uint8_t* const to = Take(device, t, rows.size() * 4, gpu);
+    if (!to)
+        return {};
+    memcpy(to, rows.data(), rows.size() * 4);
+    return PieceAt(t, gpu);
+}
 // Where on the course it rains or snows how hard (x: rate, y: shower mask for off-track snow cover)
 Piece FieldFor(ID3D12Device* device, const envlight::Target& t, const Picture& p, Constants& c)
 {
     const RygarWeatherPlan& plan = p.shown.plan;
     c.rainMost = p.rain, c.snowMost = p.snow;
+    if (plan.way >= 5)
+        return ShowersFor(device, t, p, c);
     float s0 = 0, sl = 1;
     const bool local = plan.way >= 4 ? rygar_weather_shower_span(&plan, &s0, &sl) != 0 : (plan.now.air_seed != 0);
     const bool hasRain = plan.now.rain + plan.heavy_rain > 0 && (local || plan.heavy_rain > 0);
@@ -1419,7 +1580,7 @@ Piece FieldFor(ID3D12Device* device, const envlight::Target& t, const Picture& p
 bool Odd(const float cam[4], float depthK) { return !(std::fabs(cam[0]) > 1e-3f && std::fabs(cam[0]) < 1e4f && std::fabs(cam[2]) > 1e-3f && std::fabs(cam[2]) < 1e4f && std::fabs(cam[1]) < 1e4f && std::fabs(cam[3]) < 1e4f && std::isfinite(depthK)); }
 
 // What both passes are drawn with: the constants, the views, the part of the picture. False: no memory for it
-bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight::Target& t, const Constants& made, UINT w, UINT h, const Piece& lights = {}, const Piece& tiles = {}, UINT inTiles = 0, const Piece& field = {}, const Piece& glass = {}, UINT inGlass = 0)
+bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight::Target& t, const Constants& made, UINT w, UINT h, const Piece& lights = {}, const Piece& tiles = {}, UINT inTiles = 0, const Piece& field = {}, const Piece& glass = {}, UINT inGlass = 0, const Piece& lap = {})
 {
     D3D12_GPU_VIRTUAL_ADDRESS constants;
     uint8_t* c = Take(device, t, sizeof made, constants);
@@ -1460,7 +1621,7 @@ bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight:
         D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
         sd.ViewDimension = D3D12_SRV_DIMENSION_BUFFER, sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         sd.Format = DXGI_FORMAT_R8G8_UNORM;
-        sd.Buffer.FirstElement = field.at / 2, sd.Buffer.NumElements = field.memory ? kField * kField : 1;
+        sd.Buffer.FirstElement = field.at / 2, sd.Buffer.NumElements = field.memory ? UINT(made.fieldSide * made.fieldSide) : 1;
         device->CreateShaderResourceView(field.memory, &sd, cpu), cpu.ptr += g.srvStep;
     }
     picture(g.rough.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
@@ -1473,7 +1634,7 @@ bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight:
         device->CreateShaderResourceView(castshadow::Texture(), &sd, cpu), cpu.ptr += g.srvStep;
     }
     picture(g.shine.Get(), DXGI_FORMAT_R8_UNORM), picture(g.eyes.Get(), DXGI_FORMAT_R32_FLOAT);
-    rows(glass.memory, glass.at, inGlass, sizeof(GlassCorner));
+    rows(glass.memory, glass.at, inGlass, sizeof(GlassCorner)), rows(lap.memory, lap.at, lap.memory ? RW_CELLS * 2 : 0, 16);
 
     ID3D12DescriptorHeap* heaps[] = { g.srvs.Get() };
     list->SetDescriptorHeaps(1, heaps);
@@ -1533,8 +1694,8 @@ void Panes(ID3D12GraphicsCommandList* list, const envlight::Target& t, UINT corn
 // What comes down between the camera and the picture
 void Falling(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Constants& made)
 {
-    const float amount = std::max(made.rainMost, made.snowMost);
-    if (amount <= 0)
+    const float amount = made.nearMost;
+    if (std::max(made.rainMost, made.snowMost) <= 0)
         return;
     Barrier(list, g.falling.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
@@ -1544,7 +1705,10 @@ void Falling(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Consta
     list->ClearRenderTargetView(rtv, nothing, 0, nullptr);
     list->SetPipelineState(g.drops.Get());
     static constexpr float kMost[] = { 32000, 56000, 84000 }; // by the quality
-    list->DrawInstanced(6, UINT(kMost[made.quality] * std::min(.12f + .85f * amount, 1.0f)), 0, 0);
+    list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    if (amount > 0)
+        list->DrawInstanced(4, UINT(kMost[made.quality] * std::min(.12f + .85f * amount, 1.0f)), 0, 0);
+    list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     Barrier(list, g.falling.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 // Nothing falls and nothing lies on the ground, anywhere in the picture: the shaders without all of that do (DRY), the same but quicker
@@ -1640,6 +1804,8 @@ void envlight::Warm(ID3D12Device* device) { Ready(device); }
 bool envlight::HasGround(uint32_t picture)
 {
     const auto p = Of(picture);
+    if (p && p->shown.plan.way >= 5)
+        return g.state == 2 && p->ground && p->shown.ground && (p->shown.ground->most_wet > 0 || p->shown.ground->most_snow > 0);
     return p && g.state == 2 && p->ground && (p->shown.plan.now.wet > 0 || p->shown.plan.now.rain > 0 || p->shown.plan.now.cover > 0 || p->shown.plan.wet_out > 0 || p->shown.plan.wet_in > 0 || p->shown.plan.cover_out > 0 || p->shown.plan.cover_in > 0);
 }
 void envlight::DrawGround(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, const Target& t)
@@ -1651,7 +1817,7 @@ void envlight::DrawGround(ID3D12Device* device, ID3D12GraphicsCommandList* list,
     CourseFor(device, list, p->ground.get());
     Constants made;
     Fill(made, *p, t, p->camera, w, h);
-    if (!Bind(device, list, t, made, w, h))
+    if (!Bind(device, list, t, made, w, h, {}, {}, 0, {}, {}, 0, LapFor(device, t, *p, made)))
         return;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     Road(device, list, made);
@@ -1725,7 +1891,9 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         return false;
     memcpy(tiles, packed.data(), packed.size() * 4);
     const Piece tileRows = PieceAt(t, tilesAt);
-    const Piece field = FieldFor(device, t, *p, made);
+    const Piece field = FieldFor(device, t, *p, made), lapRows = LapFor(device, t, *p, made);
+    if (p->shown.plan.way < 5)
+        made.nearMost = std::max(made.rainMost, made.snowMost), made.snowShare = made.snowMost > made.rainMost ? 1.0f : 0.0f;
     Mark(1), Shadows(device, list, *p, made), ShadeStep(device, *p, made);
     made.bare = std::none_of(lights.begin(), lights.end(), [](const Light& a) { return a.kind < 3; }) && made.fieldSide <= 0 && (made.fog <= 0 || !made.roofX) ? 1.0f : 0.0f;
     static std::vector<GlassCorner> glass;
@@ -1735,7 +1903,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         memcpy(to, glass.data(), glass.size() * sizeof(GlassCorner));
     else
         glass.clear();
-    if (!Bind(device, list, t, made, w, h, lightRows, tileRows, UINT(packed.size()), field, glass.empty() ? Piece{} : PieceAt(t, glassAt), UINT(glass.size())))
+    if (!Bind(device, list, t, made, w, h, lightRows, tileRows, UINT(packed.size()), field, glass.empty() ? Piece{} : PieceAt(t, glassAt), UINT(glass.size()), lapRows))
         return false;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     Mark(2);

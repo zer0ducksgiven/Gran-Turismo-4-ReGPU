@@ -28,6 +28,7 @@ struct RoofMap
     std::vector<uint32_t> tiles;             // nx * nz: 0 open, else its number in tops from 1
     std::vector<uint16_t> tops;              // kSide * kSide a tile, row (z) by row: 0 open, kWall, else the height
     static constexpr uint16_t kWall = 1;     // no roof, but the wall beside one: nothing is blown in from there (Shut in the shader)
+    std::vector<uint8_t> open;               // for each of the tops how much of the sky is seen from below it, 255: all (OpenUnder in sunlight.h)
 
     bool Any() const { return !tops.empty(); }
     float Top(float x, float z) const // -infinity: the open sky
@@ -41,6 +42,14 @@ struct RoofMap
         return v > kWall ? low + v * kStep : none;
     }
     bool Under(float x, float y, float z) const { return Top(x, z) > y + kHead; }
+    // How much of the sky is seen there: 1, but for what is under a roof
+    float Open(float x, float y, float z) const
+    {
+        if (open.empty() || !Under(x, y, z))
+            return 1;
+        const int cx = int(std::floor(x - x0)), cz = int(std::floor(z - z0));
+        return open[(size_t(tiles[size_t(cz / kSide) * nx + cx / kSide] - 1) * kSide + cz % kSide) * kSide + cx % kSide] / 255.0f;
+    }
 };
 
 namespace roofs
