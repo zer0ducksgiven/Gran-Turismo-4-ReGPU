@@ -258,7 +258,7 @@ photo = images/my_track.png       ; also map, logo and thumb
 - Without `photo` and `map`, the port draws the track's outline for the menus. The Arcade page has a plain background, as
   the disc's tracks show a film there.
 - The first start with a new track takes a few seconds longer, and the made track in `mod_cache` can be over 100 MB.
-- A track with a sharp turn in the last 400 m before the line starts its races from the grid: a rolling start would pile up there.
+- A track with a sharp turn in the last 400 m before the line starts its races and time trials from the grid: a rolling start would hit the wall there.
 - With a track mod installed the game gets 192 MB of memory.
 - **Not supported yet:** tracks made from a `.glb`, a `[weather]` section, and track mods on a Mac.
 

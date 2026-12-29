@@ -884,7 +884,7 @@ private:
             AddCourseFile("crs/" + label, m.file, m.size);
             out["crs/" + label + ".ad"] = m.drivers;
             g_courses[label] = { c.name, c.text };
-            if (SharpRunUp(m.line)) g_courseStands.insert(label), Log("mods: track %s: a sharp turn before the line: races start from the grid", label.c_str());
+            if (SharpRunUp(m.line)) g_courseStands.insert(label), Log("mods: track %s: a sharp turn before the line: races and time trials start from the grid", label.c_str());
             g_courseIds.insert(gt4r::db::mod_row_id(label, "COURSE", 0));
             CoursePictures(c, m, surface, packs, gone);
             if (gone)
