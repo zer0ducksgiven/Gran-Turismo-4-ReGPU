@@ -5,6 +5,7 @@
 // it: per pixel a few slices through the view direction, each slice's two horizons found by stepping
 // through the Z buffer, the visible arc between them integrated against the pixel's normal, and the
 // multiple-bounce fit of the paper to give the light back that bounces off what occludes.
+#include "list_thread.h"
 #include "hal/game_abi.h"
 #include "sslight.h"
 
@@ -378,7 +379,7 @@ bool MakeOcc(ID3D12Device* device, UINT w, UINT h)
         return false;
     }
     g.occW = w, g.occH = h;
-    device->CreateRenderTargetView(g.occ.Get(), nullptr, g.rtvHeap->GetCPUDescriptorHandleForHeapStart());
+    host::list_thread::Drain(), device->CreateRenderTargetView(g.occ.Get(), nullptr, g.rtvHeap->GetCPUDescriptorHandleForHeapStart());
     return true;
 }
 
@@ -732,7 +733,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12Graphic
         D3D12_DEPTH_STENCIL_VIEW_DESC dv{};
         dv.Format = DXGI_FORMAT_D32_FLOAT;
         dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-        device->CreateDepthStencilView(c.tex.Get(), &dv, { dsv.ptr + SIZE_T(at) * step });
+        host::list_thread::Drain(), device->CreateDepthStencilView(c.tex.Get(), &dv, { dsv.ptr + SIZE_T(at) * step });
     }
     copies[at].used = NowNs();
     g.zcopy = copies[at].tex;

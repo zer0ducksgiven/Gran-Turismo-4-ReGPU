@@ -57,7 +57,7 @@ void DrawSun(ID3D12GraphicsCommandList* list, D3D12_RESOURCE_STATES read, To&& t
             pso.Reset();
             return;
         }
-        g_r.device->CreateDepthStencilView(map.Get(), nullptr, heap->GetCPUDescriptorHandleForHeapStart());
+        host::list_thread::Drain(), g_r.device->CreateDepthStencilView(map.Get(), nullptr, heap->GetCPUDescriptorHandleForHeapStart());
     }
     if (!pso)
         return;

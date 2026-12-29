@@ -7,6 +7,7 @@
 // triangles, strips, fans and sprites; flat and Gouraud colour; PSMCT32/24 textures decoded from
 // the GS local memory (modulate/decal); alpha blending (Cs-Cd)*As+Cd; the alpha test with its
 // failure modes; a Z buffer per ZBUF.ZBP. Not yet: other blend equations, other texture formats, CLUTs, frame buffer feedback, points.
+#include "list_thread.h"
 #include "ab_test.h"
 #if GT4_MACOS
 #include "platform/macos/d3d12_sdl.h"
@@ -2153,8 +2154,8 @@ void ResizeTarget(ID3D12GraphicsCommandList* list, Target& t, UINT w, UINT h, bo
     t.w = w, t.h = h;
     t.srv = AllocSrv();
     t.abSrv = AllocSrv();
-    g_r.device->CreateRenderTargetView(t.tex.Get(), nullptr, Rtv(t.rtv));
-    g_r.device->CreateRenderTargetView(t.ab.Get(), nullptr, Rtv(t.abRtv));
+    host::list_thread::Drain(), g_r.device->CreateRenderTargetView(t.tex.Get(), nullptr, Rtv(t.rtv));
+    host::list_thread::Drain(), g_r.device->CreateRenderTargetView(t.ab.Get(), nullptr, Rtv(t.abRtv));
     MakeSrv(t.tex.Get(), t.srv);
     MakeSrv(t.ab.Get(), t.abSrv, DXGI_FORMAT_R8_UNORM);
     FirstUse(list, t.tex.Get());
@@ -2371,7 +2372,7 @@ Depth MakeDepth(ID3D12GraphicsCommandList* list, UINT w, UINT h, UINT dsv, Grid 
     D3D12_DEPTH_STENCIL_VIEW_DESC dv{};
     dv.Format = DXGI_FORMAT_D32_FLOAT;
     dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-    g_r.device->CreateDepthStencilView(d.tex.Get(), &dv, Dsv(d.dsv));
+    host::list_thread::Drain(), g_r.device->CreateDepthStencilView(d.tex.Get(), &dv, Dsv(d.dsv));
     Noted(list, __LINE__)->ClearDepthStencilView(Dsv(d.dsv), D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
     return d;
 }
@@ -3475,8 +3476,8 @@ bool MsMake(Target& t)
         return t.ms.Reset(), t.msAb.Reset(), t.msOk = false, false;
     if (!t.msRtv)
         t.msRtv = AllocRtv(), t.msAbRtv = AllocRtv();
-    g_r.device->CreateRenderTargetView(t.ms.Get(), nullptr, Rtv(t.msRtv));
-    g_r.device->CreateRenderTargetView(t.msAb.Get(), nullptr, Rtv(t.msAbRtv));
+    host::list_thread::Drain(), g_r.device->CreateRenderTargetView(t.ms.Get(), nullptr, Rtv(t.msRtv));
+    host::list_thread::Drain(), g_r.device->CreateRenderTargetView(t.msAb.Get(), nullptr, Rtv(t.msAbRtv));
     if (static int told = 0; told++ < 12)
         Log("gs renderer: MSAA copy of a %llux%u target", (unsigned long long)td.Width, td.Height);
     return true;
@@ -3571,7 +3572,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE MsAbSink(UINT w, UINT h)
         if (!rtv)
             rtv = AllocRtv();
         if (sink)
-            g_r.device->CreateRenderTargetView(sink.Get(), nullptr, Rtv(rtv));
+            host::list_thread::Drain(), g_r.device->CreateRenderTargetView(sink.Get(), nullptr, Rtv(rtv));
     }
     return Rtv(rtv);
 }
@@ -3585,7 +3586,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE MsNoDsv()
         D3D12_DEPTH_STENCIL_VIEW_DESC nd{};
         nd.Format = DXGI_FORMAT_D32_FLOAT;
         nd.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DMS;
-        g_r.device->CreateDepthStencilView(nullptr, &nd, Dsv(dsv));
+        host::list_thread::Drain(), g_r.device->CreateDepthStencilView(nullptr, &nd, Dsv(dsv));
     }
     return Dsv(dsv);
 }
@@ -3605,7 +3606,7 @@ bool MsDepthLive(ID3D12GraphicsCommandList* list, Depth& d)
         D3D12_DEPTH_STENCIL_VIEW_DESC dv{};
         dv.Format = DXGI_FORMAT_D32_FLOAT;
         dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DMS;
-        g_r.device->CreateDepthStencilView(d.ms.Get(), &dv, Dsv(d.msDsv));
+        host::list_thread::Drain(), g_r.device->CreateDepthStencilView(d.ms.Get(), &dv, Dsv(d.msDsv));
         d.msSrv = AllocSrv();
         D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
         sd.Format = DXGI_FORMAT_R32_FLOAT;
@@ -4653,7 +4654,7 @@ void AbSinkHolds(const PictureGrids& g)
     }
     const D3D12_CLEAR_VALUE zero8{ DXGI_FORMAT_R8_UNORM, { 0, 0, 0, 0 } };
     g_r.abSink = Texture2D(w, h, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &zero8, DXGI_FORMAT_R8_UNORM);
-    g_r.device->CreateRenderTargetView(g_r.abSink.Get(), nullptr, Rtv(g_r.abSinkRtv));
+    host::list_thread::Drain(), g_r.device->CreateRenderTargetView(g_r.abSink.Get(), nullptr, Rtv(g_r.abSinkRtv));
 }
 }
 // The cars' reflections, a picture of 256 x 256 for each of them at night (the surroundings copied, the lamps drawn over it):
@@ -5268,7 +5269,7 @@ void StartReadbacks(ID3D12GraphicsCommandList* list, const hal::GsFrame& f)
                     continue;
                 if (!rb->pickedRtv)
                     rb->pickedRtv = AllocRtv();
-                g_r.device->CreateRenderTargetView(rb->picked.Get(), nullptr, Rtv(rb->pickedRtv));
+                host::list_thread::Drain(), g_r.device->CreateRenderTargetView(rb->picked.Get(), nullptr, Rtv(rb->pickedRtv));
             }
             Transition(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             D3D12_RESOURCE_BARRIER b{};
@@ -7511,7 +7512,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     D3D12_DEPTH_STENCIL_VIEW_DESC nd{};
                     nd.Format = DXGI_FORMAT_D32_FLOAT;
                     nd.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-                    g_r.device->CreateDepthStencilView(nullptr, &nd, Dsv(noDsv));
+                    host::list_thread::Drain(), g_r.device->CreateDepthStencilView(nullptr, &nd, Dsv(noDsv));
                 }
                 const bool zFits = zb.sx == t.sx && zb.sy == t.sy;
                 if (msNow && usesZ && zFits && !MsDepthLive(list, zb))
@@ -7574,7 +7575,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             D3D12_RENDER_TARGET_VIEW_DESC rd{};
                             rd.Format = k & 1 ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
                             rd.ViewDimension = k < 2 ? D3D12_RTV_DIMENSION_TEXTURE2D : D3D12_RTV_DIMENSION_TEXTURE2DMS;
-                            g_r.device->CreateRenderTargetView(nullptr, &rd, Rtv(none[k]));
+                            host::list_thread::Drain(), g_r.device->CreateRenderTargetView(nullptr, &rd, Rtv(none[k]));
                         }
                     const D3D12_CPU_DESCRIPTOR_HANDLE nulls[2] = { Rtv(none[msNow ? 2 : 0]), Rtv(none[msNow ? 3 : 1]) };
                     g_bound.Targets(list, nulls, dsv);
@@ -8343,7 +8344,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 im.tex = Texture2D(w, h, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv);
                 if (!im.rtv)
                     im.rtv = g_r.nextRtv++;
-                g_r.device->CreateRenderTargetView(im.tex.Get(), nullptr, Rtv(im.rtv));
+                host::list_thread::Drain(), g_r.device->CreateRenderTargetView(im.tex.Get(), nullptr, Rtv(im.rtv));
                 const float black[4] = { 0, 0, 0, 1 };
                 Noted(list, __LINE__)->ClearRenderTargetView(Rtv(im.rtv), black, 0, nullptr);
                 im.w = w, im.h = h;
@@ -8360,7 +8361,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 g_tri.tex = Texture2D(ow, oh, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv);
                 if (!g_tri.rtv)
                     g_tri.rtv = g_r.nextRtv++, g_tri.srv = AllocSrv();
-                g_r.device->CreateRenderTargetView(g_tri.tex.Get(), nullptr, Rtv(g_tri.rtv));
+                host::list_thread::Drain(), g_r.device->CreateRenderTargetView(g_tri.tex.Get(), nullptr, Rtv(g_tri.rtv));
                 MakeSrv(g_tri.tex.Get(), g_tri.srv);
                 g_tri.w = ow, g_tri.h = oh;
                 const float black[4] = { 0, 0, 0, 1 };
@@ -8511,7 +8512,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const D3D12_CLEAR_VALUE cv{ DXGI_FORMAT_R8G8B8A8_UNORM, { 0, 0, 0, 1 } };
                 g_replay.tex = Texture2D(kReplayW * kReplayCols, kReplayH * (kReplaySlots / kReplayCols), D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv);
                 g_replay.rtv = AllocRtv();
-                g_r.device->CreateRenderTargetView(g_replay.tex.Get(), nullptr, Rtv(g_replay.rtv));
+                host::list_thread::Drain(), g_r.device->CreateRenderTargetView(g_replay.tex.Get(), nullptr, Rtv(g_replay.rtv));
                 g_replay.meta.resize(kReplaySlots);
                 Log("gs renderer: GT4_REPLAY keeps the last %u pictures; F9 writes them", kReplaySlots);
             }
