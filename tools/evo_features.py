@@ -10,15 +10,15 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HEADER = ROOT / "src/hal/vspec_features.h"
 OUT = ROOT / "launcher/GT4Launcher/wwwroot/evo_features.js"
-ROW = re.compile(r'\{\s*"([a-z0-9_]+)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"\s*\},')
+ROW = re.compile(r'\{\s*"([a-z0-9_]+)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"(,\s*true)?\s*\},')
 
 
 def made():
     text = HEADER.read_text(encoding="utf-8")
     body = text[text.index("kVspecFeatures[] = {"):]
     body = body[:body.index("};")]
-    rows = [{"key": k, "group": g, "name": n, "about": a} for k, g, n, a in
-            ((m.group(1), *(json.loads('"' + m.group(i) + '"') for i in (2, 3, 4))) for m in ROW.finditer(body))]
+    rows = [{"key": k, "group": g, "name": n, "about": a, **({"offAtFirst": True} if off else {})} for k, g, n, a, off in
+            ((m.group(1), *(json.loads('"' + m.group(i) + '"') for i in (2, 3, 4)), m.group(5)) for m in ROW.finditer(body))]
     keys = [r["key"] for r in rows]
     if len(set(keys)) != len(keys):
         sys.exit("evo_features: a key is there twice")

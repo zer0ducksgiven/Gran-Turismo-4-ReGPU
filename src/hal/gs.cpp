@@ -2721,6 +2721,7 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
             t.begin += uint32_t(nd), t.end += uint32_t(nd), g_done.tileSets.push_back(t);
         g_building.tileSets = std::move(g_done.tileSets);
         g_building.own = std::move(g_done.own); // (prepared: its primitives name them)
+        g_building.wheels |= g_done.wheels;     // (likewise)
         g_building.prims.clear();
         if (g_primPool.size() < 3)
             g_primPool.push_back(std::move(g_building.prims));

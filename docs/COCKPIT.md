@@ -207,6 +207,7 @@ shows:
 | `glow` and anything after a colon | a light of its own, not lit |
 | `glow:revs:<from>:<to>` | a band of blocks, two triangles each in order: as many as the revs reach between the two |
 | `glow:speed:<100, 10 or 1>:<0-9>` | shown while that place of the speed has that figure (no noughts in front) |
+| `glow:gear:<0-9>` | shown while that gear is in (0: reverse) |
 | `glow:unit:mph`, `glow:unit:km/h` | shown while the speed is in that unit |
 | `glow:needle:<revs, km/h or mph>:<from>:<to>:<degrees at from>:<at to>:<x>:<y>:<z>:<lean>` | a needle: modelled upright with its points measured from its middle, which is at x, y, z; degrees go clockwise from upright, `lean` is how far its dial leans back. Any other word in place of `glow` has it lit |
 | `lever` and anything after a colon | moves as GT4's gear lever does, its points measured from the lever's foot |
@@ -308,9 +309,20 @@ the body) a plain housing or arm of about that size stands in.
 `cockpit_sun`: the sun's light falls through the windows on the cabin and on the driver's arms, and the pillars and the roof
 throw their shadows on them. In a tunnel or under trees it fades as GT4 dims the car itself.
 
-`cockpit_detail`: what the cabin is made of, up close, by its materials' names: leather's grain, a cloth's weave, moulded
-plastic, carpet, suede, the roof's lining; and the windows' light in metal, gloss and whatever is looked along. A cabin's
-.ini has `seats = leather` where they are.
+`cockpit_glass`: the windscreen and the windows are there: GT4's own panes, drawn from inside. Low in the windscreen is a faint
+mirror of the dashboard's top, with the sun's patches and the pillars' shadows on it; against the sun a little haze; hardly
+anything in the side windows. At night, which has no sun, a trace of it that street lamps do not change. The dashboard is seen
+from above once for each cabin (`dash::Deck`) and `PaneLight` in gs.hlsl finds where each point of the glass mirrors it. Cars
+without glass have none. `GT4_CABIN_GLASS=5` shows it plainly, `0` turns it off.
+
+`cockpit_detail`: what the cabin is made of, by its materials' names: moulded plastic (one even colour, its grain only in its
+shine), padded vinyl, leather with its creases, cloth with a weave that can be seen from the seat, carpet, suede, the roof's
+knit; and the windows' and the sun's light in each as rough as it is (`StuffAt`, `WindowsIn` in gs.hlsl). A cabin's .ini tells
+what the real car has: `made = seats:leather dash:vinyl doors:cloth pillars:plastic roof:cloth rim:leather` (plastic, vinyl,
+leather, suede, cloth, metal, wood, carbon; what is not named goes by the material's name). `seats = leather` is the older,
+shorter way for the seats alone. The pictures of plastic and leather should have no speckle in them: it looks like cloth.
+A cabin with a piece named `cage` or `tub:side` is a race car's: its floor and rear deck are painted metal. A light grey
+`panel_x` or `panelled` piece is taken for bare metal. Pale trim in the sun is rounded off below white, so its shape stays.
 
 ## Convertibles
 

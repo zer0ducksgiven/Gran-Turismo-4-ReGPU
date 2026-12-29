@@ -73,8 +73,14 @@ port_link.run = mac_run
 
 
 def main():
-    port_link.main()
     gen = OUT / "gen"
+    # build_game.py --runtime makes the runtime's objects, here or in WSL (build_wsl.sh), with switches port_link doesn't have:
+    # sources unpacked here since then are newer than theirs, and are no reason to make them again
+    for src in (bg.ROOT / "src" / "game" / "runtime").glob("*.c"):
+        if not (gen / f"rt_{src.stem}.o").exists():
+            sys.exit(f"link_game: no object of {src.name}: run build_game.py --runtime")
+        os.utime(gen / f"rt_{src.stem}.o")
+    port_link.main()
     # ld64: "-alias_list file" lines are "<existing symbol> <alias>"
     aliases = []
     for line in (gen / "link.rsp").read_text().splitlines():
