@@ -9,6 +9,7 @@ extern "C" void func_001056A0(s32) throw();
 extern "C" void RaceDigitalSpeedmeter__render_main(void *) throw();
 extern "C" void RaceTexturePanel__render_main(void *) throw();
 extern "C" void RaceABMonitor__render_main(void *) throw();
+extern "C" void gt4_gearbox_bar(const void *monitor) throw(); /* runtime/gearbox.c: the clutch pedal's, with a real gearbox */
 extern "C" void RaceFuelMeter__render_main(void *, s32) throw();
 extern "C" void RaceTireWearDisplay__render_main(void *, s32) throw();
 extern "C" void RaceIndicator__render_main(void *) throw();
@@ -165,7 +166,7 @@ extern "C" void RaceSimplePanel__render_main(char *arg0, s32 arg1) {
         }
         if (gt4_hud_show(HUD_REVS)) RaceShiftTimingLampDisplay__render_main(temp_s4_2);
         }
-        if (gt4_hud_show(HUD_PEDALS)) RaceABMonitor__render_main(temp_s6);
+        if (gt4_hud_show(HUD_PEDALS)) { gt4_gearbox_bar(temp_s6); RaceABMonitor__render_main(temp_s6); }
         if ((((struct RaceSimplePanel__virtual_05_arg0 *)arg0)->unk290) && (((struct RaceSimplePanel__virtual_05_arg0 *)arg0)->unk388 == 0)) {
             if (gt4_hud_show(HUD_G_METER)) RaceSideGravityMeter__render_main(temp_s3_2);
         }

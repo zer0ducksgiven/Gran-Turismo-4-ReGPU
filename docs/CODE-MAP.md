@@ -58,6 +58,7 @@ function of a native address (a crash in `gt4.log`).
 | Installed mods | `src/hal/mod_events.cpp`, `mod_cars.cpp`, `mod_mesh.cpp`, `data_mods.cpp`, `data_patches.cpp`, `paints.cpp`, `texpack.cpp` ([MODS.md](MODS.md)) |
 | Z-tune ("vspec" in the source) | `src/hal/vspec*.cpp`, `backfire.cpp`, `used_lots.cpp`, `src/game/runtime/vspec_car.c` ([VSPEC-PLAN.md](VSPEC-PLAN.md)) |
 | Rygar Edition | `src/hal/rygar` (the host's side), `src/game/runtime/rygar_*.c` (the race's), `src/game/include/rygar*.h` between them ([RYGAR-EDITION-PLAN.md](RYGAR-EDITION-PLAN.md)) |
+| Its real gearboxes: clutch, H-shifter, stalling | `src/game/include/gearbox.h`, `src/game/runtime/gearbox.c`, `src/hal/rygar/gearbox*` ([GEARBOX.md](GEARBOX.md)) |
 | The computer's drivers | `src/game/include/ai_driver.h`, `src/game/runtime/ai_driver.c`, `src/hal/ai_road.cpp` ([AI-DRIVERS.md](AI-DRIVERS.md)) |
 | Which built-in mod is on, their switches | `src/hal/modules.cpp` |
 | Car damage | `src/game/runtime/damage.c`, `damage_model.c`; scratches: `src/host/scratches.cpp`, `Scratches` in `src/host/renderer/gs.hlsl` |

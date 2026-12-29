@@ -195,6 +195,8 @@ public sealed class GameSettings
     /// src/hal/rygar/features.h). An option at its normal value has no line.</summary>
     public bool Rygar { get; set; }
     public string RygarOff { get; set; } = "";
+    /// <summary>Its features that are off as shipped and turned on (rygar_on).</summary>
+    public string RygarOn { get; set; } = "";
     public Dictionary<string, string> RygarValues { get; set; } = [];
     /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
     public bool UseSpecIIImage { get; set; }
@@ -422,6 +424,7 @@ public sealed class GameSettings
                 case "evo_on": s.EvoOn = EvoOffOf(v); break;
                 case "rygar": s.Rygar = Bool(v); break;
                 case "rygar_off": s.RygarOff = EvoOffOf(v); break;
+                case "rygar_on": s.RygarOn = EvoOffOf(v); break;
                 case var o when o.StartsWith("rygar_") && ModuleValue(o, v): s.RygarValues[o["rygar_".Length..]] = v; break;
                 case "use_specii_image": s.UseSpecIIImage = Bool(v); break;
                 case "specii_sounds": s.SpecIISounds = Bool(v); break;
@@ -553,6 +556,7 @@ public sealed class GameSettings
             ("evo_on", EvoOffOf(EvoOn)),
             ("rygar", B(Rygar)),
             ("rygar_off", EvoOffOf(RygarOff)),
+            ("rygar_on", EvoOffOf(RygarOn)),
             ("use_specii_image", B(UseSpecIIImage)),
             ("specii_sounds", B(SpecIISounds)),
             ("specii_event_changes", B(SpecIIEventChanges)),
@@ -632,7 +636,7 @@ public sealed class GameSettings
         .Where(k => k.Length is > 0 and <= 40 && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')).Distinct());
 
     /// <summary>A built-in mod's option as the game reads it: a number or a word.</summary>
-    static bool ModuleValue(string k, string v) => k.Length <= 40 && k != "rygar_off" && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')
+    static bool ModuleValue(string k, string v) => k.Length <= 40 && k is not ("rygar_off" or "rygar_on") && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')
         && v.Length is > 0 and <= 20 && v.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-');
 
     /// <summary>A telemetry target as IPv4:port (a port alone: this PC), or null when it isn't one.</summary>

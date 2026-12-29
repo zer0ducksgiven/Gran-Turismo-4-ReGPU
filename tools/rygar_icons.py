@@ -203,9 +203,25 @@ def lock():  # a padlock
     return i
 
 
+def clutch():  # GT Auto's new clutch: its disc, the lining with its grooves, the hub's springs and the splines
+    i = Icon()
+    steel, dark, lining = (186, 192, 202, 255), (44, 48, 56, 255), (112, 92, 74, 255)
+    i.disc(32, 32, 30, dark), i.disc(32, 32, 28.5, lining)
+    for k in range(16):
+        a = k * math.pi / 8 + 0.12
+        i.line(32 + 18 * math.cos(a), 32 + 18 * math.sin(a), 32 + 29 * math.cos(a + 0.1), 32 + 29 * math.sin(a + 0.1), w=1.6, fill=dark)
+    i.disc(32, 32, 19, dark), i.disc(32, 32, 17.5, steel)
+    for k in range(6):
+        a = k * math.pi / 3
+        x, y, c, s = 32 + 12 * math.cos(a), 32 + 12 * math.sin(a), 3.6 * math.sin(a), 3.6 * math.cos(a)
+        i.line(x - c, y + s, x + c, y - s, w=5.4, fill=dark), i.line(x - c, y + s, x + c, y - s, w=3.2, fill=(214, 60, 44, 255))
+    i.disc(32, 32, 7, dark), i.disc(32, 32, 5.6, WHITE), i.disc(32, 32, 3.6, dark)
+    return i
+
+
 ICONS = {"qualifying": qualifying, "standing": standing, "rolling": rolling, "mixed": mixed, "penalty": penalty, "dq": disqualification,
          **{k: (lambda k=k: weather(k)) for k in ("clear", "clouds", "rain", "storm", "snow", "fog", "night", "sun_clouds", "night_clouds", "clouds_maybe", "rain_maybe", "snow_maybe")},
-         **{f"road_{k}": (lambda k=k: road(k)) for k in ("dry", "wet", "snow")}, "later": later, "best": best, "owned": owned, "no_cup": no_cup, "lock": lock}
+         **{f"road_{k}": (lambda k=k: road(k)) for k in ("dry", "wet", "snow")}, "later": later, "best": best, "owned": owned, "no_cup": no_cup, "lock": lock, "clutch": clutch}
 
 if __name__ == "__main__":
     folder = ROOT / "assets/rygar"

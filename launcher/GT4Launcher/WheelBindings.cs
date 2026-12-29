@@ -16,7 +16,7 @@ public static class WheelBindings
 {
     public static readonly string[] Targets =
     [
-        "steer", "steerleft", "steerright", "throttle", "brake", "handbrake",
+        "steer", "steerleft", "steerright", "throttle", "brake", "clutch", "handbrake",
         "gear1", "gear2", "gear3", "gear4", "gear5", "gear6", "gear7", "gearr",
         "cross", "square", "circle", "triangle", "start", "select", "l1", "r1", "l2", "r2", "l3", "r3", "shiftdown", "shiftup",
         "up", "down", "left", "right",

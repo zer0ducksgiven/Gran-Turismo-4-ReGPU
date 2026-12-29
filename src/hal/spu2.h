@@ -57,6 +57,8 @@ void SetMovieAudio(void (*pull)(int16_t* out, uint32_t frames));
 void SetAmbience(bool (*pull)(int16_t* out, uint32_t frames));
 // Sound effects of the port's own: in with the game's, at its volume and through its reverb
 void SetShots(void (*pull)(int16_t* out, uint32_t frames));
+// The gearbox of the player's car (rygar/gearbox.cpp), mixed as the shots are. false: silent
+void SetGearbox(bool (*pull)(int16_t* out, uint32_t frames));
 // One car's engine, by the voices it is on (a bit each, core 0's and core 1's; none: 0): they are left out of the mix and handed
 // to swap, n frames of each side, which leaves there what is played in their place. KeepEngine: for the next quarter of a second.
 void SetEngineVoices(uint32_t core0, uint32_t core1);

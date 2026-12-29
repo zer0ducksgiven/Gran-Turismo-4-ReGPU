@@ -69,10 +69,12 @@ class Options(Game):
         for _ in range(row):
             s.press("up", settle=0.15)
 
-    def ok(self, rows=10):
-        for _ in range(rows):
+    def ok(self):
+        for _ in range(20):  # down over the rows, however many
             self.s.press("down", settle=0.15)
-        ui = self.s.ui()
+            ui = self.s.ui()
+            if self.s.focus(ui) in ("Cancel", "OK"):
+                break
         if self.s.focus(ui) != "OK":
             self.s.press("right", settle=0.2)
         self.assertEqual(self.s.focus(self.s.ui()), "OK")
@@ -94,27 +96,33 @@ class TestSettings(Options):
         s.screenshot("switches")
         ok = next(w for w in s.ui()["widgets"] if w.get("text") == "OK")
         self.assertLessEqual(ok["y"] + ok["h"], 438, "the buttons are above the help line")
-        self.choose(5, 1)  # Penalties: Off
+        self.choose(6, 1)  # Penalties: Off
         s.press("triangle", settle=0.8)  # left without OK
         s.wait_page("OptionRoot")
         self.assertNotIn("rygar_off", self.file())
         self.tile("Rygar Edition", "RegpuRygar")
         self.choose(2, 1)  # 3D track lamps: Off
-        self.choose(5, 1)
-        self.choose(9, 1)  # Used car dealer: Off
-        self.ok(11)
+        self.choose(3, -1)  # Real clutch and gearbox, which is off as shipped: On
+        self.choose(6, 1)
+        self.choose(10, 1)  # Used car dealer: Off
+        self.ok()
         self.assertEqual(self.file()["rygar_off"], "lamps_3d, penalties, dealer")
+        self.assertEqual(self.file()["rygar_on"], "gearbox")
         self.assertEqual(self.file()["rygar"], "true")
         self.tile("Rygar options", "RegpuRygarMore")
         self.choose(1, 2)  # Disqualification: 6 g -> 8 g
-        self.choose(6, 1)  # Restart button: L3 -> R3
+        self.choose(6, -1)  # Real gearboxes, wear: On -> Off
+        self.choose(7, 1)  # Restart button: L3 -> R3
+        self.choose(10, 1)  # Arcade, weather: Random -> Clear (the eleventh row: ten were kept)
         s.screenshot("options")
         self.ok()
         now = self.file()
         self.assertEqual((now["rygar_dq_g"], now["rygar_restart_button"]), ("8", "r3"))
+        self.assertEqual(now["rygar_gearbox_wear"], "off")
+        self.assertEqual(now.get("rygar_arcade_sky"), "clear")
         self.assertNotIn("rygar_payout", now, "a row left alone is not written")
         self.tile("Rygar options", "RegpuRygarMore")  # they show what was chosen
-        self.assertIn("8 g", [t["words"].strip() for t in s.ui()["words"]])
+        self.assertLessEqual({"8 g", "Clear"}, {t["words"].strip() for t in s.ui()["words"]})
         s.press("triangle", settle=0.8)
         s.wait_page("OptionRoot")
         self.leave()
@@ -155,7 +163,7 @@ class TestSwitchedOff(Options):
         self.assertNotIn("Rygar options", names)
         self.tile("Rygar Edition", "RegpuRygar")
         self.choose(0, -1)
-        self.ok(11)
+        self.ok()
         self.assertEqual(self.file()["rygar"], "true")
         self.assertNotIn("rygar_off", self.file())
 
