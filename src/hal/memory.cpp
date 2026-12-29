@@ -49,7 +49,7 @@ Settings MemorySettings()
     Settings settings = ReadMemorySettings(path);
     char buf[32];
     if (GetEnvironmentVariableA("GT4_GRID_CARS", buf, sizeof(buf)))
-        settings.gridCars = std::clamp(uint32_t(strtoul(buf, nullptr, 10)), 6u, 64u);
+        settings.gridCars = std::clamp(uint32_t(strtoul(buf, nullptr, 10)), 6u, 128u);
     if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC", buf, sizeof(buf)); n && n < 8)
         settings.vspec = buf[0] != '0';
     if (const DWORD n = GetEnvironmentVariableA("GT4_RYGAR", buf, sizeof(buf)); n && n < 8)
@@ -136,9 +136,9 @@ uint32_t GuestRamSizeInit()
         if (RygarRoom(settings))
             more += 16;
 #endif
-        mb = std::min(32 + (more + 15) / 16 * 16, 192u); // in 16 MB steps, below the EE registers at 256 MB
+        mb = std::min(32 + (more + 15) / 16 * 16, 240u); // in 16 MB steps, below the EE registers at 256 MB
     }
-    if (mb < 32 || mb > 192)
+    if (mb < 32 || mb > 240)
         mb = 32;
     return g_ramSize = mb << 20;
 }

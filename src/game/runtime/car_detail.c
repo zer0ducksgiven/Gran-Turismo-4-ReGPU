@@ -7,6 +7,7 @@
  * out. The wheels have their own sizes (func_003B1750), scaled the same way.
  * The first of them is the showroom's body, triangle for triangle (car/menu/ has finer wheels and tyres).
  * The mirror and the wet road's reflections ask for the third model by number, so they keep it. */
+#include "../include/grid_ext.h"
 extern int gt4_envflag(const char *name);
 extern int gt4_car_detail_host(void); /* src/hal/game.cpp: 0 original, 1 high, 2 ultra, 3 max */
 
@@ -110,31 +111,31 @@ static float crew_small(void) /* GT4_CREW_SMALL=n (tests): n hundredths instead 
         small = (gt4_envint("GT4_CREW_SMALL") >= 0 ? (float)gt4_envint("GT4_CREW_SMALL") : 7.0f) * 0.01f;
     return small;
 }
-static struct CrewSolved { char *model; void *car; unsigned at; int carried; float place[2][6]; } solved[64]; /* place: +0x7C4 of each figure then */
+static struct CrewSolved { char *model; void *car; unsigned at; int carried; float place[2][6]; } solved[GT4_GRID_MAX]; /* place: +0x7C4 of each figure then */
 static struct CrewSolved *crew_solved_lately(char *model)
 {
-    static int next;
+    static unsigned next;
     void *car = *(void **)(model + 4);
     const unsigned now = gt4_damage_vsync_host();
     float at[3];
     int i;
-    for (i = 0; i < 64 && !(solved[i].model == model && solved[i].car == car); i++)
+    for (i = 0; i < GT4_GRID_MAX && !(solved[i].model == model && solved[i].car == car); i++)
         ;
-    if (i < 64 && now - solved[i].at < 3u)
+    if (i < GT4_GRID_MAX && now - solved[i].at < 3u)
     {
         at[0] = func_00344798(car, g_crewTime), at[1] = func_003447F8(car, g_crewTime), at[2] = func_00344828(car, g_crewTime);
         if (gt4_metre_seen(at) < crew_small())
             return &solved[i];
     }
-    if (i == 64)
-        i = next++ & 63, solved[i].model = model, solved[i].car = car;
+    if (i == GT4_GRID_MAX)
+        i = next++ % GT4_GRID_MAX, solved[i].model = model, solved[i].car = car;
     solved[i].at = now, solved[i].carried = 0;
     return 0;
 }
 static void crew_note_place(char *model)
 {
     int i;
-    for (i = 0; i < 64; i++)
+    for (i = 0; i < GT4_GRID_MAX; i++)
         if (solved[i].model == model && solved[i].car == *(void **)(model + 4))
             __builtin_memcpy(solved[i].place[0], model + 0x5E0 + 0x7C4, 24), __builtin_memcpy(solved[i].place[1], model + 0xE20 + 0x7C4, 24);
 }
@@ -142,7 +143,7 @@ static void crew_note_place(char *model)
 const float *gt4_crew_carried(const char *figure)
 {
     int i;
-    for (i = 0; i < 64; i++)
+    for (i = 0; i < GT4_GRID_MAX; i++)
         if (solved[i].carried && (figure == solved[i].model + 0x5E0 || figure == solved[i].model + 0xE20) &&
             solved[i].car == *(void **)(solved[i].model + 4)) /* (not one left from another race, when it was another car's) */
             return solved[i].place[figure != solved[i].model + 0x5E0];

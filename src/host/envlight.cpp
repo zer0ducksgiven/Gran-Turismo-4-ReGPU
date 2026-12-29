@@ -460,7 +460,7 @@ extern "C" float GT4_GAME_ABI gt4_rygar_env_car_sun(const void* car, const float
         float at[3]{}, seen = 1, now = 1;
     };
     static std::map<const void*, Known> known;
-    if (known.size() > 64)
+    if (known.size() > 256) // (twice GT4_GRID_MAX)
         known.clear();
     Known& k = known[car];
     if (k.picture != g_now->id || k.ground != ground.serial)
@@ -617,7 +617,7 @@ struct Pass
 Pass g;
 constexpr int kField = 128; // the rain's map: places a side
 constexpr int kShowers = 64; // since way 5: showers have no sharp edges
-constexpr UINT kHeld = 1024; // lamps
+constexpr UINT kHeld = 2048; // lamps
 std::atomic<uint32_t> g_lit{ 0 }, g_unlit{ 0 }, g_cars{ 0 }; // (Counted)
 constexpr UINT kViews = 22, kRing = 256 * kViews; // descriptors, so many a pass, two passes a world
 

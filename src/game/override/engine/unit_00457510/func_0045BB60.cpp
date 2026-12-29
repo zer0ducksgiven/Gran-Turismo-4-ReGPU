@@ -45,12 +45,20 @@ int gt4_item_near(Item **items,const float *near,int i,int j,int n,int swept) th
    everything but pushing overlapping cars apart, the kept contacts and the one impulse solved, which stay in the game's order. A test
    for contact also sets the other car's three contact flags (+0x434/+0x438/+0x440), always to 1, and nothing in that pass
    reads them. */
+/* a bit an item */
+struct Items {
+ unsigned long long w[(GT4_GRID_MAX+63)/64];
+ void clear() { for(unsigned k=0;k<sizeof w/sizeof *w;k++) w[k]=0; }
+ bool any() const { unsigned long long m=0; for(unsigned k=0;k<sizeof w/sizeof *w;k++) m|=w[k]; return m!=0; }
+ bool has(int i) const { return w[i>>6]>>(i&63)&1; }
+ void add(int i) { w[i>>6]|=1ull<<(i&63); }
+};
 struct Pass {
  Obj *p; int count; float time;
  Item *item[GT4_GRID_MAX];
  const float *near[GT4_GRID_MAX]; /* item i's squared reach to each other item (func_0045C438) */
  float wall[GT4_GRID_MAX]; /* the time item i meets a wall, 2: none */
- unsigned long long over[GT4_GRID_MAX]; /* the items that item i overlaps, a bit each */
+ Items over[GT4_GRID_MAX]; /* the items that item i overlaps */
 };
 static void pass_begin(void *a,int i) {
  Pass *s=(Pass *)a;
@@ -64,19 +72,18 @@ static void pass_begin(void *a,int i) {
 }
 static void pass_over(void *a,int i) {
  Pass *s=(Pass *)a;
- unsigned long long m=0;
- for(int j=-1;(j=gt4_item_near(s->item,s->near[i],i,j+1,s->count,0))<s->count;) if(gt4_items_overlap(s->item[i],j)) m|=1ull<<j;
+ Items m; m.clear();
+ for(int j=-1;(j=gt4_item_near(s->item,s->near[i],i,j+1,s->count,0))<s->count;) if(gt4_items_overlap(s->item[i],j)) m.add(j);
  s->over[i]=m;
 }
 /* every pair that overlaps is pushed apart, in the game's order. What pass_over found holds until one of the two has moved */
 static void push_apart(Pass *s) {
- typedef char fits[GT4_GRID_MAX<=64?1:-1];
- unsigned long long moved=0;
+ Items moved; moved.clear(); bool any=false;
  gt4_cars_run(0,s->count,pass_over,s);
  for(int i=0;i<s->count;i++) {
-  if(!moved && !s->over[i]) continue;
+  if(!any && !s->over[i].any()) continue;
   for(int j=-1;(j=gt4_item_near(s->item,s->near[i],i,j+1,s->count,0))<s->count;)
-   if(((moved>>i|moved>>j|s->over[i]>>j)&1) && func_0045FAD0(s->item[i],j)) moved|=1ull<<i|1ull<<j;
+   if((moved.has(i)||moved.has(j)||s->over[i].has(j)) && func_0045FAD0(s->item[i],j)) moved.add(i),moved.add(j),any=true;
  }
 }
 static void pass_ahead(void *a,int i) { func_0045C5A8(((Pass *)a)->item[i]); }

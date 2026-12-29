@@ -170,7 +170,7 @@ void gt4_telemetry_step(char *conductor, unsigned step, int runMode)
     t.boost = F(data, 0x10D8) > 0.0f ? F(car, 0x5E4) : 0.0f;
     layout = data[0x234]; /* (as func_003F9D00 takes it) */
     t.drivetrain = layout == 1 ? 0 : layout == 0 || (layout >= 5 && layout <= 7) ? 1 : 2;
-    t.rank = (signed char)car[0x5B3];
+    t.rank = car[0x5B3];
     t.cars = count;
     t.lap = *(const short *)(car + 0x5B0);
     t.clock = (unsigned)I(conductor, 0xF898) / 3u;
@@ -227,7 +227,7 @@ void gt4_presence_step(char *conductor, char *race, unsigned step, int runMode)
         const u8 *c = (const u8 *)gt4_grid_slot(conductor, 0x6698, 0x10A0, i);
         if (c[0x56A] == 0) { /* the player's (as gt4_telemetry_step) */
             player = i;
-            rank = (signed char)c[0x5B3];
+            rank = c[0x5B3];
             lap = *(const short *)(c + 0x5B0);
             break;
         }

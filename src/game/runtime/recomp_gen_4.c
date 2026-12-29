@@ -5819,7 +5819,7 @@ L_003F8DF8:;
     v1 = v1 + s0;
     v1 = *(unsigned char *)(v1 + -2022);
     { int c_ = v1 == a2; v0 = 6; if (c_) goto L_003F8E20; }
-    if (v1 == v0) { v0 = *(signed char *)(s3 + 1459); goto L_003F8F00; }
+    if (v1 == v0) { v0 = *(unsigned char *)(s3 + 1459); goto L_003F8F00; }
     goto L_003F8E14;
 L_003F8E14:;
     { int c_ = 0 == 0;  if (c_) goto L_003F8F10; }
@@ -5914,7 +5914,7 @@ L_003F8F78:;
     if (v0 != 0) { s0 = *(int *)(sp + 16); goto L_003F8FFC; }
     goto L_003F8F84;
 L_003F8F84:;
-    v1 = *(signed char *)(s2 + 1199);
+    v1 = *(unsigned char *)(s2 + 1199);
     v0 = 1;
     { int c_ = v1 != v0;  if (c_) goto L_003F8FA8; }
     a0 = s0;

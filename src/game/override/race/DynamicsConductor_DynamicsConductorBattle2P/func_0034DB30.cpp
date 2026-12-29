@@ -50,7 +50,7 @@ struct Info {
     char pad467[0x4A4 - 0x467];
     f32 x4A4;
     char pad4A8[0x4AF - 0x4A8];
-    s8 rank;
+    u8 rank; /* GT4 port: was s8: the 128th place of a field of 128 */
     char pad4B0[0x4BC - 0x4B0];
     s8 active;
     char pad4BD[0x630 - 0x4BD];

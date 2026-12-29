@@ -6,6 +6,7 @@
  * how far, in what colours, drawn here in GT4's place as quads that face the eye, with pictures from src/hal/backfire.cpp.
  * Nothing here touches the game's own random numbers or the car, so races and replays run as they did. */
 #include "../include/vspec.h"
+#include "../include/grid_ext.h"
 
 typedef unsigned char u8;
 typedef int s32;
@@ -52,7 +53,7 @@ static float root(float x) { return x > 0 ? __builtin_sqrtf(x) : 0; }
 enum { kPop, kCrackle, kFireball, kSpear, kAntilag, kRotary, kFlash, kBlue, kSix, kKinds, kLick = kKinds };
 enum { BALL, JET, FLASH, SMOKE, SPARK };
 enum { WARM, COOL, LILAC };
-enum { kAll = 255, kBursts = 72, kCars = 72, kPipes = 8, kHits = 12 };
+enum { kAll = 255, kBursts = 72, kCars = GT4_GRID_MAX + 8, kPipes = 8, kHits = 12 };
 
 typedef struct {
     float start, life, reach, r0, r1, bright, roll; /* seconds, metres; a jet's r0 and r1 are its half width and its length */
@@ -274,21 +275,21 @@ static void fire(Car *c, int kind)
 /* ---- when. GT4 lets a car backfire only on a gear change at full throttle, and only a strong one. The rest is here: on a
  * change down, on lifting off at high revs and while the car then slows on the engine, and on the revs at a standstill. How
  * often goes by the engine's power (c->strength: 0 at 90 PS, 1 at 500); weak engines and slowing make small faint licks. */
-static struct { char *engine; float ps; } powers[96];
+static struct { char *engine; float ps; } powers[kCars];
 
 void gt4_backfire_power(char *engine, float ps) /* (src/game/override/race/unit_003F1660/func_003F3278.cpp) */
 {
     static int next;
     int i;
-    for (i = 0; i < 96 && powers[i].engine != engine; i++) {}
-    if (i == 96) i = next, next = (next + 1) % 96;
+    for (i = 0; i < kCars && powers[i].engine != engine; i++) {}
+    if (i == kCars) i = next, next = (next + 1) % kCars;
     powers[i].engine = engine, powers[i].ps = ps;
 }
 static float strength_of(char *engine, int race)
 {
     float ps = 150, s;
     int i;
-    for (i = 0; i < 96; i++)
+    for (i = 0; i < kCars; i++)
         if (powers[i].engine == engine) { ps = powers[i].ps; break; }
     s = (ps - 90) / 410 + (*(float *)(engine + 0x230) > 0 ? 0.08f : 0) + (race ? 0.1f : 0);
     return s < 0 ? 0 : s > 1 ? 1 : s;

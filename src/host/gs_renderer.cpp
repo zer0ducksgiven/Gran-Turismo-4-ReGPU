@@ -84,7 +84,7 @@ bool RaceRunning();               // (hal/iop_pad.cpp)
 
 namespace
 {
-constexpr UINT kRtvs = 1024, kDsvs = 256; // render target and Z buffer views (two RTVs a target)
+constexpr UINT kRtvs = 2048, kDsvs = 256; // render target and Z buffer views (two RTVs a target)
 constexpr UINT kTargetW = 1024, kTargetH = 1024; // GS pixels covered by a frame buffer target
 constexpr UINT kMaxVertices = 1 << 20;
 constexpr UINT kFrames = 5; // (pictures recorded and on the GPU at once: three were one triple screen set)

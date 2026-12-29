@@ -72,17 +72,17 @@
 
 # race car rendering: the cars to draw this picture are depth-sorted in a list on the stack (entries [6] at sp+16,
 # count sp+64, view direction sp+68, time sp+72; func_00340738 adds, func_003407D8 sorts). It moves past the end of
-# a bigger frame with room for GT4_GRID_MAX (64) cars: entries at sp+1056, count +1568, direction +1572, time +1576.
+# a bigger frame with room for GT4_GRID_MAX (128) cars: entries at sp+1056, count +2080, direction +2084, time +2088.
 @ RacePS2Base__render_cars x1
 - char fr[1056] __attribute__((aligned(16)));
-+ char fr[1600] __attribute__((aligned(16)));
++ char fr[2112] __attribute__((aligned(16)));
 @ RacePS2Base__render_cars x1
 - *(int *)(sp + 64) = 0;
 - *(int *)(sp + 68) = sp;
 - *(int *)(sp + 72) = f20;
-+ *(int *)(sp + 1568) = 0;
-+ *(int *)(sp + 1572) = sp;
-+ *(int *)(sp + 1576) = f20;
++ *(int *)(sp + 2080) = 0;
++ *(int *)(sp + 2084) = sp;
++ *(int *)(sp + 2088) = f20;
 @ RacePS2Base__render_cars x1
 - { int c_ = v0 == 0; v0 = sp + 16; if (c_) goto L_00340AA4; }
 + { int c_ = v0 == 0; v0 = sp + 1056; if (c_) goto L_00340AA4; }
@@ -94,7 +94,7 @@
 + v0 = sp + 1056;
 @ RacePS2Base__render_cars x2
 - v0 = *(int *)(sp + 64);
-+ v0 = *(int *)(sp + 1568);
++ v0 = *(int *)(sp + 2080);
 @ RacePS2Base__render_cars x1
 - a0 = sp + 16;
 + a0 = sp + 1056;
@@ -123,3 +123,17 @@
 + *(int *)(s2 + 576) = f1;
 + *(int *)(s2 + 580) = f0;
 + { extern void gt4_rygar_scene_car_sun(void *, void *, float); gt4_rygar_scene_car_sun((void *)s2, (void *)s3, FL(f20)); }
+
+# a car's place in the race is a byte: unsigned, or the 128th of a field of 128 reads as -128 (state +0x4AF, car +0x5B3)
+@ DynamicsConductor__ReportTimeDifference_Race x2
+- v1 = *(signed char *)(v0 + 1459);
++ v1 = *(unsigned char *)(v0 + 1459);
+@ func_003F8D70 x1
+- if (v1 == v0) { v0 = *(signed char *)(s3 + 1459); goto L_003F8F00; }
++ if (v1 == v0) { v0 = *(unsigned char *)(s3 + 1459); goto L_003F8F00; }
+@ func_003F8D70 x1
+- v1 = *(signed char *)(s2 + 1199);
++ v1 = *(unsigned char *)(s2 + 1199);
+@ func_00465078 x1
+- a0 = *(signed char *)(s6 + 1199);
++ a0 = *(unsigned char *)(s6 + 1199);
