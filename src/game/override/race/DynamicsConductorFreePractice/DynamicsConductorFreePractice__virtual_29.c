@@ -1,3 +1,4 @@
+#include "types.h"
 extern int gt4port_start_used; /* GT4 port: Z-tune's question (runtime/solo_start.c): 0 GT4's own, 1 rolling, 2 standing */
 void DynamicsConductorFreePractice__virtual_29(s32 arg0, s32 arg1, s32 *arg2, s32 *arg3, s32 *arg4) {
     if (arg1 == 0 && gt4port_start_used == 2) { /* GT4 port: on the grid, at its first place */
