@@ -219,6 +219,7 @@ handbrake=keyboard/k72
   - `steer` (axes, summed), `steerleft` and `steerright` (buttons or keys: full lock);
   - `throttle`, `brake` and `handbrake`;
   - `gear1`..`gear7` and `gearr` (the H-shifter);
+  - `clutch`, which only the real gearboxes use ([GEARBOX.md](GEARBOX.md));
   - the DFP's buttons: `cross`, `square`, `circle`, `triangle`, `start`, `select`, `l1`, `r1`, `l2`,
     `r2`, `l3`, `r3`, `shiftdown` and `shiftup` (the gear stick);
   - the d-pad: `up`, `down`, `left` and `right`.
@@ -279,6 +280,7 @@ table at `0x622E28`:
   - Reverse holds REVERSEGEAR (7) while the lever is in R.
   - Neutral (no gear held) leaves the gear alone.
   - The car needs a manual transmission for gears 1..7. With an automatic, only R does anything.
+  - With Rygar Edition's real gearboxes on and a clutch bound too, the lever is the gear instead ([GEARBOX.md](GEARBOX.md)).
 
 ### Testing
 

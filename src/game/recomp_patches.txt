@@ -16,6 +16,20 @@
 - s0 = s0 + v1;
 + { extern void *gt4_grid_slot(void *, unsigned, unsigned, int); s0 = (int)gt4_grid_slot((void *)*(int *)(s2 + 4), 0xF8F8, 4, *(unsigned char *)(s1 + 1088)); }
 
+# Rygar Edition's real gearboxes (src/game/runtime/gearbox.c): what the player does with the clutch and the lever goes behind GT4's
+# six extra bytes of the control packet (the count at sp + 35, the bytes at sp + 48), and is read from the packet (sp), live or
+# in a replay
+@ func_00349FD0 x1
+- a3 = *(int *)(s2 + 12);
+- a2 = s3;
++ { extern int gt4_gearbox_controls(char *, unsigned char *, int); *(char *)(sp + 35) = gt4_gearbox_controls((char *)s2, (unsigned char *)(sp + 48), *(unsigned char *)(sp + 35)); }
++ a3 = *(int *)(s2 + 12);
++ a2 = s3;
+@ func_00349FD0 x1
+- v0 = *(unsigned char *)(sp + 16);
++ { extern void gt4_gearbox_packet(char *, unsigned char *); gt4_gearbox_packet((char *)s2, (unsigned char *)sp); }
++ v0 = *(unsigned char *)(sp + 16);
+
 # AI driving: the car's start delay (s16 at +0xF878, 2 a car)
 @ func_00465078 x2
 - a0 = 0x00010000;
