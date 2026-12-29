@@ -17,7 +17,10 @@ Usage:
 """
 from __future__ import annotations
 
+import contextlib
+import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -69,7 +72,8 @@ class FirstStart(unittest.TestCase):
         self.card.mkdir()
 
     def start(self, name: str, variant: str, ini: Sequence[str] = (), mods: bool = False) -> None:
-        with mock.patch.object(gtmode.gt4_auto.gt4_env, "shader_cache", lambda: None):
+        # (without Rygar Edition's tips, one of which opens over the used car lot)
+        with mock.patch.object(gtmode.gt4_auto.gt4_env, "shader_cache", lambda: None), mock.patch.dict(os.environ, {"GT4_RYGAR_TIPS": "0"}):
             s = gtmode.GTModeSession.launch(f"first_start_{name}", variant, memcard=self.card, mods=self.dir / ("mods" if mods else "none"), ini=ini)
         failed, room = True, None
         try:
@@ -106,11 +110,26 @@ class FirstStart(unittest.TestCase):
         self.start("mods_gone", "original")
 
     def test_no_room_is_said(self) -> None:
-        """16 MB is the main thread's stack; with a little more it is one of the others that can't be started."""
-        for left in (8, 24):
-            with self.subTest(left=left), self.assertRaisesRegex(gtmode.gt4_auto.GT4AutoError, "FATAL: no memory for a thread the game needs"):
-                gtmode.gt4_auto.GT4Instance.launch(speed=gtmode.SPEED, headless=True, ini_extra=gtmode.variant_ini("original"), startup_timeout=40,
-                                                   extra_env={"GT4_SPECII_IMAGE": None, "GT4_TEST_LOW_LEFT": str(left)}).close()
+        """With 8 MB the main thread can't be started, whose stack is 16; with 48 it is one that the game starts itself."""
+        for left, whose in ((8, "main"), (48, "the game's own")):
+            with self.subTest(left=left):
+                inst = gtmode.gt4_auto.GT4Instance
+                log = ""
+                try:
+                    g = inst.launch(speed=gtmode.SPEED, headless=True, movie_cut=1.0, ini_extra=gtmode.variant_ini("original"), startup_timeout=40,
+                                    extra_env={"GT4_SPECII_IMAGE": None, "GT4_TEST_LOW_LEFT": str(left)}, keep_dir=True)
+                except gtmode.gt4_auto.GT4AutoError as e:  # (it ended before it answered)
+                    log = str(e)
+                else:
+                    try:
+                        with contextlib.suppress(subprocess.TimeoutExpired):
+                            g.proc.wait(timeout=40)
+                        self.assertEqual(g.proc.poll(), 1, "the game stops")
+                        log = g.log_path.read_text(errors="replace")
+                    finally:
+                        g.close()
+                        shutil.rmtree(g.work_dir, ignore_errors=True)
+                self.assertIn(f"FATAL: no memory for a thread the game needs ({whose})", log)
 
 
 if __name__ == "__main__":
