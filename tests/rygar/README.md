@@ -10,6 +10,8 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `test_race_e2e.py` | Penalties, disqualification, fuel, in races set up directly | a build, the disc |
 | `test_start_e2e.py` | The standing and the rolling start; the run-up on every course for two cars or more | the same |
 | `test_weather_e2e.py` | Rain, snow, night, the sun's shadows, grip, tunnels, forecasts, wet replays, exhaust flames at night | the same |
+| `test_snow_tyres_e2e.py` | Snow tyres: what they hold on snow and tarmac, the player's stop, when the computer's drivers change to them and back | the same |
+| `test_snow_tyres_career_e2e.py` | The same tyres from the shop into a race and its pits, in Arcade, in a replay; with mods, and with mods that are gone since | the same |
 | `test_career_e2e.py` | Qualifying, championships, what is paid, replays, through GT Mode's menus | the same |
 | `test_championship_grid_e2e.py` | A championship with Extended Grid left and gone on with another day: without mods, with them, and with mods that are gone since | the same |
 | `test_grid_page_e2e.py` | The page before a championship's round: no car's name reaches its lap time, and no times where there was no session | the same |

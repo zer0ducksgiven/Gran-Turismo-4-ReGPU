@@ -21,6 +21,7 @@ inline constexpr ModuleFeature kFeatures[] = {
     { "beginner_wear", "Economy", "No wear in Beginner events", "Beginner races use no fuel and no tyres.", "start" },
     { "dealer", "Economy", "Used car dealer", "All used cars on one page, with filters, and Buy Used on the event page. The Auction's list in the same cards.", "start" },
     { "circuit", "Circuit Experience", "Circuit Experience", "49 circuits to learn sector by sector, each with its own car, cups and prizes.", "start" },
+    { "snow_tyres", "Race weekend", "Snow tyres for every car", "Every car can buy them, start any race on them and change to them and back in the pits, as the modern drivers do. They hold far better on snow, and less on tarmac.", "start" },
 };
 inline constexpr ModuleOption kOptions[] = {
     { "penalty_s", "penalties", "Length", "How long a penalty lasts.", "s", 1, 10, 1, 5 },

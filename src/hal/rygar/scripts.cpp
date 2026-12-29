@@ -16,6 +16,7 @@
 #include "hal/rygar/forecast.h"
 #include "hal/rygar/gearbox.h"
 #include "hal/rygar/texts.h"
+#include "hal/rygar/snow_tyres.h"
 #include "hal/rygar/tips.h"
 #include "hal/rygar/weather.h"
 #include "hal/script_patch.h"
@@ -217,6 +218,9 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.mproject", "An event's rules on its page, their icons", hal::rygar::EventRulesLayout, "" },
     { "projects/gtmode/gtmode.adc", "An event's rules on its page", hal::rygar::EventRulesScript, "" },
     { "projects/gtmode/gtmode.adc", "Tips as an event is entered and left", hal::rygar::TipsScript, "" },
+    { "projects/gtmode/gtmode.adc", "Snow tyres in every race", hal::rygar::SnowTyresEnter, "snow_tyres" },
+    { "projects/setting/setting.adc", "Snow tyres in the settings before every race", hal::rygar::SnowTyresSettings, "snow_tyres" },
+    { "projects/arcade/arcade.adc", "Snow tyres in Arcade mode", hal::rygar::SnowTyresArcade, "snow_tyres" },
     { "projects/gtmode/gtmode.mproject", "The Circuit Experience, its pages", hal::rygar::CircuitLayout, "circuit" },
     { "projects/gtmode/gtmode.adc", "The Circuit Experience", hal::rygar::CircuitScript, "circuit" },
     { "projects/gtmode/gtmode.mproject", "A new clutch at GT Auto, its button", hal::rygar::ClutchLayout, "gearbox" },

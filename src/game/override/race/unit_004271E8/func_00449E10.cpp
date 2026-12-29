@@ -1,5 +1,6 @@
 #include "types.h"
 #include "vspec.h"
+#include "rygar_tyres.h"
 struct Obj { s64 f0; s32 f8; s32 fC; };
 struct Tmp { s32 f0; s32 f4; s32 f8; s32 fC; s32 f10; char pad[0xC]; };
 extern "C" void func_0044A2A8(void *);
@@ -12,7 +13,8 @@ extern "C" int gt4_car_missing(void *db, long long id);
 extern char D_006A7AA0[];
 
 /* GT4 port: the file lists the parts a car can have: their count, then 16 bytes for each, the row's id (its table in the top
- * half) and its stage, in order of the tables. Vspec's own go in between, in a list of our own. */
+ * half) and its stage, in order of the tables. Vspec's own go in between, in a list of our own, and behind those Rygar Edition's
+ * snow tyres (front 25, rear 26) for the cars that GT4 sells none. */
 extern "C" void *malloc(unsigned);
 extern "C" void free(void *);
 static int gt4_has_part(const s64 *list, unsigned table, unsigned stage, int any) {
@@ -21,12 +23,21 @@ static int gt4_has_part(const s64 *list, unsigned table, unsigned stage, int any
         if ((unsigned)(list[1 + i * 2] >> 32) == table && (any || (unsigned)(list[2 + i * 2] & 0xFF) == stage)) return 1;
     return 0;
 }
+static int gt4_more_part(unsigned car, int i, unsigned *table, unsigned *row, unsigned *stage) {
+    int n = 0;
+    if (gt4_vspec_part(car, i, table, row, stage)) return 1;
+    while (n < i && gt4_vspec_part(car, n, table, row, stage)) n++;
+    if (i - n > 1) return 0;
+    *table = 25 + (i - n);
+    *stage = RYGAR_TYRE_SNOW;
+    return (*row = gt4_rygar_snow_tyre(*table, 1)) != 0;
+}
 static void gt4_add_parts(Obj *self, unsigned car) {
-    const int kMore = 32;
+    const int kMore = 34;
     unsigned table, row, stage;
     int k, pass, ours = 0;
     s64 i, j, n;
-    if (!self->f8 || !gt4_vspec_part(car, 0, &table, &row, &stage)) return;
+    if (!self->f8 || !gt4_more_part(car, 0, &table, &row, &stage)) return;
     s64 *old = (s64 *)self->f8;
     s64 *list = (s64 *)malloc((unsigned)(8 + (old[0] + kMore + 1) * 16)); /* + the displacement of the second pass */
     if (!list) return;
@@ -34,7 +45,7 @@ static void gt4_add_parts(Obj *self, unsigned car) {
     for (i = 0; i < 1 + n * 2; i++) list[i] = old[i];
     /* more displacement (17) last, so that it sees the port polish (15) a twin's parts give */
     for (pass = 0; pass < 2; pass++)
-    for (k = 0; k < kMore && gt4_vspec_part(car, k, &table, &row, &stage); k++) {
+    for (k = 0; k < kMore && gt4_more_part(car, k, &table, &row, &stage); k++) {
         if ((table == 17) != pass) continue;
         /* what the disc's car has stays; more displacement (17) is for engines that can be tuned (15, port polish) */
         if (gt4_has_part(list, table, stage, 0) || (table == 17 && !gt4_has_part(list, 15, 0, 1))) continue;

@@ -10,6 +10,7 @@
 #include "../include/race_options.h"
 #include "../include/rygar.h"
 #include "../include/rygar_rules.h"
+#include "../include/rygar_tyres.h"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -312,7 +313,7 @@ typedef struct Tag /* fits in 0x108..0x147 (64 bytes) */
 {
     char magic[8];
     u8 version, penalties, dq, rolling, room[2]; /* rolling: the start in two files (g_replay_surveyed), and the room they had when it began */
-    u8 fresh, cones; /* cones: g_replay_cones */
+    u8 fresh, cones; /* cones: 1 g_replay_cones, 2 its drivers change to snow tyres (rygar_tyres.c) */
     RygarWeatherSeed weather;
     int check;
 } Tag;
@@ -350,7 +351,7 @@ void gt4_rygar_replay_load(const char *replay)
         g_replay.penalties = t->penalties;
         g_replay.dq = t->dq;
         g_replay.fresh = t->fresh;
-        g_replay_cones = t->cones;
+        g_replay_cones = t->cones & 1;
         g_replay.start = t->rolling ? GT4_START_ROLLING : GT4_START_GAME;
         g_replay_room[0] = t->room[0];
         g_replay_room[1] = t->room[1];
@@ -359,6 +360,7 @@ void gt4_rygar_replay_load(const char *replay)
     }
     else
         gt4_rygar_weather_replay(&g_none);
+    gt4_rygar_tyres_replay_load(t && t->cones & 2);
 }
 void gt4_rygar_replay_save(char *replay)
 {
@@ -367,7 +369,7 @@ void gt4_rygar_replay_save(char *replay)
     u8 room[2];
     int i;
     tag.rolling = (u8)gt4_rygar_roll_room(room);
-    if (!g.rules.penalties && !g.rules.dq && !g.rules.fresh && !tag.rolling && !gt4_rygar_weather_kept())
+    if (!g.rules.penalties && !g.rules.dq && !g.rules.fresh && !tag.rolling && !gt4_rygar_weather_kept() && !gt4_rygar_tyres_replay_save())
         return;
     for (i = 0; i < 8; i++)
         tag.magic[i] = kMagic[i];
@@ -375,7 +377,7 @@ void gt4_rygar_replay_save(char *replay)
     tag.penalties = (u8)g.rules.penalties;
     tag.dq = (u8)g.rules.dq;
     tag.fresh = (u8)g.rules.fresh;
-    tag.cones = (u8)(!g.replay || g_replay_cones);
+    tag.cones = (u8)((!g.replay || g_replay_cones) | (gt4_rygar_tyres_replay_save() ? 2 : 0));
     tag.room[0] = g_room[0];
     tag.room[1] = g_room[1];
     if (gt4_rygar_weather_kept())
