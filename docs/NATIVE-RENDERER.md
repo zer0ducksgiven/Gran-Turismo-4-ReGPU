@@ -243,7 +243,8 @@ Tried, no gain: the depths of an alpha-only fill as a clear.
 So the samples a GS line (`Target::sy`, `Depth::sy`) are fractions now: `NativeLines()` / 448 for the scene, / 224 for
 full-width targets (and smaller ones drawn against depths). Scene -> display buffer -> window is sample for sample.
 - Targets are made in steps of 112 GS lines (`ExtentH`), which hold whole rows at any of these scales.
-- A target read by GS addressing goes back to `ScaleY()` for 600 pictures (`wholeAt`). `RescaleTarget` / `GrowDepth(.., sy)`
+- A target read by GS addressing goes back to `ScaleY()` for 600 pictures (`wholeAt`), in a race for 60
+  (`renderer/whole_grid.h`: its scene has up to 2.5 times the pixels for as long). `RescaleTarget` / `GrowDepth(.., sy)`
   carry the contents over.
 - `zcopyps` takes the depths' own samples a GS pixel in m10.xy. Taking them from the depth texture's size was wrong (its
   height need not be the colour target's): the wet tracks' spray lost its depths and headlights shone through everything.
@@ -274,8 +275,8 @@ No multiple of the PS2's picture: every screen, or eye, is drawn with the pixels
 follows the window when it changes (`NativeSize`; `GT4_RENDER_SCALE=0`). The log says so: "the picture 3440x1440 drawn,
 3440x1440 shown (native)". Samples a GS pixel are a pair now (`Grid`; `Target::sx, sy`), across and down. A number still works:
 640 times it across.
-- Whole numbers stay for small targets and those read by GS addressing (`BaseScale()`, the nearest): for about 600 pictures
-  after a camera cut's crossfade the display buffers too.
+- Whole numbers stay for small targets and those read by GS addressing (`BaseScale()`, the nearest): for a while
+  after a camera cut's crossfade the scene and the display buffers too: 60 pictures in a race, 600 in the menus.
 - `ExtentW` / `ExtentH` pick steps that hold whole samples for the window's size, so **they change with the window**. Never round
   an existing buffer's size again: `MakeDepth` did, a copy came out smaller than its source, and `CopyResource` took the driver
   down (a page fault, VR start). Sizes are taken as given now, and `CopyWhole` leaves out a copy between sizes that differ.

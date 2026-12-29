@@ -138,13 +138,8 @@ extern "C" void GT4_GAME_ABI gt4_rygar_log(const char* what, const char* reason,
 
 // The map of the course the race is on. The author's drawn limits where there are some of this very mesh, else the map made
 // from the mesh (road_map.h). Kept by the mesh's check value: a course is loaded again for every race on it.
-extern "C" const unsigned char* GT4_GAME_ABI gt4_rygar_road(const void* runway, int* triangles)
+const rygar::RoadMap& rygar::LimitsOf(const RoadMesh& m, uint32_t hash)
 {
-    *triangles = 0;
-    rygar::RoadMesh m;
-    if (!rygar::MeshOf(runway, m))
-        return nullptr;
-    const uint32_t hash = rygar::RoadMeshHash(m.triangles, m.triangleCount);
     static std::map<std::pair<uint32_t, int>, rygar::RoadMap> maps;
     const auto [at, fresh] = maps.try_emplace({ hash, m.triangleCount });
     rygar::RoadMap& map = at->second;
@@ -166,6 +161,17 @@ extern "C" const unsigned char* GT4_GAME_ABI gt4_rygar_road(const void* runway, 
         else if (!map.drawn)
             Log("rygar: track limits: mesh %08x, a map made from it", hash);
     }
+    return map;
+}
+
+extern "C" const unsigned char* GT4_GAME_ABI gt4_rygar_road(const void* runway, int* triangles)
+{
+    *triangles = 0;
+    rygar::RoadMesh m;
+    if (!rygar::MeshOf(runway, m))
+        return nullptr;
+    const uint32_t hash = rygar::RoadMeshHash(m.triangles, m.triangleCount);
+    const rygar::RoadMap& map = rygar::LimitsOf(m, hash);
     if (map.legal.empty())
         return nullptr;
 #if GT4_X64

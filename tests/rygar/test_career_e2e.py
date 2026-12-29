@@ -351,6 +351,7 @@ class TestReplayOfABigGrid(TestReplay):
     """Twelve cars standing on Fuji's painted grid: each is in its box, and there again in the replay."""
     variant, ini = "original", ("rygar = false", "grid_cars = 12", "start_type = standing")
     env, autodrive = patches("[event:am_sunday]\ncourse = fisco\nlaps = 1\n"), True
+    SEEN = 20000  # so much of it by the race's clock
 
     def test_the_same_race(self):
         s = self.s
@@ -360,7 +361,7 @@ class TestReplayOfABigGrid(TestReplay):
         off = off_the_boxes(cars)
         self.assertLess(max(abs(side) for side, _ in off), 0.6, off)
         s.c.set_speed(4)
-        driven = {k: v for k, v in self.watch(0, 20000).items() if k <= 20000}
+        driven = {k: v for k, v in self.watch(0, self.SEEN).items() if k <= self.SEEN}
         s.c.set_speed(16)
         s.wait_for(lambda ui: s.page(ui) == "AfterRoot" or (s.page(ui), s.focus(ui)) == ("PrizeRoot", "OK"), "the race's end", 120)
         s.c.set_speed(s.speed)
@@ -374,7 +375,7 @@ class TestReplayOfABigGrid(TestReplay):
         s.press("cross", settle=0.1)
         s.wait_for(lambda ui: (st := s.c.get_race_state()).get("in_race") and st["run_mode"] == 2 and st["race_clock_ms"] < 10000, "the replay's own clock")
         s.c.set_speed(4)
-        shown = self.watch(2, 20000)
+        shown = self.watch(2, self.SEEN)
         both = sorted(set(driven) & set(shown))
         print(f"{len(driven)} moments driven, {len(shown)} shown, {len(both)} the same", flush=True)
         self.assertGreater(len(both), 30)

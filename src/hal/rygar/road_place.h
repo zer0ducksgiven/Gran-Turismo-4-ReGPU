@@ -4,6 +4,7 @@
 // stretches (what the first way kept dry; since then roofs.h says). Worked out from
 // the mesh once a course. Adapted from storm-module.py of the PS2 mod "Gran Turismo 4 Rygar Edition", by its author's permission.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -20,11 +21,60 @@ struct RoadPlace
     float x, y, z, along; // along: 0..1
     uint8_t surface, road, roofed;
 };
+// The line through the checkpoints: it has a way along at every one of them, and from the last to the first it closes
+struct CourseLine
+{
+    struct Post
+    {
+        double x, y, z, along;
+    };
+    std::vector<Post> posts; // by their way along
+    double lap = 0, tall = 0; // metres; how much their heights count
+
+    double At(double x, double height, double z) const // metres along, of the nearest place of it
+    {
+        const int n = int(posts.size());
+        const double y = height * tall;
+        const auto to = [&](const Post& c) { return (c.x - x) * (c.x - x) + (c.y * tall - y) * (c.y * tall - y) + (c.z - z) * (c.z - z); };
+        int k = 0;
+        double best = 1e300, at = 0;
+        for (int i = 0; i < n; i++)
+            if (const double d = to(posts[size_t(i)]); d < best)
+                best = d, k = i;
+        best = 1e300;
+        for (const int s : { (k + n - 1) % n, k })
+        {
+            const Post &a = posts[size_t(s)], &b = posts[size_t((s + 1) % n)];
+            const double dx = b.x - a.x, dy = (b.y - a.y) * tall, dz = b.z - a.z;
+            const double u = std::clamp(((x - a.x) * dx + (y - a.y * tall) * dy + (z - a.z) * dz) / std::max(dx * dx + dy * dy + dz * dz, 1e-9), 0.0, 1.0);
+            const double ex = x - a.x - u * dx, ey = y - a.y * tall - u * dy, ez = z - a.z - u * dz, d = ex * ex + ey * ey + ez * ez;
+            double step = b.along - a.along;
+            if (step < 0)
+                step += lap;
+            if (d < best)
+                best = d, at = a.along + u * step;
+        }
+        return std::fmod(at, lap);
+    }
+    std::array<double, 2> Place(double along) const // x and z there
+    {
+        const size_t n = posts.size();
+        size_t i = 0;
+        while (i < n && posts[i].along <= along)
+            i++;
+        const Post &a = posts[(i + n - 1) % n], &b = posts[i % n];
+        double step = b.along - a.along, on = along - a.along;
+        step += step < 0 ? lap : 0, on += on < 0 ? lap : 0;
+        const double u = step > 1e-9 ? on / step : 0;
+        return { a.x + (b.x - a.x) * u, a.z + (b.z - a.z) * u };
+    }
+};
 struct RoadPlaces
 {
     uint32_t course = 0; // the mesh and its checkpoints (a course driven the other way round has the same mesh)
     float lap = 0;       // metres
     std::vector<RoadPlace> places; // one a triangle
+    CourseLine course_line;
 };
 
 inline RoadPlaces MakeRoadPlaces(const RoadMesh& m)
@@ -39,10 +89,7 @@ inline RoadPlaces MakeRoadPlaces(const RoadMesh& m)
         memcpy(&w, m.checkpoints + i * 4, 4);
         out.course = (out.course ^ w) * 16777619u;
     }
-    struct Post
-    {
-        double x, y, z, along;
-    };
+    using Post = CourseLine::Post;
     std::vector<Post> line(size_t(m.checkpointCount));
     for (int i = 0; i < m.checkpointCount; i++)
     {
@@ -85,34 +132,10 @@ inline RoadPlaces MakeRoadPlaces(const RoadMesh& m)
     }
     std::nth_element(gaps.begin(), gaps.begin() + gaps.size() / 2, gaps.end());
     const double tall = gaps[gaps.size() / 2] < 2 ? 8 : 0;
-    const int n = int(line.size());
-    // The line has a way along at every post; from the last to the first it closes
-    const auto along = [&](const RoadPlace& t) {
-        const double x = t.x, y = t.y * tall, z = t.z;
-        const auto to = [&](const Post& c) { return (c.x - x) * (c.x - x) + (c.y * tall - y) * (c.y * tall - y) + (c.z - z) * (c.z - z); };
-        int k = 0;
-        double best = 1e300, at = 0;
-        for (int i = 0; i < n; i++)
-            if (const double d = to(line[i]); d < best)
-                best = d, k = i;
-        best = 1e300;
-        for (const int s : { (k + n - 1) % n, k })
-        {
-            const Post &a = line[s], &b = line[(s + 1) % n];
-            const double dx = b.x - a.x, dy = (b.y - a.y) * tall, dz = b.z - a.z;
-            const double u = std::clamp(((x - a.x) * dx + (y - a.y * tall) * dy + (z - a.z) * dz) / std::max(dx * dx + dy * dy + dz * dz, 1e-9), 0.0, 1.0);
-            const double ex = x - a.x - u * dx, ey = y - a.y * tall - u * dy, ez = z - a.z - u * dz, d = ex * ex + ey * ey + ez * ez;
-            double step = b.along - a.along;
-            if (step < 0)
-                step += lap;
-            if (d < best)
-                best = d, at = a.along + u * step;
-        }
-        return std::fmod(at, lap);
-    };
+    out.course_line = { std::move(line), lap, tall };
     for (RoadPlace& t : out.places)
     {
-        const double metres = along(t);
+        const double metres = out.course_line.At(t.x, t.y, t.z);
         t.along = float(metres / lap);
         for (const RoofedRoad& r : kRoofedRoads)
             if (r.course == out.course && metres >= r.from && metres < r.to)
