@@ -13,7 +13,7 @@ const MODULES = [
       {"key": "beginner_wear", "group": "Economy", "name": "No wear in Beginner events", "about": "Beginner races use no fuel and no tyres.", "when": "start"},
       {"key": "dealer", "group": "Economy", "name": "Used car dealer", "about": "All used cars on one page, with filters, and Buy Used on the event page. The Auction's list in the same cards.", "when": "start"},
       {"key": "circuit", "group": "Circuit Experience", "name": "Circuit Experience", "about": "49 circuits to learn sector by sector, each with its own car, cups and prizes.", "when": "start"},
-      {"key": "snow_tyres", "group": "Time and weather", "name": "Snow tyres for every car", "about": "Every car can buy them, start any race on them and change to them and back in the pits, as the modern drivers do. They hold far better on snow, and less on tarmac.", "when": "start"},
+      {"key": "snow_tyres", "group": "Race weekend", "name": "Snow tyres for every car", "about": "Every car can buy them, start any race on them and change to them and back in the pits, as the modern drivers do. They hold far better on snow, and less on tarmac.", "when": "start"},
     ],
     "options": [
       {"key": "penalty_s", "feature": "penalties", "name": "Length", "about": "How long a penalty lasts.", "unit": "s", "least": 1, "most": 10, "step": 1, "normal": 5},
