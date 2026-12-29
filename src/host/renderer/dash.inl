@@ -521,6 +521,7 @@ static void OutsideCabins(hal::GsFrame& f)
             float error = 0;
             std::vector<float> off;
             std::vector<int> who;
+            ListShapes(f);
             const int b = LiveryPlayerBody(f, places, race, error, off, who);
             player = b >= 0 ? of[size_t(b)] : -1;
         }

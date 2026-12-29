@@ -3588,6 +3588,10 @@ extern "C" float GT4_GAME_ABI gt4_race_free_t(void)
 // 3 ms: with none the GPU stopped for 90-115 ms once in each of three New York races, why is not known,
 // and in none of seven with some; 10 added 2 ms more lag and no pictures.)
 // GT4_FREE_LATE=ms: at most (0: none).
+// What is kept free of a step for what cannot be foreseen: so many ms, and so many times the usual deviation of a picture's and
+// a step's cost (GT4_FREE_SPARE, GT4_FREE_SIGMA). (1 and 1; with 2 and 2 a crowded race left out pictures it had time for:
+// the 95th of 100 pictures took 15 to 16 ms on an FX-8350, not 12 to 13)
+static const double kFreeSpare = (getenv("GT4_FREE_SPARE") ? atof(getenv("GT4_FREE_SPARE")) : 1.0) * 1e6, kFreeSigma = getenv("GT4_FREE_SIGMA") ? atof(getenv("GT4_FREE_SIGMA")) : 1.0;
 static const int64_t kFreeLateMax = int64_t((getenv("GT4_FREE_LATE") ? atof(getenv("GT4_FREE_LATE")) : 3.0) * 1e6);
 // pictures queued ahead of a new one in the VIF/VU1/GS pipeline: two keep VU1 busy while the EE builds
 // the next; more only add latency (a race held seven, 15 ms; 16 cars 5 ms more at three) and pictures the
@@ -3660,8 +3664,8 @@ extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
         }
     }
     const auto next = hal::LastVblankTime() + std::chrono::nanoseconds(16683350);
-    const auto cost = std::chrono::nanoseconds(int64_t(g_freeCost + 2.0 * g_freeDev));
-    const auto late = std::chrono::nanoseconds(std::clamp(int64_t(16683350.0 - 2e6 - g_freeStep - 2.0 * g_freeStepDev), int64_t(0), kFreeLateMax));
+    const auto cost = std::chrono::nanoseconds(int64_t(g_freeCost + kFreeSigma * g_freeDev));
+    const auto late = std::chrono::nanoseconds(std::clamp(int64_t(16683350.0 - kFreeSpare - g_freeStep - kFreeSigma * g_freeStepDev), int64_t(0), kFreeLateMax));
     struct Left { int64_t& at; ~Left() { at = SteadyNs(); } } left{ g_freeStepAt };
     for (;;)
     {
@@ -3696,7 +3700,10 @@ extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
                 g_eeStats.vblankNs += SteadyNs() - waitFrom, g_eeStats.calls++, g_eeStats.Report();
             return 0;
         }
-        const int why = gt4_hfr_render_behind() ? 0 : kFreeAheadMax > 0 && FreeAhead() >= kFreeAheadMax ? 1 : !FreePipeRoom() || !StepRoom() ? 2 : 3;
+        // GT4_FREE_BEHIND=n: the next picture may begin though the renderer has not taken the last yet, while fewer than n are
+        // on their way to it (0: never; 1: +3% with 24 cars on an FX-8350, where both threads are full)
+        static const int behindMost = getenv("GT4_FREE_BEHIND") ? atoi(getenv("GT4_FREE_BEHIND")) : 1;
+        const int why = gt4_hfr_render_behind() && (FreeAhead() >= behindMost || g_doneBehind.load(std::memory_order_relaxed) > 1) ? 0 : kFreeAheadMax > 0 && FreeAhead() >= kFreeAheadMax ? 1 : !FreePipeRoom() || !StepRoom() ? 2 : 3;
         static const bool prof = getenv("GT4_PROF") != nullptr;
         if (prof) // where the EE's time between pictures goes, every 5 s
         {

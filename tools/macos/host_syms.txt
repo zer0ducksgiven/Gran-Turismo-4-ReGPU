@@ -325,6 +325,7 @@ gt4_sun_view
 gt4_syscall
 gt4_telemetry_on
 gt4_telemetry_out
+gt4_thread_waits
 gt4_trace_frame
 gt4_trace_logf
 gt4_trace_race

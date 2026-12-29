@@ -1559,20 +1559,31 @@ void OwnReflections(hal::GsFrame& f)
         }
     }
     // all of them behind the surroundings they show
-    static std::vector<hal::GsPrim> sorted;
-    sorted.clear(), sorted.reserve(v.size());
-    size_t next = 0, skip = 0;
-    for (size_t i = 0; i < v.size(); i++)
+    // (in place, from the last one's end back to the first one's new place: written anew, a picture's 10,000 primitives, 3 MB,
+    // were an eighth of the renderer's time with 24 cars on an FX-8350)
+    static_assert(std::is_trivially_copyable_v<hal::GsPrim>);
+    static std::vector<hal::GsPrim> kept; // the pictures' own, one after another
+    kept.clear();
+    for (const Pic& p : pics)
+        kept.insert(kept.end(), v.begin() + ptrdiff_t(p.a), v.begin() + ptrdiff_t(p.b));
+    size_t from_ = pics.back().b, to_ = from_, own = kept.size(); // (all of v from to_ on is as it will be, all before from_ as it was)
+    for (size_t put = pics.size(), skip = pics.size(); put > 0;)
     {
-        for (; next < pics.size() && pics[next].to == i; next++)
-            sorted.insert(sorted.end(), v.begin() + ptrdiff_t(pics[next].a), v.begin() + ptrdiff_t(pics[next].b));
-        while (skip < pics.size() && i >= pics[skip].b)
-            skip++;
-        if (skip < pics.size() && i >= pics[skip].a)
-            continue;
-        sorted.push_back(v[i]);
+        if (pics[put - 1].to >= from_) // (more: its place was within another one, which has gone)
+        {
+            const size_t n = pics[put - 1].b - pics[put - 1].a;
+            to_ -= n, own -= n, put--;
+            std::copy_n(kept.begin() + ptrdiff_t(own), n, v.begin() + ptrdiff_t(to_));
+        }
+        else if (skip > 0 && pics[skip - 1].b == from_)
+            from_ = pics[--skip].a;
+        else
+        {
+            const size_t lo = std::max(pics[put - 1].to, skip > 0 ? pics[skip - 1].b : 0), n = from_ - lo;
+            to_ -= n, from_ = lo;
+            memmove(static_cast<void*>(&v[to_]), &v[lo], n * sizeof(hal::GsPrim));
+        }
     }
-    v.swap(sorted);
     static size_t most = 0;
     if (pics.size() > most)
         most = pics.size(), Log("gs renderer: %zu cars' reflections (FBP %u) drawn before the scene, each its own", pics.size(), d);

@@ -3,6 +3,16 @@ constexpr uint32_t kDashAt = native::kMeshRing + uint32_t(livery::kBytes); // wh
 constexpr uint8_t kOursMark = 1; // ShapeDraw::pad: one of those, not GT4's
 constexpr uint8_t kBackMark = 2; // the inner side of a piece of the car's (CockpitPicture); 1 more: of one with the car turned half round, 4 more: its picture has much cut out
 static bool Gt4Shape(const hal::GsFrame& f, const hal::GsPrim& p) { return p.type == native::kPrimShape && f.shapes[p.shapeIndex].pad == 0; }
+// Those of a picture, by GsFrame::prims' index, for the passes that look only at them: each going through all of a picture's
+// primitives (3 MB with 24 cars) cost 0.2 to 0.3 ms on an FX-8350. Good until a primitive is added or moved.
+static std::vector<uint32_t> g_shapesAt;
+static void ListShapes(const hal::GsFrame& f)
+{
+    g_shapesAt.clear();
+    for (size_t k = 0; k < f.prims.size(); k++)
+        if (Gt4Shape(f, f.prims[k]))
+            g_shapesAt.push_back(uint32_t(k));
+}
 // The livery (livery.h): which of the picture's shapes are a car body's paint, and that body's box. A car's body is a
 // run of shapes with one matrix, lit, with GT4's reflection layer among them, car-shaped; its wheels and the course
 // have matrices of their own. A body gets the livery made for its size (one car model). GT4_LIVERY_CAR=n: only the
@@ -243,6 +253,7 @@ static bool Invert4(const float (*m)[4], double out[4][4])
 // most: 3 m at 80 km/h): of the last steps, the one whose cars' places fit all the picture's bodies best is its own, and
 // the body at the player's place then is the player's. -1: it is not in the picture (or no race runs). off: each body's
 // distance from the player's place, if it is that car (a wet road's reflection of the car is as near as the car)
+// (ListShapes first)
 static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<size_t, std::array<float, 3>>>& bodies, const std::vector<livery::Places>& places, float& error, std::vector<float>& off, std::vector<int>& who)
 {
     error = 1e30f;
@@ -252,8 +263,8 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
     std::unordered_map<uint64_t, std::pair<int, size_t>> counts; // (by a hash of the matrix; most shapes have the one before's)
     std::pair<int, size_t>* same = nullptr;
     const float(*last)[4] = nullptr;
-    for (size_t k = 0; k < f.prims.size(); k++)
-        if (Gt4Shape(f, f.prims[k]) && f.shapes[f.prims[k].shapeIndex].light == 0)
+    for (const size_t k : g_shapesAt)
+        if (f.shapes[f.prims[k].shapeIndex].light == 0)
         {
             const float(*m)[4] = f.shapes[f.prims[k].shapeIndex].k;
             if (!same || memcmp(m, last, 64) != 0)
@@ -792,8 +803,8 @@ void InsideCar(const hal::GsFrame& f)
     struct Place { double eye[3]; size_t first, n; };
     static std::vector<Place> places;
     places.clear();
-    for (size_t k = 0; k < f.prims.size(); k++)
-        if (Gt4Shape(f, f.prims[k]))
+    ListShapes(f);
+    for (const size_t k : g_shapesAt)
         {
             const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
             double eye[3];
@@ -1418,7 +1429,7 @@ static void InsideOverLivery(const hal::GsFrame& f)
     }
 }
 
-void LiveryBodies(const hal::GsFrame& f)
+void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has just been called for it)
 {
     g_liveryBody.assign(f.shapes.size(), -1);
     g_liveryClass.assign(f.shapes.size(), 0), g_liveryPaint.assign(f.shapes.size(), 0.0f);
@@ -1426,6 +1437,8 @@ void LiveryBodies(const hal::GsFrame& f)
     const bool scratched = scratches::Any(), painted = livery::On();
     if (!g_meshMirror || !(scratched || painted))
         return;
+    if (!listed)
+        ListShapes(f);
     // Knows a body again, and what its shapes are (Sorted): by its shapes' sizes, textures and lighting. Not by their
     // places: one or two of a car's fifty move in nearly every picture, and what a shape is stays the same
     const auto kindOf = [&](const std::vector<size_t>& of) {
@@ -1518,11 +1531,9 @@ void LiveryBodies(const hal::GsFrame& f)
         }
         run.clear();
     };
-    for (size_t k = 0; k < f.prims.size(); k++)
+    for (const size_t k : g_shapesAt)
     {
         const hal::GsPrim& p = f.prims[k];
-        if (!Gt4Shape(f, p))
-            continue;
         if (!run.empty() && memcmp(f.shapes[f.prims[run.back()].shapeIndex].k, f.shapes[p.shapeIndex].k, 64) != 0)
             close();
         run.push_back(k);
