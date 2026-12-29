@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <future>
 #include <map>
 #include <memory>
@@ -29,6 +30,7 @@
 #include "hal/mod_courses.h"
 #include "hal/mod_mesh.h"
 #include "hal/mod_script.h"
+#include "hal/rygar/circuit_map.h"
 #include "host/log.h"
 
 extern "C" int GT4_GAME_ABI gt4_grid_cars_host(void); // game.cpp
@@ -425,6 +427,7 @@ void AddToPack(Bytes& pack, std::map<std::string, Bytes> add)
 }
 
 std::set<uint32_t> g_courseIds; // their rows
+std::vector<std::pair<std::string, std::filesystem::path>> g_films; // tracks' films: { label, file }
 std::set<std::string> g_courseStands; // those whose races start from the grid
 std::map<std::string, std::pair<std::string, std::string>> g_courses; // the mods' tracks: { name, the menus' line }
 int g_room[2] = { 0x96000, 0xB4000 }; // gt4_car_room
@@ -879,7 +882,7 @@ private:
         {
             const bool gone = standIns.count("courses/" + label) != 0;
             std::string error;
-            const MadeCourse m = MakeCourse(c, read, cache, most, error);
+            const MadeCourse m = MakeCourse(c, MakePicture(CourseLogo(c, 152, 49), 152, 49, 256), read, cache, most, error);
             if (!error.empty())
             {
                 Log("mods: track %s is left out: %s", label.c_str(), error.c_str());
@@ -902,6 +905,13 @@ private:
             AddCourseFile("crs/" + label, m.file, m.size);
             out["crs/" + label + ".ad"] = m.drivers;
             g_courses[label] = { c.name, c.text };
+            if (!c.film.empty() && !gone)
+            {
+                std::error_code none;
+                const auto film = c.root / std::filesystem::path(std::u8string(c.film.begin(), c.film.end()));
+                if (c.film.find("..") == c.film.npos && std::filesystem::file_size(film, none) > 0 && !none) g_films.emplace_back(label, film);
+                else Log("mods: track %s: its film %s can't be read", label.c_str(), c.film.c_str());
+            }
             if (SharpRunUp(m.line)) g_courseStands.insert(label), Log("mods: track %s: a sharp turn before the line: races and time trials start from the grid", label.c_str());
             g_courseIds.insert(gt4r::db::mod_row_id(label, "COURSE", 0));
             CoursePictures(c, m, surface, packs, gone);
@@ -924,6 +934,41 @@ private:
         out[SpecDb::kFolder + std::string("COURSE.idi")] = SpecDb::write(std::move(list));
         for (const auto& [path, pictures] : packs) Pack(path.c_str(), pictures);
     }
+    static Image CourseLogo(const Course& c, int w, int h)
+    {
+        const Image own = c.logo.empty() || c.logo.find("..") != c.logo.npos ? Image{} : Picture(Utf8(c.root) + "/" + c.logo);
+        return own.empty() ? Words(c.name, w, h) : own;
+    }
+    // The race's road sign as the disc's tracks have it, from a track of the same kind: the mod's photograph and logo on it
+    Bytes CourseSign(const std::string& kind, const Image& photo, const Image& logo)
+    {
+        const char* like = kind == "world" ? "motegi" : kind == "city" ? "capri" : kind == "dirt" ? "icerace" : "autumn";
+        const Bytes file = read(std::string("piece/crs_pict/") + like + ".img");
+        Image sign = hal::rygar::ReadPicture(file);
+        if (sign.w != 456 || sign.h != 235) return {}; // (another disc's)
+        constexpr uint32_t kX = 21, kY = 58, kW = 408, kH = 116; // the photograph's place
+        // as much of the photograph as has the place's shape, from its middle
+        Image part = photo;
+        const uint32_t w = std::min(photo.w, uint32_t(uint64_t(photo.h) * kW / kH)), h = std::min(photo.h, uint32_t(uint64_t(photo.w) * kH / kW));
+        part = Resize(hal::rygar::Crop(photo, (photo.w - w) / 2, (photo.h - h) / 2, w, h), kW, kH);
+        const double fit = std::min({ 1.0, 172.0 / logo.w, 92.0 / logo.h });
+        const Image name = Resize(logo, uint32_t(logo.w * fit), uint32_t(logo.h * fit));
+        const uint32_t x0 = kX + kW - 12 - name.w, y0 = kY + (kH - name.h) / 2 + 6;
+        for (uint32_t y = 0; y < kH; y++)
+            for (uint32_t x = 0; x < kW; x++)
+            {
+                uint8_t* p = &sign.rgba[(size_t(y + kY) * sign.w + x + kX) * 4];
+                memcpy(p, &part.rgba[(size_t(y) * kW + x) * 4], 3), p[3] = 255;
+            }
+        for (uint32_t y = 0; y < name.h; y++)
+            for (uint32_t x = 0; x < name.w; x++)
+            {
+                uint8_t* p = &sign.rgba[(size_t(y + y0) * sign.w + x + x0) * 4];
+                const uint8_t* n = &name.rgba[(size_t(y) * name.w + x) * 4];
+                for (int k = 0; k < 3; k++) p[k] = uint8_t((n[k] * n[3] + p[k] * (255 - n[3])) / 255);
+            }
+        return MakePicture(sign, sign.w, sign.h, 256);
+    }
     void CoursePictures(const Course& c, const MadeCourse& m, uint8_t surface, std::map<std::string, std::map<std::string, Bytes>>& packs, bool gone)
     {
         struct Page { const char *kind, *arcade, *mode, *pack; };
@@ -944,15 +989,22 @@ private:
             {
                 const int a = i.rgba[k + 3], y = int(k / 4 / w);
                 const int ground[3] = { 22 + 14 * y / int(h), 30 + 18 * y / int(h), 44 + 26 * y / int(h) };
-                for (int n = 0; n < 3; n++) i.rgba[k + n] = uint8_t((235 * a + ground[n] * (255 - a)) / 255);
+                for (int n = 0; n < 3; n++) i.rgba[k + n] = uint8_t((i.rgba[k + n] * a + ground[n] * (255 - a)) / 255);
                 i.rgba[k + 3] = 255;
             }
             return i;
         };
         const std::string& l = c.label;
-        const Bytes small = MakePicture(name(152, 49), 152, 49, 16), mini = MakePicture(view(thumb.empty() ? photo : thumb, 88, 44), 88, 44, 256), way = drawn(map, 184, 180, 16);
+        // a logo as big as it is, as the disc's are (up to 176 by 96; the widths in eights): it was squeezed into the smallest one's shape
+        const double fit = logo.empty() ? 1 : std::min({ 1.0, 176.0 / logo.w, 96.0 / logo.h });
+        const uint32_t lw = logo.empty() ? 152 : std::max(8u, (uint32_t(std::lround(logo.w * fit)) + 7) / 8 * 8), lh = logo.empty() ? 49 : std::max(8u, uint32_t(std::lround(logo.h * fit)));
+        const Bytes small = MakePicture(name(lw, lh), lw, lh, logo.empty() ? 16 : 256), mini = MakePicture(view(thumb.empty() ? photo : thumb, 88, 44), 88, 44, 256), way = drawn(map, 184, 180, 16);
         out["piece/crs_logo/" + l + ".img"] = small, out["piece/crs_mini/" + l + ".img"] = mini, out["piece/crs_map/" + l + ".img"] = way;
-        if (const Bytes b = read("piece/crs_pict/autumn.img"); b.size() > 0x80)
+        // (a photograph with see-through parts is a whole sign already)
+        bool whole = photo.empty();
+        for (size_t i = 3; i < photo.rgba.size() && !whole; i += 4 * 64) whole = photo.rgba[i] < 128;
+        if (const Bytes sign = whole ? Bytes{} : CourseSign(page->kind, photo, name(152, 49)); !sign.empty()) out["piece/crs_pict/" + l + ".img"] = sign;
+        else if (const Bytes b = read("piece/crs_pict/autumn.img"); b.size() > 0x80)
         {
             uint32_t at = 0;
             uint16_t size[2] = {};
@@ -1094,6 +1146,14 @@ std::map<std::string, Bytes> mods::BuildCars(const std::filesystem::path& dir, c
         for (int menu = 0; menu < 2; menu++)
             if ((path.rfind(menu ? "car/menu/" : "car/lod/", 0) == 0 || (!menu && path.rfind("car/open/", 0) == 0)) && !path.ends_with(".pat")) g_room[menu] = std::max(g_room[menu], int((f.size() + 0xFFF) & ~size_t(0xFFF)));
     }
+    if (const char* dump = getenv("GT4_MADE_DUMP")) // (tests: a folder to write the made files to)
+        for (const auto& [path, f] : b.out)
+        {
+            std::error_code ec;
+            const auto to = std::filesystem::path(dump) / path;
+            std::filesystem::create_directories(to.parent_path(), ec);
+            std::ofstream(to, std::ios::binary).write(reinterpret_cast<const char*>(f.data()), std::streamsize(f.size()));
+        }
     Log("mods: %zu files made for them (%zu KB) in %llu ms", b.out.size(), bytes / 1024, GetTickCount64() - started);
     return std::move(b.out);
 }
@@ -1152,5 +1212,26 @@ extern "C" const char* GT4_GAME_ABI gt4_mod_text(const char* table, const char* 
 // a mod's track, by either half of its key in the game's list of what a save has opened (func_0042EA80)
 extern "C" int GT4_GAME_ABI gt4_mod_course(unsigned low, unsigned high) { return g_courseIds.count(low) || g_courseIds.count(high); }
 bool mods::CourseStands(const char* label) { return label && g_courseStands.count(label); }
-// a mod's track, by its label: it has no film for Arcade's page of tracks
+// a mod's film, by the game's path for it ("/mpeg/preview/<track>"): a place past any disc's end, and its size
+constexpr uint32_t kFilms = 0x60000000;
+extern "C" int GT4_GAME_ABI gt4_mod_film(const char* path, int* sector, int* size)
+{
+    if (!path || g_films.empty()) return 0;
+    std::string name = path;
+    name.erase(0, name.find_last_of("/\\") + 1);
+    name.resize(std::min(name.size(), name.find('.')));
+    for (size_t i = 0; i < g_films.size(); i++)
+        if (g_films[i].first == name)
+        {
+            std::error_code ec;
+            const uint64_t bytes = std::filesystem::file_size(g_films[i].second, ec);
+            if (ec || !bytes || bytes > (256u << 20)) return 0;
+            *sector = int(kFilms + i), *size = int(bytes);
+            return 1;
+        }
+    return 0;
+}
+const std::filesystem::path* mods::FilmFile(uint32_t sector) { return sector >= kFilms && sector - kFilms < g_films.size() ? &g_films[sector - kFilms].second : nullptr; }
+bool mods::AnyCourse() { return !g_courses.empty(); }
+// a mod's track, by its label: without a film for Arcade's page of tracks it gets a plain ground
 extern "C" int GT4_GAME_ABI gt4_mod_course_label(const char* label, int length) { return length > 0 && g_courses.count(std::string(label, size_t(length))); }

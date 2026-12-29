@@ -23,6 +23,7 @@ struct Course
     std::vector<std::pair<std::string, std::string>> parts; // what is taken from elsewhere: a part's name, a course or a file
     std::string like, category;                     // whose wet settings; world, original, city or dirt
     std::string photo, map, logo, thumb;            // pictures of the mod
+    std::string film;                               // MPEG-2, for Arcade's page of tracks (mod_cars.cpp, FilmFile)
     std::optional<bool> wet;
     std::optional<uint8_t> surface;
     int cars = 0;                                   // the most in a race (0: the base's)
@@ -40,8 +41,11 @@ struct MadeCourse
     std::vector<std::array<float, 2>> line; // the way round, for the map
     float lap = 0, climb = 0;           // metres
 };
-// most: the biggest the file may be
-MadeCourse MakeCourse(const Course& c, const Reader& read, const std::filesystem::path& cache, uint64_t most, std::string& error);
+// logo: for the replay's title. most: the biggest the file may be
+MadeCourse MakeCourse(const Course& c, const Bytes& logo, const Reader& read, const std::filesystem::path& cache, uint64_t most, std::string& error);
+// A film of a mod's by the place gt4_mod_film gave it, or null; whether there is a mod's track
+const std::filesystem::path* FilmFile(uint32_t sector);
+bool AnyCourse();
 // Whether its last 400 m, a rolling start's run-up, have a turn that a field two abreast at 80 km/h doesn't get round
 bool SharpRunUp(const std::vector<std::array<float, 2>>& line);
 // The way round, drawn w by h
