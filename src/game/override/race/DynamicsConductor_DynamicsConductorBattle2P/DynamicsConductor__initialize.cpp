@@ -188,7 +188,7 @@ extern "C" { int gt4port_start_used = GT4_START_GAME; }
    race of more than six; a replay as its race did: the replays from before that have no mark of it (func_0034DB30.cpp). */
 extern "C" { int gt4port_grid_boxes = 0; }
 extern "C" int gt4_course_cannot_roll(void);
-extern "C" int gt4_solo_begin(void *conductor, int replay); /* runtime/solo_start.c: time trials and practice runs */
+extern "C" int gt4_solo_begin(void *conductor, int replay); /* runtime/solo_start.c: time trials */
 /* GT4 port: full car damage acts on driving only in races against other cars, missions and split screen. Licences, time trials
    and the other timed runs alone, and LAN and online races, have it visual only. (Co-op's shared races must be so too: when
    that branch comes in, add !gt4_coop_shared() here.) */

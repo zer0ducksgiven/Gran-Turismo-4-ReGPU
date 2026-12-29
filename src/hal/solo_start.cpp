@@ -1,4 +1,4 @@
-// Z-tune's start question before a time trial or a practice run: Rolling or Standing (docs/SOLO-STARTS.md).
+// Z-tune's start question before a time trial or GT Mode's Practice: Rolling or Standing (docs/SOLO-STARTS.md).
 // The menus ask it with GT4's own dialogue (vspec_script.cpp, SoloStart); the answer is kept here until the next one, so a
 // restart starts the same way. The game's side: src/game/runtime/solo_start.c.
 #include "solo_start.h"
@@ -50,7 +50,7 @@ std::string hal::SoloCommand(const std::string& w)
     return {};
 }
 
-// how a time trial or a practice run starts: 0 as GT4 has it, 1 rolling, 2 standing
+// how a run alone starts: 0 as GT4 has it, 1 rolling, 2 standing
 extern "C" int GT4_GAME_ABI gt4_solo_start()
 {
     if (const char* e = std::getenv("GT4_SOLO_START")) // (test runs)

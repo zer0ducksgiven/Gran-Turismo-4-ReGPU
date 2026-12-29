@@ -9,7 +9,6 @@
  */
 #include "../include/grid_ext.h"
 #include "../include/rygar.h"
-extern int gt4_solo_qualifying;
 
 #define I(p, o) (*(int *)((char *)(p) + (o)))
 #define P(p, o) (*(char **)((char *)(p) + (o)))
@@ -44,8 +43,6 @@ void gt4_rygar_qualify_reset(void *race)
         gt4_rygar_rules(SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)), &r);
     gt4_rygar_weather_event(race ? SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)) : 0);
     g.asked = r.qualifying && gt4_rygar_qualify_on(func_004472A0(P(race, 0x70)));
-    if (g.asked)
-        gt4_solo_qualifying = 1; /* (solo_start.c) */
     g.done = g.player = g.n = 0;
 }
 /* What Start does now: 1 the session, 0 the race */

@@ -995,8 +995,9 @@ bool BuilderRules(std::string& d)
         })");
 }
 
-// Rolling or standing (src/hal/solo_start.cpp): asked with GT4's own dialogue as a time trial (GT Mode's Free Run, Arcade's
-// Time Trial) or a practice run starts, before it is paid for. Back leaves the box and stays on the page
+// Rolling or standing (src/hal/solo_start.cpp): asked with GT4's own dialogue as a run alone starts (GT Mode's Practice, which
+// the scripts call freerun, and Arcade's Time Trial), before it is paid for. Back leaves the box and stays on the page. A Track
+// Meet (the scripts' practice) is not asked about: it keeps its start from the pits
 size_t BeforeSound(const std::string& d, const Function& f, const std::string& what, Op op, size_t back)
 {
     for (size_t i = back; i < f.list.size(); i++)
@@ -1016,18 +1017,13 @@ std::string SoloQuestion(const char* race, const char* course)
 }
 bool SoloStart(std::string& d)
 {
-    for (const char* info : { "freerun_info", "practice_info" })
-    {
-        Function f;
-        const std::string known = std::string(info) + "|sureEnoughMoney";
-        if (!Find(d, "onActivate", known.c_str(), f))
-            return false;
-        const size_t at = BeforeSound(d, f, Text("next"), kStringConst, 4);
-        if (!at || !InsertText(d, "onActivate", known.c_str(), at, { { "context", 0 } },
-                ("if (page_title != \"PowerAndSpeed\") {" + SoloQuestion((std::string(info) + ".race_code").c_str(), "main::game.course_code") + "}").c_str()))
-            return false;
-    }
-    return true;
+    Function f;
+    const char* known = "freerun_info|sureEnoughMoney";
+    if (!Find(d, "onActivate", known, f))
+        return false;
+    const size_t at = BeforeSound(d, f, Text("next"), kStringConst, 4);
+    return at && InsertText(d, "onActivate", known, at, { { "context", 0 } },
+        ("if (page_title != \"PowerAndSpeed\") {" + SoloQuestion("freerun_info.race_code", "main::game.course_code") + "}").c_str());
 }
 bool SoloStartArcade(std::string& d)
 {
