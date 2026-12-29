@@ -116,7 +116,8 @@ folder named `mod_cache` beside `gt4pc.exe`, which can be deleted at any time.
 
 ### What is used
 
-A car is based on one of the disc's, its `donor`, and takes from it whatever its own file doesn't say.
+A car is based on one of the disc's, its `donor`, and takes from it whatever its own file doesn't say. With Rygar Edition's
+real gearboxes on it also has the donor's kind: H-pattern, sequential, paddles or automatic ([GEARBOX.md](GEARBOX.md)).
 
 | File | What is read |
 | --- | --- |

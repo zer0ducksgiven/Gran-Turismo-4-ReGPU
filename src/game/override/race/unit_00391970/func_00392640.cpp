@@ -179,6 +179,7 @@ extern "C" void gt4_backfire_play(void *self, f32 gain, f32 x, f32 y, int simula
 extern "C" void gt4_engine_voices(void *first, void *second, void *exhaust, const f32 *gain); /* src/game/runtime/engine_synth.c */
 extern "C" int gt4_engine_simulated(void);
 extern "C" void gt4_engine_bang(int size);
+extern "C" f32 gt4_gearbox_play(f32 gain, f32 x, f32 y); /* src/game/runtime/gearbox.c: how much of the engine is heard */
 extern "C" void func_00392640(Self *self, Info *info) {
     const int simulated = gt4_engine_simulated(); /* GT4 port: this car's engine is */
     f32 px[3], py[3], atten[3], gain[4];
@@ -197,9 +198,10 @@ extern "C" void func_00392640(Self *self, Info *info) {
         engineArbitrate(self, heard);
     }
     f32 chanGain = gain[0], chanX = px[0], chanY = py[0];
+    const f32 alive = gt4_gearbox_play(gain[0], px[0], py[0]); /* GT4 port: Rygar Edition's real gearboxes: 0 once it has stalled */
     for (int i = 0; i < 2; i++) {
         const VoiceParam &param = info->voices[i];
-        amp = chanGain * param.volume;
+        amp = chanGain * param.volume * alive;
         s32 vol = toVolume(amp);
         Voice *v = self->voices[i];
         if (!v) continue; /* GT4 port: grid > 6 cars: no engine pool entry this frame (engineArbitrate) */
@@ -215,13 +217,13 @@ extern "C" void func_00392640(Self *self, Info *info) {
     for (int i = 0; i < 2; i++) {
         const PlayerParam &param = info->players[i];
         SePlayer &player = self->players[i];
-        amp = simulated ? 0.0f : chanGain * param.volume; /* (the turbo's and the supercharger's loops; the simulated engine has its own) */
+        amp = simulated ? 0.0f : chanGain * param.volume * alive; /* (the turbo's and the supercharger's loops; the simulated engine has its own) */
         SePlayer__Play(&player, toVolume(amp), key, 0x40, chanX * amp, chanY * amp, param.pitch);
     }
     chanGain = gain[2]; chanX = px[2]; chanY = py[2];
     if (self->voice2) { /* GT4 port: grid > 6 cars: no engine pool entry this frame */
         const VoiceParam &param = info->voice2;
-        amp = chanGain * param.volume;
+        amp = chanGain * param.volume * alive;
         s32 vol = toVolume(amp);
         Voice *v = self->voice2;
         s32 l = pan(chanX * amp);
@@ -277,6 +279,7 @@ extern "C" void func_00392640(Self *self, Info *info) {
         if (fire) func_00392EB8(self, t->id, level, chanGain, chanX, chanY);
     }
     gain[3] = __builtin_sqrtf(pos[src0].x * pos[src0].x + pos[src0].y * pos[src0].y + pos[src0].z * pos[src0].z);
-    gt4_engine_voices(self->voices[0], self->voices[1], self->voice2, gain); /* GT4 port: the simulated engine */
+    const f32 running[4] = {gain[0] * alive, gain[1], gain[2] * alive, gain[3]};
+    gt4_engine_voices(self->voices[0], self->voices[1], self->voice2, running); /* GT4 port: the simulated engine */
     gt4_backfire_play(self, gain[2], px[2], py[2], simulated); /* GT4 port: Z-tune's, at the exhaust */
 }

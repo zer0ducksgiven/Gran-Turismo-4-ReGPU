@@ -199,7 +199,7 @@ back in the response. Every response includes `"ok": true` or `{"ok": false, "er
 | `set_input` | `buttons?`, `mask?`, `lx?`, `ly?`, `rx?`, `ry?` (`-1..+1`), `l2?`, `r2?` (`0..1`), `duration?`, `frames?`, `replace=false`, `clear=false` | Holds or clears live pad override |
 | `set_mouse` | `u?`, `v?` (`0..1`), `left?`, `right?`, `middle?`, `click?`, `duration=0.12`, `active=true` | Controls virtual PC mouse (works hidden/headless) |
 | `type_text` | `text` | Enqueues ASCII characters into GT4's USB keyboard input queue |
-| `set_wheel` | `steer` (`-1..+1`), `throttle`/`brake`/`handbrake` (`0..1`), `gear=-1`, `buttons=0`, `hat=255`, `active=true` | Overrides virtual Driving Force Pro wheel |
+| `set_wheel` | `steer` (`-1..+1`), `throttle`/`brake`/`handbrake` (`0..1`), `gear=-1`, `buttons=0`, `hat=255`, `rig=false`, `clutch` (`0..1`), `lever` (`0` N, `1..11`, `-1` R), `active=true` | Overrides virtual Driving Force Pro wheel. `rig`: the player has a clutch pedal and an H-shifter ([GEARBOX.md](GEARBOX.md)) |
 | `clear_inputs` | — | Clears all pad, mouse, wheel, car-control, and spline overrides |
 | `get_input_state` | — | Current effective `pad`, `mouse`, and `wheel` override states + `char_queue_len` |
 
@@ -280,6 +280,7 @@ Per-car fields (`cars[i]`):
 - Kinematics: `pos: [x, y, z]`, `vel: [vx, vy, vz]`, `speed`, `v_long`, `v_lat`, `a_long`, `a_lat`, `pitch`, `roll`, `yaw`, `yaw_rate`, `pitch_rate`, `roll_rate`
 - Powertrain & controls: `gear`, `rpm`, `rpm_max`, `rpm_idle`, `throttle`, `throttle_effective`, `brake`, `handbrake`, `steer`, `abs_level`, `tcs_level`, `fuel`, `fuel_max`, `boost`
 - Wheels (`wheels[0..3]`): `ground`, `surface`, `press`, `slip_along`, `grip`, `spin_speed`, `steer_angle`, `load`, `fx`, `fy`
+- `gearbox` (only while Rygar Edition's real gearbox has the car): `kind` (`1` H-pattern, `2` sequential, `3` paddles), `gear` (`-1` N, `0` R), `rpm`, `shaft`, `bite`, `torque`, `heat`, `stalled`, `grind`, `clutch_wear`, `engine_wear`, `locked`, `pedal`, `parts` (the clutch: `1` the car's own to `4` triple-plate), `bites_to`, `bites_from`, `side` (what the dragged tyres keep of their side force); beside the cars, `rygar.gearbox_says` (the message shown) and `rygar.gear_shown`
 - Active spline telemetry (present when `set_spline` is attached): `spline: {active, cte, heading_err, target_speed, closest_index, finished, steer, throttle, brake}`
 
 ---

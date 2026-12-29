@@ -59,6 +59,7 @@ def quick():
            Test("renderer (C++)", sh("tests/renderer/run.sh")),
            Test("renderer (Python)", py("-m", "unittest", "discover", "-s", ROOT / "tests/renderer")),
            Test("shader compiler", sh("tests/shadercompiler/build_shader_compiler.sh")),
+           Test("Rygar Edition's gearboxes", sh("tests/rygar/run_gearbox.sh")),
            Test("Rygar Edition's rules", sh("tests/rygar/run_unit.sh", *([env.disc()[0]] if env.disc()[0] else [])))]
     if not WINDOWS:
         out.append(Test("Linux build", py(ROOT / "tests/linux/test_linux_build.py")))

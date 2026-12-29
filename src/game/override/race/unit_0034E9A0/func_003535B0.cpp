@@ -35,6 +35,10 @@ extern "C" void gt4_rygar_weather_tyres(void *car, int wheels); /* port: Rygar E
 extern "C" const float *gt4_damage_fx(int car); /* damage.h: GT4_DAMAGE_PHYSICS */
 enum { FX_ENG, FX_DRAG, FX_DFF, FX_DFR, FX_RR, FX_GRIP0, FX_BRK0 = FX_GRIP0 + 4, FX_STEER = FX_BRK0 + 4 };
 
+extern "C" int gt4_gearbox_begin_tick(void *car) throw(); /* runtime/gearbox.c: Rygar Edition's real gearboxes */
+extern "C" void gt4_gearbox_end_tick(void *car) throw();
+extern "C" void gt4_gearbox_tyres(void *car) throw();
+
 extern "C" void func_003535B0(Car *c) {
     func_003511A0(c);
     func_003534A0(c);
@@ -70,15 +74,19 @@ extern "C" void func_003535B0(Car *c) {
     }
     func_003518E8(c);
     func_00352408(c);
+    gt4_gearbox_tyres(c); /* port */
     func_00351FA8(c);
     func_0036D230(c);
     func_0036D2F8(c);
+    const int real = gt4_gearbox_begin_tick(c); /* port */
     func_0036D818(c);
     func_0036E4B8(c);
     /* port: the gear choice (func_00351DC8 / func_00351EB0) counts 60 Hz frames: on the last
        physics tick only (func_0034DB30, GT4_PHYS_DIV) */
     const int last = gt4port_phys_last;
-    if (func_00368398((char *)c->info + 0x234) != 0) {
+    if (real) {
+        gt4_gearbox_end_tick(c);
+    } else if (func_00368398((char *)c->info + 0x234) != 0) {
         func_003694D0(c);
         if (last) func_00351EB0(c);
     } else if (func_003F1F78((char *)c->info + 0x234) != 0) {

@@ -80,9 +80,10 @@ static int boost_kit(char *race, int player)
     return kit;
 }
 
+int gt4_gearbox_state(int car, float out[16]); /* gearbox.c */
 void gt4_dash_step(char *conductor, char *race)
 {
-    float v[15];
+    float v[16], real[16];
     int kit;
     const u8 *c;
     int i, count, miles = 0, speedTop = 0, redFrom = 0, revsTop = 0;
@@ -109,6 +110,12 @@ void gt4_dash_step(char *conductor, char *race)
     /* the driver's feet: the throttle as the engine has it (closed over a shift, blipped for one down), the brake; and whether the
        car is between two gears (+0x626 3; +0x624 is the new one from its first step on) */
     v[12] = F(c, 0x598), v[13] = F(c, 0x590), v[14] = (float)(c[0x626] == 3);
+    v[15] = -1;
+    if (gt4_gearbox_state(c[0x544], real)) { /* Rygar Edition's real gearboxes: out of gear, and the driver's own clutch */
+        if (real[0] < 0)
+            v[2] = -1;
+        v[15] = real[11];
+    }
     gt4_dash_values(v);
     {
         const float head[6] = { F(c, 0x654), F(c, 0x658), F(c, 0xA28 + 4), -F(c, 0x680), F(c, 0x640), v[3] };
@@ -142,7 +149,12 @@ void gt4_telemetry_step(char *conductor, unsigned step, int runMode)
         t.engine = (t.engine ^ data[i]) * 16777619u;
     for (i = 0x200; i < 0x204; i++)
         t.engine = (t.engine ^ data[i]) * 16777619u;
-    t.gear = car[0x624];
+    t.gear = car[0x624], t.clutch = 0;
+    {
+        float real[16];
+        if (gt4_gearbox_state(car[0x544], real))
+            t.gear = real[0] < 0 ? 11 : t.gear, t.clutch = real[11];
+    }
     t.throttle = F(car, 0x58C);
     t.brake = F(car, 0x590);
     t.handbrake = F(car, 0x594);
