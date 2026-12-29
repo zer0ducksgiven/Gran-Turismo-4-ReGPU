@@ -17,6 +17,7 @@
 #include "hal/gif.h"
 #include "hal/kernel.h"
 #include "hal/vu1_rt.h"
+#include "hal/dma_decode.h"
 #include "host/log.h"
 #include "native/shape.h"
 
@@ -769,6 +770,37 @@ bool Vu1Command(uint32_t code, const uint32_t* p, uint32_t)
     case 0x4A: MicroUpload(vc, code, p); return true;
     default:
         return false;
+    }
+}
+void Vu1Commands(const uint32_t* w, uint32_t words)
+{
+    VuCtx& vc = *t_vc;
+    Vif1Regs& r = vc.r;
+    for (const uint32_t* const end = w + words; w < end;)
+    {
+        const uint32_t code = *w++, cmd = code >> 24 & 0x7F, imm = code & 0xFFFF;
+        if (cmd >= 0x60)
+        {
+            const uint32_t* const data = w;
+            w += UnpackPlan::Words(cmd & 15, code >> 16 & 0xFF, r.cl, r.wl);
+            Unpack(vc, code, data);
+            continue;
+        }
+        switch (cmd) // (as Vu1Command)
+        {
+        case 0x01: r.cl = imm & 0xFF; r.wl = imm >> 8 & 0xFF; break;
+        case 0x02: r.ofst = imm & 0x3FF; r.dbf = 0; r.tops = r.base; break;
+        case 0x03: r.base = imm & 0x3FF; break;
+        case 0x04: r.itops = imm & 0x3FF; break;
+        case 0x05: r.mode = imm & 3; break;
+        case 0x14: case 0x15: hal::Vif1BatchStart(imm); MsCal(vc, imm); break;
+        case 0x17: MsCal(vc, 0xFFFFFFFF); break;
+        case 0x20: r.mask = *w++; break;
+        case 0x30: memcpy(r.row, w, 16), w += 4; break;
+        case 0x31: memcpy(r.col, w, 16), w += 4; break;
+        case 0x4A: MicroUpload(vc, code, w), w += (code >> 16 & 0xFF ? code >> 16 & 0xFF : 256) * 2; break;
+        default: break; // NOP and the flushes
+        }
     }
 }
 }

@@ -38,6 +38,9 @@ struct Mesh
 static_assert(sizeof(Mesh) == 64);
 constexpr uint32_t kSets = 1u << 12, kWays = 4; // 16384 slots (1 MB, L2-resident; >3x live meshes in 16 MB ring)
 Mesh* g_mesh = new Mesh[size_t(kSets) * kWays];
+// the first half of each one's hash beside its set's others': a lookup that finds its mesh reads one line of these and
+// that mesh's, not the whole set's
+alignas(64) uint64_t g_meshTag[size_t(kSets) * kWays];
 MeshWindow g_window(getenv("GT4_MESH_MB") ? uint32_t(std::clamp(atoi(getenv("GT4_MESH_MB")), 1, 64)) << 20 : kMeshRing);
 
 std::mutex g_upM;
@@ -225,6 +228,11 @@ const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
         h.End(hash);
     }
     Mesh* set = g_mesh + size_t(uint32_t(hash[0] >> 20) & (kSets - 1)) * kWays;
+    uint64_t* const tag = g_meshTag + (set - g_mesh);
+    for (uint32_t w = 0; w < kWays; w++)
+        if (tag[w] == hash[0])
+            if (Mesh& m = set[w]; m.used && m.hash[0] == hash[0] && m.hash[1] == hash[1] && g_window.Live(m.at))
+                return &m;
     Mesh* old = set;
     for (uint32_t w = 0; w < kWays; w++)
     {
@@ -250,6 +258,7 @@ const Mesh* LookupMesh(const uint8_t* mem, const ShapeCall& c)
     if (g_upData.size() + bytes > g_window.Capacity() * 3 / 4 || !g_window.Allocate(bytes, m.at))
         return nullptr;
     m.hash[0] = hash[0], m.hash[1] = hash[1], m.used = true, m.indices = tris * 3;
+    tag[old - set] = hash[0];
     m.offset = uint32_t(m.at % g_window.Capacity()), m.bytes = bytes;
     const size_t from = g_upData.size();
     g_upData.resize(from + bytes);
