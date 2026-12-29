@@ -44,6 +44,7 @@ function of a native address (a crash in `gt4.log`).
 | Start, memory map | `src/main.cpp`, `src/hal/memory.cpp`, `game.cpp`, `game_host.cpp`, `low_memory.cpp` |
 | Settings (`gt4.ini`) | `src/host/settings.cpp`; described in `gt4.ini.example`; in the game's Options `src/hal/regpu_menu.cpp`, `src/game/runtime/regpu_options.c` |
 | Window, frames, device loss, screenshots | `src/host/presenter.cpp` |
+| What the GPU still uses, followed (`GT4_GPU_LIFETIME`) | `src/host/gpu_lifetime.cpp` |
 | Drawing | `src/hal/gif.cpp` → `gs.cpp` (the PS2's GS) → `src/host/gs_renderer.cpp` (Direct3D 12, the shaders too: 9,000 lines, search it). Meshes without the VU1 programs: `src/native/shape.cpp`. [NATIVE-RENDERER.md](NATIVE-RENDERER.md) |
 | VU0, VU1 | `src/hal/vu0.cpp`, `vu1.cpp`, `vu1_rt.h`; the translated programs `vu1_gen.cpp`, `vu1_fast.cpp`, `vu0_gen.cpp` are written by `tools/vu1_translate.py`, `vu1_optimize.py` |
 | Light, night, weather, tone | `src/host/envlight.cpp`, `castshadow.cpp` (the sun's shadows; what throws them: `src/hal/rygar/casters.h`; what stands before the sun, for the disc, the rays and the cars, and what is a tunnel: `sunlight.h`), `src/hal/rygar/day_paint.h` (a course painted as a night, by day), `src/hal/rygar/lamp_heads.h` (where the lamps beside a course are, and their glass), `lamp_models.h` (the ones that are flat on the disc get a body), `car_lamps.h` (which shapes of a car are its lit lamps), `sslight.cpp`, `tonemap.cpp` |
