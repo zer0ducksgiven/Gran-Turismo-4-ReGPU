@@ -20,7 +20,11 @@ fi
 if [ "${OS:-}" = Windows_NT ]; then
     SANITIZE=
     [ -n "$HOST" ] || HOST=$own
-    build() { local out=$1; shift; "$HOST" -D_CRT_SECURE_NO_WARNINGS -D_USE_MATH_DEFINES -DNOMINMAX "$@" -o "$out.exe"; }
+    # MinGW's GCC: its libraries go into the program. Else it takes the first libstdc++ and winpthread on the PATH, which are Git's or none, and a
+    # program with threads doesn't start (exit code 127)
+    WHOLE=
+    case $("$HOST" -dumpmachine 2>/dev/null || true) in *mingw*) WHOLE=-static ;; esac
+    build() { local out=$1; shift; "$HOST" -D_CRT_SECURE_NO_WARNINGS -D_USE_MATH_DEFINES -DNOMINMAX $WHOLE "$@" -o "$out.exe"; }
     run() { local program=$1; shift; "$program.exe" "$@"; }
 elif [ -n "${GT4_TEST_WINDOWS:-}" ]; then # on Linux: as Windows programs, with the build's own clang, through Proton
     . "$ROOT/tests/cross.sh"

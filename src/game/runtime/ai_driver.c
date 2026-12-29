@@ -11,6 +11,7 @@
 #include "../include/ai_race.h"
 #include "../include/ai_driver.h"
 #include "../include/ai_driver_1.h"
+#include "../include/ai_driver_2.h"
 #include "../include/rygar.h"
 #include "../include/grid_ext.h"
 
@@ -62,7 +63,8 @@ extern char *func_00469FC8(View *, int i);
 enum { STATIONS = 6400, PIECES = 256, CONTACTS = 256 };
 #define STEP 4.0f
 #define AIM_LOST 7.0f /* how far away a car aims that finds its way back */
-#define VERSION 2 /* of the drivers: a replay is driven by the ones it was made with (1: 0.10.7 and 0.10.8, ai_driver_1.h) */
+#define AIM_GAIN 1.3f /* how far beyond its place a car aims that is beside it, a metre for each metre */
+#define VERSION 3 /* of the drivers: a replay is driven by the ones it was made with (1: 0.10.7 and 0.10.8, ai_driver_1.h; 2: up to 0.11.3, ai_driver_2.h) */
 #define FAULT 0x80 /* a contact's penalty asks whose fault it was */
 
 typedef struct Contact
@@ -75,7 +77,7 @@ static struct
 {
     char *conductor;
     int drivers; /* their strength in percent; 0: GT4's own */
-    int first;   /* a replay from when they were new: the drivers of then (ai_driver_1.h) */
+    int version; /* which drivers: VERSION, or those of a replay from before */
     int fault, frame, cars, pieces;
     AiLine line;
     float speeds[AI_CARS][PIECES];
@@ -158,7 +160,7 @@ static int survey(char *conductor)
     }
     for (i = 0; i < n; i++) /* the bend over 12 metres: the pieces' joints are not all smooth */
         g_at[i].curve = ai_turn(g_at[(i + n - 1) % n].heading, g_at[(i + 2) % n].heading) / (3 * g.line.step);
-    gt4_ai_road(CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), g_at, n);
+    gt4_ai_road(CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), g_at, n, g.version >= 3);
     return 1;
 }
 
@@ -168,6 +170,7 @@ void gt4_ai_begin(void *conductor)
     const char *label = race && P(race, 0x70) ? SPEC_DATABASE__RaceSpec__getRaceLabel(P(race, 0x70)) : 0;
     const int again = replaying(conductor);
     const int ours = P(conductor, 0x10140) == DynamicsConductorSinglePlayer__vtable || P(conductor, 0x10140) == DynamicsConductorFreePractice__vtable;
+    const int asked = gt4_envint("GT4_AI_VERSION");
     int i, kept;
     g.conductor = conductor;
     g.frame = g.contact_count = g.going = 0;
@@ -175,8 +178,8 @@ void gt4_ai_begin(void *conductor)
     g.cars = I(conductor, 0xF8A0);
     if (g.cars > AI_CARS)
         g.cars = AI_CARS;
-    kept = !ours ? 0 : again ? g_replay : label ? gt4_ai_drivers(label) << 8 | (gt4_envint("GT4_AI_VERSION") == 1 ? 1 : VERSION) | FAULT : 0; /* (the variable is for tests) */
-    g.first = (kept & 0x7F) == 1;
+    kept = !ours ? 0 : again ? g_replay : label ? gt4_ai_drivers(label) << 8 | (asked > 0 && asked < VERSION ? asked : VERSION) | FAULT : 0; /* (the variable is for tests) */
+    g.version = kept & 0x7F;
     g.fault = (kept & FAULT) != 0;
     g.drivers = kept & 0x7F ? kept >> 8 : 0;
     if (!again)
@@ -266,10 +269,11 @@ void gt4_ai_look(void *conductor)
 
 /* ---- What the ground gives ---- */
 
-static int ground_at(int station, int kind, float *grip)
+static int ground_at(char *car, int station, int kind, float *grip, float *left)
 {
-    *grip = 1;
-    return g_at[station].triangle == 0xFFFF ? kind : gt4_rygar_weather_at(g.conductor, g_at[station].triangle, g_at[station].surface, kind, grip);
+    const AiStation *a = g_at + station;
+    *grip = 1, *left = -1;
+    return a->triangle == 0xFFFF ? kind : gt4_rygar_weather_at(g.conductor, car, a->triangle, a->surface, kind, station / (float)g.line.count, a->x, -a->y, grip, left);
 }
 int gt4_ai_ground(const char *pilot, int node, int kind, float *grip)
 {
@@ -284,9 +288,9 @@ int gt4_ai_ground(const char *pilot, int node, int kind, float *grip)
         int k;
         for (k = 0; k < 5; k++)
         {
-            float here;
-            const int s = ground_at((i + step * k / 5) % g.line.count, kind, &here);
-            const float rank = here * (s == kind ? 1 : s == 5 ? .45f : .8f);
+            float here, left;
+            const int s = ground_at(P(pilot, 0xE8), (i + step * k / 5) % g.line.count, kind, &here, &left);
+            const float rank = left >= 0 ? left : here * (s == kind ? 1 : s == 5 ? .45f : .8f);
             if (rank < least)
                 least = rank, best = s, *grip = here;
         }
@@ -301,8 +305,8 @@ static float brakes(char *car, int station, float *grip)
     u8 *axles = func_00359510(data);
     const int dry = g_at[station].surface, slot = axles[0x10] * 4;
     int i, n = 0, kind, pass;
-    float k, wear = 0, mu[2], air, skill, a;
-    kind = ground_at(station, dry, &k);
+    float k, wear = 0, mu[2], air, skill, a, left;
+    kind = ground_at(car, station, dry, &k, &left);
     for (pass = 0; pass < 2; pass++)
     {
         const int on = pass ? dry : kind;
@@ -410,7 +414,7 @@ void gt4_ai_before(char *car)
     U16(pilot, 0x68) = dice;
     g.fresh[me] = 0;
     v = ai_max(F(b, 0x53C), 0);
-    g.need[me] = (g.first ? ai_corners_1 : ai_corners)(g_piece, g.speeds[me], g.pieces, n, g.seen[me].s, g.line.length, v, m->offset, g.brake[me], &speed);
+    g.need[me] = (g.version == 1 ? ai_corners_1 : ai_corners)(g_piece, g.speeds[me], g.pieces, n, g.seen[me].s, g.line.length, v, m->offset, g.brake[me], &speed);
     /* GT4's drivers go a little faster once they have held a corner for a while (its numbers for the event say how much, and when). Ours too,
      * as long as the car stays where it is steered */
     {
@@ -418,8 +422,8 @@ void gt4_ai_before(char *car)
         const float wide = ai_abs(g.seen[me].d - m->offset), most = ai_max(F(numbers, 0x5C), speed < AI_FAST ? speed * .04f : 0) * ai_min(g.grip[me], 1);
         if (speed >= AI_FAST)
             g.push[me] = ai_max(g.push[me] - 4 * dt, 0);
-        else if (wide > .9f || (m->beside > 0 && !g.first))
-            g.push[me] = ai_max(g.push[me] - 6 * dt, m->beside > 0 && !g.first ? 0 : -1.5f);
+        else if (wide > .9f || (m->beside > 0 && g.version != 1))
+            g.push[me] = ai_max(g.push[me] - 6 * dt, m->beside > 0 && g.version != 1 ? 0 : -1.5f);
         else if (v > speed + g.push[me] - 1.5f || g.push[me] < 0)
             g.push[me] = ai_min(g.push[me] + most / (I(numbers, 0x68) / 60.0f + 1) * dt, most);
         if (speed < AI_FAST)
@@ -444,8 +448,8 @@ void gt4_ai_before(char *car)
             speed = ai_min(speed, ai_max(7 - 1.5f * g.stuck[me], 3));
     }
     g.free[me] = speed;
-    (g.first ? ai_plan_1 : ai_plan)(&g.line, g.seen, g.cars, me, speed, g.brake[me], ai_min(g.grip[me], 1), dt, m, g.plan + me);
-    if (!g.first && g.plan[me].avoiding && m->beside > 0 && g_piece[n].curve != 0 && g.free[me] < AI_FAST)
+    (g.version == 1 ? ai_plan_1 : g.version == 2 ? ai_plan_2 : ai_plan)(&g.line, g.seen, g.cars, me, speed, g.brake[me], ai_min(g.grip[me], 1), dt, m, g.plan + me);
+    if (g.version != 1 && g.plan[me].avoiding && m->beside > 0 && g_piece[n].curve != 0 && g.free[me] < AI_FAST)
         g.free[me] *= .97f; /* grip reserve to hold a side-by-side lane cleanly through the turn */
 }
 
@@ -518,7 +522,7 @@ void gt4_ai_aim(const char *car, int line, float distance, float *x, float *y)
         }
     }
     heading = g_at[station].heading;
-    if (g.first)
+    if (g.version == 1)
         aside = g.mind[me].offset;
     else
     {
@@ -530,7 +534,7 @@ void gt4_ai_aim(const char *car, int line, float distance, float *x, float *y)
             delta = ai_abs(delta) > ai_abs(rem) ? rem : delta;
         else
             delta = 0;
-        if (g.plan[me].avoiding)
+        if (g.version == 2 && g.plan[me].avoiding)
         {
             const float lag = g.mind[me].offset - g.seen[me].d;
             if (lag * rem >= 0)
@@ -541,6 +545,11 @@ void gt4_ai_aim(const char *car, int line, float distance, float *x, float *y)
             const AiStation *a = g_at + station;
             const float half = g.seen[me].half + AI_EDGE;
             aside = ai_clamp(aside, ai_min(half - a->minus, g.mind[me].offset), ai_max(a->plus - half, g.mind[me].offset));
+        }
+        if (g.version >= 3) /* the car comes after what it aims at, and cuts a bend: as far as it is beside its place it aims to the other side; and in from the road's edge */
+        {
+            const float soon = g.seen[me].d + g.seen[me].vd * .25f, grip = ai_min(g.grip[me], 1);
+            aside += ai_clamp((g.mind[me].offset + g.mind[me].rate * .25f - soon) * AIM_GAIN * grip, -2, 2) - ai_clamp(ai_over(&g.line, g.seen[me].s + v * .25f, g.seen[me].half + .05f, soon), -1.5f, 1.5f);
         }
     }
     if (g.shy[me] != 0 && F(car, BODY + 0x53C) > -1)

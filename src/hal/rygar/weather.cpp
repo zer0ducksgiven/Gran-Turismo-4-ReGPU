@@ -36,6 +36,8 @@ using namespace hal;
 std::mutex g_lock;
 rygar::WeatherShown g_shown;
 std::shared_ptr<const rygar::CourseGround> g_ground;
+std::shared_ptr<const rygar::CourseGround> g_under; // (the game threads': what gt4_rygar_weather_place looks at; it changes as a course is loaded)
+rygar::LinePoints g_line;
 
 int Env(const char* name, int normal)
 {
@@ -137,23 +139,48 @@ extern "C" void GT4_GAME_ABI gt4_rygar_weather_seed(const char* label, int year,
     to->seed = uint32_t(Env("GT4_RYGAR_SEED", int(to->seed)));
     to->time = uint8_t(Env("GT4_RYGAR_TIME", to->time)), to->sky = uint8_t(Env("GT4_RYGAR_SKY", to->sky));
     to->month = uint8_t(Env("GT4_RYGAR_MONTH", to->month)), to->day = uint8_t(Env("GT4_RYGAR_DAY", to->day));
-    if (to->time || to->sky)
+    const int kind = Env("GT4_RYGAR_KIND", w.category); // (RW_*: the weather of another series)
+    if (kind != w.category)
+        to->duration_ms = uint32_t(Env("GT4_RYGAR_MINUTES", w.minutes)) * 60000u;
+    if (to->time || to->sky || kind != w.category)
         to->sunday = 0;
     to->way = uint8_t(Env("GT4_RYGAR_WAY", RYGAR_WEATHER_VERSION));
-    to->category = uint8_t(w.category);
+    to->category = uint8_t(kind);
 }
 
 extern "C" void GT4_GAME_ABI gt4_rygar_weather_log(const char* label, const RygarWeatherSeed* s, const RygarWeatherPlan* p)
 {
     static const char* const places[] = { "whole lap", "a sector", "patches" };
+    if (p->way >= 5)
+    {
+        const RygarClimate& c = p->climate;
+        std::string fronts;
+        for (int i = 0; i < c.fronts; i++)
+        {
+            char one[96];
+            snprintf(one, sizeof one, "%s%.2f from %.0f to %.0f s", i ? ", " : "", c.front[i].power, c.front[i].from / 1000, c.front[i].gone / 1000);
+            fronts += one;
+        }
+        Log("rygar: weather of %s: kind %d, seed %08x, %d/%d; at the start %02d:%02d, %.1f degrees, clouds %.2f, fog %.2f, rain %.2f, snow %.2f, wet %.2f, white %.2f; fronts: %s; %s", label,
+            s->category, s->seed, s->day, s->month, int(p->now.minute) % 1440 / 60, int(p->now.minute) % 60, rygar_climate_degrees(&c, p->now.minute), p->now.clouds, p->now.fog, p->now.rain,
+            p->now.snow, p->now.wet, p->now.cover, fronts.empty() ? "none" : fronts.c_str(), c.scatter > 0 ? "in showers" : "everywhere alike");
+        return;
+    }
     Log("rygar: weather of %s: kind %d, seed %08x, %d/%d, %d rows; at the start %02d:%02d, clouds %.2f, fog %.2f, rain %.2f, snow %.2f, wet %.2f, white %.2f (%s)", label,
         s->category, s->seed, s->day, s->month, p->count, int(p->now.minute) % 1440 / 60, int(p->now.minute) % 60, p->now.clouds, p->now.fog, p->now.rain, p->now.snow,
         p->now.wet, p->now.cover, places[p->now.ground_mode % 3]);
 }
 
-extern "C" void GT4_GAME_ABI gt4_rygar_weather_shown(int on, int racing, unsigned ms, const RygarWeatherPlan* plan)
+extern "C" void GT4_GAME_ABI gt4_rygar_weather_shown(int on, int racing, unsigned ms, const RygarWeatherPlan* plan, const RygarGround* ground)
 {
+    static RygarGround last; // (it changes a few times a second, its pictures come more often)
+    const bool other = ground && (!g_shown.ground || last.steps != ground->steps || memcmp(last.wet, ground->wet, sizeof last.wet) || memcmp(last.snow, ground->snow, sizeof last.snow));
+    std::shared_ptr<const RygarGround> now;
+    if (other)
+        last = *ground, now = std::make_shared<const RygarGround>(last);
     std::lock_guard guard(g_lock);
+    if (other || !ground)
+        g_shown.ground = std::move(now);
     g_shown.on = on && plan;
     g_shown.racing = racing;
     g_shown.ms = ms;
@@ -161,6 +188,28 @@ extern "C" void GT4_GAME_ABI gt4_rygar_weather_shown(int on, int racing, unsigne
         g_shown.plan = *plan;
     if (g_shown.on && racing && plan->lamps)
         rygar::TipDue("night");
+}
+
+extern "C" void GT4_GAME_ABI gt4_rygar_weather_line(const float* points, int count)
+{
+    g_line.clear();
+    for (int i = 0; i < count; i++)
+        g_line.push_back({ points[i * 3], points[i * 3 + 1], points[i * 3 + 2] });
+}
+extern "C" void GT4_GAME_ABI gt4_rygar_weather_stretches(float* x, float* z, int count)
+{
+    if (g_under && g_under->map.lapAt.size() == size_t(count))
+        for (int i = 0; i < count; i++)
+            x[i] = g_under->map.lapAt[size_t(i)][0], z[i] = g_under->map.lapAt[size_t(i)][1];
+}
+extern "C" void GT4_GAME_ABI gt4_rygar_weather_place(int triangle, float x, float z, float* along, float* aside, float* flat)
+{
+    const rygar::CourseGround* const g = g_under.get();
+    float up = 1;
+    if (g && g->map.At(g->vertices, g->indices, size_t(triangle), x, z, *along, *aside, up))
+        *flat = rygar_climate_flat(up);
+    else
+        *along = g && size_t(triangle) < g->places.places.size() ? g->places.places[size_t(triangle)].along : 0, *aside = rygar::GroundCorner::kNoLine, *flat = 0;
 }
 
 extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const char* course, const void* runway, int mode, unsigned seed, int* triangles)
@@ -173,6 +222,9 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
     mesh = rygar::RoadMeshHash(m.checkpoints, m.checkpointCount * 10 / 3) ^ mesh * 31;
     const rygar::LampModels* const bodies = rygar::LampsWithBody();
     mesh = mesh * 2 + (bodies != nullptr);
+    for (const auto& p : g_line)
+        for (const float v : p)
+            mesh = (mesh ^ uint32_t(int32_t(v * 16))) * 16777619u;
     static uint32_t held = 0;
     static std::shared_ptr<rygar::CourseGround> ground;
     if (!ground || held != mesh)
@@ -190,6 +242,7 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
             for (const uint16_t k : v)
                 ground->indices.push_back(k < m.vertexCount ? k : 0u);
         }
+        ground->map = rygar::MakeGroundMap(ground->places, ground->vertices, ground->indices, g_line, RW_CELLS);
         // what it has overhead: from the course as it is drawn
         std::vector<rygar::roofs::Triangle> low;
         for (size_t i = 0; i + 2 < ground->indices.size(); i += 3)
@@ -203,6 +256,8 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
         const auto file = hal::DiscVolumeFile(("crs/" + std::string(course ? course : "")).c_str());
         ground->roofs = rygar::MakeRoofMap(file, low);
         ground->casters = rygar::MakeCasters(file, bodies ? rygar::LampPicturesGone() : std::vector<uint32_t>());
+        ground->blocks.Make(ground->casters);
+        rygar::OpenUnder(ground->roofs, ground->blocks, low);
         ground->lights = rygar::MakeCourseLights(file, ground->places.course);
         if (bodies)
             rygar::GlassOf(*bodies, ground->lights);
@@ -210,13 +265,14 @@ extern "C" const RygarRoadTriangle* GT4_GAME_ABI gt4_rygar_weather_road(const ch
         for (rygar::RoadPlace& p : ground->places.places)
             if (ground->roofs.Under(p.x, p.y, p.z))
                 p.roofed |= RYGAR_ROOF, covered += p.road;
-        Log("rygar: weather: course %s %08x, %.0f m, %d triangles, %d of its road under a roof, %zu pictures of painted shadows, %zu lights with %zu lamps (%.0f ms)", course ? course : "?", ground->places.course, ground->places.lap, m.triangleCount, covered, ground->casters.paintedTextures,
-            ground->lights.lights.size(), ground->lights.heads.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
+        Log("rygar: weather: course %s %08x, %.0f m, %d triangles, %d of its road under a roof, %zu pictures of painted shadows, %zu lights with %zu lamps, %zu points of the racing line (%.0f ms)", course ? course : "?", ground->places.course, ground->places.lap, m.triangleCount, covered, ground->casters.paintedTextures,
+            ground->lights.lights.size(), ground->lights.heads.size(), g_line.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
     }
     {
         std::lock_guard guard(g_lock);
         g_ground = ground;
     }
+    g_under = ground;
     const std::vector<rygar::RoadPlace>& places = ground->places.places;
     static_assert(sizeof(RygarRoadTriangle) == 8);
     static RygarRoadTriangle* low = nullptr; // (a mesh has 65535 triangles at most: 512 KB, which the heap below 2 GB can give)

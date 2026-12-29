@@ -20,12 +20,12 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
 using hal::rygar::Casters;
-constexpr float kHalf[castshadow::kMaps] = { 34, 120, 460, 200 }; // metres from a map's middle to its edge (along u)
+constexpr float kHalf[castshadow::kMaps] = { 34, 120, 460, 200, 2200 }; // metres from a map's middle to its edge (along u)
 // (the sky's, too, goes on until the road is a few lines of the picture: past its edge all counts as open, and at 70 m a road in the shade
 // was seen to grow dark ahead of the car)
-constexpr float kShift[castshadow::kMaps] = { 14, 48, 130, 0 }; // metres pushed ahead of the camera along its look direction
-constexpr float kDepth = 1200;                                    // metres from its nearest place to its farthest
-constexpr float kTurned[castshadow::kMaps] = { .0003f, .0008f, .002f, 9 }; // how far the sun goes before one is drawn again (radians)
+constexpr float kShift[castshadow::kMaps] = { 14, 48, 130, 0, 0 }; // metres pushed ahead of the camera along its look direction
+constexpr float kDepth[castshadow::kMaps] = { 1200, 1200, 1200, 1200, 8000 }; // metres from its nearest place to its farthest (DepthOf in the shader)
+constexpr float kTurned[castshadow::kMaps] = { .0003f, .0008f, .002f, 9, .003f }; // how far the sun goes before one is drawn again (radians)
 constexpr float kAlphaCut = .45f; // LeafPS alpha clip threshold
 const char kShader[] = R"(
 cbuffer C : register(b0) { float4 rows[3]; };
@@ -174,9 +174,11 @@ void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal:
         for (size_t i = 1; i < ground.vertices.size(); i += 3)
             rLo = std::min(rLo, ground.vertices[i]), rHi = std::max(rHi, ground.vertices[i]);
         for (const Casters::Piece& p : c.solidPieces)
-            cLo = std::min(cLo, p.low[1]), cHi = std::max(cHi, p.high[1]);
+            if (!p.far_) // (what stands beyond the course gets no shadow itself)
+                cLo = std::min(cLo, p.low[1]), cHi = std::max(cHi, p.high[1]);
         for (const Casters::Piece& p : c.leafPieces)
-            cLo = std::min(cLo, p.low[1]), cHi = std::max(cHi, p.high[1]);
+            if (!p.far_)
+                cLo = std::min(cLo, p.low[1]), cHi = std::max(cHi, p.high[1]);
         g.roadSpanY = rLo < rHi ? std::clamp(rHi - rLo, 0.0f, 300.0f) : 40.0f;
         g.casterSpanY = cLo < cHi ? std::clamp(cHi - cLo, 0.0f, 300.0f) : 60.0f;
     }
@@ -260,9 +262,9 @@ void DrawOne(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Caster
     // At low sun angles, v is nearly vertical: fit halfV to the actual vertical projection of ground + height
     // instead of +/-halfU of empty sky/underground (3-4x sharper vertical texels at sunrise, same cost).
     float halfV = halfU;
-    if (k < castshadow::kNear)
+    if (k != castshadow::kSky)
     {
-        const float rise = k == castshadow::kNear - 1 ? std::min(g.casterSpanY + 20.0f, 140.0f) : std::min(g.roadSpanY + 30.0f, halfU * .25f + 35.0f);
+        const float rise = k == castshadow::kWide ? g.casterSpanY + 60 : k == castshadow::kNear - 1 ? std::min(g.casterSpanY + 20.0f, 140.0f) : std::min(g.roadSpanY + 30.0f, halfU * .25f + 35.0f);
         halfV = std::clamp(halfU * std::max(L[1], 0.0f) + rise * flat, std::min(halfU, 26.0f), halfU);
     }
     const float texelU = 2 * halfU / float(g.side), texelV = 2 * halfV / float(g.side);
@@ -270,8 +272,8 @@ void DrawOne(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Caster
     const float mu = std::round(Dot(centre, u) / texelU) * texelU, mv = std::round(Dot(centre, v) / texelV) * texelV, ml = Dot(centre, L);
     castshadow::Map& m = g.done[k].map;
     for (int a = 0; a < 3; a++)
-        m.rows[0][a] = u[a] / (2 * halfU), m.rows[1][a] = v[a] / (2 * halfV), m.rows[2][a] = -L[a] / kDepth;
-    m.rows[0][3] = .5f - mu / (2 * halfU), m.rows[1][3] = .5f - mv / (2 * halfV), m.rows[2][3] = .5f + ml / kDepth;
+        m.rows[0][a] = u[a] / (2 * halfU), m.rows[1][a] = v[a] / (2 * halfV), m.rows[2][a] = -L[a] / kDepth[k];
+    m.rows[0][3] = .5f - mu / (2 * halfU), m.rows[1][3] = .5f - mv / (2 * halfV), m.rows[2][3] = .5f + ml / kDepth[k];
     g.done[k].drawn = true, g.done[k].texelU = texelU, g.done[k].texelV = texelV;
     memcpy(g.done[k].middle, centre, 12), memcpy(g.done[k].sun, L, 12);
 
@@ -408,7 +410,7 @@ bool castshadow::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, con
             fwd[0] = forward[0] / l, fwd[1] = forward[2] / l;
     for (int k = 0; k < kMaps; k++)
     {
-        const bool sky = k == kMaps - 1;
+        const bool sky = k == kSky;
         const float* L = sky ? kUp : sun;
         const float target[3] = { centre[0] + fwd[0] * kShift[k], centre[1], centre[2] + fwd[1] * kShift[k] };
         const Shadows::Done& d = g.done[k];
