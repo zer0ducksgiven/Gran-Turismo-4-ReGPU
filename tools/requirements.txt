@@ -1,0 +1,4 @@
+# The Python packages some of the tools and tests need; the build needs none. `tools/dev setup` puts them in build/venv.
+numpy>=2.0        # tools/render_compare.py, tools/map_models.py, tests/renderer/test_*.py
+pillow>=11.0      # the same, and tools/dev sheet
+rabbitizer>=1.12  # MIPS disassembly: tools/check_struct_offsets.py, tools/ee_dis.py, tools/elf_diff.py

@@ -11,6 +11,7 @@
 #include "kernel.h"
 #include "game_abi.h"
 #include "low_memory.h"
+#include "memory.h"
 #include "../host/log.h"
 #include <Windows.h>
 #include <algorithm>
@@ -31,11 +32,11 @@ thread_local bool t_carHelper = false; // (kernel.cpp gt4_irq_take: the graphics
 
 namespace
 {
-using CarBody = void(GT4_GAME_ABI*)(uint32_t arg, int i);
+using CarBody = void(GT4_GAME_ABI*)(void* arg, int i);
 struct Job
 {
     CarBody body = nullptr;
-    uint32_t arg = 0;
+    void* arg = nullptr;
 };
 // The cars left of the pass: the next one in the low half, the end in the high half. A helper late from the pass before may
 // take one of these: that is a car like any other (the pass can't end without it, and `job` is written before this).
@@ -70,7 +71,11 @@ DWORD WINAPI Helper(void*)
         uint32_t a = g_awake.load(std::memory_order_acquire);
         if (!(a & 1))
         {
+#if GT4_MACOS
+            g_awake.wait(a, std::memory_order_acquire);
+#else
             WaitOnAddress(&g_awake, &a, sizeof a, INFINITE);
+#endif
             continue;
         }
         if (!TakeCar())
@@ -110,7 +115,11 @@ extern "C" void GT4_GAME_ABI gt4_cars_awake(int on)
         return;
     g_awake.fetch_add(1, std::memory_order_acq_rel);
     if (on)
+#if GT4_MACOS
+        g_awake.notify_all();
+#else
         WakeByAddressAll(&g_awake);
+#endif
 }
 
 // Which passes of func_0034DB30 run so: a bit each, by the number it gives them (0: the collisions only)
@@ -121,10 +130,10 @@ extern "C" unsigned GT4_GAME_ABI gt4_cars_passes(void)
 }
 
 // body(arg, i) for the cars first to n - 1, on whichever threads are free; back when all are done
-extern "C" void GT4_GAME_ABI gt4_cars_run(int first, int n, uint32_t body, uint32_t arg)
+extern "C" void GT4_GAME_ABI gt4_cars_run(int first, int n, void (GT4_GAME_ABI* body)(void*, int), void* arg)
 {
     using namespace hal;
-    const CarBody f = reinterpret_cast<CarBody>(uintptr_t(body));
+    const CarBody f = body;
     static const bool backwards = getenv("GT4_PHYS_ORDER") && atoi(getenv("GT4_PHYS_ORDER")) == 1; // (tests: no car may depend on another's turn)
     if (backwards)
     {
@@ -157,9 +166,9 @@ extern "C" void GT4_GAME_ABI gt4_cars_run(int first, int n, uint32_t body, uint3
 // reach: car i's row of the squared reaches. swept: func_0045ECB0's boxes over the tick instead of func_0045FAD0's centres.
 extern "C" int GT4_GAME_ABI gt4_item_near(const uint32_t* items, const float* reach, int i, int j, int n, int swept)
 {
-    const auto at = [](uint32_t p, uint32_t off) { return *reinterpret_cast<const float*>(uintptr_t(p + off)); };
+    const auto at = [](uint32_t p, uint32_t off) { return *reinterpret_cast<const float*>(hal::Ptr(p + off)); };
     const uint32_t me = items[i];
-    if (!*reinterpret_cast<const int*>(uintptr_t(me + 0x430)))
+    if (!*reinterpret_cast<const int*>(hal::Ptr(me + 0x430)))
         return n;
     const float z = at(me, 0x398);
     if (swept)
@@ -168,7 +177,7 @@ extern "C" int GT4_GAME_ABI gt4_item_near(const uint32_t* items, const float* re
         for (; j < n; j++)
         {
             const uint32_t o = items[j];
-            if (j == i || !*reinterpret_cast<const int*>(uintptr_t(o + 0x430)) || std::fabs(at(o, 0x398) - z) > 4.1f)
+            if (j == i || !*reinterpret_cast<const int*>(hal::Ptr(o + 0x430)) || std::fabs(at(o, 0x398) - z) > 4.1f)
                 continue;
             const float dx = at(o, 0x3DC) - lx, dy = at(o, 0x3E0) - ly;
             if (dx < -0.1f || dy < -0.1f || at(o, 0x3E4) + sx < dx - 0.1f || at(o, 0x3E8) + sy < dy - 0.1f)
@@ -181,7 +190,7 @@ extern "C" int GT4_GAME_ABI gt4_item_near(const uint32_t* items, const float* re
     for (; j < n; j++)
     {
         const uint32_t o = items[j];
-        if (j == i || !*reinterpret_cast<const int*>(uintptr_t(o + 0x430)) || std::fabs(at(o, 0x398) - z) > 4.1f)
+        if (j == i || !*reinterpret_cast<const int*>(hal::Ptr(o + 0x430)) || std::fabs(at(o, 0x398) - z) > 4.1f)
             continue;
         const float dx = at(o, 0x390) - x, dy = at(o, 0x394) - y;
         if (dx * dx + dy * dy > reach[j] * 1.02f + 0.5f)

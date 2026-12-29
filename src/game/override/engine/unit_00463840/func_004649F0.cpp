@@ -1,6 +1,7 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 /* The point of a course line t metres round the course, and its heading there. */
 #include "rygar.h"
+#include "ai_race.h"
 extern "C" int func_0046B480(void *, int, int, float *, float *, float *, int *, int *, float); /* GT4 port: its float comes last (a register of its own on the EE) */
 extern "C" int func_0046B7B8(void *, int, int, float, float *, float *, float *, int *, int *);
 extern "C" float func_0057D118(float, float);
@@ -25,5 +26,6 @@ extern "C" float func_004649F0(void *obj, int key, int idx, float *ox, float *oy
     *oz = z;
     dx = func_0057D118(-dx, dy); /* GT4 port: the point moves where the car's file is (Rygar Edition's rolling start) */
     gt4_rygar_roll_point(key, at, dx, ox, oy);
+    gt4_ai_point(key, at, dx, ox, oy);
     return dx;
 }

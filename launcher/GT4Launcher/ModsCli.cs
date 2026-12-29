@@ -175,7 +175,7 @@ internal static class ModsCli
         Directory.CreateDirectory(logs);
         var psi = Game.Command(Paths.Exe, ["--get-files", Platform.WinePath(GameSettings.Load().Disc), path, Platform.WinePath(Path.GetFullPath(folder))],
             new() { ["GT4_LOG_DIR"] = Platform.WinePath(logs) }); // the player's gt4.log stays as it was
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("gt4pc.exe didn't start.");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{Paths.ExeName} didn't start.");
         await p.WaitForExitAsync();
         if (p.ExitCode != 0) throw new IOException($"The files couldn't be copied out: see {Path.Combine(logs, "gt4.log")}.");
         return new { ok = true, folder, count = wanted.Length, files = wanted };

@@ -11,6 +11,7 @@ extern "C" char *func_00441228(Obj *arg0, s32 arg1);
 extern "C" int SPEC_DATABASE__DatabaseStorage__IsExistID(int, long long);
 extern "C" void func_004468F8(s64 *slot, s64 id);
 extern "C" void gt4_dbg(const char *, ...);
+extern "C" void gt4_mend_stood_in(char *car, const long long *sheet);
 
 static inline bool cut(s64 id) { return (id >> 32) == 0 && id != 0; }
 
@@ -26,6 +27,7 @@ extern "C" char *func_00441248(Obj *arg0) {
     s64 *slot = (s64 *)func_00441228(arg0, arg0->cur);
     if ((slot[0] >> 32) == 0 && (slot[4] >> 32) == 1) { /* (a car, with its brakes) */
         int i;
+        gt4_mend_stood_in((char *)arg0, slot);
         for (i = 0; i < 7; i++) {
             s64 id = slot[parts[i][0]];
             if (cut(id) && whole(&id, parts[i][1])) {

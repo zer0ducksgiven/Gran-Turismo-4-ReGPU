@@ -63,6 +63,7 @@ struct GsPrim
     uint8_t regBits = 0;
     bool darken = false;
     uint16_t tilePage = 0; // BatchTiles, in GS pages
+    uint8_t shine = 0;     // a car's lamp that is lit: how much of the light the night takes from it, 128: all (gs.cpp, LampShape)
     // the VU1 batch that drew it (hal::GsBatch, 0: not VU1: PATH2/3) and the index of its completing
     // vertex within the batch: the same object's primitive in the next frame has the same pair
     uint64_t batch = 0;
@@ -96,8 +97,9 @@ struct GsPrim
     // nothing: what it says and the picture's number, or 0
     // the race's world begins, is drawn (but for the mirror), the mirror's is; the course is, in either: what follows stands on it;
     // the sky and what is painted on it are, and nothing of the course yet
+    // (kMarkLamps, kMarkLampPicture: a car's lamps, which the GS's back thread keeps to itself: gs.cpp, LampShape)
     // (kMarkWide: an ultrawide picture's world begins, its factor's bits in the number's place: src/hal/ultrawide.h)
-    enum : uint32_t { kMarkScene = 1, kMarkWorldDrawn = 2, kMarkMirrorDrawn = 3, kMarkCourseDrawn = 4, kMarkSkyDrawn = 5, kMarkWide = 6 };
+    enum : uint32_t { kMarkScene = 1, kMarkWorldDrawn = 2, kMarkMirrorDrawn = 3, kMarkCourseDrawn = 4, kMarkSkyDrawn = 5, kMarkWide = 6, kMarkLamps = 7, kMarkLampPicture = 8 };
     static constexpr uint64_t kMark = 0x5259ull << 48;
     uint32_t Mark() const { return type == kLocalCopy && test >> 48 == 0x5259 ? uint32_t(test >> 32) & 0xFFFF : 0; }
     uint32_t MarkId() const { return uint32_t(test); }
@@ -161,17 +163,21 @@ struct GsFrame
     std::vector<float> lampAt; // and where each of its pixels' lamp was: x, y (-1e9: no lamp), its full light, 1 for the sun
     int64_t presentAt = 0;   // not 0: show it no earlier than this (steady_clock ns; the high frame rate loop's half-frame picture)
     int64_t vblankAt = 0;    // closed by a VBLANK: when that VBLANK was due (steady_clock ns)
+    int64_t closedAt = 0;    // when the GS thread closed it (steady_clock ns; GT4_FRAMELOG)
     uint8_t why = 0;         // what closed it (GsClose)
     uint8_t merged = 1;      // game frames in it: more than one when the renderer fell behind
     int8_t view = -1;        // triple screen / VR stereo (src/hal/triple.h): the screen or eye whose race picture this is; -1 none
     uint32_t pose = 0;       // VR stereo: the eye pose snapshot it was drawn with (src/host/xr.h)
     int64_t readyAt = 0, pickedAt = 0; // GT4_FRAMELOG, before and after the frame queue (steady clock ns)
     uint64_t racePic = 0;    // an uncapped race's picture: its number (RacePicture), else 0
+    uint32_t step = 0;       // the newest race step drawn when it closed (gt4_race_step_wait)
     bool prepared = false;   // the renderer's first passes over it are done (GsPrepareWith)
+    bool shineFirst = false; // the glare's picture is drawn before the scene (the renderer's ShineFirst, the Mac)
     // the cars' own reflections in it (the renderer's OwnReflections), by number; 0: GT4's buffer (empty: none). box: the car
     // on the screen, in GS pixels of the target `into`
     struct OwnPic { float box[4] = { 1e9f, 1e9f, -1e9f, -1e9f }; uint32_t into = 0; };
     std::vector<OwnPic> own;
+    bool wheels = false;     // its wheels' blur is in pictures of its own (the renderer's OwnWheels)
 };
 
 // The last complete frame (the GS back end closes a frame at each VBLANK).
@@ -191,16 +197,18 @@ std::chrono::steady_clock::time_point GsLastTake(); // when the renderer last to
 // (at afterVblankNs past the VBLANK: the presenter waits for it).
 // While those come, the VBLANK closes no frame: the game says when each picture is shown.
 enum class GsClose { Vblank, Tick, Mid };
+uint32_t GsVblanksBehind(); // VBLANKs whose frame the GS thread has not handed to the renderer yet
 void GsEndFrame(GsClose why = GsClose::Vblank, int64_t afterVblankNs = 0, int view = -1, uint32_t pose = 0); // queued to the GS thread (src/hal/gif.cpp); view: GsFrame::view
 struct RacePic { int64_t start = 0, end = 0, world = 0, closed = 0; bool first = false; }; // (steady_clock ns)
 void RacePicShown(uint64_t n, int64_t presented, int64_t done); // the GPU finished it (src/host/presenter.cpp's watcher)
 RacePic RacePicture(uint64_t n); // an uncapped race's picture n: the EE's start and end, the race's moment in it (VBLANK time), its close
+uint32_t RaceStepsDrawn(); // race steps whose picture the EE has drawn (gt4_race_step_wait)
 // menu_fps: the pictures a menu's frame is shown as (1: the game's own alone), as the setting, the screen and max_fps
 // have it; and whether frames are matched with the one before for them now (menus, not races)
 unsigned MenuPictures();
 bool InBetweens();
 int64_t HfrRaceAt(); // when the race's high frame rate loop last showed a picture (steady_clock ns; 0: never)
-void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt = 0, int view = -1, uint32_t pose = 0); // the GS thread's end of frame
+void GsCloseFrame(const uint64_t priv[4], GsClose why, int64_t presentAt = 0, int view = -1, uint32_t pose = 0, uint32_t step = 0); // the GS thread's end of frame
 void GifLampRecord(); // queues GsLampRecord behind what VIF1 has sent so far (src/hal/gif.cpp)
 void GsDrain(); // waits until the GS thread has processed everything queued
 void GsBusyPause(); // the calling render thread waits (src/hal/gif.cpp: its busy time stops)

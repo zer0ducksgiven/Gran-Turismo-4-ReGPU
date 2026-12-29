@@ -15,6 +15,7 @@ public sealed class Bridge
     Updater.Release? _latest;
     DateTime _lastAsked; // the Spec II page's own release lookups
     readonly WheelWatch _watch;
+    bool _watching;
     readonly Pads _pads;
 
     public Bridge(PhotinoWindow window)
@@ -68,6 +69,7 @@ public sealed class Bridge
         switch (cmd)
         {
             case "state": return State();
+            case "trace": LauncherLog.Note("page: " + a?.GetValue<string>()); return null;
             case "save":
                 {
                     GameSettings.FromPage(a, Json).Save();
@@ -75,9 +77,12 @@ public sealed class Bridge
                 }
             case "launch":
                 {
+                    var wasWatching = _watching;
                     _watch.Stop();
+                    _watching = false;
                     if (a?["settings"] is not null) GameSettings.FromPage(a, Json).Save();
-                    await Game.Launch(a?["mode"]?.GetValue<string>() ?? "normal");
+                    try { await Game.Launch(a?["mode"]?.GetValue<string>() ?? "normal"); }
+                    catch { if (wasWatching) try { _watch.Start(); _watching = true; } catch { } throw; }
                     return null;
                 }
             case "disc.pick":
@@ -147,14 +152,19 @@ public sealed class Bridge
                 return await Task.Run(Mods.State);
             case "wheel.probe": // the wheels; with seconds, the axis moved in them
                 return await Wheels.Probe(Math.Clamp(a?["seconds"]?.GetValue<double>() ?? 0, 0, 10));
-            case "wheel.watch": // a page of the wheel shown (live inputs as "wheel" events) or left
-                if (a?["on"]?.GetValue<bool>() == true) _watch.Start(); else _watch.Stop();
+            case "wheel.watch": // the wheel's live inputs as "wheel" events (force: on a wheel page; otherwise only when a wheel may be there)
+                if (a?["on"]?.GetValue<bool>() == true)
+                {
+                    bool force = a?["force"]?.GetValue<bool>() != false;
+                    if (force || WheelWatch.ShouldStart()) { _watch.Start(); _watching = true; }
+                }
+                else { _watch.Stop(); _watching = false; }
                 return null;
             case "wheel.pull": // the setup: one push to the left (the watch lets go of the wheel meanwhile)
                 {
                     if (Game.Running) throw new InvalidOperationException("Close the game first.");
                     _watch.Stop();
-                    try { await Wheels.Pull(Str(a, "device")); } finally { _watch.Start(); }
+                    try { await Wheels.Pull(Str(a, "device")); } finally { if (_watching) try { _watch.Start(); } catch { } }
                     return null;
                 }
             case "wheel.bindings":
@@ -237,6 +247,7 @@ public sealed class Bridge
                 }
             case "exit":
                 _watch.Stop();
+                _watching = false;
                 _ = Garage.Stop().ContinueWith(_ => _window.Invoke(_window.Close));
                 return null;
             case "garage.state": return Garage.State();
@@ -248,12 +259,21 @@ public sealed class Bridge
                 return UpdateInfo();
             case "update.apply":
                 {
-                    // (the patch is the Windows install's files)
+                    // (the patch is the Windows install's files; a Mac gets its own zip, Updater.ApplyMac)
                     if (Platform.Linux) throw new InvalidOperationException("On Linux, download GT4-ReGPU-Linux from the release page and unpack it over this folder.");
                     _latest ??= await Updater.LatestAsync();
                     var applied = await Updater.DownloadAndApplyAsync(_latest, (p, text) => Push("progress", new { p, text }));
                     return new { applied.Files, applied.LauncherChanged, update = UpdateInfo(), state = State() };
                 }
+            case "interiors.state": return Interiors.State();
+            case "interiors.get": // { done: false }: stopped
+                {
+                    int told = -1;
+                    var done = await Interiors.DownloadAsync(p => { if ((int)(p * 100) is var now && now != told) Push("interiors", new { p = (told = now) / 100.0 }); });
+                    return new { done, state = Interiors.State() };
+                }
+            case "interiors.stop": Interiors.Stop(); return null;
+            case "interiors.remove": Interiors.Remove(); return Interiors.State();
             case "saves.list": return SavesState();
             case "saves.use":
                 Saves.SetActive(Str(a, "name"));
@@ -293,6 +313,11 @@ public sealed class Bridge
                     var dirs = await _window.ShowOpenFolderAsync("Choose a PCSX2 folder memory card, or a save's folder", null, false);
                     if (dirs is not { Length: > 0 }) return null;
                     return Named(await Task.Run(() => Saves.Import(dirs[0])));
+                }
+            case "saves.convertSpecII":
+                {
+                    var made = await Task.Run(() => Saves.ConvertSpecII(Str(a, "name")));
+                    return new { made.Name, state = SavesState(), made.NeedsDisc, made.NeedsZtune, made.Summary, made.Notes };
                 }
             case "saves.export":
                 {
@@ -339,11 +364,17 @@ public sealed class Bridge
                 }
             case "specii.launch":
                 {
+                    var wasWatching = _watching;
                     _watch.Stop();
+                    _watching = false;
                     if (a?["settings"] is not null) GameSettings.FromPage(a, Json).Save();
                     if (_latest is null) try { _latest = await Updater.LatestAsync(); } catch { } // offline: the installed exe, if any
-                    await SpecII.EnsureExeAsync(_latest, (p, text) => Push("specii", new { p, text }));
-                    await SpecII.Launch();
+                    try
+                    {
+                        await SpecII.EnsureExeAsync(_latest, (p, text) => Push("specii", new { p, text }));
+                        await SpecII.Launch();
+                    }
+                    catch { if (wasWatching) try { _watch.Start(); _watching = true; } catch { } throw; }
                     return null;
                 }
             case "specii.log":
@@ -353,7 +384,7 @@ public sealed class Bridge
                     return null;
                 }
             case "restart":
-                System.Diagnostics.Process.Start(Environment.ProcessPath!);
+                Platform.StartLauncher();
                 _window.Invoke(_window.Close);
                 return null;
             default:
@@ -414,7 +445,7 @@ public sealed class Bridge
             settings,
             shown = settings, // as the page got them: it sends them back with what it changed (GameSettings.FromPage)
             moduleStatus = ModuleStatus(),
-            platform = Platform.Linux ? "linux" : "windows",
+            platform = Platform.Mac ? "mac" : Platform.Linux ? "linux" : "windows",
             runner = Game.Runner,
             bigPicture = Web.BigPicture,
             silent = Environment.GetEnvironmentVariable("GT4_AUDIO") == "0", // (tests, as for the game)
@@ -442,6 +473,8 @@ public sealed class Bridge
                 menuFps = Options.MenuFps,
                 gridCars = Options.GridCars,
                 lapMultipliers = Options.LapMultipliers,
+                aiDrivers = Options.AiDrivers.Select(x => new { value = x.Value, name = x.Name }),
+                aiStrengths = Options.AiStrengths,
                 startTypes = Options.StartTypes.Select(x => new { value = x.Value, name = x.Name }),
                 padLayouts = Options.PadLayouts.Select(x => new { value = x.Value, name = x.Name }),
                 drivingAids = Options.DrivingAids.Select(x => new { value = x.Value, name = x.Name }),

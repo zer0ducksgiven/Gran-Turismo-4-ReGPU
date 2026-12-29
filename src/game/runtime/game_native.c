@@ -777,6 +777,8 @@ int func_0049DCB0(int, int, int, int, float);
 int func_0049DB08(int, int, int, int, float);
 int func_0049D728(int, int, int, int);
 int func_0049D580(int, int, int, int);
+int gt4_weigh(unsigned ctx, unsigned data, int points, int normals, const float *scale, int bytes); /* src/hal/vu0.cpp: all four, native */
+void gt4_weigh_check(unsigned ctx);
 int game_49DA60(int target, const unsigned *list, int flags) __asm__("_func_0049DA60");
 int game_49DA60(int target, const unsigned *list, int flags)
 {
@@ -787,9 +789,18 @@ int game_49DA60(int target, const unsigned *list, int flags)
         __builtin_memcpy(&scale, p, 4);
         const int n0 = p[4], n1 = p[5];
         const int data = (int)(p + 6);
-        return n1 ? func_0049DCB0(target, data, n0, n1, scale) : func_0049DB08(target, data, n0, 0, scale);
+        if (gt4_weigh(target, data, n0, n1, &scale, 1))
+            return 0;
+        n1 ? func_0049DCB0(target, data, n0, n1, scale) : func_0049DB08(target, data, n0, 0, scale);
+        gt4_weigh_check(target);
+        return 0;
     }
     const int n0 = ((const unsigned short *)p)[0], n1 = ((const unsigned short *)p)[1];
     const int data = (int)(p + 4);
-    return n1 ? func_0049D728(target, data, n0, n1) : func_0049D580(target, data, n0, 0);
+    const float one = 1.0f;
+    if (gt4_weigh(target, data, n0, n1, &one, 0))
+        return 0;
+    n1 ? func_0049D728(target, data, n0, n1) : func_0049D580(target, data, n0, 0);
+    gt4_weigh_check(target);
+    return 0;
 }

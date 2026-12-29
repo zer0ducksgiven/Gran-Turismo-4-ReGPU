@@ -2,6 +2,7 @@
 // Changed for this port: reading a car's records file, and adding and removing cars while the game runs, are left out; a body of its
 // own gets a model name of its own (the menus and races load it as any car's).
 #include "hal/gt4r/mod_cars.h"
+#include <cstdio>
 
 #include "hal/gt4r/mod_makers.h"
 
@@ -113,7 +114,12 @@ size_t mod_file_name_at(std::string_view file) {
 bool mod_file_in(std::string_view file, std::string_view sub) {
     std::string f(file);
     std::replace(f.begin(), f.end(), '\\', '/');
-    return f.find("/" + std::string(sub) + "/") != std::string::npos;
+    // (the last of a mod's own folders on the path counts: the mod itself may lie under a folder called "cars")
+    const size_t at = f.rfind("/" + std::string(sub) + "/");
+    if (at == std::string::npos) return false;
+    for (const char* other : {"cars", "makers", "wheels", "events"})
+        if (const size_t o = f.rfind(std::string("/") + other + "/"); o != std::string::npos && o > at) return false;
+    return true;
 }
 
 std::string mod_folder_of(const std::string& file, std::string_view sub) {
@@ -239,6 +245,11 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 else if (key == "cd") set_f(d.cd);
                 else if (key == "frontal_area_m2") set_f(d.frontal_area_m2);
                 else if (key == "ride_height_mm") set_u16(d.ride_height_mm);
+                else if (key == "seat" || key == "steering_wheel") {
+                    std::array<float, 3> at{};
+                    if (std::sscanf(v.c_str(), "%f , %f , %f", &at[0], &at[1], &at[2]) != 3) return fail("[body] " + key + " is three metres: across, up, ahead");
+                    (key == "seat" ? d.seat : d.steering_wheel) = at;
+                } else if (key == "steering_wheel_mm") set_f(d.steering_wheel_mm);
                 else if (key == "scale_suspension") d.scale_suspension = yes(v);
                 else if (key == "scale_brakes") d.scale_brakes = yes(v);
                 else known = false;
@@ -312,6 +323,9 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 else if (key == "eve") d.model_time[1] = v;
                 else if (key == "night") d.model_time[2] = v;
                 else if (key == "wheel") d.wheel = v;
+                else if (key == "race_pictures") {
+                    if (const auto n = num()) d.model_race_pictures = int(*n);
+                }
                 else if (key == "lower_mm") {
                     if (const auto n = num()) d.model_lower_mm = float(*n);
                 } else known = false;
@@ -326,6 +340,8 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 const int r = gt3r::parse_glb_material_key(*it, key, v, &e);
                 if (r < 0) return fail("[" + sec.name + "] " + e);
                 known = r > 0;
+            } else if (sn == "parts") {
+                d.parts.push_back({key, to_lower(v)});
             } else if (sn == "lamps") {
                 std::string e;
                 const int r = gt3r::race::parse_lamps_key(d.lamps, key, v, &e);

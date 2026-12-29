@@ -155,12 +155,15 @@ function render() {
   const laps = o.lapMultipliers.includes(set.lapMultiplier) ? o.lapMultipliers : [...o.lapMultipliers, set.lapMultiplier].sort((x, y) => x - y) // one set by hand
   fill($("lapMultiplier"), laps.map((m) => ({ value: m, name: m === 1 ? "1x (GT4's own laps)" : m + "x" })), set.lapMultiplier)
   fill($("startType"), o.startTypes, set.startType)
+  fill($("aiDrivers"), o.aiDrivers, set.aiDrivers)
+  const paces = o.aiStrengths.includes(set.aiStrength) ? o.aiStrengths : [...o.aiStrengths, set.aiStrength].sort((x, y) => x - y) // one set by hand
+  fill($("aiStrength"), paces.map((p) => ({ value: p, name: p + "%" })), set.aiStrength)
   fill($("drivingAids"), o.drivingAids, set.drivingAids)
   // (custom: what was set on the game's own Controller page; nothing yet: whatever the save has)
   const other = set.padLayout === "custom" ? [{ value: "custom", name: "My own (set in the game)" }] : o.padLayouts.some((l) => l.value === set.padLayout) ? [] : [{ value: set.padLayout, name: "As in the save" }]
   fill($("padLayout"), [...o.padLayouts, ...other], set.padLayout)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
-  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "coop", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
+  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "coop", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
   renderEvo(set)
   renderModules()
   const oldSpecII = state.checks.specii && set.legacySpecII // the old Spec II build: only where it is installed already
@@ -171,29 +174,9 @@ function render() {
   blockRows("#telemetryFormat-field, #telemetryTarget-field", !set.telemetry && "This is part of Telemetry out. Turn Telemetry out on first.")
   const old = set.oldRenderer && "The older renderer can't draw this. Turn Older renderer off first: it is under Graphics, Advanced, Fixes."
   blockRows(".new-renderer-only", old)
-  blockRows(".sslight-only", old || !set.ssLighting && "This is part of Screen-space lighting. Turn Screen-space lighting on first.")
   document.body.classList.toggle("linux", state.platform === "linux")
-  if (document.activeElement !== $("ssLightingStrength")) $("ssLightingStrength").value = set.ssLightingStrength
-  $("ssLightingStrength-v").textContent = set.ssLightingStrength.toFixed(2).replace(/0$/, "")
-  if (document.activeElement !== $("paintCoat")) $("paintCoat").value = set.paintCoat
-  $("paintCoat-v").textContent = set.paintCoat ? Math.round(set.paintCoat * 100) + "%" : "Off (GT4's)"
-  const linux = state.platform === "linux", flat = !set.tonemap && !set.hdr && `This is part of GT7's tone mapping. Turn GT7 tone mapping${linux ? "" : " or HDR output"} on first.`
-  blockRows(".hdr-only", !set.hdr && (linux ? "This is for HDR output, which the game has only on Windows." : "This is for HDR output. Turn HDR output on first."))
-  blockRows(".colour-only", flat)
-  for (const k of ["vibrance", "wideGamut"]) {
-    if (document.activeElement !== $(k)) $(k).value = set[k]
-    $(k + "-v").textContent = set[k] ? Math.round(set[k] * 100) + "%" : "Off"
-  }
-  const gt7 = Math.abs(set.vibrance - 0.3) < 0.01 && Math.abs(set.wideGamut - 0.6) < 0.01
-  $("gt7look-v").textContent = gt7 ? "On: GT7-like vibrance and gamut" : "Custom"
-  block($("gt7look"), flat || gt7 && "Vibrance and Wide colour gamut are at this strength already.")
-  if (document.activeElement !== $("hdrHighlights")) $("hdrHighlights").value = set.hdrHighlights
-  $("hdrHighlights-v").textContent = set.hdrHighlights ? `${set.hdrHighlights}x white` : "Off"
-  if (document.activeElement !== $("hdrPaperWhite")) $("hdrPaperWhite").value = set.hdrPaperWhite
-  $("hdrPaperWhite-v").textContent = `${set.hdrPaperWhite} nits`
-  const peaks = [0, 400, 600, 800, 1000, 1400, 2000, 4000]
-  if (!peaks.includes(set.hdrPeak)) peaks.push(set.hdrPeak)
-  if (document.activeElement !== $("hdrPeak")) fill($("hdrPeak"), peaks.sort((x, y) => x - y).map((p) => ({ value: p, name: p ? p + " nits" : "Auto (as the system reports)" })), set.hdrPeak)
+  document.body.classList.toggle("mac", state.platform === "mac")
+  if (state.platform === "mac") macWords()
   block($("frameInterpolation"), free && `Races already draw as many pictures as they can, because the physics run at ${set.physicsHz} Hz. This option is for physics at 60 Hz.`)
   if (free) $("frameInterpolation").classList.remove("on")
   $("hfr-sub").textContent = free ? `Off: races run uncapped at ${set.physicsHz} Hz physics` : "Pictures between the game's steps"
@@ -244,6 +227,19 @@ function render() {
   homeRender() // (home.js)
 }
 
+// The page's own texts, in a Mac's words (once)
+let macWorded = false
+function macWords() {
+  if (macWorded) return
+  macWorded = true
+  const say = (t) => t.replaceAll("gt4pc.exe", "gt4pc").replaceAll("Windows' own", "the Mac's own").replaceAll("Match Windows", "Match macOS")
+    .replace("Off, races draw as many pictures as your PC can.", "Off, there is less lag, and races draw up to Max FPS, or as many pictures as your Mac can with no cap. The screen still shows only its own rate.")
+    .replaceAll("your PC", "your Mac").replaceAll("this PC", "this Mac")
+  for (const a of ["tip", "help"]) for (const e of document.querySelectorAll(`[data-${a}]`)) e.dataset[a] = say(e.dataset[a])
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  while (walk.nextNode()) if (say(walk.currentNode.data) !== walk.currentNode.data) walk.currentNode.data = say(walk.currentNode.data)
+}
+
 function renderUpdate() {
   const u = update
   $("v-installed").textContent = (u && u.installed) || (state && state.version) || "-"
@@ -253,11 +249,13 @@ function renderUpdate() {
   if (!u || !u.latest) { us.textContent = ""; us.className = "update-state" }
   else if (u.available) {
     // Linux: no patch to install from here (it is the Windows install's), the release page has the Linux package
-    us.textContent = state && state.platform === "linux" ? `Version ${u.latest} is available: download GT4-ReGPU-Linux from the release page and unpack it over this folder.` : `Version ${u.latest} is available.`
+    us.textContent = state && state.platform === "linux" ? `Version ${u.latest} is available: download GT4-ReGPU-Linux from the release page and unpack it over this folder.`
+      : state && state.platform === "mac" && !u.hasPatch ? `Version ${u.latest} is out, but it has no Mac version yet.` : `Version ${u.latest} is available.`
+    if (u.hasPatch && state && state.checks.running) us.textContent += " The game is running: close it to install."
     us.className = "update-state new"
   }
   else { us.textContent = "You're on the latest version."; us.className = "update-state ok" }
-  block($("update-apply"), !(u && u.available) ? "You have the latest version." : !u.hasPatch ? "This version has no patch to install from here. Get it from the release page." : state && state.checks.running && CLOSE_GAME)
+  block($("update-apply"), !(u && u.available) ? "You have the latest version." : !u.hasPatch ? state && state.platform === "mac" ? "This version has no Mac version yet." : "This version has no patch to install from here. Get it from the release page." : state && state.checks.running && CLOSE_GAME)
   $("update-apply").textContent = u && u.patchBytes ? `Download & install (${size(u.patchBytes)})` : "Download & install"
   if (at("update")) $("side-title").textContent = u && u.name ? u.name : "Release notes"
   if (!u) return // still asking GitHub (or it failed: checkUpdates says so)
@@ -318,6 +316,8 @@ $("raceGauge").onclick = (e) => { const b = e.target.closest("button"); if (b) c
 $("gridCars").onchange = (e) => change({ gridCars: +e.target.value })
 $("lapMultiplier").onchange = (e) => change({ lapMultiplier: +e.target.value })
 $("startType").onchange = (e) => change({ startType: e.target.value })
+$("aiDrivers").onchange = (e) => change({ aiDrivers: e.target.value })
+$("aiStrength").onchange = (e) => change({ aiStrength: +e.target.value })
 $("padLayout").onchange = (e) => change({ padLayout: e.target.value })
 $("drivingAids").onchange = (e) => change({ drivingAids: e.target.value })
 $("stickDeadzones").onclick = () => {
@@ -326,17 +326,9 @@ $("stickDeadzones").onclick = () => {
 }
 for (const k of ["stickDeadzoneLeft", "stickDeadzoneRight"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
 $("display").onchange = (e) => change({ fullscreen: e.target.value === "1" })
-for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "coop", "vspec", "ultrawide", "ffbInvert", "tonemap", "hdr", "ssLighting", "ssShadows", "rtShadows", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "coop", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("telemetryFormat").onchange = (e) => change({ telemetryFormat: e.target.value })
 $("telemetryTarget").onchange = (e) => change({ telemetryTarget: e.target.value })
-$("ssLightingStrength").oninput = (e) => change({ ssLightingStrength: +e.target.value })
-$("paintCoat").oninput = (e) => change({ paintCoat: +e.target.value })
-$("hdrHighlights").oninput = (e) => change({ hdrHighlights: +e.target.value })
-$("hdrPaperWhite").oninput = (e) => change({ hdrPaperWhite: +e.target.value })
-$("vibrance").oninput = (e) => change({ vibrance: +e.target.value })
-$("wideGamut").oninput = (e) => change({ wideGamut: +e.target.value })
-$("gt7look").onclick = () => change({ vibrance: 0.3, wideGamut: 0.6 })
-$("hdrPeak").onchange = (e) => change({ hdrPeak: +e.target.value })
 
 // ---- the Z-tune page's features (evo_features.js; gt4.ini evo_off lists those turned off)
 
@@ -363,6 +355,8 @@ const EVO_MORE = {
   cars_owned_count: "Game Status counts the different cars you own out of all there are, for example 3 cars (3 of 721).",
   confirm_theater: "Asks before the Replay Theater opens, so that a wrong press doesn't take you there.",
   arcade_laps: "Up to 99 laps in Arcade and 2 Player races, where GT4 stops at 50. Set in the game's Options.",
+  modern_pad: "Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself, or chose on the launcher's Controls page, stays as it is.",
+  engine_sounds: "Your car's engine is simulated as you drive, not played from a recording. Exhausts, turbos and other tuning parts change its sound, and race cars' gearboxes whine. The other cars keep GT4's sounds. Off: GT4's own sound for your car too. Made with Firing Order, by Meenic.",
   synth: "Make your own races: the course, laps, difficulty, rivals and number of cars.",
   champ: "Make your own championships: the courses, entry rules, length and difficulty. They are saved, and winning one wins a prize car.",
   awd: "All-wheel drive for two-wheel-drive road cars, 25,000 Cr. in the tune shop.",
@@ -381,7 +375,7 @@ const EVO_PAGES = [
   { at: "rules", name: "GT Mode rules", about: "Licences, entry rules, prices and prizes", groups: ["GT Mode rules"], cols: 2, full: true },
   { at: "cars", name: "Cars and parts", about: "The dealers, the tune shop and GT Auto", groups: ["Cars and parts", "GT Auto"], cols: 3 },
   { at: "menus", name: "Menus", about: "Shortcuts, and what the game's pages show", groups: ["Menus"], cols: 3 },
-  { at: "races", name: "Races", about: "Races of your own, damage and backfires", groups: null, cols: 2, full: true }, // (and any other group)
+  { at: "races", name: "Races", about: "Races of your own, engine sounds and damage", groups: null, cols: 2, full: true }, // (and any other group)
 ]
 const evoOf = (page) => EVO_FEATURES.filter((f) => page.groups ? page.groups.includes(f.group) : !EVO_PAGES.some((p) => p.groups && p.groups.includes(f.group)))
 // a feature's row: its name alone, or full, with what it does
@@ -402,20 +396,92 @@ function evoRow(f, full) {
   row.append(text, sw)
   return row
 }
-// Car damage's own option, below it: off unless it is turned on here (All on leaves it alone)
-function damageDrivingRow(full) {
+// A feature's own option, below it: off unless it is turned on here (All on leaves it alone)
+function subRow(full, title, about, data, press) {
   const row = el("div", "toggle-row evo-row")
-  const about = "A damaged car is slower and harder to steer, and cars bounce less when they hit. Never in licences, time trials and LAN races."
   row.dataset.tip = about
   const text = el("div")
-  text.append(el("div", "toggle-title", "Damage affects driving"))
+  text.append(el("div", "toggle-title", title))
   if (full) text.append(el("div", "toggle-sub", about))
   const sw = el("button", "switch")
   sw.setAttribute("role", "switch")
-  sw.dataset.damageDriving = ""
-  sw.onclick = () => change({ damageDriving: !state.settings.damageDriving })
+  sw.dataset[data] = ""
+  sw.onclick = press
   row.append(text, sw)
   return row
+}
+const damageDrivingRow = (full) => subRow(full, "Damage affects driving",
+  "A damaged car is slower and harder to steer, and cars bounce less when they hit. Never in licences, time trials and LAN races.",
+  "damageDriving", () => change({ damageDriving: !state.settings.damageDriving }))
+const mirrorsOn = (set) => ["on", "follow"].includes(set.cockpitMirrors)
+const cockpitMirrorsRow = (full) => subRow(full, "Working mirrors",
+  "The mirrors in the cockpit view show the road behind you. This lowers the frame rate, so leave it off on a slower PC.",
+  "cockpitMirrors", () => change({ cockpitMirrors: mirrorsOn(state.settings) ? "off" : "on" }))
+// The cockpit view's 3D interiors: a download of their own (Interiors.cs), its button here, under the cockpit view
+let interiors = null, interiorsAt = null // (the state; how far a download is, 0 to 1)
+function interiorsRow(full) {
+  const row = el("div", "toggle-row evo-row"), text = el("div"), b = el("button", "ghost small")
+  text.append(el("div", "toggle-title", "3D interiors"))
+  if (full) text.append(el("div", "toggle-sub"))
+  b.dataset.interiors = ""
+  b.onclick = () => guarded(interiorsPress)
+  row.append(text, b)
+  return row
+}
+async function interiorsPress() {
+  if (interiorsAt !== null) { change({ wantInteriors: false }); return call("interiors.stop") }
+  const mb = Math.round(interiors.bytes / 1048576)
+  if (interiors.current) {
+    if (!await confirmBox("Remove the 3D interiors?", `This frees ${mb} MB. The cockpit view then shows only a steering wheel and dials. You can download them again.`, "Remove")) return
+    interiors = await call("interiors.remove")
+    change({ wantInteriors: false })
+    return renderInteriors()
+  }
+  interiorsAsked = true
+  change({ wantInteriors: true })
+  return interiorsGet()
+}
+async function interiorsGet() {
+  interiorsAt = 0
+  renderInteriors()
+  try {
+    const r = await call("interiors.get")
+    interiors = r.state
+    if (r.done) toast("The 3D interiors are ready", true)
+  } finally {
+    interiorsAt = null
+    renderInteriors()
+  }
+}
+// They come with Z-tune by themselves, unless the player said no (Stop, Remove): once for each run of the launcher. Without a
+// connection nothing is said; the next start tries again, and goes on from what had arrived.
+let interiorsAsked = false
+function interiorsAuto() {
+  const s = state && state.settings
+  if (interiorsAsked || !interiors || interiors.current || interiorsAt !== null || firstTime() || !s.vspec || !s.wantInteriors || !state.checks.exe || !state.checks.disc || evoOffSet(s).has("cockpits")) return
+  interiorsAsked = true
+  toast(`Downloading the 3D interiors for the cockpit view (${Math.round(interiors.bytes / 1048576)} MB). You can play meanwhile. To stop it, open Z-tune, then Races.`, true)
+  interiorsGet().catch(() => {})
+}
+events.interiors = (d) => { if (interiorsAt !== null) { interiorsAt = d.p; renderInteriors() } }
+function renderInteriors() {
+  if (!interiors) return
+  interiorsAuto()
+  if (at("home")) homeRender()
+  const mb = Math.round(interiors.bytes / 1048576), going = interiorsAt !== null
+  const about = going ? `Downloading ${Math.round(interiorsAt * mb)} of ${mb} MB. You can leave this page.`
+    : interiors.current ? "Every car has its own dashboard, seats and doors in the cockpit view."
+    : interiors.installed ? "Newer interiors are ready to download."
+    : "Every car's own dashboard, seats and doors. Without them, the cockpit view shows a steering wheel and dials."
+  for (const b of document.querySelectorAll("[data-interiors]")) {
+    const row = b.closest(".evo-row"), sub = row.querySelector(".toggle-sub")
+    b.textContent = going ? `Stop (${Math.round(interiorsAt * 100)}%)` : interiors.current ? "Remove" : interiors.installed ? `Update (${mb} MB)` : `Download (${mb} MB)`
+    b.setAttribute("aria-label", `3D interiors: ${b.textContent}`)
+    row.dataset.tip = about
+    const s = state.settings
+    block(b, !going && !interiors.current && (!s.vspec ? NEED_ZTUNE : evoOffSet(s).has("cockpits") && "This is part of Cockpit view. Turn Cockpit view on first."))
+    if (sub) sub.textContent = about
+  }
 }
 // the groups, each saying how many of its features are on, with one button for all of them
 function evoRows() {
@@ -445,12 +511,14 @@ function evoRows() {
       for (const f of keys) {
         rows.append(evoRow(f, page.full))
         if (f.key === "car_damage") rows.append(damageDrivingRow(page.full))
+        if (f.key === "cockpits") rows.append(interiorsRow(page.full), cockpitMirrorsRow(page.full))
       }
       while (rows.childElementCount % page.cols) rows.append(el("div", "evo-row evo-none"))
       sec.append(head, rows)
       box.append(sec)
     }
   }
+  guarded(async () => { interiors = await call("interiors.state"); renderInteriors() })
 }
 // everything on, or off if it is on already
 function evoAll(features) {
@@ -474,6 +542,12 @@ function renderEvo(set) {
     sw.classList.toggle("on", damage && set.damageDriving)
     block(sw, !set.vspec ? NEED_ZTUNE : !damage && "This is part of Car damage. Turn Car damage on first.")
   }
+  for (const sw of document.querySelectorAll("[data-cockpit-mirrors]")) {
+    const cockpit = set.vspec && !off.has("cockpits")
+    sw.classList.toggle("on", cockpit && mirrorsOn(set))
+    block(sw, !set.vspec ? NEED_ZTUNE : !cockpit && "This is part of Cockpit view. Turn Cockpit view on first.")
+  }
+  renderInteriors()
   for (const e of document.querySelectorAll(".evo-on")) e.hidden = !set.vspec // (its features are there while it is on)
   const say = (count, b, features, all) => {
     const on = set.vspec ? features.filter((f) => !off.has(f.key)).length : 0
@@ -493,7 +567,7 @@ function renderEvo(set) {
   $("useSpecIIImage").classList.toggle("on", set.vspec && set.useSpecIIImage && image)
   const noImage = !set.vspec ? NEED_ZTUNE : !image && "This reads your own Spec II 1.10 disc image. Choose it first, on this page."
   block($("useSpecIIImage"), noImage)
-  for (const k of ["specIISounds", "specIIEventChanges"]) {
+  for (const k of ["specIIEventChanges"]) {
     $(k).classList.toggle("on", set.vspec && set.useSpecIIImage && image && set[k])
     block($(k), noImage || !set.useSpecIIImage && "Turn on the Spec II disc image first.")
   }
@@ -542,6 +616,7 @@ function renderWheel() {
     $(k + "-v").textContent = fmt(set[k])
   }
   if (typeof wmRender === "function") wmRender()
+  if (typeof wheelSync === "function") wheelSync()
 }
 $("wheel").onchange = (e) => change({ wheel: e.target.value })
 for (const k of ["wheelRotation", "wheelDeadzone", "ffbGain", "ffbConstant", "ffbDamper", "ffbSpring"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
@@ -761,7 +836,7 @@ async function loadSaves() {
   await guarded(async () => { saves = await call("saves.list"); state = await call("state"); render(); renderSaves() })
 }
 function selectedCard() { return saves && saves.cards.find((x) => x.name === cardSel) }
-function specCard(x) { return !(state && state.platform === "linux") && (x.specii || (x.speciiActive && !x.active)) && !x.gt4 } // (no Spec II on Linux)
+function specCard(x) { return !(state && state.platform !== "windows") && (x.specii || (x.speciiActive && !x.active)) && !x.gt4 } // (no Spec II on Linux)
 const CHEATS = { "cheat-money": "money", "cheat-licenses": "licenses", "cheat-arcade": "arcade" }
 function cheatsOn(x) { return !!x.cheats && Object.values(CHEATS).some((k) => x.cheats[k]) }
 function when(d) { return d ? new Date(d).toLocaleString() : "never" }
@@ -784,13 +859,13 @@ function renderSaves() {
     if (x.active || x.speciiActive) tags.append(el("i", "", x.active && x.speciiActive ? "Playing in both" : x.active ? "Playing" : "In Spec II"))
     if (cheatsOn(x)) tags.append(el("i", "dim", "Cheats"))
     it.append(pic, tags, el("b", "", x.name), el("small", "", x.lastSaved ? savedOn(new Date(x.lastSaved)) : "Empty"))
-    it.dataset.help = `${x.name}: ${x.active || specCard(x) && x.speciiActive ? "The card being played" : specCard(x) ? "Play this card in Spec II" : "Play this card"}`
+    it.dataset.help = `${x.name}: ${x.active || specCard(x) && x.speciiActive ? "The card being played" : specCard(x) ? saves.speciiInstalled ? "Play this card in Spec II" : "A Spec II save: it can be converted for Z-tune" : "Play this card"}`
     it.onclick = () => {
       cardSel = x.name
       renderSaves()
       const later = running ? " the next time the game starts" : ""
       // a Spec II card (a Spec II save and no GT4 one) is picked for Spec II, any other for GT4
-      if (specCard(x)) { if (!x.speciiActive) savesCall("saves.useSpecII", { name: x.name }, `Spec II plays the ${x.name} card${later}.`) }
+      if (specCard(x)) { if (saves.speciiInstalled && !x.speciiActive) savesCall("saves.useSpecII", { name: x.name }, `Spec II plays the ${x.name} card${later}.`) }
       else if (!x.active) savesCall("saves.use", { name: x.name }, `Playing the ${x.name} card${later}.`)
     }
     list.append(it)
@@ -810,6 +885,8 @@ function renderSaves() {
     if (x.bytes) rows.push(["Size", size(x.bytes)])
     for (const [k, v] of rows) info.append(el("div", "k", k), el("div", "v", v))
   }
+  $("card-convert-box").hidden = !(x && x.specii)
+  block($("card-convert"), running && CLOSE_GAME)
   const none = !x && "There is no memory card yet. Make one with New card, or start the game: it makes its own.", shut = running && CLOSE_GAME
   for (const id of ["card-manage", "card-open"]) block($(id), none)
   block($("card-delete"), none || shut)
@@ -902,8 +979,67 @@ $("card-copy").onclick = async () => {
   if (into) await savesCall("saves.copy", { from: cardSel, into }, `GT4 save copied to ${into}.`)
 }
 const imported = (r) => `Imported as ${r.name}. Pick it in the list to play it.`
-$("card-import").onclick = () => savesCall("saves.import", {}, (r) => r ? imported(r) : null)
-$("card-import-folder").onclick = () => savesCall("saves.importFolder", {}, (r) => r ? imported(r) : null)
+async function importCard(cmd) {
+  let made = null
+  const specii = () => { const x = made && saves.cards.find((c) => c.name === made.name); return !!x && x.specii && !x.gt4 }
+  await savesCall(cmd, {}, (r) => { made = r; return r && !specii() ? imported(r) : null })
+  if (specii() && await confirmBox("This is a Spec II save", "Convert it for Z-tune now? That makes a new GT4 card with your career in it. The imported card stays as it is.", "Convert")) convertCard()
+}
+$("card-import").onclick = () => importCard("saves.import")
+$("card-import-folder").onclick = () => importCard("saves.importFolder")
+
+// A Spec II save made into a GT4 one for Z-tune, on a new card (Saves.ConvertSpecII), and what came of it
+let converted = null
+async function convertCard() {
+  const b = $("card-convert"), from = cardSel
+  if (b.disabled) return
+  b.disabled = true
+  b.textContent = "Converting…"
+  try {
+    const r = await call("saves.convertSpecII", { name: from })
+    saves = r.state; cardSel = r.name; converted = r
+    renderSaves()
+    showConverted(r)
+  } catch (e) {
+    toast(e.message)
+  } finally {
+    b.disabled = false
+    b.textContent = "Convert for Z-tune"
+  }
+}
+function showConverted(r) {
+  const s = r.summary, n = (v) => Number(v).toLocaleString("en-US")
+  $("convert-title").textContent = `Converted: ${r.name}`
+  const info = $("convert-info")
+  info.replaceChildren()
+  for (const [k, v] of [["Driving", s.car || (s.carKey == null ? "No car" : "")], ["Credits", n(s.credits)], ["Cars in the garage", n(s.cars)], ["Days", n(s.days)], ["Licence tests passed", n(s.licencesPassed)], ["Races won", n(s.racesWon)], ["A-spec points", n(s.aSpecPointsZTune)], ["Lap records", n(s.lapRecords)]])
+    if (v) info.append(el("div", "k", k), el("div", "v", v))
+  const needs = [r.needsZtune && "Turn Z-tune on to play this card: some of its cars, parts and events are Z-tune's.",
+    r.needsDisc && "Some of its cars, parts or wheels are read from your own Spec II 1.10 disc image. Choose it, then convert the Spec II card again, so nothing is swapped for Z-tune's nearest."].filter(Boolean)
+  $("convert-needs").hidden = !needs.length
+  $("convert-needs-text").textContent = needs.join(" ")
+  $("convert-disc").hidden = !r.needsDisc
+  const list = $("convert-notes")
+  list.replaceChildren()
+  $("convert-notes-head").hidden = !r.notes.length
+  // what the player can do about something first, then what is gone, then what is only different
+  for (const kind of ["do", "lost", "changed"])
+    for (const x of r.notes.filter((v) => v.kind === kind)) {
+      const main = el("div", "main"), it = el("div", "item"), more = x.items.length - 3
+      main.append(el("div", "meta", x.count > 1 ? `${x.text} (${n(x.count)})` : x.text))
+      if (x.items.length) main.append(el("div", "names", x.items.slice(0, more > 1 ? 3 : 4).join(", ") + (more > 1 ? `, and ${n(more)} more` : "")))
+      it.append(main)
+      list.append(it)
+    }
+  openLayer($("convert-box"), $(r.needsDisc ? "convert-disc" : "convert-play"))
+}
+$("card-convert").onclick = () => convertCard()
+$("convert-close").onclick = () => closeLayer()
+$("convert-play").onclick = async () => {
+  closeLayer($("convert-box"))
+  await savesCall("saves.use", { name: converted.name }, `Playing the ${converted.name} card${saves.running ? " the next time the game starts" : ""}.`)
+}
+$("convert-disc").onclick = () => { closeLayer($("convert-box")); go("ztune/specii") }
 $("card-open").onclick = () => guarded(() => call("saves.open", { name: cardSel }))
 $("card-backups-open").onclick = () => guarded(() => call("saves.open", {}))
 $("card-delete").onclick = async () => {

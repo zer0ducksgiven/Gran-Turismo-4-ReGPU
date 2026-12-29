@@ -2,6 +2,7 @@
  * answers them; the 64-bit build's speaks another calling convention (docs/X64.md), so the game side has its
  * own. Names carry the 32-bit build's leading underscore and cannot meet the host's. */
 #if GT4_X64
+#include "gt4_simd.h"
 float gt4_host_sinf(float x); /* src/hal/game_host.cpp */
 float gt4_host_cosf(float x);
 float sinf(float x) { return gt4_host_sinf(x); }
@@ -9,7 +10,7 @@ float cosf(float x) { return gt4_host_cosf(x); }
 
 float fabsf(float x) { return __builtin_fabsf(x); }
 // (__builtin_sqrtf here compiles to a call of this very function)
-float sqrtf(float x) { __asm__("sqrtss %0, %0" : "+x"(x)); return x; }
+float sqrtf(float x) { return gt4_sqrtss(x); }
 
 int gt4_format_packed(char *out, unsigned size, const char *fmt, const char *args); /* src/hal/packed_args.cpp */
 /* what the Windows headers' snprintf and the like come down to */
@@ -46,7 +47,6 @@ long strtol(const char *s, char **end, int base)
     return neg ? -(long)v : (long)v;
 }
 
-#include <emmintrin.h>
 int atoi(const char *s) { return (int)strtol(s, 0, 10); }
 const char *gt4_host_getenv(const char *name); /* src/hal/game_host.cpp */
 char *getenv(const char *name) { return (char *)gt4_host_getenv(name); }
@@ -54,6 +54,7 @@ void *memcpy(void *d, const void *s, unsigned n)
 {
     char *a = d;
     const char *b = s;
+#if !GT4_MACOS
     if (n >= 256) {
         unsigned long c = n; /* rep movsb: fast on every processor the port runs on, for long copies */
         void *dd = d;
@@ -61,8 +62,9 @@ void *memcpy(void *d, const void *s, unsigned n)
         __asm__ volatile("rep movsb" : "+D"(dd), "+S"(ss), "+c"(c) : : "memory");
         return d;
     }
+#endif
     for (; n >= 16; n -= 16, a += 16, b += 16)
-        _mm_storeu_si128((__m128i *)a, _mm_loadu_si128((const __m128i *)b));
+        gt4_copy16(a, b);
     for (; n; n--)
         *a++ = *b++;
     return d;
@@ -75,7 +77,7 @@ void *memmove(void *d, const void *s, unsigned n)
         return memcpy(d, s, n);
     while (n >= 16) {
         n -= 16;
-        _mm_storeu_si128((__m128i *)(a + n), _mm_loadu_si128((const __m128i *)(b + n)));
+        gt4_copy16(a + n, b + n);
     }
     while (n--)
         a[n] = b[n];
@@ -84,9 +86,9 @@ void *memmove(void *d, const void *s, unsigned n)
 void *memset(void *d, int c, unsigned n)
 {
     char *a = d;
-    const __m128i v = _mm_set1_epi8((char)c);
+    const gt4_v16 v = gt4_splat16((char)c);
     for (; n >= 16; n -= 16, a += 16)
-        _mm_storeu_si128((__m128i *)a, v);
+        gt4_store16(a, v);
     for (; n; n--)
         *a++ = (char)c;
     return d;

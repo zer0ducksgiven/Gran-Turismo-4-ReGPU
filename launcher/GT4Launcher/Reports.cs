@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -56,12 +57,12 @@ public static class Reports
     }
 
     /// <summary>
-    /// The Windows user and PC names out of a log: paths (C:\Users\name, Wine's Z:\home\name and
+    /// The user and computer names out of a log: paths (C:\Users\name, a Mac's /Users/name, Wine's Z:\home\name and
     /// /home/name), and the names anywhere else they appear.
     /// </summary>
     public static string Redact(string text)
     {
-        text = Regex.Replace(text, @"(?i)([A-Z]:[\\/](?:Users|Documents and Settings)[\\/])[^\\/\r\n""]+", "$1<user>");
+        text = Regex.Replace(text, @"(?i)((?:[A-Z]:)?[\\/](?:Users|Documents and Settings)[\\/])[^\\/\r\n""]+", "$1<user>");
         text = Regex.Replace(text, @"(?i)((?:[A-Z]:)?[\\/]home[\\/])[^\\/\r\n""]+", "$1<user>");
         foreach (var (name, mark) in new[] { (Environment.UserName, "<user>"), (Environment.MachineName, "<pc>") })
             if (name.Length >= 3) // shorter names would hit ordinary words
@@ -131,7 +132,19 @@ public static class Reports
 
     public sealed record SystemInfo(string Os, string Gpu, string Driver);
 
-    static readonly Lazy<SystemInfo> system = new(() => OperatingSystem.IsWindows() ? ProbeSystem() : new SystemInfo("", "", ""));
+    static readonly Lazy<SystemInfo> system = new(() => OperatingSystem.IsWindows() ? ProbeSystem()
+        : Platform.Mac ? new SystemInfo($"macOS {Environment.OSVersion.Version}", Sysctl("machdep.cpu.brand_string"), $"{Sysctl("hw.model")}, {(long.TryParse(Sysctl("hw.memsize"), out var m) ? m >> 30 : 0)} GB")
+        : new SystemInfo("", "", ""));
+
+    static string Sysctl(string name)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo("/usr/sbin/sysctl", ["-n", name]) { UseShellExecute = false, RedirectStandardOutput = true });
+            return p?.StandardOutput.ReadToEnd().Trim() ?? "";
+        }
+        catch { return ""; }
+    }
 
     /// <summary>The OS, the GPU and its driver, as Device Manager lists them.</summary>
     public static SystemInfo GetSystem() => system.Value;

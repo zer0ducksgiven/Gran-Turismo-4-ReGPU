@@ -3328,7 +3328,7 @@ L_003E3E20:;
     f12 = f20;
     a1 = 2;
     a2 = 9;
-    v0 = cf_00350530(a0, a1, a2, f12, a3, t0, t1, t2);
+    { extern void gt4_rygar_object(void *); gt4_rygar_object((void *)s0); } v0 = cf_00350530(a0, a1, a2, f12, a3, t0, t1, t2);
     v0 = *(unsigned char *)(s7 + 2);
     v0 = v0 & 1;
     { int c_ = v0 == 0; v0 = 1; if (c_) goto L_003E3E98; }

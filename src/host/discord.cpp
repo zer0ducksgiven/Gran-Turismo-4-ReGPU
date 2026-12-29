@@ -1,3 +1,9 @@
+#if GT4_MACOS
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#endif
+#include "host/livery.h"
 #include "discord.h"
 #include "hal/game_abi.h"
 
@@ -16,6 +22,7 @@
 #include <vector>
 
 #include "../hal/game_abi.h"
+#include "discord_relay.h"
 #include "log.h"
 #include "settings.h"
 
@@ -27,7 +34,8 @@
 namespace
 {
 // Test switches: GT4_DISCORD = 0 | 1 (over discord_status), GT4_DISCORD_APP (over discord_app_id), GT4_DISCORD_PIPE (a
-// pipe's whole name, tried alone: a test's stand-in for Discord)
+// pipe's whole name, tried alone: a test's stand-in for Discord), GT4_DISCORD_SOCKET (the same for the Unix socket under
+// Wine or Proton: there, with no pipe in the prefix (a bridge's), Linux Discord is reached through discord_relay.h)
 std::string EnvOr(const char* name, const std::string& otherwise)
 {
     const char* v = getenv(name);
@@ -513,7 +521,7 @@ std::string ShortCar(std::string n)
     return code.empty() ? j : j + " " + code;
 }
 
-// --- the pipe
+// --- the pipe (or the relay)
 class Pipe
 {
 public:
@@ -521,16 +529,35 @@ public:
     bool Open(const std::string& app)
     {
         const std::string one = EnvOr("GT4_DISCORD_PIPE", "");
-        for (int n = 0; n < 10 && h_ == INVALID_HANDLE_VALUE; n++)
+        const std::string socket = UnderWine() ? EnvOr("GT4_DISCORD_SOCKET", "") : "";
+        for (int n = 0; n < 10 && socket.empty() && h_ == INVALID_HANDLE_VALUE; n++)
         {
+#if GT4_MACOS
+            // a Unix socket in the user's temporary folder
+            const char* tmp = getenv("TMPDIR");
+            std::string name = std::string(tmp && *tmp ? tmp : "/tmp/");
+            if (name.back() != '/')
+                name += '/';
+            name += "discord-ipc-" + std::to_string(n);
+            const std::string path = one.empty() ? name : one;
+            const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+            sockaddr_un addr{};
+            addr.sun_family = AF_UNIX;
+            strncpy(addr.sun_path, path.c_str(), sizeof addr.sun_path - 1);
+            if (fd >= 0 && connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0)
+                h_ = gt4_file_from_fd(fd);
+            else if (fd >= 0)
+                close(fd);
+#else
             char name[64];
             snprintf(name, sizeof name, "\\\\.\\pipe\\discord-ipc-%d", n);
             const std::string path = one.empty() ? name : one;
             h_ = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+#endif
             if (!one.empty())
                 break;
         }
-        if (h_ == INVALID_HANDLE_VALUE)
+        if (h_ == INVALID_HANDLE_VALUE && !(one.empty() && UnderWine() && relay_.Open(socket)))
             return false;
         if (!Write(0, "{\"v\":1,\"client_id\":" + Json(app) + "}"))
             return Close(), false;
@@ -551,9 +578,10 @@ public:
         if (h_ != INVALID_HANDLE_VALUE)
             CloseHandle(h_);
         h_ = INVALID_HANDLE_VALUE;
+        relay_.Close();
         in_.clear();
     }
-    bool IsOpen() const { return h_ != INVALID_HANDLE_VALUE; }
+    bool IsOpen() const { return h_ != INVALID_HANDLE_VALUE || relay_.IsOpen(); }
     bool Refused() const { return refused_; }
     bool Write(uint32_t op, const std::string& json)
     {
@@ -562,6 +590,8 @@ public:
         memcpy(&frame[0], &op, 4);
         memcpy(&frame[4], &len, 4);
         frame += json;
+        if (relay_.IsOpen())
+            return relay_.Write(frame.data(), frame.size());
         DWORD done = 0;
         return WriteFile(h_, frame.data(), DWORD(frame.size()), &done, nullptr) && done == frame.size();
     }
@@ -584,12 +614,22 @@ public:
                     return true;
                 }
             }
+            char buf[4096];
+            if (relay_.IsOpen())
+            {
+                const int n = relay_.Read(buf, sizeof buf);
+                if (n < 0)
+                    return Close(), false;
+                if (!n)
+                    return false;
+                in_.append(buf, size_t(n));
+                continue;
+            }
             DWORD avail = 0;
             if (!PeekNamedPipe(h_, nullptr, 0, nullptr, &avail, nullptr))
                 return Close(), false;
             if (!avail)
                 return false;
-            char buf[4096];
             DWORD got = 0;
             if (!ReadFile(h_, buf, std::min<DWORD>(avail, sizeof buf), &got, nullptr))
                 return Close(), false;
@@ -599,6 +639,7 @@ public:
 
 private:
     HANDLE h_ = INVALID_HANDLE_VALUE;
+    DiscordRelay relay_;
     std::string in_;
     bool refused_ = false;
 };
@@ -625,6 +666,9 @@ std::string Field(const std::string& json, const char* name, size_t after = 0)
 // layout: launcher\GT4Launcher.exe beside the game), else this game as it was started.
 void RegisterLaunch(const std::string& app)
 {
+#if GT4_MACOS
+    (void)app; // the Mac registers URL schemes in the app bundle's Info.plist
+#else
     wchar_t exe[MAX_PATH];
     if (!GetModuleFileNameW(nullptr, exe, MAX_PATH))
         return;
@@ -650,6 +694,7 @@ void RegisterLaunch(const std::string& app)
                     set(key + L"\\shell\\open\\command", nullptr, command);
     if (!ok)
         Log("discord: couldn't register the game for Discord's Join");
+#endif
 }
 
 void Run()
@@ -786,8 +831,9 @@ void PresenceNote(const char* tag, const char* text)
 // --- from the game's code (src/game/runtime/telemetry.c)
 extern "C" int GT4_GAME_ABI gt4_presence_on(void)
 {
+    // (the livery editor names a new livery after the player's car: host/livery.h)
     if (!On())
-        return 0;
+        return livery::WantsCarName() ? 1 : 0;
     Start();
     return 1;
 }
@@ -795,11 +841,15 @@ extern "C" int GT4_GAME_ABI gt4_presence_on(void)
 extern "C" void GT4_GAME_ABI gt4_presence_race(const char* course, const char* car, const char* label, int runMode, int rank, int cars,
                                   int lap, int laps)
 {
+    // (GT4 writes an apostrophe as a backquote: "Ka `01")
+    auto name = [](const char* n) { std::string o = Utf8Of(n); for (char& ch : o) if (ch == '`') ch = '\''; return o; };
+    if (car)
+        livery::SetPlayerCar(name(car).c_str());
+    if (!On())
+        return;
     const ULONGLONG now = GetTickCount64();
     std::lock_guard lock(g_lock);
     Race& r = g_state.race;
-    // (GT4 writes an apostrophe as a backquote: "Ka `01")
-    auto name = [](const char* n) { std::string o = Utf8Of(n); for (char& ch : o) if (ch == '`') ch = '\''; return o; };
     const char* known = course ? CourseName(course) : nullptr;
     const std::string c = known ? std::string(known) : name(course), l = label ? label : "";
     const bool fresh = !r.at || now - r.at > 5000 || c != r.course || l != r.label || (runMode >= 2) != (r.runMode >= 2) ||

@@ -4,8 +4,8 @@
 # Nothing is written into the repo: the program goes to $OUT (default $TMPDIR/gt4_shadercompiler).
 set -eu
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-CXX="${CXX:-c++}"
+. "$ROOT/tests/host.sh"
 OUT="${OUT:-${TMPDIR:-/tmp}/gt4_shadercompiler}"
 mkdir -p "$OUT"
-"$CXX" -std=c++20 -O1 -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/tests/shadercompiler/test_shader_compiler.cpp" -o "$OUT/test_shader_compiler"
-"$OUT/test_shader_compiler"
+build "$OUT/test_shader_compiler" -std=c++20 -O1 -Wall -Wextra $STRICT -I"$ROOT/src" "$ROOT/tests/shadercompiler/test_shader_compiler.cpp"
+run "$OUT/test_shader_compiler"

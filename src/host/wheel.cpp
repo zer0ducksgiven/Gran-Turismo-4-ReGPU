@@ -39,6 +39,7 @@
 
 #include "host/automation.h"
 #include "host/log.h"
+#include "host/pad_latch.h"
 #include "host/presenter.h"
 #include "host/settings.h"
 #include "host/wheel.h"
@@ -137,6 +138,7 @@ struct Device
     int32_t rest[8] = {}, first[8] = {};
     bool moved[8] = {}, seen = false, reported = false;
     uint32_t axes = 0; // which of kAxisOfs it has (bit n)
+    uint32_t motors = 0; // and which of them its forces move
     int buttons = 0, povs = 0;
 };
 
@@ -148,6 +150,7 @@ struct Wheel
     Clock::time_point fakeStart{};
     bool fakeStarted = false;
     WheelInput latest;
+    ButtonLatch<uint32_t> pressed; // (a paddle flicked between two frames is a shift too: host/pad_latch.h)
     Effect effects[kMaxEffects];
     // the bindings (read once, at start)
     std::vector<Source> bound[tCount];
@@ -447,6 +450,8 @@ bool OpenDevice(const DevInfo& info, bool wheel)
     if (info.id == "fake")
     {
         d.axes = 0xFF, d.acquired = true; // no DirectInput device behind it
+        if (const char* m = getenv("GT4_WHEEL_FAKE_MOTORS"))
+            d.motors = uint32_t(std::strtoul(m, nullptr, 0));
         g.devs.push_back(d);
         return true;
     }
@@ -470,7 +475,7 @@ bool OpenDevice(const DevInfo& info, bool wheel)
     {
         DIDEVICEOBJECTINSTANCEW oi{ sizeof oi };
         if (SUCCEEDED(d.dev->GetObjectInfo(&oi, DWORD(kAxisOfs[i]), DIPH_BYOFFSET)))
-            d.axes |= 1u << i;
+            d.axes |= 1u << i, d.motors |= (oi.dwFlags & DIDOI_FFACTUATOR) ? 1u << i : 0;
     }
     g.devs.push_back(d);
     return true;
@@ -478,6 +483,40 @@ bool OpenDevice(const DevInfo& info, bool wheel)
 
 // the wheel gt4.ini names (auto: a wheel with force feedback, else any wheel, else anything with force
 // feedback), then the devices the bindings name
+// The axis a wheel steers with when none is bound: X, unless its forces move another and not X. Not every wheel steers on
+// X (a MOZA R9 doesn't, reports 134 and 140: its X stands at an end, full lock, and takes no force).
+int SteerAxis(const Device& d)
+{
+    if (!d.motors || (d.motors & 1))
+        return 0;
+    int i = 0;
+    while (!(d.motors & (1u << i)))
+        i++;
+    return i;
+}
+
+// The steering axis of the wheel g.devs[at], which its forces go along: bound, gt4.ini's, or the wheel's own
+void PickSteer(int at)
+{
+    const Device& w = g.devs[at];
+    const std::string set = Lower(GetSettings().wheel.steer);
+    g.steer = ParseAxis(GetSettings().wheel.steer, "x");
+    const char* from = "gt4.ini";
+    if (set.empty() || set == "x")
+        g.steer.offset = kAxisOfs[SteerAxis(w)], from = "its own";
+    for (const Source& s : g.bound[tSteer])
+        if (s.kind == 'a' && s.devId == w.info.id)
+        {
+            // the forces turn round with it
+            g.steer.offset = kAxisOfs[s.index];
+            g.steer.sign = s.reversed ? -1 : 1;
+            from = "bound";
+            break;
+        }
+    const int axis = int(std::find(std::begin(kAxisOfs), std::end(kAxisOfs), g.steer.offset) - std::begin(kAxisOfs));
+    Log("wheel: steers on a%d%s (%s), axes %02X, forces on %02X", axis, g.steer.sign < 0 ? "-" : "", from, w.axes, w.motors);
+}
+
 bool Open()
 {
     const WheelSettings& ws = GetSettings().wheel;
@@ -515,7 +554,6 @@ bool Open()
     {
         g.wheel = 0;
         const Device& w = g.devs[0];
-        g.steer = ParseAxis(ws.steer, "x");
         g.throttle = ParseAxis(ws.throttle, "y");
         g.brake = ParseAxis(ws.brake, "rz");
         g.clutch = ParseAxis(ws.clutch, "s0");
@@ -535,8 +573,8 @@ bool Open()
             Log("wheel: also reading '%s' (%s) for its bindings", it->name.c_str(), id.c_str());
     }
     // the sources point at their devices
-    for (auto& list2 : g.bound)
-        for (Source& s : list2)
+    for (auto& relist : g.bound)
+        for (Source& s : relist)
             if (s.devId != "keyboard")
             {
                 s.dev = -2; // not plugged in: reads nothing
@@ -544,15 +582,8 @@ bool Open()
                     if (g.devs[i].info.id == s.devId)
                         s.dev = int(i);
             }
-    // steering bound to an axis of the wheel itself: the forces go along that axis, turned round with it
     if (g.wheel >= 0)
-        for (const Source& s : g.bound[tSteer])
-            if (s.kind == 'a' && s.dev == g.wheel)
-            {
-                g.steer.offset = kAxisOfs[s.index];
-                g.steer.sign = s.reversed ? -1 : 1;
-                break;
-            }
+        PickSteer(g.wheel);
     return g.wheel >= 0;
 }
 
@@ -871,11 +902,11 @@ void ApplyEffects()
             continue;
         if (!f.di)
         {
-            if (FAILED(w.dev->CreateEffect(guid, &de, &f.di, nullptr)))
+            if (const HRESULT hr = w.dev->CreateEffect(guid, &de, &f.di, nullptr); FAILED(hr))
             {
                 static int told;
                 if (told++ < 4)
-                    Log("wheel: the wheel refused a type %d effect", e.type);
+                    Log("wheel: the wheel refused a type %d effect (%08lX)", e.type, (unsigned long)hr);
                 f.di = nullptr;
                 continue;
             }
@@ -933,6 +964,7 @@ void Poll()
     {
         std::lock_guard<std::mutex> l(g.lock);
         g.latest = in;
+        g.pressed.Note(in.buttons, PressClock());
     }
     ApplyEffects();
 }
@@ -940,6 +972,7 @@ void Poll()
 void Thread()
 {
     SetThreadDescription(GetCurrentThread(), L"gt4 wheel");
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL); // (asleep most of the time)
     for (;;)
     {
         Poll();
@@ -1137,9 +1170,11 @@ bool WheelRead(WheelInput& in)
         keys.brake = uint16_t(std::clamp(std::max(f.brake, Bound(tBrake)), 0.0f, 1.0f) * 65535.0f);
         TraceInput(keys);
         g.latest = keys;
+        g.pressed.Note(keys.buttons, PressClock());
     }
     std::lock_guard<std::mutex> l(g.lock);
     in = g.latest;
+    in.buttons = g.pressed.Take(PressClock());
     return true;
 }
 
@@ -1240,7 +1275,7 @@ std::string DeviceJson(const DevInfo& d, const Device* open)
         for (int i = 0; i < 8; i++)
             if (open->axes & (1u << i))
                 json += std::string(first ? "" : ",") + std::to_string(i), first = false;
-        json += "],\"buttons\":" + std::to_string(open->buttons) + ",\"hats\":" + std::to_string(open->povs);
+        json += "],\"steer\":" + std::to_string(SteerAxis(*open)) + ",\"buttons\":" + std::to_string(open->buttons) + ",\"hats\":" + std::to_string(open->povs);
     }
     return json + "}";
 }
@@ -1319,7 +1354,8 @@ int WheelPull(const wchar_t* device)
     if (!pick || !OpenDevice(*pick, true))
         return 2;
     const WheelSettings& ws = GetSettings().wheel;
-    g.steer = ParseAxis(ws.steer, "x");
+    LoadBindings();
+    PickSteer(0);
     IDirectInputDevice8W* dev = g.devs[0].dev;
     // DirectInput gives a device's forces to a window of the program's own only
     HWND hwnd = CreateWindowExW(0, L"STATIC", L"gt4pc wheel pull", WS_OVERLAPPED, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -1369,11 +1405,23 @@ int WheelWatch()
         const std::string l = line + "\n";
         return WriteFile(out, l.data(), DWORD(l.size()), &wrote, nullptr) && wrote == l.size();
     };
-    Clock::time_point listed{}, wrote{};
+    Clock::time_point looked{}, listed{}, wrote{};
+    UINT hidWas = ~0u;
     for (;;)
     {
         const auto now = Clock::now();
-        if (now - listed > std::chrono::seconds(2))
+        // DirectInput's list costs a sixth of a core when asked for every 2 s, and the launcher keeps this running: it is asked
+        // for when Windows' own list of input devices has changed (cheap to look at), and every 20 s in any case
+        bool relist = false;
+        if (now - looked > std::chrono::seconds(2))
+        {
+            looked = now;
+            UINT hid = 0;
+            GetRawInputDeviceList(nullptr, &hid, sizeof(RAWINPUTDEVICELIST));
+            relist = hid != hidWas || now - listed > std::chrono::seconds(20);
+            hidWas = hid;
+        }
+        if (relist)
         {
             listed = now;
             const auto list = ListDevices(g.di);
@@ -1407,7 +1455,7 @@ int WheelWatch()
             PollDevice(d);
         if (now - wrote < std::chrono::milliseconds(33))
         {
-            Sleep(2);
+            Sleep(g.devs.empty() ? 30 : 2);
             continue;
         }
         wrote = now;

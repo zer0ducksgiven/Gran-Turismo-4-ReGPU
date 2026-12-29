@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "hal/coop.h"
+#include "hal/cockpit_seat.h"
 #include "hal/menu_scripts.h"
 #include "hal/menu_text.h"
 #include "hal/modules.h"
@@ -171,8 +172,8 @@ const std::vector<Page>& Pages()
                 [](double v) { S().ultrawide = v != 0; }, kOnOff },
               { "Clarity", "Sharper effects and scaling.", "clarity", [] { return double(S().clarity); }, [](double v) { S().clarity = v != 0; }, kOnOff },
               { "Deflicker", "The PS2's soft filter for interlaced TVs.", "deflicker", [] { return double(S().deflicker); }, [](double v) { S().deflicker = v != 0; }, kOnOff },
-              { "Car detail", "How far away cars keep their detailed models in races.", "car_detail", [] { return double(S().carDetail); },
-                [](double v) { S().carDetail = uint32_t(v); }, { { "Original", 0, "original" }, { "High", 1, "high" }, { "Ultra", 2, "ultra" } } },
+              { "Car detail", "How far off cars stay detailed. High and Ultra: a full mirror too.", "car_detail", [] { return double(S().carDetail); },
+                [](double v) { S().carDetail = uint32_t(v); }, { { "Auto", 4, "auto" }, { "Original", 0, "original" }, { "High", 1, "high" }, { "Ultra", 2, "ultra" }, { "Max", 3, "max" } } },
               { "Texture packs", "Pictures from PCSX2 packs in the textures folder.", "texture_packs", [] { return double(S().texturePacks); },
                 [](double v) { S().texturePacks = v != 0; }, kOnOff },
               { "VSync", "Waits for the display's refresh: no tearing, a little more input lag.", "vsync", [] { return double(S().vsync); }, [](double v) { S().vsync = v != 0; }, kOnOff },
@@ -196,24 +197,47 @@ const std::vector<Page>& Pages()
                 { { "PS2", 0, "ps2" }, { "Clear", 1, "clear" } } },
               { "Z-tune", "Our GT Mode overhaul. Restart the game to apply it.", "vspec", [] { return g_vspecOn >= 0 ? g_vspecOn : double(hal::VspecOn()); }, nullptr,
                 { { "On", 1, "true" }, { "Off", 0, "false" } } },
-              { "Prize cars", "The cars events give. Randomized deals them out by the seed set in the launcher.", "random_prizes",
+              { "Prize cars", "The cars you win. Randomized deals them out by the seed set in the launcher.", "random_prizes",
                 [] { return double(S().randomPrizes); }, [](double v) { S().randomPrizes = v != 0; }, kRandom },
               { "Event tracks", "Where events race. Randomized deals the tracks out by the seed set in the launcher.", "random_tracks",
                 [] { return double(S().randomTracks); }, [](double v) { S().randomTracks = v != 0; }, kRandom },
           } },
-        { "RegpuRace", "Races", "Bigger grids, longer races, race starts, driving aids and physics.", "Race",
+        { "RegpuRace", "Races", "Bigger grids, longer races, race starts, the drivers and physics.", "Race",
           {
               { "Cars on grid", "Cars in every race. The game must be restarted to apply it.", "grid_cars", [] { return g_grid > 0 ? g_grid : double(S().gridCars); }, nullptr,
                 { { "6 (PS2)", 6, "6" }, { "7", 7, "7" }, { "8", 8, "8" }, { "9", 9, "9" }, { "10", 10, "10" }, { "11", 11, "11" }, { "12", 12, "12" },
                   { "13", 13, "13" }, { "14", 14, "14" }, { "15", 15, "15" }, { "16", 16, "16" }, { "18", 18, "18" },
                   { "20", 20, "20" }, { "24", 24, "24" }, { "28", 28, "28" }, { "32", 32, "32" },
                   { "40", 40, "40" }, { "48", 48, "48" }, { "56", 56, "56" }, { "64", 64, "64" } } },
+              { "Convertibles", "Roofs down in races. Original does so with two cars at most.", "roofs_down", [] { return double(S().roofsDown); }, [](double v) { S().roofsDown = v != 0; },
+                { { "Original", 0, "false" }, { "Roof down", 1, "true" } } },
+              { "Smooth drivers", "The drivers' arms and hands drawn rounder.", "driver_smooth", [] { return double(S().driverSmooth); }, [](double v) { S().driverSmooth = v != 0; },
+                { { "Original", 0, "false" }, { "Smooth", 1, "true" } } },
+              { "Driver's body", "In the cockpit view: hands on the wheel and the gear lever, feet on the pedals.", "driver_arms", [] { return double(S().driverArms); }, [](double v) { S().driverArms = v != 0; },
+                { { "Off", 0, "false" }, { "On", 1, "true" } } },
+              { "Cockpit mirrors", "The cockpit's mirrors show the road behind; this lowers the frame rate. Follow: they turn with your head (VR).", "cockpit_mirrors", [] { return double(S().cockpitMirrors); }, [](double v) { S().cockpitMirrors = uint32_t(v); },
+                { { "Off", 0, "off" }, { "On", 1, "on" }, { "Follow", 2, "follow" } } },
+              { "Cockpit framing", "How close the cockpit view is. Its height, distance, angle and more: Camera on the race pause menu.", "cockpit_framing", [] { return double(SeatFraming()); }, [](double v) { SetSeatFraming(int(v)); },
+                { { "Standard", kFramingStandard, "standard" }, { "Close", kFramingClose, "close" }, { "Wide", kFramingWide, "wide" } } },
+              { "Head movement", "The cockpit view moves with the driver's head: in corners, under braking, over bumps. Not in VR.", "cockpit_head", [] { return double(S().cockpitHead); }, [](double v) { S().cockpitHead = float(v); },
+                { { "Off", 0, "0" }, { "Slight", 50, "50" }, { "Normal", 100, "100" }, { "Strong", 150, "150" } } },
+              { "Cockpit sunlight", "In 3D cabins: sun through the windows, and the shadows of pillars and roof.", "cockpit_sun", [] { return double(S().cockpitSun); }, [](double v) { S().cockpitSun = v != 0; },
+                { { "Off", 0, "false" }, { "On", 1, "true" } } },
+              { "Cockpit surfaces", "In 3D cabins: plastic, leather and cloth, each with its own grain and shine.", "cockpit_detail", [] { return double(S().cockpitDetail); }, [](double v) { S().cockpitDetail = v != 0; },
+                { { "Off", 0, "false" }, { "On", 1, "true" } } },
+              { "Cockpit glass", "In 3D cabins: faint reflections in the windscreen and windows, and haze against the sun.", "cockpit_glass", [] { return double(S().cockpitGlass); }, [](double v) { S().cockpitGlass = v != 0; },
+                { { "Off", 0, "false" }, { "On", 1, "true" } } },
               { "Career laps", "More laps in GT Mode events and championships, from the next race.", "lap_multiplier", [] { return double(S().lapMultiplier); },
                 [](double v) { S().lapMultiplier = float(v); },
                 { { "1x (PS2)", 1, "1" }, { "1.25x", 1.25, "1.25" }, { "1.5x", 1.5, "1.5" }, { "2x", 2, "2" }, { "2.5x", 2.5, "2.5" }, { "3x", 3, "3" }, { "4x", 4, "4" },
                   { "5x", 5, "5" }, { "10x", 10, "10" } } },
               { "Race start", "How races start: as the course has it, rolling, or from the grid.", "start_type", [] { return double(S().startType); },
                 [](double v) { S().startType = uint32_t(v); }, { { "Original", 0, "original" }, { "Rolling", 1, "rolling" }, { "Standing", 2, "standing" } } },
+              { "Computer drivers", "Modern drivers see you, leave room and cope with rain and snow. Automatic: in Rygar Edition.", "ai_drivers", [] { return double(S().aiDrivers); },
+                [](double v) { S().aiDrivers = uint32_t(v); }, { { "Automatic", 0, "auto" }, { "Modern", 1, "modern" }, { "Original", 2, "original" } } },
+              { "Their pace", "How fast the modern drivers are, in percent of what the event asks of them.", "ai_strength", [] { return double(S().aiStrength); },
+                [](double v) { S().aiStrength = uint32_t(v); },
+                { { "80%", 80, "80" }, { "85%", 85, "85" }, { "90%", 90, "90" }, { "95%", 95, "95" }, { "100%", 100, "100" }, { "105%", 105, "105" }, { "110%", 110, "110" } } },
               { "Mission waits", "Missions that hold your car while the others drive off.", "skip_mission_wait", [] { return double(S().skipMissionWait); },
                 [](double v) { S().skipMissionWait = v != 0; }, { { "Original", 0, "false" }, { "Skip", 1, "true" } } },
               { "Driving aids", "ASM and TCS of every car in the garage and every race. One car can still have its own.", "driving_aids", [] { return double(S().drivingAids); },
@@ -228,8 +252,9 @@ const std::vector<Page>& Pages()
                 { { "270 deg", 270, "270" }, { "360 deg", 360, "360" }, { "450 deg", 450, "450" }, { "540 deg", 540, "540" }, { "720 deg", 720, "720" }, { "900 deg", 900, "900" },
                   { "1080 deg", 1080, "1080" } } },
               { "Strength", "Overall force feedback strength, in percent.", "ffb_gain", [] { return double(S().wheel.gain); }, [](double v) { S().wheel.gain = float(v); },
-                { { "Off", 0, "0" }, { "10", 10, "10" }, { "20", 20, "20" }, { "30", 30, "30" }, { "40", 40, "40" }, { "50", 50, "50" }, { "60", 60, "60" }, { "70", 70, "70" },
-                  { "80", 80, "80" }, { "90", 90, "90" }, { "100", 100, "100" } } },
+                { { "Off", 0, "0" }, { "5", 5, "5" }, { "10", 10, "10" }, { "15", 15, "15" }, { "20", 20, "20" }, { "25", 25, "25" }, { "30", 30, "30" },
+                  { "35", 35, "35" }, { "40", 40, "40" }, { "45", 45, "45" }, { "50", 50, "50" }, { "55", 55, "55" }, { "60", 60, "60" }, { "65", 65, "65" },
+                  { "70", 70, "70" }, { "75", 75, "75" }, { "80", 80, "80" }, { "85", 85, "85" }, { "90", 90, "90" }, { "95", 95, "95" }, { "100", 100, "100" } } },
               { "Road forces", "The weight of the steering, grip, bumps and kerbs.", "ffb_constant", [] { return double(S().wheel.constant); },
                 [](double v) { S().wheel.constant = float(v); },
                 { { "Off", 0, "0" }, { "25", 25, "25" }, { "50", 50, "50" }, { "75", 75, "75" }, { "100", 100, "100" }, { "125", 125, "125" }, { "150", 150, "150" }, { "200", 200, "200" } } },
@@ -284,6 +309,11 @@ const std::vector<Page>& Pages()
     if (!hal::VspecOn()) // Vspec's own rows
         for (Page& p : all)
             std::erase_if(p.rows, [](const Row& r) { return !strncmp(r.key, "random_", 7); });
+#if GT4_MACOS // no wheels or texture packs there yet
+    std::erase_if(all, [](const Page& p) { return !strcmp(p.name, "RegpuWheel"); });
+    for (Page& p : all)
+        std::erase_if(p.rows, [](const Row& r) { return !strcmp(r.key, "texture_packs"); });
+#endif
     all.push_back(RygarSwitches());
     if (hal::ModuleOn(hal::rygar::kId))
         all.push_back(RygarNumbers());
@@ -326,7 +356,7 @@ std::string ButtonText(const char* name, const char* tip, int x)
 
 std::string PageText(const Page& p)
 {
-    const int w = p.width, n = int(p.rows.size()), h = 20 + 32 * n + 34, y = std::max(50, 218 - h / 2);
+    const int w = p.width, n = int(p.rows.size()), h = 20 + 32 * n + 34, y = std::min(std::max(50, 218 - h / 2), 430 - h); // (above the help line, also with eleven rows)
     std::vector<std::string> pane{
         Frame(Name("bg") + " packing digit {1}\n" + Rect(2, 2, w, h) + Packed(w, h) + Color({ "0 0 0 127" }),
               { DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_A", DW "4R_L1", DW "4R_R1", DW "4R_L2", DW "4R_R2" }, 4, 4),

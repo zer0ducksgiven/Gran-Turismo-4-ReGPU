@@ -16,6 +16,7 @@ static class StartTests
         Music(same);
         if (OperatingSystem.IsLinux()) Quiet(same);
         Pictures(same);
+        GarageRecovery(same);
     }
 
     // The songs keep their high notes, get none that aren't in them, and are played in a room.
@@ -71,7 +72,7 @@ static class StartTests
     {
         same("original original_hd enhanced ztune", string.Join(" ", GameSettings.Experiences.Select(x => x.Key)), "the experiences");
         string[] own = ["disc", "memoryCard", "fullscreen", "resolution", "vsync", "maxFps", "language", "padLayout", "padButtons", "wheelButtons", "wheel", "wheelRotation", "ffbGain", "ffbInvert", "drivingAids",
-            "stickDeadzoneLeft", "stickDeadzoneRight", "gridCars", "lapMultiplier", "startType", "raceGauge", "rygar", "rygarOff", "rygarValues", "telemetry", "discordStatus", "launcherMusic", "launcherSounds", "launcherWindow", "launcherSetup"];
+            "stickDeadzoneLeft", "stickDeadzoneRight", "gridCars", "lapMultiplier", "startType", "aiDrivers", "aiStrength", "raceGauge", "cockpitMirrors", "rygar", "rygarOff", "rygarValues", "telemetry", "discordStatus", "launcherMusic", "launcherSounds", "launcherWindow", "launcherSetup", "wantInteriors"];
         foreach (var (key, profile, vspec) in GameSettings.Experiences)
         {
             var patch = GameSettings.ExperiencePatch(key, web);
@@ -217,6 +218,25 @@ static class StartTests
             B: KEY=1000000000007 ff9f207ac14057ff febeffdfffefffff fffffffffffffffe
             """;
         same("/dev/input/event20 54c:ce6, /dev/input/event5 45e:28e", string.Join(", ", Pads.List(devices.Replace("            ", "")).Select(p => $"{p.Path} {p.Vendor:x}:{p.Product:x}")), "the controllers, and nothing else of theirs");
+        same(false, WheelWatch.LinuxHasWheel(devices.Replace("            ", "")), "gamepads alone do not count as a wheel on Linux");
+        const string wheel = """
+            I: Bus=0003 Vendor=046d Product=c24f Version=0111
+            N: Name="Logitech G29 Driving Force Racing Wheel"
+            H: Handlers=event18 js3
+            B: EV=20001b
+            B: KEY=1ff 0 0 0 0 0 0 ffff00000000 0 0 0 0
+            B: ABS=30027
+            """;
+        same(true, WheelWatch.LinuxHasWheel((devices + "\n\n" + wheel).Replace("            ", "")), "a wheel with BTN_TRIGGER is detected on Linux");
+        const string pedals = """
+            I: Bus=0003 Vendor=30b7 Product=0001 Version=0111
+            N: Name="Sim-Lab XP1 Pedals"
+            H: Handlers=event19 js4
+            B: EV=b
+            B: KEY=1
+            B: ABS=7
+            """;
+        same(true, WheelWatch.LinuxHasWheel((devices + "\n\n" + pedals).Replace("            ", "")), "standalone pedals (js + ABS_X, not a standard pad) are detected on Linux");
     }
 
     static void Pictures(Action<object?, object?, string> same)
@@ -235,5 +255,51 @@ static class StartTests
             same("2x1", p.Cut(6, 5, 10, 10) is var c ? $"{c.Width}x{c.Height}" : "", "cut no further than it goes");
         }
         finally { File.Delete(file); }
+    }
+
+    // The garage's run after the graphics driver was reset: a wait first, and a start that stands still is ended and made again.
+    // (The run answers on its port at once, before it has the GPU: the limit has to reach as far as the Home page.)
+    static void GarageRecovery(Action<object?, object?, string> same)
+    {
+        var dir = Directory.CreateTempSubdirectory("gt4-garage-test-").FullName;
+        try
+        {
+            var now = new DateTime(2026, 12, 27, 12, 0, 0, DateTimeKind.Utc);
+            var none = (TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+            var limit = TimeSpan.FromSeconds(20);
+            same(none, Garage.AfterHang(Garage.SinceHang(dir, now)), "the garage: no reset, no wait and no limit");
+            var mark = Path.Combine(dir, Garage.HangMark);
+            File.WriteAllText(mark, "");
+            foreach (var (ago, want, what) in new[] { (2, (TimeSpan.FromSeconds(4), limit), "2 s after a reset"), (30, (TimeSpan.Zero, limit), "30 s after a reset"),
+                                                      (3600, none, "an hour after a reset"), (-60, none, "a mark from a clock put back") })
+            {
+                File.SetLastWriteTimeUtc(mark, now.AddSeconds(-ago));
+                same(want, Garage.AfterHang(Garage.SinceHang(dir, now)), "the garage: " + what);
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+
+        var soon = TimeSpan.FromMilliseconds(150);
+        // stands: how many of the starts never get there
+        (string Said, int Starts, int Ended) Try(int stands, TimeSpan limit, Exception? fails = null, CancellationToken stop = default)
+        {
+            int starts = 0, ended = 0;
+            var run = Task.Run(() => Garage.Start(async own =>
+            {
+                if (++starts > stands) return "home";
+                if (fails is not null) throw fails;
+                await Task.Delay(Timeout.Infinite, own);
+                return "never";
+            }, _ => ended++, limit, stop));
+            try { return (run.Wait(10000) ? run.Result : "stands still", starts, ended); }
+            catch (AggregateException e) { return (e.InnerException!.GetType().Name, starts, ended); }
+        }
+        same(("home", 1, 0), Try(0, soon), "the garage: a start that gets there is left alone");
+        same(("home", 2, 1), Try(1, soon), "the garage: one that stands still after a reset is ended and made again");
+        same(("home", 2, 1), Try(1, soon, new IOException("closed")), "the garage: so is one that closes");
+        same(("TimeoutException", 2, 1), Try(2, soon), "the garage: twice, and no more");
+        same(("IOException", 1, 0), Try(1, Timeout.InfiniteTimeSpan, new IOException("closed")), "the garage: with no reset a failure is told at once, as before");
+        using var stop = new CancellationTokenSource(50);
+        same(("TaskCanceledException", 1, 0), Try(1, TimeSpan.FromSeconds(5), null, stop.Token), "the garage: stopped for the player's own game, it isn't started again");
     }
 }

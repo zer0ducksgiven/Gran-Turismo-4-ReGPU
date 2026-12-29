@@ -6,6 +6,7 @@
 // A GIF packet is a GIFtag and its data in PACKED, REGLIST or IMAGE form; each becomes GS register
 // writes or a local-memory upload for the GS back end (src/hal/gs.cpp).
 #include "hal/low_memory.h"
+#include "hal/memory.h"
 #include "hal/game_abi.h"
 #include "hal/gif.h"
 #include "native/shape.h"
@@ -41,6 +42,11 @@
 static const bool g_waitSum = getenv("GT4_WAIT_SUM") != nullptr;
 #include "host/settings.h"
 
+// VBLANK closes queued to the GS thread, and those its back stage (gs.cpp BackClose) has handed to the renderer: GsVblanksBehind
+namespace hal
+{
+std::atomic<uint32_t> g_vblanksGiven{ 0 }, g_vblanksClosed{ 0 };
+}
 namespace
 {
 struct GifState
@@ -304,11 +310,11 @@ void RunRecords(Bytes& batch, std::vector<hal::GsSource>& heldSources, size_t& h
             memcpy(priv, data, sizeof priv);
             int64_t presentAt;
             memcpy(&presentAt, data - 8, 8); // the record's tag (GsEndFrame)
-            uint64_t view = 0; // (a third quadword: the view + 1, and the pose snapshot above it)
+            uint64_t view = 0, step = 0; // (a third quadword: the view + 1, the pose snapshot above it; the race step)
             if (qwc >= 3)
-                memcpy(&view, data + 32, 8);
+                memcpy(&view, data + 32, 8), memcpy(&step, data + 40, 8);
             hal::GsCloseFrame(priv, kind == kRecEndFrame ? hal::GsClose::Vblank : kind == kRecPresentTick ? hal::GsClose::Tick : hal::GsClose::Mid, presentAt, int(view & 0xFF) - 1,
-                uint32_t(view >> 8));
+                uint32_t(view >> 8), uint32_t(step));
         }
         else if (kind == kRecTiles)
         {
@@ -1177,7 +1183,7 @@ struct VifState
 VifState g_vif1;
 bool g_vifLogged = false;
 
-volatile uint32_t& IoReg(uint32_t address) { return *reinterpret_cast<volatile uint32_t*>(uintptr_t(address)); }
+volatile uint32_t& IoReg(uint32_t address) { return *reinterpret_cast<volatile uint32_t*>(hal::Ptr(address)); }
 constexpr uint32_t kVif1Stat = 0x10003C00, kVif1Fbrst = 0x10003C10, kVif1Code = 0x10003C80;
 
 // A VIFcode with bit 31 set: VIF1 stops after it (STAT.VIS, STAT.INT, CODE = the VIFcode) and
@@ -1637,12 +1643,13 @@ bool GifPath3Pending(uint32_t lo, uint32_t hi)
     return false;
 }
 uint64_t GifPath3Images() { return g_path3Images; }
+uint32_t GsVblanksBehind() { return g_vblanksGiven.load(std::memory_order_relaxed) - g_vblanksClosed.load(std::memory_order_acquire); }
 void GsEndFrame(GsClose why, int64_t afterVblankNs, int view, uint32_t pose)
 {
-    const volatile uint64_t* priv = reinterpret_cast<const volatile uint64_t*>(uintptr_t(0x12000000));
+    const volatile uint64_t* priv = reinterpret_cast<const volatile uint64_t*>(hal::Ptr(0x12000000));
     // PMODE, SMODE2, DISPFB2, DISPLAY2 now; the frame closes after the data queued before it
-    // (a triple screen pass's view goes in a third quadword: GsFrame::view)
-    const uint64_t regs[6] = { priv[0], priv[0x20 / 8], priv[0x90 / 8], priv[0xA0 / 8], uint64_t(view + 1) | uint64_t(pose) << 8, 0 };
+    // (a third quadword: a triple screen pass's view, GsFrame::view, and the race step, GsFrame::step)
+    const uint64_t regs[6] = { priv[0], priv[0x20 / 8], priv[0x90 / 8], priv[0xA0 / 8], uint64_t(view + 1) | uint64_t(pose) << 8, RaceStepsDrawn() };
     // a Mid picture is shown afterVblankNs past the VBLANK it follows (the presenter waits)
     // (a VBLANK's own close carries when the VBLANK was due instead: GsFrame::vblankAt)
     int64_t presentAt = 0;
@@ -1650,7 +1657,9 @@ void GsEndFrame(GsClose why, int64_t afterVblankNs, int view, uint32_t pose)
         presentAt = std::chrono::duration_cast<std::chrono::nanoseconds>((LastVblankTime() + std::chrono::nanoseconds(afterVblankNs)).time_since_epoch()).count();
     else if (why == GsClose::Vblank)
         presentAt = std::chrono::duration_cast<std::chrono::nanoseconds>(LastVblankTime().time_since_epoch()).count();
-    Queue(why == GsClose::Vblank ? kRecEndFrame : why == GsClose::Tick ? kRecPresentTick : kRecPresentMid, reinterpret_cast<const uint8_t*>(regs), view >= 0 ? 3 : 2, false, uint64_t(presentAt));
+    if (why == GsClose::Vblank)
+        g_vblanksGiven.fetch_add(1, std::memory_order_relaxed);
+    Queue(why == GsClose::Vblank ? kRecEndFrame : why == GsClose::Tick ? kRecPresentTick : kRecPresentMid, reinterpret_cast<const uint8_t*>(regs), 3, false, uint64_t(presentAt));
 }
 void GifLampRecord()
 {

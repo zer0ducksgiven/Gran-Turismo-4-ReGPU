@@ -198,6 +198,7 @@ void StopLocked()
 // The audio thread: n 48 kHz frames, Catmull-Rom from the source rate.
 void Pull(int16_t* out, uint32_t frames)
 {
+    static const bool quiet = getenv("GT4_NO_MUSIC") != nullptr; // test runs: a recording of all but the music
     std::lock_guard lk(g.lock);
     if (!g.active || g.paused)
     {
@@ -258,7 +259,7 @@ void Pull(int16_t* out, uint32_t frames)
             const int64_t a = -p0 + 3 * p1 - 3 * p2 + p3, b = 2 * p0 - 5 * p1 + 4 * p2 - p3, cc = -p0 + p2;
             int64_t v = ((((a * t >> 16) + b) * t >> 16) + cc) * t >> 16;
             v = (v + 2 * p1) / 2;
-            v = v * g.volume >> 15;
+            v = v * (quiet ? 0 : g.volume) >> 15;
             s[c] = int32_t(v * g.level >> 15);
         }
         if (g.mono)

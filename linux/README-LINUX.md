@@ -42,7 +42,7 @@ stays off and the race HUD's numbers are missing: `d3dcompiler_47.dll` isn't bes
 
 `launcher/GT4Launcher` is the Windows launcher built for Linux: the same pages and code. It runs natively
 and starts the game through Proton, as `play.sh` does (`PROTON`, `GT4_COMPATDATA` and `GT4_LINUX_HOME` work
-the same). Not on Linux: HDR output, ray-traced car shadows, VR and triple screens. Updating from the launcher isn't there yet: unpack the new release over this folder (your `gt4.ini`,
+the same). Not on Linux: VR and triple screens. Updating from the launcher isn't there yet: unpack the new release over this folder (your `gt4.ini`,
 cards and mods are kept).
 
 The launcher starts the game it finds as `../gt4pc.exe` (or the first `gt4pc.exe` going up from its folder), and
@@ -82,14 +82,21 @@ Add `gt4pc.exe` as a non-Steam game, then in its Properties:
 - Compatibility: force **Proton Experimental**.
 - Launch options: `WINEDLLOVERRIDES="d3dcompiler_47=n" %command% --boot "Z:/path/to/your/GT4.iso"`
 
-## Controllers
+## Discord status
 
-Discord status (Windows) is left out: the game under Proton can't reach Linux Discord's socket by itself. With a
-Wine Discord IPC bridge in the prefix, `discord_status = 1` in `gt4.ini` turns it on.
+What you are doing shows under your name in Discord, as on Windows (the launcher's Connections page, or
+`discord_status` in `gt4.ini`). Under Proton the game can't open Linux Discord's socket itself, so it starts a small
+relay with `python3` (Proton needs it too), which ends with the game. Discord as a package, a Flatpak or a Snap is
+looked for; `gt4.log` says `discord: connected` once it is found. A Wine Discord IPC bridge in the prefix is used
+instead when there is one.
+
+## Controllers
 
 Xbox-style pads and keyboards work as on Windows. A DualSense's trigger effects need Proton to hand the pad
 over as a raw HID device: `PROTON_ENABLE_HIDRAW=0x054C/0x0CE6` (DualSense; `0x054C/0x0DF2` for the Edge) and
-read access to `/dev/hidraw*` (a udev rule). Wheels go through Wine's DirectInput.
+read access to `/dev/hidraw*` (a udev rule). The game then reads the pad's reports from that device itself, not through
+Wine, where they queue up when other programs keep the processor busy (`gt4.log`: `pad: its reports are read from
+/dev/hidraw...`; `GT4_HIDRAW=0` turns it off). Wheels go through Wine's DirectInput.
 
 ## Known gaps
 

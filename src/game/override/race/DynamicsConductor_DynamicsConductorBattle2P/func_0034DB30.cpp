@@ -11,6 +11,7 @@
    replay was recorded at (gt4port_replay_div). */
 #include "grid_ext.h"
 #include "rygar.h"
+#include "ai_race.h"
 typedef signed char s8;
 typedef unsigned char u8;
 typedef short s16;
@@ -99,6 +100,7 @@ static int race_has_disc_cars = 0;   /* this race or replay was started so */
 int gt4_vspec_cars(void) throw();
 int gt4_coop_disc_cars(void) throw(); /* a shared race of players whose car changes differ (hal/coop_net.cpp) */
 extern int gt4port_start_used; /* DynamicsConductor__initialize.cpp: the start type this race ran with */
+extern int gt4port_grid_boxes; /* the same: its cars behind the sixth stood in the course's columns */
 int gt4port_start_wait = 0; /* the frames a mission still holds the player's car (func_001016E8 runs them at speed) */
 int gt4_phys_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_DIV */
 int gt4_phys_car_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_AI_FULL=1 keeps every car at the full rate */
@@ -422,9 +424,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
             gt4port_phys_tick = 0;
             gt4port_phys_last = div == 1;
             s.self = self, s.first = first, s.n = n, s.k = 0, s.div = div;
-            /* (a rolling start of Rygar Edition's: a car learns there from those before it) */
-            unsigned char room[2];
-            s.passes = gt4_rygar_roll_room(room) ? 0 : gt4_cars_passes();
+            /* (in the files of Rygar Edition's rolling start a car learns from those before it) */
+            s.passes = gt4_rygar_roll_busy() ? 0 : gt4_cars_passes();
             /* two tables the first car to need them makes */
             func_00350678((void *)0x00620320);
             func_003F2070();
@@ -461,6 +462,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
             if (k == 0) {
                 if (div > 1)
                     set_dt(self, first, 1);
+                if (!solitary)
+                    gt4_ai_look(self); /* port */
                 each(&s, controls_shared(&s) ? 31 : 4, do_00349FD0);
                 each(&s, 5, do_0035D1D0);
                 if (div > 1)
@@ -615,15 +618,15 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
 
 /* The rate tag sits in the replay header's +0xC8..+0x147, which
    RaceBase__createReplayData zeroes and nothing fills. It is written only
-   for rates above 60 Hz, so a 60 Hz save stays byte-for-byte the PS2's. */
+   for rates above 60 Hz and races with drivers of ours (in its upper bytes), so a 60 Hz save stays byte-for-byte the PS2's. */
 struct ReplayRateTag {
     char magic[8];
     int div;
     int check;
 };
-struct ReplayStartTag { /* after the rate's: only for a start the player chose */
+struct ReplayStartTag { /* after the rate's: only for a start the player chose, or a grid of more than six */
     char magic[8];
-    int start;
+    int start; /* 0 the course's own; + 0x100: gt4port_grid_boxes */
     int check;
 };
 static const char replay_start_magic[8] = {'G', 'T', '4', 'P', 'C', 'S', 'T', 0};
@@ -651,8 +654,11 @@ extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
     int same = 1;
     for (int i = 0; i < 8; i++)
         same &= t->magic[i] == replay_rate_magic[i];
-    if (same && t->check == (t->div ^ 0x5A17C0DE) && t->div >= 1 && t->div <= 16)
-        div = t->div;
+    const int drivers = t->div >> 8; /* (which computer drivers: gt4_ai_replay_load) */
+    same = same && t->check == (t->div ^ 0x5A17C0DE) && (t->div & 0xFF) >= 1 && (t->div & 0xFF) <= 16;
+    if (same)
+        div = t->div & 0xFF;
+    gt4_ai_replay_load(same ? drivers : 0);
     gt4port_replay_div = div;
 
     const ReplayStartTag *s = (const ReplayStartTag *)(replay + 0xD8);
@@ -664,7 +670,9 @@ extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
     for (int i = 0; i < 8; i++)
         cars &= c->magic[i] == replay_cars_magic[i];
     replay_has_disc_cars = !(cars && c->check == (c->version ^ 0x5A17C0DE));
-    gt4port_start_used = same && s->check == (s->start ^ 0x5A17C0DE) && (s->start == 1 || s->start == 2) ? s->start : 0;
+    same = same && s->check == (s->start ^ 0x5A17C0DE) && (s->start & ~0x100) >= 0 && (s->start & ~0x100) <= 2;
+    gt4port_start_used = same ? s->start & 0xFF : 0;
+    gt4port_grid_boxes = same && (s->start & 0x100) != 0;
     const ReplayDamageTag *d = (const ReplayDamageTag *)(replay + 0xF8);
     same = d->full == 1 && d->check == (1 ^ 0x5A17C0DE);
     for (int i = 0; i < 8; i++)
@@ -672,9 +680,14 @@ extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
     gt4port_damage_full = same;
 }
 
-/* a race (mode 0 or 1) or a replay (2 and up) starts: whose numbers its cars are made with */
+/* a race (mode 0 or 1) or a replay (2 and up) starts: whose numbers its cars are made with.
+   A live race clears replay_has_disc_cars so its immediate in-memory post-race replay (which does
+   not call gt4port_replay_rate_load) uses the same car tables rather than inheriting an earlier
+   demo or pre-Vspec replay's flag. */
 extern "C" void gt4port_cars_begin(unsigned mode) throw() {
-    race_has_disc_cars = mode >= 2 ? replay_has_disc_cars : gt4_coop_disc_cars();
+    if (mode < 2)
+        replay_has_disc_cars = gt4_coop_disc_cars();
+    race_has_disc_cars = replay_has_disc_cars;
     gt4port_disc_cars = race_has_disc_cars && gt4_vspec_cars();
     if (gt4port_disc_cars)
         gt4_dbg("%s, its cars have the disc's numbers", mode >= 2 ? "replay: from before Vspec's car changes" : "co-op: the players' car changes differ");
@@ -689,12 +702,12 @@ extern "C" void gt4port_replay_rate_save(char *replay) throw() {
         c->version = 1;
         c->check = 1 ^ 0x5A17C0DE;
     }
-    if (gt4port_start_used != 0) {
+    if (gt4port_start_used != 0 || gt4port_grid_boxes) {
         ReplayStartTag *s = (ReplayStartTag *)(replay + 0xD8);
         for (int i = 0; i < 8; i++)
             s->magic[i] = replay_start_magic[i];
-        s->start = gt4port_start_used;
-        s->check = gt4port_start_used ^ 0x5A17C0DE;
+        s->start = gt4port_start_used | (gt4port_grid_boxes ? 0x100 : 0);
+        s->check = s->start ^ 0x5A17C0DE;
     }
     if (gt4port_damage_full) {
         ReplayDamageTag *d = (ReplayDamageTag *)(replay + 0xF8);
@@ -703,13 +716,13 @@ extern "C" void gt4port_replay_rate_save(char *replay) throw() {
         d->full = 1;
         d->check = 1 ^ 0x5A17C0DE;
     }
-    if (gt4port_replay_div <= 1)
+    if (gt4port_replay_div <= 1 && !gt4_ai_replay_save())
         return;
     ReplayRateTag *t = (ReplayRateTag *)(replay + 0xC8);
     for (int i = 0; i < 8; i++)
         t->magic[i] = replay_rate_magic[i];
-    t->div = gt4port_replay_div;
-    t->check = gt4port_replay_div ^ 0x5A17C0DE;
+    t->div = (gt4port_replay_div < 1 ? 1 : gt4port_replay_div) | gt4_ai_replay_save() << 8;
+    t->check = t->div ^ 0x5A17C0DE;
 }
 
 /* What the ticks carry from frame to frame outside the cars (wheel history, the gear levels'

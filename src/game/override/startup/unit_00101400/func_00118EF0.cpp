@@ -90,21 +90,20 @@ void func_0042FC98(char *,const char *) throw();
 /* GT4 port: grid > 6 cars. The championship information keeps one 0x188-byte driver slot per car for
    the whole series (0xAB0 = 0x180 + 6 slots), so it is allocated for the grid. The count rises above
    six after set-up, as for single GT events (func_001140C0): only where the first round's course has a
-   six-car start and its race row allows six. A resumed series grows only when its extra drivers were
-   kept (func_00119AE8); the memory card holds six. */
+   six-car start and its race row allows six. A resumed series grows to the drivers that were kept for it
+   (func_00119AE8). */
 struct GRow { char pad[62]; unsigned char count; };
 struct GV { short delta, index; void *fn; };
 extern "C" int func_00447F48(unsigned long long, void *);
-extern "C" int gt4_champ_resumed(void); /* func_00119AE8: the extra drivers came back */
+extern "C" int gt4_champ_resumed(void); /* func_00119AE8: a resumed series' drivers */
 static GV *gslot(Info *self, int off) { return (GV *)(self->vtbl + off); }
 static void *gself(Info *self, GV *e) { return (char *)self + e->delta; }
-extern "C" s32 g_champ_extra;
 static void champ_count(Info *info, int n) {
  GV *e = gslot(info, 0x50);
  ((void (*)(void *, s32))e->fn)(gself(info, e), n);
 }
 static void champ_grow(Info *info, int resumed, int own) {
- if (resumed) own = gt4_champ_resumed() ? g_champ_extra : 6;
+ if (resumed) own = gt4_champ_resumed();
  if (own <= 6) return;
  char sp[0x20];
  GV *c = gslot(info, 0x18);
@@ -195,12 +194,13 @@ static int champ_run(int start) {
  if(gt4_coop_role()) gt4_coop_event_rows((const char *)info+0x130), gt4_coop_event_page((const char *)info+0x130,"",rounds||resumed ? 0 : *(s32 *)course->p60);
  func_00119890(run);
  }
- switch(mode->f0==1&&!gt4_coop_who()&&gt4_rygar_qualify_due()?20:mode->f0) { /* GT4 port: Start runs Free Qualify first where Rygar Edition asks for it */
+ switch(mode->f0) {
  case 1: {
  if(!rounds && gt4_coop_who()!=shared) {again=1;running=0;break;}
  if(!fresh && gt4_coop_shared()) {gt4_coop_event_again(course);flag=1;}
  if(gt4_coop_shared()) gt4_coop_series_runs();
  rounds++;
+ if(!gt4_coop_shared()&&gt4_rygar_qualify_due()) gt4_rygar_qualify_last(course); /* GT4 port: Race without a session */
  func_0010F948(course);func_0010F770(course);func_0010F848(course);
  func_0011A4C0(run,func_003EF330(info));
  float dt=func_00110A80(D_00622F4C->f13938);
@@ -220,7 +220,7 @@ static int champ_run(int start) {
  if(!fresh && gt4_coop_shared()) {gt4_coop_event_again(course);flag=1;}
  if(gt4_coop_shared()) gt4_coop_series_runs();
  rounds++;
-  if(!gt4_coop_shared()) gt4_rygar_qualify_bspec(course); /* GT4 port */
+  if(!gt4_coop_shared()) gt4_rygar_qualify_last(course); /* GT4 port */
  func_0010F948(course);func_0010F770(course);func_0010F848(course);
  func_0011A4C0(run,func_003EF330(info));
  float dt=func_00110A80(D_00622F4C->f13938);

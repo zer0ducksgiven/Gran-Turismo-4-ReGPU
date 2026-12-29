@@ -95,3 +95,8 @@
 @ func_00232120 x1
 - v0 = cf_002C5928(a0, a1, a2, f12, f13, f14, f15, a3);
 + { extern void gt4_keyboard_opened(void *, int); const int kb = a0; v0 = cf_002C5928(a0, a1, a2, f12, f13, f14, f15, a3); gt4_keyboard_opened((void *)kb, v0); }
+
+# Rygar Edition: which of the course's movable objects a car runs into, before the car is told of it (runtime/rygar_race.c)
+@ func_003E3C48 x1
+- v0 = cf_00350530(a0, a1, a2, f12, a3, t0, t1, t2);
++ { extern void gt4_rygar_object(void *); gt4_rygar_object((void *)s0); } v0 = cf_00350530(a0, a1, a2, f12, a3, t0, t1, t2);

@@ -64,6 +64,13 @@ int main()
     disk.PrepareSave(edit, s);
     assert(edit == sharp);
 
+    // the unfinished effects stay off whatever the file says, and GT7's tone mapping stays as it is
+    Settings lit;
+    assert(!LeaveOutUnfinished(lit));
+    lit.ssLighting = lit.rtShadows = lit.hdr = lit.tonemap = true, lit.paintCoat = 0.5f, lit.vibrance = 1.0f, lit.msaa = 4;
+    assert(LeaveOutUnfinished(lit) && !lit.ssLighting && !lit.rtShadows && !lit.hdr && lit.paintCoat == 0.0f);
+    assert(lit.vibrance == Settings{}.vibrance && lit.tonemap && lit.msaa == 4 && !LeaveOutUnfinished(lit));
+
     SettingsProfile old;
     old.Note("physics_hz", "60");
     s = old.Defaults();

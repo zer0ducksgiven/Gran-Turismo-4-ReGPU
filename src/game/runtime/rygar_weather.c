@@ -57,6 +57,8 @@ static void plan_of(const RygarWeatherSeed *s)
     static const char *const sunday[] = { "", "am_sunday_0001", "am_sunday_0002", "am_sunday_0003" };
     rygar_weather_plan(&w.plan, sunday[s->sunday & 3], s->category, s->seed, s->year, s->month, s->day, s->duration_ms, s->odds * .1f);
     w.plan.way = s->way;
+    if (s->way >= 3 && !(s->sunday & 3))
+        rygar_weather_clear(&w.plan);
     rygar_weather_choose(&w.plan, s->time, s->sky);
 }
 static void look(unsigned ms) /* the plan at a moment, and the grip then */
@@ -126,12 +128,14 @@ void gt4_rygar_weather_scene(void *conductor, const char *label, int mode, int o
         w.racing = mode < 4;
     }
     w.on = w.race.category != RW_NONE;
+    gt4_rygar_lamps_course(func_004472A0(P(P(conductor, 0), 0x70)));
     if (w.on)
     {
         plan_of(&w.race);
         look(w.racing ? 0 : w.end_ms);
         if (P(conductor, 0xCBD8))
-            w.road = gt4_rygar_weather_road(func_004472A0(P(P(conductor, 0), 0x70)), CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), w.plan.now.ground_mode, w.plan.now.ground_seed, &w.triangles);
+            w.road = gt4_rygar_weather_road(func_004472A0(P(P(conductor, 0), 0x70)), CourseData__getRunway(P(P(conductor, 0xCBD8), 4)),
+                w.plan.way >= 4 && w.plan.now.ground_mode == RW_SECTOR ? RW_PATCHES : w.plan.now.ground_mode, w.plan.now.ground_seed, &w.triangles);
     }
     gt4_rygar_weather_picture();
 }
@@ -170,6 +174,26 @@ int gt4_rygar_weather_surface(void *car, int i, int surface)
     const RygarRoadTriangle *r;
     const int ground = w.on && w.plan.way >= 2 ? under(car, i, &r) : -1;
     return ground < RYGAR_WET ? surface : rygar_weather_surface(surface, ground);
+}
+/* The same for a piece of the road, not a wheel: the surface of a computer driver's line (own: the triangle's, kind: the line's own word
+ * for it) and what its tyres keep of their grip there (ai_driver.c) */
+int gt4_rygar_weather_at(void *conductor, int triangle, int own, int kind, float *grip)
+{
+    const RygarRoadTriangle *r;
+    int ground;
+    *grip = 1;
+    if (!w.on || !w.road || conductor != w.conductor || triangle >= w.triangles || !w.road[triangle].road)
+        return kind;
+    r = w.road + triangle;
+    ground = rygar_weather_ground(&w.plan, &w.grip, r->along * PART, r->weight * PART, r->white * PART, r->roofed);
+    switch (ground)
+    {
+    case RYGAR_WET: *grip = w.grip.wet + (w.grip.wet_heavy - w.grip.wet) * rygar_weather_heavy(&w.plan, r->along * PART); break;
+    case RYGAR_SNOW: *grip = w.grip.snow; break;
+    case RYGAR_ICE: *grip = w.grip.ice; break;
+    default: return kind;
+    }
+    return w.plan.way >= 2 ? rygar_weather_surface(own, ground) : kind;
 }
 /* What the tyres throw up: a course's scene has a row for each kind of ground (17 words at 0x4D0: colour, opacity, size and growth,
  * speed, spin, how fast it fades, fall, size at its end, how many). Where GT4 has neither water nor snow those rows are blank
@@ -259,8 +283,13 @@ float gt4_rygar_weather_loose(void *car, int wheels, float *snow)
 }
 
 int gt4_rygar_weather_lamps(void) { return w.on ? w.plan.lamps : -1; } /* the cars': on, off, -1 as GT4 has them */
-float gt4_rygar_weather_sun(void) { return w.on ? rygar_weather_sun(&w.plan.now) : 1; } /* its disc and its rays: 1 as GT4 has them, 0 none */
-int gt4_rygar_weather_sunless(void) { return gt4_rygar_weather_sun() < .4f; }           /* too weak for shadows */
+static float plan_sun(void)
+{
+    return w.plan.way >= 4 ? rygar_weather_sun_at(&w.plan.now, 370.0f, 1100.0f) : rygar_weather_sun(&w.plan.now);
+}
+/* its disc, its rays and the cars' shadows: 1 as GT4 has them, 0 none */
+float gt4_rygar_weather_sun(void) { return w.on ? plan_sun() * gt4_rygar_env_sunlight() : 1; }
+int gt4_rygar_weather_sunless(void) { return w.on && plan_sun() < .4f; } /* too weak for shadows, but for a while */
 
 void gt4_rygar_weather_picture(void) { gt4_rygar_weather_shown(w.on, w.racing, w.ms, w.on ? &w.plan : 0); }
 

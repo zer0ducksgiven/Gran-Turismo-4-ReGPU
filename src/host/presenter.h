@@ -9,6 +9,8 @@ struct ID3D12Device;
 struct ID3D12CommandQueue;
 struct ID3D12GraphicsCommandList;
 struct ID3D12Resource;
+struct ID3D12Object;
+struct ID3D12Fence;
 
 bool PresenterInit();
 // Pumps window messages; false once the window is closed.
@@ -34,6 +36,11 @@ void PresenterWaitIdle();
 uint64_t PresenterLastFence();
 void PresenterWaitFence(uint64_t value); // until the GPU has done the work signalled with that value
 bool PresenterFenceDone(uint64_t value);
+// Any fence of this device's, until it says value. A lost device, or a GPU that is stuck, ends the game with the log saying why
+void PresenterFenceWait(ID3D12Fence* fence, uint64_t value, const char* what);
+// Takes over a reference (ComPtr::Detach) to something the GPU may still use, also in the list being written: let go when it
+// has done all of that
+void PresenterRetire(ID3D12Object* object);
 // How many pictures a game frame (1/59.94 s) the screen can show: 0 when there is no limit
 // (vsync off: pictures tear in as they come), else its refresh over the PS2's, at least 1.
 unsigned PresenterPicturesPerFrame();
@@ -53,6 +60,8 @@ int64_t PresenterPacedNs();
 bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& pictures);
 // every picture's GPU time (us) and the pictures timed, so far (the high frame rate loop's load)
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures);
+uint64_t PresenterGpuSent();                 // the last presented picture's fence value
+bool PresenterGpuReached(uint64_t fence);    // and whether the GPU is through with one
 unsigned PresenterGpuPending();
 bool PresenterInFront(); // the window in use (a hidden test run's: always)
 void GpuKeepWarm();     // a menu's frame: the GPU's clocks kept up while it is in use (gpu_warm.cpp)
@@ -64,6 +73,7 @@ void PresenterGpuSectionsLog();
 // GT4_PROF: the render thread's time by phase, in the "phases:" log every 5 s: what ran since the last call goes to `name`
 void PhaseMark(const char* name);
 // Around any other command (a copy, a clear, a barrier), after a GPU hang only: the GPU notes it as it does a draw.
+extern bool g_presenterOps;
 void PresenterOp(int line);
 void PresenterOpDone();
 // list->DrawInstanced(vertices, 1, 0, 0), noted for the log a GPU hang leaves (LogDred): the caller's line and
@@ -94,6 +104,12 @@ bool PresenterIsFullscreen();
 void PresenterSetFullscreen(bool on);
 bool PresenterMouseAt(float& x, float& y); // in the window, in pixels; false: the mouse does not drive the menus
 unsigned PresenterMouseButtons();
+// When a key was pressed in the window (GetTickCount's clock): each press once, 0 when there is none left
+uint32_t PresenterTakeKeyPress(int vk);
+// Where the mouse is on the game's picture: 0..1 across and down (outside it: below 0 or above 1)
+bool PresenterMousePicture(float& u, float& v);
+// The mouse buttons held, none swallowed by the click that hands the menus to the mouse (bit 0 left)
+unsigned PresenterMouseRaw();
 // Whether the game drew its own menu pointer lately (the left button is then the game's mouse click).
 bool PresenterGamePointerShown();
 // Whether a left click is Cross: always, except in a race menu with the pointer off its buttons.

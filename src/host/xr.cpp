@@ -26,6 +26,7 @@
 #include <openxr/openxr_platform.h>
 
 #include "log.h"
+#include "presenter.h"
 #include "settings.h"
 
 using Microsoft::WRL::ComPtr;
@@ -163,13 +164,12 @@ struct Session
     uint64_t fenceValues[kLists] = {};
     uint64_t nextFence = 1;
     uint32_t listIndex = 0;
-    HANDLE fenceEvent = nullptr;
     bool running = false;
 
     ~Session()
     {
         g_running = false;
-        if (fence && fenceEvent)
+        if (fence)
             WaitIdle();
         if (view)
             xrDestroySpace(view);
@@ -187,19 +187,13 @@ struct Session
             xrDestroySession(session);
         if (instance)
             xrDestroyInstance(instance);
-        if (fenceEvent)
-            CloseHandle(fenceEvent);
     }
 
     void WaitIdle()
     {
         const uint64_t v = nextFence++;
         RenderQueue()->Signal(fence.Get(), v);
-        if (fence->GetCompletedValue() < v)
-        {
-            fence->SetEventOnCompletion(v, fenceEvent);
-            WaitForSingleObject(fenceEvent, 2000);
-        }
+        PresenterFenceWait(fence.Get(), v, "waiting for the headset's pictures");
     }
 
     bool Create(bool quiet)
@@ -288,7 +282,6 @@ struct Session
         list->Close();
         if (FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
             return false;
-        fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         Log("vr: headset session created: %s (vendor %u)", props.systemName, props.vendorId);
         return true;
     }
@@ -361,11 +354,8 @@ struct Session
         wi.timeout = XR_INFINITE_DURATION;
         xrWaitSwapchainImage(chain, &wi);
         const uint32_t li = listIndex++ % kLists;
-        if (fence->GetCompletedValue() < fenceValues[li])
-        {
-            fence->SetEventOnCompletion(fenceValues[li], fenceEvent);
-            WaitForSingleObject(fenceEvent, 1000);
-        }
+        // (until it is done, however long: after a second its commands were written over while the GPU still read them)
+        PresenterFenceWait(fence.Get(), fenceValues[li], "waiting for the headset's last picture");
         allocators[li]->Reset();
         list->Reset(allocators[li].Get(), nullptr);
         ID3D12Resource* image = images[index];

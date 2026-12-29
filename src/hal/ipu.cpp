@@ -127,7 +127,7 @@ volatile uint32_t& Reg(uint32_t a)
 {
     if ((a & 0xFFFFF000u) == kChanPage)
         return g_chan[(a & 0xFFF) / 4];
-    return *reinterpret_cast<volatile uint32_t*>(uintptr_t(a));
+    return *reinterpret_cast<volatile uint32_t*>(hal::Ptr(a));
 }
 
 uint8_t* Mem(uint32_t address)
@@ -632,6 +632,7 @@ void Write32(uint32_t a, uint32_t v)
     }
 }
 
+#if !GT4_MACOS
 // --- the faulting instruction ---
 #if defined(_M_X64)
 using GpReg = DWORD64; // a 32-bit write clears the upper half, as the processor does
@@ -954,6 +955,7 @@ LONG CALLBACK IpuTrap(EXCEPTION_POINTERS* e)
     Log("ipu: unhandled access to %08X at eip %08llX: %02X %02X %02X %02X %02X %02X", addr, (unsigned long long)Ip(e->ContextRecord), p[0], p[1], p[2], p[3], p[4], p[5]);
     return EXCEPTION_CONTINUE_SEARCH;
 }
+#endif
 }
 
 namespace hal
@@ -972,11 +974,13 @@ void IpuInit()
         g_dmacCtl[i] = reinterpret_cast<const uint32_t*>(Ptr(kDmacCtl))[i];
         g_chan[i] = reinterpret_cast<const uint32_t*>(Ptr(kChanPage))[i];
     }
+#if !GT4_MACOS
     AddVectoredExceptionHandler(1, IpuTrap);
     DWORD old;
     if (!VirtualProtect(Ptr(kRegs), 0x1000, PAGE_NOACCESS, &old) || !VirtualProtect(Ptr(kFifo), 0x1000, PAGE_NOACCESS, &old) ||
         !VirtualProtect(Ptr(kDmacCtl), 0x1000, PAGE_NOACCESS, &old) || !VirtualProtect(Ptr(kChanPage), 0x1000, PAGE_NOACCESS, &old))
         Log("ipu: cannot protect the register pages (error %lu): the IPU will not work", GetLastError());
+#endif
     g_signalEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     CloseHandle(hal::CreateGameThread(1u << 20, SignalThread, nullptr));
     CloseHandle(hal::CreateGameThread(1u << 20, IpuThread, nullptr));

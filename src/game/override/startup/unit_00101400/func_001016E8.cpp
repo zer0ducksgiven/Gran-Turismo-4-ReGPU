@@ -102,6 +102,9 @@ extern "C" int gt4_race_free(void);          /* uncapped races (src/hal/gs.cpp) 
 extern "C" float gt4_race_free_t(void);
 extern "C" int gt4_race_free_wait(unsigned vs);
 extern "C" void gt4_race_free_shown(int first);
+extern "C" int gt4_race_step_wait(int steps); /* before a race step: the steps drawn before have to get through the GPU */
+extern "C" int gt4_auto_race_paused(void);   /* src/host/automation.cpp */
+extern "C" void gt4_race_step_drawn(void);   /* a step drawn with neither of the loops below */
 extern "C" int gt4_views(void);                      /* src/hal/triple.cpp: 3 triple screen, 2 VR stereo, 0 */
 extern "C" void gt4_triple_shown(int view, int first); /* src/hal/gs.cpp */
 extern "C" int gt4_views_free(void);                 /* the same: more than one set of views a step */
@@ -162,24 +165,29 @@ static int skip_wait(void) {
 extern "C" int gt4_coop_racing(void); /* runtime/coop.c */
 extern "C" void gt4_coop_test_slow(void); /* hal/coop_net.cpp */
 
-/* Catch-up steps for the VBLANKs a race frame missed: the update list alone, nothing drawn. At most two, the rest
-   is game time lost. A race shared with another copy keeps to the same clock on both PCs, so there what is left
-   is owed and made good over the next frames (up to four steps a frame, and for a moment's hitch only: a fifth of a
-   second, as coop.c's step_time, beyond which both clocks are set anew). Returns whether any ran. */
+/* catch-up: the race steps 1/60 s a frame, so each missed VBLANK gets a step of its own (the update list again,
+   nothing drawn) and race time keeps to real time. At most two: a CPU too slow for the steps would only fall further
+   behind. Five while the loop waits for the GPU (gt4_race_step_wait): a step nobody draws costs that nothing, and
+   the race keeps its speed down to 10 pictures a second. A race shared with another copy keeps to the same clock on
+   both PCs, so there what is left is owed and made good over the next frames (up to four steps a frame, and for a
+   moment's hitch only: a fifth of a second, as coop.c's step_time, beyond which both clocks are set anew). Returns the
+   steps it ran. */
 static int g_owed = 0;
-static int catch_up(int missed) {
-    int most = 2, ran = 0;
+static int catch_up(int missed, int waited) {
+    int most = waited ? 5 : 2, ran = 0;
+    if (gt4_auto_race_paused()) return 0; /* (a race stepped by a tool stands still in between: that is no time missed) */
     if (!gt4_coop_racing()) {
         g_owed = missed;
     } else {
         g_owed += missed;
-        most = 4;
+        if (!waited) most = 4;
         if (g_owed > 12) g_owed = 12;
     }
     while (g_owed > 0 && ran < most && D_00617D84 == 0) {
         func_00100E40((s32)D_00617CB8);
         g_owed--, ran++;
     }
+    if (!gt4_coop_racing()) g_owed = 0;
     return ran;
 }
 
@@ -202,6 +210,7 @@ static void race_misses(unsigned vs, int made) {
 static int g_n = 1, g_fit = 0, g_shown = 1;
 static unsigned g_coopVs = 0; /* the same of a shared race at one picture a step */
 static unsigned g_freeVs = 0; /* the uncapped loop's last VBLANK (0: not in a race) */
+static unsigned g_plainVs = 0; /* the same with one picture a step and neither loop */
 static unsigned g_lastVs = 0, g_load = 0;
 static float g_render[HFR_MAX + 1], g_ee[HFR_MAX + 1]; /* us a step, by pictures; 0: none yet */
 static unsigned g_step = 0, g_at[HFR_MAX + 1]; /* steps learnt, and the step each count was last run at */
@@ -278,6 +287,7 @@ extern "C" void func_001016E8(void) {
     func_00107788();
     if (D_00617D84 == 0) {
         do {
+            const int waited = gt4port_hfr_race ? gt4_race_step_wait(gt4port_hfr_steps) : 0;
             gt4_loop_mark(0);
             func_004A0690();
             func_001077F8();
@@ -312,6 +322,8 @@ extern "C" void func_001016E8(void) {
             gt4port_view = -1;
             gt4port_hfr_t = 0.0f;
             const int triRace = tri && gt4port_hfr_race; /* (this pass drew the race world) */
+            const int plain = !tri && !hfr && !fr && gt4port_hfr_race;
+            if (plain) gt4_race_step_drawn(); /* (the VBLANK waited for below closes its frame) */
             /* (every race, one drawn once a step too: the renderer's in-between pictures are for the menus) */
             if (gt4port_hfr_race) gt4_race_step_mark();
             func_00107840();
@@ -348,12 +360,8 @@ extern "C" void func_001016E8(void) {
                 gt4_hfr_shown(0, n);
                 int caught = 0;
                 if (!stepped) g_owed = 0;
-                if ((missed || g_owed) && stepped && D_00617D84 == 0) {
-                    /* catch-up: the race steps 1/60 s a frame, so each missed VBLANK gets a step
-                       of its own (the update list again, nothing drawn; catch_up) and race time
-                       keeps to real time; the later pictures are left out to win the time back */
-                    caught = catch_up(missed);
-                }
+                if ((missed || g_owed) && stepped && D_00617D84 == 0)
+                    caught = catch_up(missed, waited); /* (the later pictures are left out to win the time back) */
                 /* the later pictures of the step, each shown k/n of a frame on; none once the
                    next VBLANK has come (they would be late) */
                 int shown = 1;
@@ -385,7 +393,7 @@ extern "C" void func_001016E8(void) {
                 int caught = 0;
                 if (!stepped) g_owed = 0;
                 if ((missed || g_owed) && stepped && D_00617D84 == 0)
-                    caught = catch_up(missed); /* as above */
+                    caught = catch_up(missed, waited); /* as above */
                 int shown = 1;
                 gt4port_hfr_between = 1;
                 while (stepped && !missed && !caught && D_00617D84 == 0 && gt4_race_free_wait(vs)) {
@@ -404,13 +412,13 @@ extern "C" void func_001016E8(void) {
                 gt4port_hfr_between = 0;
                 gt4_hfr_stats(shown, slack, missed, gt4_hfr_load_us(), gt4port_hfr_steps);
             }
-            if (!hfr && !fr) {
+            if (!hfr && !fr && !triRace) {
                 /* one picture a step (a 60 Hz screen with vsync): the PS2's loop, where a slow PC runs a race in slow
                    motion. A shared race cannot: the other PC's goes on */
                 const unsigned vs = gt4_hfr_vsyncs();
                 int made = 0;
                 if (gt4port_hfr_steps != 0 && gt4_coop_racing())
-                    made = catch_up(g_coopVs != 0 && vs - g_coopVs > 1u ? (int)(vs - g_coopVs - 1u) : 0);
+                    made = catch_up(g_coopVs != 0 && vs - g_coopVs > 1u ? (int)(vs - g_coopVs - 1u) : 0, waited);
                 else
                     g_owed = 0;
                 race_misses(vs, made);
@@ -420,6 +428,15 @@ extern "C" void func_001016E8(void) {
             }
             if (!hfr) g_lastVs = 0, g_shown = 1; /* a gap outside the race world is no miss */
             if (!fr) g_freeVs = 0;
+            if (plain) {
+                /* (only what the wait for the GPU cost: a CPU too slow for GT4's own 60 slows the race down, as on a PS2) */
+                const unsigned vs = gt4_hfr_vsyncs();
+                if (waited && !gt4_coop_racing() && g_plainVs != 0 && vs - g_plainVs > 1u && gt4port_hfr_steps != 0 && D_00617D84 == 0)
+                    catch_up((int)(vs - g_plainVs - 1u), 1);
+                g_plainVs = vs;
+            } else {
+                g_plainVs = 0;
+            }
             static unsigned triLastVs = 0;
             if (triRace) {
                 const unsigned vs = gt4_hfr_vsyncs();
@@ -443,11 +460,13 @@ extern "C" void func_001016E8(void) {
                     hfr_flip(D_00617D84);
                     gt4_triple_shown(view, 0);
                 }
-                /* a missed VBLANK's catch-up step, as the high frame rate loop's (race time keeps
-                   to real time) */
-                if (missed && stepped && D_00617D84 == 0)
-                    for (int k = 0; k < missed && k < 2; k++)
-                        func_00100E40((s32)D_00617CB8);
+                /* (with gt4port_hfr_between set RaceBase__updateRace steps nothing: these did not run, and a triple
+                   screen's race was slow by every VBLANK it missed) */
+                gt4port_hfr_between = 0;
+                if (!stepped) g_owed = 0;
+                if ((missed || g_owed) && stepped && D_00617D84 == 0)
+                    catch_up(missed, waited);
+                gt4port_hfr_between = 1;
                 /* uncapped: more sets until the next VBLANK, each as far through the step as the screen will
                    be when it is shown (VR: each with the head's newest pose, gt4_views) */
                 if (triFree) gt4_views_free_done();

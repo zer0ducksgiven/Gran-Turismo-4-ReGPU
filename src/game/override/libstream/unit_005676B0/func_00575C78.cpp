@@ -4,7 +4,12 @@
    ends at 0x01FF8000, under the EE main stack's 32 KB, which the port's native threads never use.
 
    Another program (an antivirus) can own a few blocks of that range (gt4_guest_hole). One at the end
-   cuts the heap short; one further down is fenced off as a block in use that nobody frees. */
+   cuts the heap short; one further down is fenced off as a block in use that nobody frees.
+
+   Those 32 KB stay between the heap's end and that of the RAM, and below each hole: the game reads a little past some of its
+   blocks (func_004490F8 did, 488 bytes), which on the PS2 is always memory. Its first megabyte of files goes to the very end of
+   the heap (func_001092D0), so a block with nothing behind it is common. */
+#define PAST_HEAP 0x8000u
 extern "C" void func_005720F0(void *arg0, s32 arg1, s32 arg2);
 extern "C" void func_005A48D8(void *arg0, s32 arg1, s32 arg2);
 extern "C" unsigned gt4_guest_ram_top(void); /* src/hal/memory.cpp */
@@ -12,6 +17,12 @@ extern "C" int gt4_guest_hole(int n, unsigned *lo, unsigned *hi); /* src/hal/mem
 extern "C" void func_005723D8(void *heap, void *block); /* takes a free block out of its bin */
 extern "C" void func_005722F8(void *heap, void *block); /* puts one in */
 extern "C" void gt4_dbg(const char *, ...);
+/* the n-th hole, lo being where the heap has to stop before it */
+static inline int hole(int n, unsigned *lo, unsigned *hi) {
+    if (!gt4_guest_hole(n, lo, hi)) return 0;
+    *lo -= PAST_HEAP;
+    return 1;
+}
 extern s32 D_0065586C;
 extern s32 D_00655870;
 extern char D_008744D0[];
@@ -20,14 +31,14 @@ extern "C" void func_00575C78(void) {
     s32 end = D_00655870;
     const unsigned top = gt4_guest_ram_top();
     if (top > 0x02000000u && (unsigned)end <= 0x02000000u) {
-        end = (s32)top;
-        gt4_dbg("heap: the game heap runs to %08X (%u MB of guest RAM)", top, top >> 20);
+        end = (s32)(top - PAST_HEAP);
+        gt4_dbg("heap: the game heap runs to %08X (%u MB of guest RAM)", (unsigned)end, top >> 20);
     }
     unsigned lo, hi;
     int n = 0, i;
-    while (gt4_guest_hole(n, &lo, &hi))
+    while (hole(n, &lo, &hi))
         n++;
-    while (n > 0 && gt4_guest_hole(n - 1, &lo, &hi) && hi >= (unsigned)end) {
+    while (n > 0 && hole(n - 1, &lo, &hi) && hi >= (unsigned)end) {
         if (lo < (unsigned)end) {
             end = (s32)lo;
             gt4_dbg("heap: the game heap ends at %08X, below another program's memory", lo);
@@ -37,7 +48,7 @@ extern "C" void func_00575C78(void) {
     s32 s1 = (end - s0) & -0x10;
     unsigned at = (unsigned)s0;
     for (i = 0; i < n; i++) {
-        gt4_guest_hole(i, &lo, &hi);
+        hole(i, &lo, &hi);
         func_005A48D8((void *)at, 0, (s32)(lo - at));
         at = hi;
     }
@@ -63,7 +74,7 @@ extern "C" void func_00575C78(void) {
         func_005722F8(heap, rest);
     }
     for (i = 0; i < n; i++) {
-        gt4_guest_hole(i, &lo, &hi);
+        hole(i, &lo, &hi);
         unsigned *fence = (unsigned *)(lo - 0x10);
         unsigned *after = (unsigned *)hi;
         func_005723D8(heap, rest);
@@ -76,6 +87,6 @@ extern "C" void func_00575C78(void) {
         func_005722F8(heap, rest);
         func_005722F8(heap, after);
         rest = after;
-        gt4_dbg("heap: %08X-%08X fenced off, another program's memory", lo, hi);
+        gt4_dbg("heap: %08X-%08X fenced off, another program's memory", lo + PAST_HEAP, hi);
     }
 }

@@ -49,7 +49,7 @@ async function discPage() {
   })
   if (!rows.length) rows.push(el("p", "hint", "Copy your disc to this computer as an .iso, or show us where it is."))
   $("disc-rows").replaceChildren(...rows)
-  if (good) land(); else focusOn($("disc-bt").firstChild, true)
+  if (good || layer()) land(); else focusOn($("disc-bt").firstChild, true)
 }
 function used() { render(); go("start/prep") }
 
@@ -109,7 +109,8 @@ function xpDraw() {
   if (logo) { const i = el("img"); i.src = logo; i.alt = x.name; $("xp-name").replaceChildren(i) } else $("xp-name").textContent = x.name
   if (xpNow === "ztune") $("xp-name").append(el("span", "rec", "Recommended"))
   $("xp-about").textContent = x.about
-  $("xp-facts").replaceChildren(...x.facts.map(([a, b]) => { const e = el("span", "", a); e.append(el("b", "", b)); return e }))
+  const facts = xpNow === "ztune" && interiors && !interiors.current ? [...x.facts, ["Downloads", `3D interiors, ${Math.round(interiors.bytes / 1048576)} MB`]] : x.facts
+  $("xp-facts").replaceChildren(...facts.map(([a, b]) => { const e = el("span", "", a); e.append(el("b", "", b)); return e }))
   for (const b of $("xp-seg").children) b.classList.toggle("on", b.dataset.xp === xpNow)
 }
 function startXp(d) {

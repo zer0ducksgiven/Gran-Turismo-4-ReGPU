@@ -180,9 +180,13 @@ static inline VEntry *ventry(Conductor *self, int off) {
    has no run-up). A replay starts as its race did: gt4port_start_used is what the race ran with, kept in the
    replay's header beside its physics rate (func_0034DB30.cpp). */
 #include "race_options.h"
+#include "ai_race.h"
 #include "rygar.h"
 extern char DynamicsConductorSinglePlayer__vtable[];
 extern "C" { int gt4port_start_used = GT4_START_GAME; }
+/* 1: a standing grid's cars behind GT4's six stand in the course's own columns (func_00363B10.cpp), not on its lanes. Every
+   race of more than six; a replay as its race did: the replays from before that have no mark of it (func_0034DB30.cpp). */
+extern "C" { int gt4port_grid_boxes = 0; }
 extern "C" int gt4_course_cannot_roll(void);
 /* GT4 port: full car damage acts on driving only in races against other cars, missions and split screen. Licences, time trials
    and the other timed runs alone, and LAN and online races, have it visual only. (Co-op's shared races must be so too: when
@@ -205,25 +209,20 @@ static int gt4_choose_start(Conductor *self) { /* 1: the race rolls */
         want = gt4_rygar_start(self);
     const int rolls = self->code[0] != 0 && self->xF886 != 0;
     int i;
-    if (!replay)
+    if (!replay) {
         gt4port_start_used = GT4_START_GAME;
+        gt4port_grid_boxes = self->count > 6;
+    }
     gt4_dbg("race start: %s, wanted %d, the course %s, start type %d, %d cars, course kind %d, replay %d",
             self->vtbl == DynamicsConductorSinglePlayer__vtable ? "single player" : "other", want, rolls ? "rolls" : "stands",
             info[0x40], self->count, ((u8 *)self)[0xCBDE], replay);
-    if (rolls && gt4_course_cannot_roll()) { /* its run-up never hands the car over: it stands */
-        self->xF886 = 0;
-        if (!replay)
-            gt4port_start_used = GT4_START_STANDING;
-        return 0;
-    }
-    if (want == GT4_START_GAME || (want == GT4_START_ROLLING) == rolls)
+    bool free = self->vtbl == DynamicsConductorSinglePlayer__vtable && gt4_start_free(info[0x40], self->count, ((u8 *)self)[0xCBDE]);
+    for (i = 0; free && i < self->xF858 + 1; i++)
+        free = !GRID_DELAY(self, i) && !GRID_F86C(self, i) && !GRID_F866(self, i);
+    const int now = gt4_start_rolls(want, rolls, gt4_course_cannot_roll(), free);
+    if (now == rolls)
         return rolls;
-    if (self->vtbl != DynamicsConductorSinglePlayer__vtable || info[0x40] != 2 || self->count < 2 || ((u8 *)self)[0xCBDE] == 1)
-        return rolls;
-    for (i = 0; i < self->xF858 + 1; i++)
-        if (GRID_DELAY(self, i) || GRID_F86C(self, i) || GRID_F866(self, i))
-            return rolls;
-    if (want == GT4_START_STANDING) {
+    if (!now) {
         self->xF886 = 0;
     } else {
         /* the course's own values where it has them, else the game's defaults (as above), or on dirt and snow a
@@ -235,8 +234,8 @@ static int gt4_choose_start(Conductor *self) { /* 1: the race rolls */
         self->xF886 = src->x24 ? src->x24 : loose ? 60 : 80;
         self->xF887 = src->x25 ? src->x25 : 20;
     }
-    gt4port_start_used = want;
-    return want == GT4_START_ROLLING;
+    gt4port_start_used = now ? GT4_START_ROLLING : GT4_START_STANDING;
+    return now;
 }
 
 /* GT4 port: a race shared with another copy of the game (runtime/coop.c) */
@@ -373,4 +372,5 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
         func_003F71A0(func_0034C190(self, i), 0);
     gt4_coop_race_setup((char *)self, live); /* GT4 port */
     gt4_rygar_race_begin(self); /* GT4 port */
+    gt4_ai_begin(self);
 }

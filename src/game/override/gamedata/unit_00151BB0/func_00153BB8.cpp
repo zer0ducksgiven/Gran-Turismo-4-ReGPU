@@ -42,7 +42,13 @@ extern u32 PDISTD__LOCALE;
 static inline void approach(float *cur,float target,float smooth) { *cur += (target-*cur)*smooth; }
 extern "C" int gt4_showroom_stick(float *x);
 extern "C" void func_00153BB8(Obj *self) {
-    approach(&self->alpha,self->targetAlpha,self->smoothAlpha);
+    /* GT4 port: a speed above 1, which GT4 has none of, waits: nothing of the car shows for so many steps, and what is
+       left over is the speed (Rygar Edition's used cars, src/hal/rygar/dealer.cpp) */
+    if (self->smoothAlpha > 1.0f) {
+        self->smoothAlpha -= 1.0f;
+        self->alpha = 0.0f;
+    } else
+        approach(&self->alpha,self->targetAlpha,self->smoothAlpha);
     self->alpha += self->step;
     if (self->alpha < 0.0f) self->alpha = 0.0f;
     else if (self->alpha > 1.0f) self->alpha = 1.0f;

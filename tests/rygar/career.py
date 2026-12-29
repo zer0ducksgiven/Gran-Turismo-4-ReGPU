@@ -93,6 +93,16 @@ def gone_wrong(test):
     return bool(result) and any(t is test for t, _ in result.failures + result.errors)
 
 
+def put(new, card):
+    """A finished card in its place, unless another test has put one there."""
+    if not (card / "BASCUS-97328GAMEDATA").is_dir():
+        shutil.rmtree(card, ignore_errors=True)
+    try:
+        os.replace(new, card)
+    except OSError:
+        shutil.rmtree(new, ignore_errors=True)
+
+
 def saved():
     """A card with GT Mode under way, a used car in the garage and the player in it."""
     if (CARD / "BASCUS-97328GAMEDATA").is_dir():
@@ -104,9 +114,9 @@ def saved():
         s.buy_used_car(first_row=2)
         s.back_to_map()
         s.look(3.0)
-        s.save_card(CARD.with_name("rygar_card_new"))
-        shutil.rmtree(CARD, ignore_errors=True)
-        os.replace(CARD.with_name("rygar_card_new"), CARD)
+        new = CARD.with_name(f"rygar_card_new.{os.getpid()}")
+        s.save_card(new)
+        put(new, CARD)
         failed = False
     finally:
         s.close(failed)
@@ -116,10 +126,11 @@ def saved():
 def cheated(name, cheats):
     """That card with these of the port's cheats."""
     card = CARD.with_name(f"rygar_card_{name}")
-    if not (card / "cheats.ini").is_file():
-        shutil.rmtree(card, ignore_errors=True)
-        shutil.copytree(saved(), card)
-        (card / "cheats.ini").write_text("[cheats]\n" + "".join(f"{c}=1\n" for c in cheats))
+    if not ((card / "cheats.ini").is_file() and (card / "BASCUS-97328GAMEDATA").is_dir()):
+        new = CARD.with_name(f"rygar_card_{name}.{os.getpid()}")  # (another test may be making it too: whole, or not there)
+        shutil.copytree(saved(), new)
+        (new / "cheats.ini").write_text("[cheats]\n" + "".join(f"{c}=1\n" for c in cheats))
+        put(new, card)
     return card
 
 

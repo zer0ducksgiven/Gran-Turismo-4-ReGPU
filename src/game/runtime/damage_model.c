@@ -13,6 +13,7 @@ extern void gt4_dbg(const char *, ...);
 extern int gt4_damage_host(void);
 extern unsigned gt4_damage_vsync_host(void);
 extern int gt4_damage_param_host(int which);
+extern int gt4_damage_room_host(int which);
 extern unsigned gt4_guest_ram_top(void);
 float sqrtf(float);
 extern float func_0057D1F0(float); /* sin */
@@ -581,6 +582,8 @@ static u32 sig_add(u32 h, const float *f, int n)
         h = (h ^ ((const u32 *)f)[i]) * 16777619u;
     return h;
 }
+static const gt4_dmg_model *g_roomOf; /* whose cabin g_room is (keep_out): the player's; 0: no room known */
+static float g_room[8];
 static u32 pick(const gt4_dmg_model *m, const gt4_damage_car *c, const gt4_blk *b)
 {
     float sx = m->hx / COLL_HX, sz = m->hz / COLL_HY, ey = m->hi[1] - m->lo[1];
@@ -606,7 +609,52 @@ static u32 pick(const gt4_dmg_model *m, const gt4_damage_car *c, const gt4_blk *
         v[0] = (float)(int)(s->x * 20.0f); v[1] = (float)(int)(s->y * 20.0f); v[2] = (float)(int)(s->s * 8.0f);
         h = sig_add(h, v, 3);
     }
+    if (g_roomOf == m)
+        h = sig_add(h, g_room, 8);
     return g_npd + g_nps == 0 ? 0 : h ? h : 1;
+}
+
+/* The player's car, seen from its driver's seat, has a 3D cabin (host/cockpit_dash.h Room): a door is some 10 cm from its trim, and a
+   dent goes to 45. The bodywork stops at that room, as a car's safety cell does; what is in it at rest (an open car's own seats)
+   stays as it is. Half its width at the door trims' top, that top, its front there (metres; the front is at -z, or at +z for a
+   car turned half round); it narrows upwards, as the windows and the windscreen lean, and goes on ahead under the dashboard.
+   Then where its door mirrors are: from how far out, their middle's height and place along the car, how far they reach from it.
+   The cabin has its own there: one bent out of place stood before it. (Torn off they go as ever.) */
+static int in_room(const float *p, float dx, float dz)
+{
+    float x = p[0] + dx, z = (p[2] + dz) * g_room[3], up = p[1] - g_room[1], over = up > 0.06f ? up - 0.06f : 0.0f, front;
+    if (up < -0.75f || up > 0.31f)
+        return 0;
+    if (x < 0.0f)
+        x = -x;
+    front = g_room[2] + (up < -0.12f ? -0.75f : 1.5f * over);
+    return x < g_room[0] + 0.08f - 0.9f * over && z > front - 0.02f && z < g_room[2] + 1.12f;
+}
+static int at_mirror(const float *p)
+{
+    float y = p[1] - g_room[5], z = p[2] * g_room[3] - g_room[6];
+    return (p[0] > g_room[4] || p[0] < -g_room[4]) && y < g_room[7] && y > -g_room[7] && z < g_room[7] && z > -g_room[7];
+}
+static void keep_out(const float *p, float *o)
+{
+    float dx = o[0] - p[0], dz = o[2] - p[2], lo = 0.0f, hi = 1.0f;
+    int k;
+    if (dx == 0.0f && dz == 0.0f)
+        return;
+    if (in_room(p, 0.0f, 0.0f) || at_mirror(p))
+        hi = 0.0f;
+    else if (in_room(p, dx, dz)) {
+        for (k = 0; k < 7; k++) {
+            float mid = 0.5f * (lo + hi);
+            if (in_room(p, dx * mid, dz * mid))
+                hi = mid;
+            else
+                lo = mid;
+        }
+        hi = lo;
+    }
+    o[0] = p[0] + dx * hi;
+    o[2] = p[2] + dz * hi;
 }
 
 /* disp: where the vertex moves; tilt: how much to lean its normal (towards the dent's centre, as the bowl's slope does) */
@@ -943,6 +991,8 @@ static int apply_hits(gt4_dmg_model *m, const gt4_damage_car *c, int partsOnly, 
             float r[3], o[3], tilt[3];
             read_vtx(b, i, g_pool + b->pool, r);
             hit_dent(m, c, r, o, tilt);
+            if (g_roomOf == m)
+                keep_out(r, o);
             if (b->state) {
                 float cr = crumple(r) - 0.5f;
                 if (b->kind == 1) { /* a broken lamp: smashed (jagged), hanging by its mount when it is badly hit */
@@ -1013,6 +1063,17 @@ static void tick_car(gt4_dmg_model *m, int car)
     int p, anim = 0;
     if (!c)
         return;
+    if (car == 0) {
+        int other = 0;
+        for (p = 0; p < 8; p++) {
+            float v = p == 3 ? (gt4_damage_room_host(3) ? -1.0f : 1.0f) : gt4_damage_room_host(p) * 0.0001f;
+            other |= v != g_room[p];
+            g_room[p] = v;
+        }
+        if (other && m->dented) /* the dents there are, once more */
+            m->hitsApplied = c->hits - 1;
+        g_roomOf = g_room[0] > 0.0f ? m : 0;
+    }
     for (p = 1; p < 8; p++)
         anim |= m->pst[p] == 1 || m->pst[p] == 2;
     if (!m->cursor && !anim && c->hits == m->hitsApplied)
@@ -1119,9 +1180,13 @@ static void restore_all(void)
 
 static unsigned long long cycles(void)
 {
+#if GT4_MACOS
+    return 0; /* (no such counter for a program to read on ARM: the cost message says 0) */
+#else
     unsigned lo, hi;
     __asm__ __volatile__("rdtsc" : "=a"(lo), "=d"(hi));
     return (unsigned long long)hi << 32 | lo;
+#endif
 }
 
 /* once per rendered frame (from ModelSet2::render's entry) */

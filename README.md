@@ -1,14 +1,17 @@
 # Gran Turismo 4 ReGPU
 
+![Gran Turismo 4 ReGPU](docs/images/regpu-title-art.jpg)
+
 A native Windows port of **Gran Turismo 4** (NTSC-U, SCUS-97328 v1.01). It is not an emulator: the
 game's own code is compiled to native x86 from the [gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)
 decompilation, and the PlayStation 2's hardware is replaced with native PC code, including a Direct3D 12
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.10.4 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.10.4-beta)**
-(24 December 2026), which lets the launcher update itself again. If you have 0.10.2 or 0.10.3 on Windows, run the new
-installer over your install this once. [Install it](#installing), see
+**Latest release: [0.11.0 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.0-beta)**
+(28 December 2026), which simulates your car's engine sound as you drive, adds scratches to car damage, and fixes wheel setup.
+The cockpit view described below isn't finished and isn't in 0.11.0.
+[Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
 <a href="#z-tune">
@@ -25,7 +28,7 @@ Created by [zeroducksgiven](https://github.com/zer0ducksgiven), developed with C
 > everything (code tables, cars, tracks, sound, music) from it while it runs.
 >
 > An independent project, not affiliated with or endorsed by Sony Interactive Entertainment, Polyphony Digital
-> or the gt4-decomp project.
+> or the gt4-decomp project. The Gran Turismo name, logo and artwork belong to Sony and Polyphony Digital.
 
 ## Screenshots
 
@@ -69,7 +72,7 @@ your own GT4 disc and your existing GT4 save.
 ![The title screen with Z-tune on](docs/screenshots/ztune-title.jpg)
 
 **To turn it on,** choose **Z-Tune** when the launcher first starts (it is the recommended choice), or use the switch on the
-launcher's **Z-tune** page or under ReGPU, Enhancements on the game's own Options screen. Each of its 64 features has its own switch on that page, so you can keep
+launcher's **Z-tune** page or under ReGPU, Enhancements on the game's own Options screen. Each of its 66 features has its own switch on that page, so you can keep
 the ones you like and leave the rest.
 
 ### On the track
@@ -79,10 +82,19 @@ the ones you like and leave the rest.
 | ![A BMW M3 with a crushed front](docs/screenshots/ztune-damage.jpg) | ![A BMW M3 backfiring at night](docs/screenshots/ztune-backfire.jpg) |
 
 - **Car damage,** by [Aiden-Piercee](https://github.com/Aiden-Piercee): crashes dent the bodywork, scuff the paint and
-  break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Every car in the race can
+  break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Sliding along a wall or
+  another car leaves scratches down that side, and cars leave their paint on each other. Every car in the race can
   be damaged, and a pit stop mends yours. It only changes how cars look, unless you turn on **Damage affects driving**.
+- **Cockpit view** (not in a release yet), by braaap-stututu: drive from the driver's seat, with live dials, a driver who steers, shifts and works
+  the pedals, and working mirrors if you turn them on. The launcher downloads the cars' **3D interiors** (303 MB) by
+  itself when Z-tune is on; you can stop or remove them in Z-tune, **Races**. Without them, the view shows a steering
+  wheel and dials. **Camera** in the
+  pause menu changes the seat, the field of view and how much the view moves.
 - **Modern controller layout:** R2 accelerates, L2 brakes, Cross shifts up and Square shifts down. Buttons you set up
   yourself stay as they are.
+- **Simulated engine sounds:** your car's engine is worked out as you drive, not played from a recording. Exhausts, turbos and
+  other tuning parts change how it sounds, turbos flutter and blow off, and race cars' gearboxes whine. The other cars keep
+  GT4's sounds. Made with [Firing Order](https://github.com/Meenic/firing-order) by Meenic.
 - **Backfires that suit the car:** small blue pops, turbo fireballs, V8 and V12 jets, rotary flashes and rally anti-lag
   bangs. They light up the road, and each kind of car has its own sounds.
 
@@ -98,7 +110,7 @@ the ones you like and leave the rest.
   is saved, so you can come back to it. Winning a championship wins a prize car.
 - **Driver levels:** both give XP, up to level 30. Levels raise their prize money and bring discounts at the maker you
   race most.
-- **Randomizers:** draw GT Mode's prize cars from every car in the game, and its event tracks from every tarmac circuit, by a seed. The same seed always gives the same
+- **Randomizers:** draw GT Mode's prize cars (events, licences, missions and game completion) from every car in the game, and its event tracks from every tarmac circuit, by a seed. The same seed always gives the same
   game, so you can share it.
 
 ### Buying and selling cars
@@ -142,7 +154,7 @@ the ones you like and leave the rest.
 ### Every feature
 
 <details>
-<summary><b>All 64 features, as they are on the launcher's Z-tune page</b></summary>
+<summary><b>All 66 features, as they are on the launcher's Z-tune page</b></summary>
 
 **GT Mode rules**
 
@@ -159,6 +171,7 @@ the ones you like and leave the rest.
 | Dirt and snow tyres for rally cars | Race cars that can take dirt tyres own a set of each. |
 | More older used cars | Some everyday used cars make room for older ones, week by week. |
 | Random used car lots | Each card gets its own used cars each week; some come tuned or with high mileage. |
+| The Auction | A World Map place with six cars a week, race cars among them, won by bidding against rivals. |
 | Trade-in at the dealers | Part-exchange the car you are in: what it sells for comes off the new one's price. |
 | Dealership sales | Each week three makers sell their cars for 20% less. |
 | Cheat codes at any time | GT4's button codes for money, gold results and licences work from the first day, not after 365. |
@@ -233,9 +246,11 @@ the ones you like and leave the rest.
 | Feature | What it does |
 |---|---|
 | Modern controller layout | Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself stays as it is. |
+| Cockpit view | Drive from the driver's seat: change view goes there after the bonnet. Convertibles race with their roofs down. By braaap-stututu. |
+| Simulated engine sounds | Your car's engine is simulated as you drive, not played from a recording. Exhausts, turbos and other tuning parts change its sound, and race cars' gearboxes whine. The other cars keep GT4's sounds. Made with Firing Order, by Meenic. |
 | New exhaust flames | Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs. |
 | New backfire sounds | A bang for every flash of the new exhaust flames, and a different one for each kind of car. |
-| Car damage | Crashes dent the bodywork, scuff the paint, break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee. |
+| Car damage | Crashes dent the bodywork, scrapes scratch the paint, hard hits break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee. |
 
 All are on when Z-tune is on. Car damage also has the **Damage affects driving** switch, off by default; licences, time
 trials and LAN races never use it.
@@ -252,7 +267,7 @@ choose it on the launcher's Z-tune page, under **Spec II content**, and the game
 - Ten more cars at the dealers and in Arcade, and more paints for 13 of GT4's cars.
 - 21 more events, and Spec II's changes to GT4's own.
 - Circuit de la Comunitat Valenciana.
-- Its engine and exhaust sounds, turbo kits, AWD conversions and supercharger.
+- Its turbo kits, AWD conversions and supercharger. (Its engine sounds are no longer used.)
 
 ## Rygar Edition
 
@@ -290,8 +305,8 @@ the right stick available for GT4's own controls. Changing individual choices sh
 | Original HD | Window resolution, 4:3 | Same as Original |
 | Enhanced | Window aspect, high car detail, Sharp UI, Clarity and texture packs | 360 Hz, extra camera and right-stick controls, trigger effects and clear sound |
 
-Presets leave the disc, saves, bindings, wheel setup, display mode and race rules alone. Additional
-lighting, paint, HDR and anti-aliasing are opt-in. The Original presets target the PS2 look. The
+Presets leave the disc, saves, bindings, wheel setup, display mode and race rules alone. GT7 tone
+mapping, sharper textures and anti-aliasing are opt-in. The Original presets target the PS2 look. The
 PC still presents a progressive image and small rasterization differences remain.
 
 Existing installations keep their settings. For a minimal new `gt4.ini`, use `settings_version = 4`
@@ -322,9 +337,7 @@ their order. Use the launcher to replace the preset's values together in a fully
 - **New renderer** (0.8.0, by [braaap-stututu](https://github.com/braaap-stututu)): cars and tracks are drawn on the
   graphics card instead of being worked out on the processor first. **Older renderer** in the launcher (Options,
   Graphics, Advanced, **Fixes**) draws races the way 0.7.3 did.
-- **Optional effects,** all off by default, in the launcher under Options, Graphics: screen-space lighting (contact shadows),
-  ray-traced car shadows (needs a DirectX Raytracing card), clear-coat paint, GT7 tone mapping, and HDR output with a
-  highlight roll-off and paper-white setting. In the game, F6 sharpens textures and F5 trades smoother 3D edges for
+- **GT7 tone mapping,** off by default, in the launcher under Options, Graphics, Advanced, **Colour**. In the game, F6 sharpens textures and F5 trades smoother 3D edges for
   speed; `msaa` in `gt4.ini` (2, 4 or 8) smooths the race scene's edges.
 - **Widescreen by default:** GT4's own 16:9 option follows the shape of your window, so new games and old saves are
   16:9 without visiting GT4's Options. Pick 4:3 under Aspect ratio to play it the PS2's way.
@@ -364,7 +377,7 @@ their order. Use the launcher to replace the preset's values together in a fully
   with analogue triggers; keyboard driving, and the mouse in the menus and the pause menu. The sticks' deadzones can
   be set in the launcher under Options, **Controls**.
 - **Ultracam:** an extra chase view in the style of Forza Motorsport's, after GT4's own in the change-view cycle.
-  Its settings page opens from the race pause menu and changes the view live.
+  Its settings are on the race pause menu under **Camera**, and change the view live.
 - **GT3 style camera:** GT4's own chase view follows the car as loosely as Gran Turismo 3's did, so the car turns in front of
   the camera in corners. Off by default; switch it on in the launcher
   (Options, Graphics, Advanced, **Cameras**) or on the game's own Options screen (ReGPU, Cameras).
@@ -404,6 +417,7 @@ update keeps your settings and saves, and asks none of it again.
   trouble on your PC.
 - **Memory cards** (Saves): any number of cards, with backups, export, and copying a save from card to card.
   It imports PCSX2 memory cards and `.psu` saves, so a save from PCSX2 or a real PS2 carries on here.
+  A Spec II save can be [converted for Z-tune](#bring-your-spec-ii-career-to-z-tune).
 - **Cheats** (Saves): infinite money, all licenses complete and everything unlocked in Arcade, switched on for
   each card. Turn one off and the card's own money, licenses and unlocks come back.
 - **Gran Turismo 2 music** (Options, Sound): an optional pack that adds GT2's nine menu songs to GT4's menus,
@@ -418,6 +432,8 @@ update keeps your settings and saves, and asks none of it again.
   Up to 63 songs, read when the game starts; a song whose file goes leaves the playlists.
 - **Telemetry for SimHub:** revs, gear, speed, pedals, G-forces and more in Forza's Data Out layout, for dashboards
   and motion rigs (Options, Connections, **Telemetry out (SimHub)**).
+- **New computer drivers:** they see you and each other, leave room, and slow down for rain and snow. They come on with
+  [Rygar Edition](#rygar-edition), or by themselves in the game under Options, ReGPU ([how they work](docs/AI-DRIVERS.md)).
 - **Discord status:** your Discord profile shows the menu you're in, or the course, car, lap and place in a race
   (Options, Connections turns it off).
 - **Mods that add cars, makers and rims,** in GT4 Revisited's form, installed from the Mods page.
@@ -454,14 +470,30 @@ longer supported, and it is gone from 0.9.10 on: [Z-tune](#z-tune) replaces it. 
 for you, it stays on your PC, and the launcher's Options still have it.
 
 If you have your own Spec II 1.10 disc image, Z-tune can still
-[add its cars, events and engine sounds](#spec-ii-content-from-your-own-copy).
+[add its cars and events](#spec-ii-content-from-your-own-copy).
 
-**Coming from Spec II?** Your saves should work with Z-tune. If one doesn't, or something in it looks
-wrong, please send a report from the launcher's **Report a bug** page or open an
-[issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues), and keep a backup of the card (Saves).
+### Bring your Spec II career to Z-tune
+
+GT4 can't load a Spec II save, so the launcher converts it. In **Saves**, choose **Import a file** and pick your PCSX2
+memory card or `.psu` save (a Spec II card already in the list works too), then choose **Convert for Z-tune**. You get a
+new card, and the Spec II one is left as it was.
+
+- **What comes along:** money, days, every car with its tuning, paint, wheels and mileage, race results and A-spec points,
+  a championship in progress, licenses, missions, lap records, prize cars, the diary and most options. Photos and films
+  come too when you import the whole memory card (a `.psu` holds only the game's save).
+- **What can't:** replays and ghosts, race numbers, the online account, a few of Spec II's own options, and results of the few races Z-tune doesn't have. A championship
+  in progress starts over if it has a different number of races in Z-tune, as nine of them do.
+- **What looks different:** Z-tune has some other races than Spec II, so the completion percentage and A-spec total
+  can be different. The launcher says what changed, and keeps the whole list in `converted.txt` on the new card.
+- **Your Spec II 1.10 disc image** isn't needed to convert, but a save with Spec II's own cars, paints or wheels, or a
+  championship in progress from its own events, needs it. [Choose it](#spec-ii-content-from-your-own-copy) before you convert.
+- Only saves from **Spec II 1.10** have been tried. If something looks wrong, please send a report from the launcher's
+  **Report a bug** page or open an [issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues).
 
 ## Known issues
 
+- **Mac:** new, and only run on one MacBook Air M1. Sound and controllers have had little testing, and some options
+  aren't there yet ([Mac](#mac)).
 - **Deep Forest Raceway reversed:** the picture turns white for a moment (reported on AMD graphics).
 - **Split screen:** reported not to work, with the cars missing
   ([#2](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues/2)).
@@ -477,8 +509,8 @@ wrong, please send a report from the launcher's **Report a bug** page or open an
 - **Triple screens and VR** haven't been tried on real triple-screen or headset hardware yet.
 - **Linux** has only run under Wine in WSL2 on a software Vulkan driver, not yet on a real Linux graphics driver.
 - **Spec II's cars:** a save that owns one needs its data, which the game keeps in `specii_cars.bin` beside itself and in `memcard`.
-  Take the whole `memcard` folder when you move a save. Without the data that car is a blank line in the garage; leave it alone,
-  as opening it closes the game. Choosing your Spec II disc image once brings it back.
+  Take the whole `memcard` folder when you move a save. Without the data the car has no name in the garage, and drives as a
+  stock Honda CR-X. Choosing your Spec II disc image once brings it back.
 - **GT Mode:** long championships and endurance races haven't been played through yet.
 - **Wheels:** not every brand has been tried. If yours pulls the wrong way, turn on **Invert force feedback** in the
   launcher (Options, Controls, Steering wheel); if a pedal, button or shifter is wrong, please send a report and say which devices you have.
@@ -493,6 +525,7 @@ wrong, please send a report from the launcher's **Report a bug** page or open an
 - **[zer0ducksgiven](https://github.com/zer0ducksgiven)**: creator and sole developer of this PC port, and a
   [contributor to gt4-decomp](https://github.com/gustavocanepa/gt4-decomp/pulls?q=is%3Apr+author%3Azer0ducksgiven+is%3Amerged).
 - **Car damage** by [Aiden-Piercee](https://github.com/Aiden-Piercee).
+- **Cockpit view** and its interiors by braaap-stututu.
 - **[Rygar Edition](#rygar-edition)** and the [launcher's](#launcher) new design by [RygarNelson](https://github.com/RygarNelson).
 - **[gt4-decomp](https://github.com/gustavocanepa/gt4-decomp)** by Gustavo Canepa and contributors (MIT).
   This port exists because of their work: a matching decompilation of GT4's engine, 98% of its functions,
@@ -513,6 +546,8 @@ wrong, please send a report from the launcher's **Report a bug** page or open an
 - [xxHash](https://github.com/Cyan4973/xxHash) by Yann Collet (BSD 2-Clause, [third_party/xxhash](third_party/xxhash)).
 - [libchdr](https://github.com/rtissera/libchdr) by Romain Tisserand (BSD 3-Clause, with miniz, Zstandard and the
   LZMA SDK; [third_party/libchdr/NOTICE.txt](third_party/libchdr/NOTICE.txt)) for CHD disc images.
+- **[Firing Order](https://github.com/Meenic/firing-order)** by Meenic (MIT, [third_party/firing-order](third_party/firing-order)):
+  the engine simulation behind Z-tune's engine sounds.
 - [zlib](https://zlib.net/) (zlib licence), [Photino.NET](https://www.tryphotino.io/) (Apache 2.0) for
   the launcher.
 - **[Fredrik Johansson](https://fredrikj.net)**: the Auction's music, "maybe", from his
@@ -564,8 +599,17 @@ the port is compiled from this disc's code. Your image stays where it is; the po
 which is the table's, so it needs no full read. The port reads it through
 [libchdr](https://github.com/rtissera/libchdr) (BSD-3-Clause). Spec II still needs `.iso` images.
 
-Needs 64-bit Windows 10 or 11 and a Direct3D 12 GPU. The launcher uses Microsoft Edge WebView2, which the
-installer downloads if it is missing.
+**On a Mac** with Apple Silicon, download `GT4-ReGPU-Mac-<version>.zip` instead and follow [Mac](#mac).
+
+**Portable:** `GT4-ReGPU-Portable-<version>.zip` holds the same files with nothing to install. Unpack it anywhere you
+can write to (not `Program Files`) and run `launcher\GT4Launcher.exe`, which asks for your disc image. Saves
+(`memcard`), settings (`gt4.ini`), mods and logs stay in that folder, so you can move it to another drive or PC. Keep
+the disc image in the folder too and it moves along: its path is then kept relative to the folder. A folder the
+installer made can be moved the same way (its shortcuts and uninstaller stay behind).
+
+The Windows version needs 64-bit Windows 10 or 11 and a Direct3D 12 GPU. The launcher uses Microsoft Edge WebView2, which the
+installer downloads if it is missing (with the portable zip, Windows 10 may need it from
+[Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/)).
 
 Updates: the launcher's **Update** page checks this repository's releases and installs the newest
 `GT4-<version>-patch.zip` over your install. Your saves (`memcard`) and settings (`gt4.ini`) are kept, and
@@ -632,8 +676,11 @@ The main game settings (the launcher's Options write them):
 | `driving_aids` | `original` (default), `tcs`, `off` | ASM and TCS in GT Mode for every car, without changing the cars' settings |
 | `vspec` | `true`, `false` (default) | [Z-tune](#z-tune), the GT Mode overhaul |
 | `evo_off` | feature keys, separated by commas (default none) | the Z-tune features to turn off, such as `car_damage,random_lots`; the launcher's Z-tune page writes it |
+| `turbo_flutter` | `auto` (default), `soft`, `deep`, `pigeon` | with Z-tune's simulated engine sounds: how the turbo of a tuned car flutters; `auto` goes by the size of the turbo kit. A turbo as the factory fitted it does not flutter |
 | `damage_driving` | `true`, `false` (default) | with Z-tune's car damage: it also acts on how cars drive |
-| `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: the events' prize cars and tracks dealt out again, by the seed |
+| `cockpit_head` | `100` (default), 0 to 200 | with Z-tune's cockpit view: how much the driver's head moves with the car, in percent; `0` or `off` keeps it still. Not in VR |
+| `cockpit_mirrors` | `off` (default), `on`, `follow` | with Z-tune's cockpit view: its mirrors show the road behind, at the cost of some frame rate; `follow` turns them with your head (VR) |
+| `random_prizes`, `random_tracks` | `true`, `false` (default) | with Z-tune: every prize car, and the events' tracks, dealt out again by the seed |
 | `random_seed` | any text, up to 32 characters | the randomizer's seed: the same one always gives the same prize cars and tracks |
 | `gt3_camera` | `true`, `false` (default) | GT4's own chase view follows the car as loosely as GT3's did |
 | `look_camera` | `true` (default), `false` | use the right stick to turn the race camera |
@@ -750,18 +797,26 @@ lights, windows, trim and wheels stay as they are. The computer's cars and the u
 | Driving | W / Up accelerate, S / Down brake, A / D or Left / Right steer, Space handbrake, E or Shift shift up, Q or Ctrl shift down, R reverse, C look back, V or Tab change view | Left stick; with Z-tune RT accelerates, LT brakes (analogue), A shifts up, X shifts down. GT4's own layout has A and X for the pedals and the triggers for the gears |
 | Look around; turn a showroom car (click to zoom) | | Right stick |
 | Pause | Esc, P or Pause; then the mouse picks an option | Start |
-| Ultracam page | In the pause menu: Tab opens it; Up/Down choose, Left/Right change, F resets a row, Esc or X goes back | View opens it; d-pad or left stick, X (Square) resets a row, B or Y goes back |
+| Camera settings | In the pause menu: Camera, then Ultracam or Cockpit Cam; Up/Down choose, Left/Right change, OK goes back | The same, with the d-pad or left stick |
 
 Any XInput controller, a DualShock 4 or a DualSense works as a DualShock 2. The PlayStation ones need no other
 program, by USB or Bluetooth; with Steam or DS4Windows running they work through it as before, without the trigger
 effects if that program hides the controller. With two controllers connected, the one you last used counts. A steering wheel drives as a Driving Force Pro: plug it in
 before starting the game, and set it up in the launcher under Options, Controls. F9 saves the last pictures shown (a capture aid).
 
+### Mac
+
+`GT4-ReGPU-Mac-<version>.zip` on the release page is a native build for Apple Silicon Macs (M1 or newer, macOS 14 or
+later), new and still a beta: it has only been run on one MacBook Air M1. It isn't signed by Apple, so macOS needs one
+Terminal command before it opens; `README-MAC.md` in the folder has the steps and what isn't there yet (wheels, the mouse
+in menus, texture packs, mp3 songs, tone mapping, VR, triple screens).
+The launcher's **Update** page updates it. `tools/macos` builds it: see [docs/MACOS-PLAN.md](docs/MACOS-PLAN.md).
+
 ### Linux
 
 A beta since 0.8.0: `GT4-ReGPU-Linux-<version>.tar.gz` on the release page holds the same 64-bit game, run through
 Proton (or Wine), and the launcher built for Linux. `README-LINUX.md` inside says what it needs and what is Windows
-only (HDR, ray-traced shadows, VR, triple screens, Discord status). It has run menus and
+only (VR, triple screens, Discord status). It has run menus and
 races under Wine with VKD3D-Proton in WSL2, on a software Vulkan driver; it hasn't been tried on a real Linux graphics
 driver yet. `tools/make_linux.py` builds the package; `tools/wine/setup.sh` and `tools/wine/run.sh` run a build in a
 Wine prefix.

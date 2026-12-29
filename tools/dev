@@ -1,0 +1,7 @@
+#!/bin/sh
+# tools/dev.py with whichever Python there is: tools/dev help. In cmd or PowerShell: tools\dev help (dev.cmd).
+# (Windows: py first, a python3 there may be the Microsoft Store's stand-in)
+here=$(dirname "$0")
+if [ "${OS:-}" = Windows_NT ] && command -v py >/dev/null 2>&1; then exec py -3 -B "$here/dev.py" "$@"; fi
+command -v python3 >/dev/null 2>&1 && [ "${OS:-}" != Windows_NT ] && exec python3 -B "$here/dev.py" "$@"
+exec python -B "$here/dev.py" "$@"

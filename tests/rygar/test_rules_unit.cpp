@@ -1,18 +1,27 @@
 // Rygar Edition's rules without the game: src/game/include/rygar_rules.h, src/hal/event_info.h, src/hal/rygar/scope.h,
 // src/hal/rygar/road_map.h. tests/rygar/run_unit.sh builds and runs it; with a file of RACE's names (tools/specdb.py) as its
 // argument it also checks what every event of the disc is.
+#include "game/include/race_options.h"
 #include "game/include/rygar_rules.h"
 #include "hal/rygar/road_map.h"
 #include "hal/rygar/road_place.h"
 #include "hal/rygar/roofs.h"
+#include "hal/rygar/casters.h"
+#include "hal/rygar/head_lamps.h"
+#include "hal/rygar/car_lamps.h"
+#include "hal/rygar/lamp_heads.h"
+#include "hal/rygar/lamp_models.h"
+#include "hal/rygar/sun.h"
 #include "hal/rygar/dealer_list.h"
 #include "hal/rygar/forecast.h"
 #include "hal/rygar/icons.h"
 #include "hal/rygar/storm_sound.h"
+#include "hal/rygar/circuit_prize.h"
 #include "hal/rygar/circuit_data.h"
 #include "hal/rygar/circuit_gates.h"
 #include "hal/rygar/circuit_hall.h"
 #include "hal/rygar/circuit_record.h"
+#include "hal/rygar/clouds.h"
 #include "hal/rygar/cup_model.h"
 #include "hal/rygar/gadgets.h"
 #include "hal/mod_switches.h"
@@ -47,6 +56,21 @@ static void Payouts()
             const long long p = rygar_times(c, t);
             CHECK(p % 100 == 0 && std::llabs(p * 10 - c * t) <= 500 && p >= c);
         }
+}
+
+static void Objects() // a pylon costs time the first time it is hit, by whomever
+{
+    char pylon[RYGAR_OBJECTS + 1];
+    RygarKnocked k{};
+    CHECK(!rygar_knocked(&k, &pylon[3])); // it still stood
+    CHECK(rygar_knocked(&k, &pylon[3]));
+    CHECK(!rygar_knocked(&k, &pylon[4]) && rygar_knocked(&k, &pylon[3]) && rygar_knocked(&k, &pylon[4]));
+    k.count = 0; // another race
+    for (int i = 0; i < RYGAR_OBJECTS; i++)
+        CHECK(!rygar_knocked(&k, &pylon[i]));
+    CHECK(!rygar_knocked(&k, &pylon[RYGAR_OBJECTS]) && k.count == RYGAR_OBJECTS); // (GT4 has no more; nothing is written past them)
+    for (int i = 0; i < RYGAR_OBJECTS; i++)
+        CHECK(rygar_knocked(&k, &pylon[i]));
 }
 
 static void Wheels()
@@ -141,8 +165,14 @@ static void Events()
     CHECK(rygar::PayoutFor(of("en_nur24h_0001")) && !rygar::PayoutFor(of("de_audi_tt_0001")) && rygar::PayoutFor(of("am_zzcb05x_0002")) && rygar::PayoutFor(of("am_zzsynthx_0001")) && !rygar::PayoutFor(of("am_zzmy_cupx_0001")) && !rygar::PayoutFor(of("sample_entry_6")));
     CHECK(rygar::PenaltiesFor(of("de_audi_tt_0001")) && rygar::PenaltiesFor(of("sample_entry_6")) && rygar::PenaltiesFor(of("am_zzsynthx_0001")) && !rygar::PenaltiesFor(of("rh_icerace_e_0001")) && !rygar::PenaltiesFor(of("usl0m0034")));
     CHECK(rygar::QualifyingFor(of("pr_na_0001")) && !rygar::QualifyingFor(of("jp_honda_civic_0001")) && !rygar::QualifyingFor(of("am_zzmy_cupx_0001")) && rygar::QualifyingFor(of("am_zzsynthx_0001")) && rygar::QualifyingFor(of("am_zzcb05x_0002")) && rygar::QualifyingFor(of("am_zzcbe03x_0001")));
-    CHECK(rygar::TwoFilesFor(of("am_zzsynthx_0001"), false) && rygar::TwoFilesFor(of("am_zzcb05x_0002"), false) && !rygar::TwoFilesFor(of("pr_na_0001"), false) && rygar::TwoFilesFor(of("pr_na_0001"), true));
-    CHECK(!rygar::TwoFilesFor(of("rh_icerace_e_0001"), true) && !rygar::TwoFilesFor(of("usl0a0001"), true));
+    for (const char* race : { "am_spider_0001", "pr_clubman_0002", "ex_gtallstar_1001", "en_nur24h_0001", "jprjapan_0502", "usrmuscle_0001", "eur1000mile_0400", "de_audi_tt_0303", "rh_capri_e_0001", "sample_entry_6", "sample_entry_2", "family", "am_zzsynthx_0001",
+             "am_zzcb05x_0002", "am_zzmy_cupx_0001", "am_zzs2sixcylx_0001" })
+        CHECK(rygar::TwoFilesFor(race) || printf("%s\n", race) < 0);
+    CHECK(!rygar::TwoFilesFor("usl0a0001") && !rygar::TwoFilesFor("usl0m0034") && !rygar::TwoFilesFor(""));
+    // whether it rolls: the player's or the cup's choice, else the course's; on Spec II's Valencia never
+    CHECK(gt4_start_rolls(GT4_START_GAME, 1, 0, 1) && !gt4_start_rolls(GT4_START_GAME, 0, 0, 1) && gt4_start_rolls(GT4_START_ROLLING, 0, 0, 1) && !gt4_start_rolls(GT4_START_STANDING, 1, 0, 1));
+    CHECK(!gt4_start_rolls(GT4_START_ROLLING, 0, 0, 0) && gt4_start_rolls(GT4_START_STANDING, 1, 0, 0) && !gt4_start_rolls(GT4_START_ROLLING, 1, 1, 1) && !gt4_start_rolls(GT4_START_GAME, 1, 1, 0));
+    CHECK(gt4_start_free(2, 2, 0) && !gt4_start_free(2, 1, 0) && !gt4_start_free(2, 2, 1) && !gt4_start_free(1, 6, 0));
     CHECK(rygar::WearOffFor(of("am_zzs2wagonx_0001")) && !rygar::WearOffFor(of("pr_na_0001")) && !rygar::WearOffFor(of("am_zzmy_cupx_0001")));
     SAME(rygar::StartFor(of("am_sunday_0001")), 2);
     SAME(rygar::StartFor(of("am_zzs2fourcylx_0001")), 2);
@@ -312,6 +342,37 @@ static void Weathers()
             if (time == RW_TIME_NOON && sky != RW_SKY_FOG && sky)
                 CHECK(!a.lamps && rygar_weather_night(a.now.minute) == 0);
         }
+    // Clear means no cloud since way 3; a replay from before keeps the few it had
+    for (const int way : { 2, 3 })
+    {
+        rygar_weather_plan(&a, "sample_entry_6", RW_EXTREME, 99, 2005, 5, 5, 1320000, 1);
+        a.way = way;
+        rygar_weather_choose(&a, RW_TIME_NOON, RW_SKY_CLEAR);
+        CHECK((a.now.clouds == 0) == (way == 3));
+    }
+    // Three dry races in ten have no cloud at all, and nothing but the clouds is changed by it; none goes where something falls or is about to
+    for (int kind = RW_BEGINNER; kind <= RW_LIGHT_IA; kind++)
+    {
+        uint32_t s = 78;
+        int dry = 0, clear = 0;
+        for (int k = 0; k < 20000; k++)
+        {
+            rygar_weather_plan(&a, "pr_x_0001", kind, rw_word(&s), 2005, 5, 10, 1200000, 1);
+            b = a;
+            rygar_weather_clear(&a);
+            const auto falls = [&](int i) { return i < a.count && a.rows[i].rain + a.rows[i].snow > 0; };
+            bool fell = false, cloud = false;
+            for (int i = 0; i < a.count; i++)
+            {
+                fell |= falls(i), cloud |= a.rows[i].clouds > 0;
+                CHECK(a.rows[i].clouds == b.rows[i].clouds || (a.rows[i].clouds == 0 && !falls(i) && !falls(i + 1)));
+                b.rows[i].clouds = a.rows[i].clouds;
+            }
+            CHECK(!memcmp(a.rows, b.rows, sizeof a.rows) && a.lamps == b.lamps);
+            dry += !fell, clear += !fell && !cloud;
+        }
+        CHECK(dry < 1000 || std::abs(double(clear) / dry - RW_CLEAR) < .05 || printf("kind %d: %d of %d\n", kind, clear, dry) < 0);
+    }
     // The sun: seen by day, gone from dusk to dawn and behind weather, and never at once
     const auto sun = [](float minute, float clouds, float fog, float rain, float snow) {
         RygarWeatherRow r = {};
@@ -355,6 +416,78 @@ static void Weathers()
     CHECK(rygar_weather_ground(&a, &g, 0, .4f, 0, RYGAR_ROOF) == RYGAR_DRY); // under a roof of the course: dry
     a.now.cover = 1;
     CHECK(rygar_weather_ground(&a, &g, 0, .4f, .5f, 0) == RYGAR_SNOW && rygar_weather_ground(&a, &g, 0, .4f, .5f, RYGAR_ROOF) == RYGAR_DRY);
+    // Way 4: puddles and snow only form where precipitation actually falls; pre-existing puddles/snow at t=0 may sit outside the shower and only dry
+    {
+        for (const int is_snow : { 0, 1 })
+        {
+            for (const int mode : { RW_ALL, RW_SECTOR, RW_PATCHES })
+            {
+                // 1) Starts dry, then localized rain/snow starts in row 1: outside the shower stays strictly dry!
+                a = {};
+                a.way = 4, a.count = 2, a.month = is_snow ? 1 : 6, a.day = 15;
+                a.rows[0].at_ms = 0, a.rows[0].minute = 720, a.rows[0].ground_mode = mode, a.rows[0].air_mode = mode;
+                a.rows[0].ground_seed = 0x12345678u, a.rows[0].air_seed = 0xA0004000u; // size = 0.625 (>= 0.5: localized in RW_ALL too)
+                a.rows[1] = a.rows[0];
+                a.rows[1].at_ms = 60000, a.rows[1].transition_ms = 60000;
+                if (is_snow)
+                    a.rows[1].snow = .5f, a.rows[1].cover = mode == RW_ALL ? 1.0f : mode == RW_SECTOR ? .5f : .15f;
+                else
+                    a.rows[1].rain = .5f, a.rows[1].wet = mode == RW_ALL ? 1.0f : mode == RW_SECTOR ? .5f : .15f;
+                rygar_weather_at(&a, 60000);
+                rygar_weather_grip(&a, 60000, &g);
+                float s0 = 0, sl = 1;
+                CHECK(rygar_weather_shower_span(&a, &s0, &sl) == 1 && sl > .1f && sl < .9f);
+                const float inside = rw_wrap(s0 + sl * .5f), outside = rw_wrap(s0 + sl + (1 - sl) * .5f);
+                CHECK(rygar_weather_precip_shower(&a, inside) > .99f && rygar_weather_precip_shower(&a, outside) == 0.0f);
+                CHECK(rygar_weather_ground(&a, &g, inside, .30f, .30f, 0) == (is_snow ? RYGAR_SNOW : RYGAR_WET));
+                if (is_snow)
+                    CHECK(rygar_weather_ground(&a, &g, inside, .05f, .05f, 0) == RYGAR_ICE);
+                CHECK(rygar_weather_ground(&a, &g, outside, .01f, .01f, 0) == RYGAR_DRY);
+
+                // 2) Starts with pre-existing puddles/snow (dry sky) in RW_PATCHES/RW_ALL, then localized shower begins:
+                //    pre-existing puddles/snow exist at t=0, and outside the shower they never increase!
+                if (mode != RW_SECTOR)
+                {
+                    a.rows[0].wet = is_snow ? 0.0f : .18f;
+                    a.rows[0].cover = is_snow ? .18f : 0.0f;
+                    rygar_weather_at(&a, 0);
+                    const float out0 = is_snow ? a.cover_out : a.wet_out;
+                    const float in0 = is_snow ? a.cover_in : a.wet_in;
+                    CHECK(std::abs(out0 - .18f) < 1e-4f);
+                    CHECK(mode != RW_PATCHES || std::abs(in0 - .18f) < 1e-4f); // no telepathic pre-soaking before rain falls
+                    rygar_weather_at(&a, 60000);
+                    const float out1 = is_snow ? a.cover_out : a.wet_out;
+                    const float in1 = is_snow ? a.cover_in : a.wet_in;
+                    CHECK(out1 <= out0 + 1e-5f); // never grows where it is not raining/snowing
+                    CHECK(in1 > out0);           // accumulates inside the shower
+                }
+            }
+        }
+        // Row-0 localized RW_ALL snow stays dry outside the shower outside December week, and stays full-course during Dec 22..28
+        for (const int dec : { 0, 1 })
+        {
+            a = {};
+            a.way = 4, a.count = 1, a.month = dec ? 12 : 1, a.day = dec ? 25 : 15;
+            a.rows[0].minute = 720, a.rows[0].ground_mode = RW_ALL, a.rows[0].air_mode = RW_ALL;
+            a.rows[0].ground_seed = 0x12345678u, a.rows[0].air_seed = 0xA0004000u;
+            a.rows[0].snow = .4f, a.rows[0].cover = 1.0f;
+            rygar_weather_at(&a, 0);
+            rygar_weather_grip(&a, 0, &g);
+            float s0 = 0, sl = 1;
+            CHECK(rygar_weather_shower_span(&a, &s0, &sl) == 1);
+            const float out = rw_wrap(s0 + sl + (1 - sl) * .5f);
+            CHECK((rygar_weather_ground(&a, &g, out, .3f, .3f, 0) >= RYGAR_SNOW) == (dec != 0));
+        }
+        // Seasonal daylight & twilight alignment (way 4)
+        float sr_jun, ss_jun, sr_dec, ss_dec, sr_eq, ss_eq;
+        rygar_weather_daylight(6, 21, &sr_jun, &ss_jun);
+        rygar_weather_daylight(12, 21, &sr_dec, &ss_dec);
+        rygar_weather_daylight(0, 0, &sr_eq, &ss_eq);
+        CHECK(sr_jun < sr_eq - 50.0f && ss_jun > ss_eq + 50.0f);
+        CHECK(sr_dec > sr_eq + 50.0f && ss_dec < ss_eq - 50.0f);
+        CHECK(rygar_weather_warm_at(sr_eq, sr_eq, ss_eq) > .99f && rygar_weather_warm_at(ss_eq, sr_eq, ss_eq) > .99f);
+        CHECK(rygar_weather_night_at(750.0f, sr_dec, ss_dec) == 0.0f && rygar_weather_night_at(1380.0f, sr_jun, ss_jun) == 1.0f);
+    }
     // the game's surfaces for it: asphalt, kerbs, paint; grass and gravel stay what they are, a wet course's road too
     CHECK(rygar_weather_surface(0, RYGAR_WET) == 20 && rygar_weather_surface(1, RYGAR_WET) == 21 && rygar_weather_surface(9, RYGAR_WET) == 22);
     for (const int ground : { RYGAR_DRY, RYGAR_WET, RYGAR_SNOW, RYGAR_ICE })
@@ -624,6 +757,43 @@ static void Dealer()
 }
 
 // ---- the Circuit Experience
+static void Prizes() // the credits of a trial's cups go over as a race's do: tens, and ten times as many or more with a button held
+{
+    using hal::rygar::PrizeCount;
+    PrizeCount c{ 900 };
+    int steps = 0;
+    while (c.left)
+        c.Step(), steps++;
+    SAME(steps, 90);
+    c = { 3500 };
+    SAME(c.Step(), 3490);
+    c.Fast();
+    SAME(c.Step(), 2490);
+    SAME(c.Step(), 1490);
+    SAME(c.Step(), 490);
+    SAME(c.Step(), 390); // hundreds when there is no thousand left
+    c.Slow();
+    SAME(c.Step(), 380);
+    c.Fast();
+    for (steps = 0; c.left; steps++)
+        c.Step();
+    SAME(steps, 3 + 8);
+    for (int credits : { 0, 5, 125, 875, 99999 }) // to nothing and no further, whatever is pressed on the way
+        for (int press = 0; press < 3; press++)
+        {
+            c = { credits };
+            for (steps = 0; c.left && steps < 100000; steps++)
+            {
+                if (press && steps % 3 == press)
+                    c.Fast();
+                else if (press)
+                    c.Slow();
+                const int was = c.left;
+                CHECK(c.Step() < was && c.left >= 0);
+            }
+            SAME(c.left, 0);
+        }
+}
 static void Circuits() // the table made from the author's data and the disc
 {
     using namespace hal::rygar;
@@ -815,6 +985,20 @@ static void Models(const std::string& folder)
     CHECK(!*four.AddAzure() && four.f().size() > cup.size() && four.f()[0x2C] == 4);
     CHECK(*four.AddAzure()); // only once
     CHECK(*CupModel({}).AddAzure() && *CupModel({ cup.begin(), cup.begin() + 0x9100 }).AddAzure());
+    // the silver one of the prize page: another colour in the same file, but for its wooden foot
+    const std::vector<uint8_t> silver = File(folder + "/silver.mdl");
+    PrizeCupModel azure(silver);
+    CHECK(!*azure.MakeAzure() && azure.f().size() == silver.size());
+    const size_t colours = 0x2B100 + 0x180 + 64 * 64 * 4; // rows of 64: the rims' sixteen at 0, 0, the wood's at 0, 2, the bowl's from 8, 0
+    int blue = 0, wood = 0;
+    for (size_t i = 0; i < 16; i++)
+    {
+        const size_t metal = colours + (i / 8 * 64 + i % 8) * 4, foot = metal + 2 * 64 * 4;
+        blue += azure.f()[metal + 2] > azure.f()[metal] + 20;
+        wood += !memcmp(&azure.f()[foot], &silver[foot], 4);
+    }
+    CHECK(blue == 16 && wood == 16);
+    CHECK(*PrizeCupModel({}).MakeAzure() && *PrizeCupModel({ silver.begin(), silver.begin() + 0x2B200 }).MakeAzure() && *PrizeCupModel(cup).MakeAzure());
 }
 
 // A mod's mod.ini with switches and options, and what the player chose of them
@@ -914,13 +1098,327 @@ static void Roofs(const std::string& folder)
     }
 }
 
+// The sun's way across the sky: through the place GT4 has painted the course for, under the horizon at night
+static void Suns()
+{
+    using hal::rygar::SunAt;
+    RygarWeatherRow now{};
+    now.minute = 720;
+    for (const auto& to : { std::array{ .6f, .64f, .48f }, std::array{ -.7f, .3f, -.65f }, std::array{ 0.f, .99f, .1f } })
+    {
+        const float l = std::hypot(to[0], to[1], to[2]), own[3] = { to[0] / l, to[1] / l, to[2] / l };
+        float nearest = -1, high = 0;
+        for (int m = 0; m < 1440; m++)
+        {
+            now.minute = float(m);
+            const auto s = SunAt(own, now);
+            CHECK(std::fabs(std::hypot(s.to[0], s.to[1], s.to[2]) - 1) < 1e-3f);
+            CHECK(s.strength >= 0 && s.strength <= 1);
+            if (m < 360 || m > 1110)
+                CHECK(s.strength == 0 && s.to[1] < 0);
+            if (m > 480 && m < 960)
+                CHECK(s.strength > .5f);
+            nearest = std::max(nearest, s.to[0] * own[0] + s.to[1] * own[1] + s.to[2] * own[2]), high = std::max(high, s.to[1]);
+        }
+        CHECK(nearest > .9999f); // (within a degree)
+        CHECK(high >= own[1] - 1e-3f);
+    }
+    const float none[3] = {}; // a course without one: some day all the same
+    now.minute = 720;
+    CHECK(SunAt(none, now).strength > .5f && SunAt(none, now).to[1] > .5f);
+    now.minute = 1380;
+    CHECK(SunAt(none, now).strength == 0);
+}
+
+// What throws shadows on a course and which of its painted ones go, from its file
+static void Shadows(const std::string& folder)
+{
+    using namespace hal::rygar;
+    CHECK(MakeCasters({}).solid.empty());
+    for (const std::string name : { "highspeedring", "tsukuba", "seattle", "r_autumn", "newyork", "yosemite" })
+    {
+        const std::vector<uint8_t> d = File(folder + "/whole_" + name);
+        const Casters c = MakeCasters(d);
+        CHECK(std::fabs(std::hypot(c.sun[0], c.sun[1], c.sun[2]) - 1) < 1e-3f && c.sun[1] > .05f);
+        CHECK(c.solid.size() > 3000 && c.solid.size() % 3 == 0 && c.leaves.size() % 3 == 0);
+        CHECK(c.pictures.size() == size_t(c.pictureCount) * Casters::kSide * Casters::kSide);
+        for (const auto& [pieces, all] : { std::pair(&c.solidPieces, c.solid.size()), std::pair(&c.leafPieces, c.leaves.size()) })
+        {
+            size_t at = 0;
+            for (const Casters::Piece& p : *pieces)
+                CHECK(p.first == at && p.count % 3 == 0), at += p.count;
+            CHECK(at == all);
+        }
+        for (const Casters::Leaf& l : c.leaves)
+            if (l.picture >= c.pictureCount)
+            {
+                CHECK(!"a leaf without a picture");
+                break;
+            }
+        // each painted corner's colour is what the file has, and another one takes its place
+        size_t wrong = 0;
+        for (const Casters::Paint& p : c.paint)
+            wrong += p.at + 4 > d.size() || memcmp(&d[p.at], p.was.data(), 4) || p.was == p.now;
+        CHECK(wrong == 0);
+        // those in the road's own colours: it gets as bright as the road beside them (Autumn Ring's two bridges), and no tunnel's does
+        size_t road = 0, odd = 0;
+        for (const Casters::Paint& p : c.paint)
+            if (p.now[3] == p.was[3] && p.now[3] && p.was[1] < 46 && p.now[1] > p.was[1] * 2)
+                road++, odd += name == "r_autumn" && p.now[1] < 60;
+        CHECK(road * 10 >= c.paintedRoad * 9 && odd == 0);
+        CHECK(name == "r_autumn" ? c.paintedRoad > 800 : c.paintedRoad < 400 || printf("%s: %zu corners of its road\n", name.c_str(), c.paintedRoad) < 0);
+        CHECK(c.shine[0] >= 0 && c.shine[0] < .5f && (c.shine[0] == 0 || c.shineMap.size() == size_t(c.shineW) * c.shineH));
+        CHECK(name != "seattle" || c.paintedTextures > 0 || printf("seattle: %zu painted\n", c.paintedTextures) < 0);
+        // black pictures drawn with bright corners: New York's buildings and fire stairs, and El Capitan's trees, whose pictures count from 1
+        CHECK(name != "newyork" || (c.paint.size() > 5000 && c.paint.size() < 7000) || printf("newyork: %zu painted corners\n", c.paint.size()) < 0);
+        CHECK(name != "yosemite" || c.paint.size() > 8500 || printf("yosemite: %zu painted corners\n", c.paint.size()) < 0);
+        for (size_t cut = 0; cut < d.size(); cut += d.size() / 12 + 1) // a file that ends early is no crash
+            MakeCasters(std::span(d).first(cut));
+        printf("%s: %zu solid, %zu leaves, %u pictures, %zu painted corners in %zu pictures, shine %.2f\n", name.c_str(), c.solid.size() / 3, c.leaves.size() / 3, c.pictureCount, c.paint.size(), c.paintedTextures, c.shine[0]);
+    }
+}
+
+// What shines beside a track are the lamps the course is drawn with, not the places its author's list has
+static void Lamps(const std::string& folder)
+{
+    using namespace hal::rygar;
+    CHECK(MakeCourseLights({}, 0x9DABF0C7u).lights.size() == 44 && MakeCourseLights({}, 0x9DABF0C7u).heads.empty());
+    struct Has
+    {
+        const char* name;
+        uint32_t course;
+        size_t lights, heads;
+        int dark, alone; // lights that others' lamps stand for; lights whose lamp isn't known: they shine where they are
+    };
+    // (kashiwa's list has lights on loudspeakers and at the feet of masts, suzuka's on loudspeakers)
+    for (const Has& h : { Has{ "tsukuba", 0x9DABF0C7u, 44, 107, 0, 0 }, Has{ "kashiwa", 0x879E99CAu, 67, 42, 42, 0 }, Has{ "fisco", 0x1EDF87BBu, 14, 14, 0, 0 }, Has{ "grandvalley", 0xC4C04908u, 65, 487, 0, 0 }, Has{ "highspeedring", 0x114F534Eu, 10, 135, 0, 0 },
+             Has{ "seattle", 0x37A93EE9u, 277, 430, 0, 1 }, Has{ "suzuka", 0x37FE2BD7u, 272, 255, 17, 0 }, Has{ "capri", 0xFB8A9ADCu, 40, 40, 0, 0 } })
+    {
+        const std::vector<uint8_t> d = File(folder + "/whole_" + h.name);
+        const CourseLights c = MakeCourseLights(d, h.course);
+        SAME(c.lights.size(), h.lights), SAME(c.heads.size(), h.heads);
+        int dark = 0, alone = 0, street = 0;
+        size_t heads = 0;
+        for (const CourseLight& l : c.lights)
+        {
+            CHECK(l.first == int(heads) && (l.shines || !l.count));
+            heads += size_t(l.count), dark += !l.shines, alone += l.shines && !l.count;
+            // the two-headed street lamps: one lamp each, at the end of its arm and not on the way there (1.8 m)
+            if (l.light.strength == 1 && l.light.pitch == -90 && l.light.colour == 0xFFD9A0 && h.name != std::string("grandvalley") && h.name != std::string("kashiwa"))
+            {
+                float mast = 1e9f;
+                for (const StreetLamp& s : kStreetLamps)
+                    mast = std::min(mast, std::hypot(l.light.x - s.x, l.light.z - s.z));
+                street++;
+                CHECK(l.count == 1 && mast > 2.1f && mast < 2.5f);
+            }
+        }
+        SAME(heads, c.heads.size()), SAME(dark, h.dark), SAME(alone, h.alone);
+        SAME(street, h.name == std::string("tsukuba") ? 10 : h.name == std::string("fisco") ? 14 : 0);
+        // each lamp is on something the course draws
+        std::vector<roofs::Triangle> all;
+        for (const roofs::Drawn& s : roofs::DrawnShapes(roofs::CourseModels(d)))
+        {
+            const size_t first = all.size();
+            roofs::ShapeTriangles(roofs::CourseModels(d), s.shape, all);
+            for (size_t i = first; s.placed && i < all.size(); i++)
+                for (roofs::Point& p : all[i].p)
+                    p = s.at.At(p);
+        }
+        const uint32_t shapes = roofs::Read<uint16_t>(roofs::CourseModels(d), 0x18), models = roofs::Read<uint16_t>(roofs::CourseModels(d), 0x16);
+        for (const LampHead& head : c.heads)
+        {
+            // each has its glass, on a shape of the course's, around where it is
+            CHECK(head.panes && size_t(head.glass) + head.panes <= c.glass.size());
+            float middle = 1e9f;
+            for (uint32_t k = head.glass; k < head.glass + head.panes; k++)
+            {
+                const LampPane& t = c.glass[k];
+                CHECK(t.shape < shapes && t.model < models);
+                for (const auto& q : t.c)
+                    middle = std::min(middle, std::hypot(q.p.x - head.at.x, q.p.y - head.at.y, q.p.z - head.at.z));
+            }
+            CHECK(middle < 4);
+            float nearest = 1e9f;
+            for (const roofs::Triangle& t : all)
+                for (const roofs::Point& p : t.p)
+                    nearest = std::min(nearest, std::hypot(p.x - head.at.x, p.y - head.at.y, p.z - head.at.z));
+            CHECK(nearest < .5f || printf("%s: a lamp at %.1f %.1f %.1f: %.1f m from the course\n", h.name, head.at.x, head.at.y, head.at.z, nearest) < 0);
+        }
+        for (size_t cut = 0; cut < d.size(); cut += d.size() / 25 + 1) // a file that ends early is no crash
+            MakeCourseLights(std::span(d).first(cut), h.course);
+        printf("%s: %zu lights, %zu lamps\n", h.name, c.lights.size(), c.heads.size());
+    }
+}
+
+// Lamps that are flat pictures get a shape: packets that GT4 can draw in the place of its own
+static void LampBodies(const std::string& folder)
+{
+    using namespace hal::rygar;
+    CHECK(MakeLampModels({}).shapes.empty());
+    struct Has
+    {
+        const char* name;
+        int lamps;
+        uint32_t course;
+    };
+    for (const Has& h : { Has{ "suzuka", 36, 0x37FE2BD7u }, Has{ "capri", 40, 0xFB8A9ADCu }, Has{ "r_autumn", 60, 0xF9FA1388u }, Has{ "tsukuba", 0, 0 }, Has{ "grandvalley", 0, 0 } })
+    {
+        const std::vector<uint8_t> d = File(folder + "/whole_" + h.name);
+        const std::span<const uint8_t> own = roofs::CourseModels(d);
+        const LampModels m = MakeLampModels(d);
+        SAME(m.lamps, h.lamps), SAME(m.glass.size(), size_t(h.lamps)), SAME(m.shapes.empty(), !h.lamps), SAME(m.packets.size() % 16, 0);
+        CHECK(!memcmp(&d[m.scene], "Env0", 4));
+        for (const LampModels::Shape& s : m.shapes)
+        {
+            const uint32_t was = roofs::Read<uint32_t>(own, roofs::Read<uint32_t>(own, 0x3C) + s.number * 4);
+            CHECK(!memcmp(&own[was], s.was.data(), 16));
+            // the course's own packets are there once, or a lamp is in their place
+            int before = -1, ours = 0;
+            float low[3] = { 1e9f, 1e9f, 1e9f }, high[3] = { -1e9f, -1e9f, -1e9f };
+            roofs::ShapePackets(own, was, [&](const roofs::Packet& p) {
+                for (const auto& v : p.v)
+                    low[0] = std::min(low[0], v.x), low[1] = std::min(low[1], v.y), low[2] = std::min(low[2], v.z), high[0] = std::max(high[0], v.x), high[1] = std::max(high[1], v.y), high[2] = std::max(high[2], v.z);
+            });
+            // read as GT4 would: a shape whose packets are ours
+            std::vector<uint8_t> file(16);
+            memcpy(file.data(), s.was.data(), 16);
+            for (const LampModels::Part& p : s.parts)
+            {
+                if (p.old >= 0)
+                    CHECK(p.old > before && p.old < roofs::Read<uint16_t>(own, was + 10)), before = p.old;
+                else
+                    ours++;
+            }
+            const uint16_t count = uint16_t(ours);
+            memcpy(&file[10], &count, 2);
+            const size_t packets = 16 + size_t(ours) * 8;
+            for (const LampModels::Part& p : s.parts)
+                if (p.old < 0)
+                {
+                    const uint32_t at = uint32_t(packets + p.from);
+                    file.insert(file.end(), reinterpret_cast<const uint8_t*>(&at), reinterpret_cast<const uint8_t*>(&at) + 4);
+                    file.insert(file.end(), reinterpret_cast<const uint8_t*>(&p.qwords), reinterpret_cast<const uint8_t*>(&p.qwords) + 2);
+                    file.insert(file.end(), reinterpret_cast<const uint8_t*>(&p.texture), reinterpret_cast<const uint8_t*>(&p.texture) + 2);
+                }
+            file.insert(file.end(), m.packets.begin(), m.packets.end());
+            size_t corners = 0, triangles = 0;
+            int read = 0;
+            roofs::ShapePackets(file, 0, [&](const roofs::Packet& p) {
+                read++;
+                size_t all = 0;
+                for (const size_t n : p.strips)
+                    all += n, triangles += n - 2;
+                CHECK(!p.v.empty() && p.v.size() <= 64 && all == p.v.size() && p.texture && p.colours && p.colourSize == 4 && p.uv && p.uvWhole);
+                corners += p.v.size();
+                for (size_t i = 0; i < p.v.size(); i++)
+                {
+                    const int16_t u = roofs::Read<int16_t>(file, p.uv + i * 4), v = roofs::Read<int16_t>(file, p.uv + i * 4 + 2);
+                    CHECK(u >= 0 && u <= 4096 && v >= 0 && v <= 4096 && file[p.colours + i * 4 + 3] == 0x80);
+                    // where the picture was
+                    CHECK(p.v[i].x > low[0] - .6f && p.v[i].x < high[0] + .6f && p.v[i].y > low[1] - .6f && p.v[i].y < high[1] + .6f && p.v[i].z > low[2] - .6f && p.v[i].z < high[2] + .6f);
+                }
+            });
+            SAME(read, ours);
+            CHECK(s.corners == corners && s.triangles == triangles && ours > 0);
+        }
+        if (h.lamps)
+        {
+            CourseLights c = MakeCourseLights(d, h.course);
+            const size_t glass = c.glass.size();
+            GlassOf(m, c);
+            size_t those = 0;
+            for (const LampHead& head : c.heads)
+                those += head.glass >= glass;
+            SAME(those, size_t(h.lamps)); // each of them shines from its new glass
+            CHECK(LampPicturesGone().size() == 8);
+        }
+        for (size_t cut = 0; cut < d.size(); cut += d.size() / 25 + 1)
+            MakeLampModels(std::span(d).first(cut));
+        printf("%s: %d lamps with a body, %zu bytes\n", h.name, m.lamps, m.packets.size());
+    }
+}
+
+// What of a car shines when it is lit: its lamps, ahead and behind, and nothing of its body
+static void CarLamps(const std::string& folder)
+{
+    using namespace hal::rygar;
+    const std::vector<uint8_t> car = File(folder + "/car");
+    const std::span<const uint8_t> d = std::span(car).subspan(roofs::Read<uint32_t>(car, 0x18));
+    const uint32_t shapes = roofs::Read<uint32_t>(d, 0x3C), count = roofs::Read<uint16_t>(d, 0x18), program = roofs::Read<uint32_t>(d, roofs::Read<uint32_t>(d, 0x38) + 0x18);
+    const auto at = [&](uint32_t k) { return k < count ? roofs::Read<uint32_t>(d, shapes + k * 4) : 0u; };
+    const LitShapeMap lit = LitShapes(d, program, at);
+    int ahead = 0, behind = 0;
+    for (const auto& [shape, pictures] : lit)
+        roofs::ShapePackets(d, at(shape), [&](const roofs::Packet& p) {
+            if (!pictures.count(p.texture & 0x1FF) || p.v.empty())
+                return;
+            const bool front = p.v[0].z < 0;
+            front ? ahead++ : behind++;
+            for (const auto& v : p.v)
+                CHECK(front ? v.z < -1.7f : v.z > 1.6f);
+        });
+    CHECK(ahead > 0 && behind > 0 && lit.size() < count / 4);
+    for (size_t cut = 0; cut < d.size(); cut += d.size() / 25 + 1)
+        LitShapes(d.first(cut), program, [&](uint32_t k) { return k < count ? roofs::Read<uint32_t>(d.first(cut), shapes + k * 4) : 0u; });
+    printf("a car: %zu of %u shapes shine, %d packets ahead, %d behind\n", lit.size(), count, ahead, behind);
+}
+
+// Where a car's beams come from: lamps as the cars' files have them (half of each, the other side is the same)
+static void Heads()
+{
+    const auto at = [](std::initializer_list<hal::rygar::FrontLamp> right, float x, float y) {
+        std::vector<hal::rygar::FrontLamp> all;
+        for (hal::rygar::FrontLamp l : right)
+            all.push_back(l), l.x = -l.x, all.push_back(l);
+        const auto two = hal::rygar::HeadLamps(all);
+        CHECK(two.size() == 2 && two[0].x == -two[1].x && two[0].y == two[1].y);
+        CHECK(two.size() == 2 && std::fabs(two[1].x - x) < .006f && std::fabs(two[1].y - y) < .006f || printf("%.3f %.3f, not %.3f %.3f\n", two[1].x, two[1].y, x, y) < 0);
+    };
+    const auto lamp = [](float x, float y, float z, float size = 1) { return hal::rygar::FrontLamp{ x, y, z, size * size, 1, .9f, .7f }; };
+    at({ lamp(.508f, .495f, -1.9f), lamp(.656f, .304f, -2.036f, .653f), lamp(.61f, .49f, -1.884f) }, .559f, .492f); // the NSX's pop-up ones, not its side lamps
+    at({ lamp(.529f, .565f, -1.823f), lamp(.638f, .379f, -1.959f, .653f), lamp(.473f, .2f, -1.989f) }, .529f, .565f); // the MR2: nor its fog lamps
+    at({ lamp(.542f, .55f, -1.89f), lamp(.58f, .18f, -1.82f) }, .542f, .55f); // the RX-7
+    at({ lamp(.551f, .391f, -1.803f), lamp(.654f, .436f, -1.691f, .6f) }, .551f, .391f); // the Garaiya's side lamps are higher
+    at({ lamp(.61f, .544f, -2.025f), lamp(.442f, .553f, -2.03f) }, .526f, .549f); // the Esprit's two a side: between them
+    at({ lamp(.672f, .452f, -1.983f), lamp(.293f, .443f, -2.111f), lamp(.381f, .278f, -2.103f) }, .672f, .452f); // the Delta S4's extra ones
+    at({ lamp(.505f, .47f, -2.002f), lamp(.131f, .437f, -2.077f), lamp(.77f, .85f, -.698f), lamp(.32f, .289f, -2.078f) }, .505f, .47f); // the 240RS has one at each mirror
+    CHECK(hal::rygar::HeadLamps({}).empty());
+    SAME(hal::rygar::HeadLamps({ lamp(-.5f, .5f, -2) }).size(), 1);
+}
+
+// A single cloud before the sun: none in an open sky, always under a closed one, now and then between, and it comes and goes gently
+static void CloudsBeforeTheSun()
+{
+    using hal::rygar::CloudBefore;
+    for (const auto& to : { std::array{ .6f, .64f, .48f }, std::array{ -.7f, .3f, -.65f }, std::array{ 0.f, .999f, .04f } })
+    {
+        const float l = std::hypot(to[0], to[1], to[2]), sun[3] = { to[0] / l, to[1] / l, to[2] / l };
+        int open = 0, shut = 0, all = 0;
+        float before = -1, most = 0;
+        double closed = 0;
+        for (float way = 0; way < 40; way += .002f, all++)
+        {
+            const float drift[2] = { way, way * .4f }, some = CloudBefore(sun, .6f, drift);
+            CHECK(CloudBefore(sun, 0, drift) == 0 && some >= 0 && some <= 1);
+            closed += CloudBefore(sun, 2, drift), open += some < .15f, shut += some > .85f;
+            if (before >= 0)
+                most = std::max(most, std::fabs(some - before));
+            before = some;
+        }
+        CHECK(closed / all > .97);
+        CHECK((open > all / 4 && shut > all / 10) || printf("%d open, %d shut of %d\n", open, shut, all) < 0);
+        CHECK(most < .08f || printf("%.3f at once\n", most) < 0); // (.058)
+    }
+}
+
 int main(int argc, char** argv)
 {
-    Payouts(), Wheels(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), CircuitCursor(), Records(), ModFiles();
+    Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
     if (argc > 1)
         Disc(argv[1]);
     if (argc > 2)
-        Models(argv[2]), Roofs(argv[2]);
+        Models(argv[2]), Roofs(argv[2]), Shadows(argv[2]), Lamps(argv[2]), LampBodies(argv[2]), CarLamps(argv[2]);
     printf("%d checks, %d failed\n", g_done, g_bad);
     return g_bad != 0;
 }

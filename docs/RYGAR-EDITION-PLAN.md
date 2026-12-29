@@ -71,7 +71,7 @@ All 53 were made by the mod's author on 2026-12-21.
 | # | Topic | Decision |
 |---|---|---|
 | 17 | Event page | A row of rule icons with tooltips |
-| 18 | Qualifying | The Start button reads Qualifying, then Race |
+| 18 | Qualifying | Qualifying or Race from last, then Race from the earned position |
 | 19 | Used car dealer | The three map icons stay, all open the unified dealer |
 | 20 | Circuit Experience | Its own World Map icon (a 3D model in the map's manner, as Z-tune's: `src/hal/map_icon.h`, `tools/map_models.py`) |
 | 21 | Penalties | GT4's message plus the reason |
@@ -324,6 +324,10 @@ Size is relative: S, M, L, XL. Sizes are proposed estimates, not measurements.
   (`AutomobileSetCrashPenalty`) and the message. Rally events on the disc already use 5 s, 8 and 20, the mod's own values.
 - **Track limits.** Four wheels off, cutting across asphalt, and cones. Uses the triangle under each wheel and a map of legal
   road per course. Pit lanes are legal.
+- **Cones** cost time once: the first time one is hit in a race. One that any car has knocked over lies where nobody put it, on the
+  racing line for the rest of the race, and is free. GT4 keeps no note of that, so `gt4_rygar_object` does, asked where a car runs
+  into one of the course's movable objects (`func_003E3C48`, `TestPylons`). A replay says which rule it was driven with: in one from
+  before this, each hit costs what it did, or its cars would go elsewhere.
 - **Four wheels out** is decision 50, and replaces 1.3.3's rule, which forgot everything whenever a wheel left the ground. The
   author's `WheelRule` and its tests are the reference.
 - **Road maps**, in this order:
@@ -351,11 +355,12 @@ Size is relative: S, M, L, XL. Sizes are proposed estimates, not measurements.
 ### 5.5 Qualifying (M)
 
 - **Retail has half of it.** The championship loop already runs a qualifying session (command 20: `RaceFreePractice`, then the
-  grid is reordered). The single event loop has no such command: it falls to `default` and leaves the event.
+  grid is reordered). Rygar Edition also handles command 20 in the single event loop.
 - The single event's controller is allocated with 0x24100 bytes, the championship's with 0x24140. The larger size is needed
   to build a qualifying session in the same block.
 - Best times are cleared before each session. Without a valid lap the player starts last. B-Spec skips it and starts last.
-- A new round, a new event and Retry each ask for qualifying again.
+- The stopwatch selects qualifying by default. The wheel beside it starts the race immediately from last place.
+  After a session only the race wheel remains. A new round, a new event and Retry offer both choices again.
 - Extended Grid: rivals' times and the grid order for up to 64 cars, through `gt4_grid_slot`.
 
 ### 5.6 Starts (S standing, L rolling)
@@ -370,13 +375,22 @@ together 25 m before the line; files merge after the start.
 |---|---|---|
 | Front row | 120 m before the line | Same |
 | Row gap | 16 m, 8 m stagger | Shrinks to a floor so that the last row stays on a usable stretch |
-| Lanes | 2.25 m each side | Narrowed by the course's room, as 1.3.3 does |
+| Lanes | 2.25 m each side | Narrowed by the course's room, measured |
 
 At 1.3.3's spacing 64 cars are 32 rows, about 500 m long, with the last row over 600 m before the line. Where even the
 smallest spacing does not fit, the grid starts further back or the race stands, and the event page says so.
 
-- The two files are also how a race of the Synthesizers rolls, and any race the player asks to roll (`TwoFilesFor`); not on dirt
-  or snow, nor on courses that cannot roll. `test_start_e2e.py TestTwoFiles` checks the whole start in ten seconds.
+- **The two files are how every race rolls** (`TwoFilesFor`), whatever makes it roll: its course (more than half of GT4's have a
+  rolling start, so four of the Clubman Cup's five races do), the cup, or the player's choice for every race. In every hall, Special
+  Conditions too, in Arcade, the circuits' Family Cup, mod events and the Synthesizers' races, on dirt and snow as on tarmac. Not on
+  the drag strips and Spec II's Valencia, which cannot roll. Licences and missions keep GT4's own.
+- **The files follow the road.** The room beside the racing line is measured on the course's mesh, as the computer drivers' road is
+  (`survey` in [rygar_start.c](../src/game/runtime/rygar_start.c)): both files move over where one side has none, draw in for a tight
+  bend, and drive one behind the other where the road is too narrow for two. A barrier the mesh doesn't have is still learned by
+  driving against it, on a straight. A replay says which way its files went; one from before the measuring plays by the old way.
+- While anybody is in a file the cars take turns on one core, since a driver looks at the others; after that they run on several again.
+- `test_start_e2e.py TestTwoFiles` checks the whole start in ten seconds, `TestEveryCourse` and `TestEveryCourseAsked` the run-up on
+  every course, `TestOnAnyCore` that the race is the same however many cores drive it.
 - Autumn Ring Mini reversed and Amalfi reversed keep the special grids of 1.3.3.
 - **Not matched in retail yet**: the pace limiter (0x20DA78, 0x20DC18 in Spec II) and the lap release (0x208988). The port's
   own rolling start already does part of this (`gt4_roll_distance`, `func_00358608`, `func_00363B10`).
@@ -484,23 +498,109 @@ tell: GT4 draws leaves, wires and whole rows of far trees over the sky without a
 - The hills of Mid-Field are painted in the photograph of its sky, and nothing marks them. What is low there and far darker than the
   sky above it is taken for hills (`Hills`, `TestPaintedHills`).
 - A lamp beside the track shines only when something is drawn where it hangs: GT4 leaves masts out by distance and by the part of the
-  course the car is on, and their lamps floated in the dark. `HeldPS` looks for that once a picture, into one pixel per lamp.
+  course the car is on, and their lamps floated in the dark. `HeldPS` looks for that once a picture, into one pixel per lamp. A lamp
+  that is a shape of the course's own, which most are, is there when GT4 has drawn that shape (`gt4_rygar_env_drawn`): also one that is a flat
+  picture without a depth.
+- The author's list of lights leaves out the two-headed street lamps beside Tsukuba's back straight and at the old Fuji: they are in
+  [street_lamps.h](../src/hal/rygar/street_lamps.h), at the masts of the courses' own models (`TestStreetLamps`).
+- That list lights the road; it does not say where a lamp is. It has one light for a whole rig, or one in front of it, on its arms or
+  on a mast's loudspeakers. So [lamp_heads.h](../src/hal/rygar/lamp_heads.h) finds the lamps in the drawn course when it is loaded:
+  by the check value of the picture a lamp is painted with, and where on that picture it is. Each lamp belongs to the nearest light. The road is lit
+  as before, and the glow is at every lamp, seen from the side it faces. From 120, 180 or 260 m on (by the weather's quality) a rig is one glow
+  again. A light with only other lights' lamps around it does not glow (Kashiwa's loudspeakers, `TestLoudspeakersAreDark`); one with no
+  lamp we know of near it (tunnels, city streets) glows where it is, as it did. A part of the picture has room for 159 lights
+  (`TestLampsOfATower`).
+- The glass of each lamp shines too, as on the courses that GT4 has painted for the night (Special Stage Route 5): white in its middle, its
+  light's colour towards its edge. `lamp_heads.h` says where on a lamp's picture the glass is, and gives it as pieces of the course's
+  own triangles; they are drawn over the finished night (`GlassPS`), hidden by what stands before them
+  (`TestGlassOfTheLamps`). Suzuka's loudspeakers, which the author's list has lights on, are dark.
+
+**Lamps with a body** (`lamps_3d`, "3D track lamps", its own switch; [lamp_models.h](../src/hal/rygar/lamp_models.h)). Suzuka's and Capri's
+street lamps are flat pictures on the disc, and Autumn Ring's floodlights are painted on a board. While the switch is on they are models: tubes, caps
+and glasses laid out on the very picture they replace, in that picture's colours and the light GT4 has given it, by day
+as well, with weather or without. Nothing on the disc changes, and nothing of the disc's is shipped: when a race loads, the course's table of shapes
+is told to use ours ([lamp_models.cpp](../src/hal/rygar/lamp_models.cpp)), and gets its own back when the switch is off (`TestLampsWithABody`,
+`TestFlatLamps`). The packets lie in the code region, where GT4 never puts any (`DmacHostBlock`). The floodlights of the other
+courses are models on the disc already; the picture at Grand Valley that looks like a lamp is the arm of a sign.
 
 **Whose lamps shine.** A car's lamps are in the picture when GT4 draws the car (`RacePS2Base::isRenderCar`: the cameras of the
 menus around a race show none), or when the camera rides in it. The replay's cameras look at cars from far away through lenses up
 to 17 times as long as the race's views: how far a car seems, not how far it is, decides how finely its lamps are drawn, and
 its two headlights stay two for as long as they are a pixel apart.
 
-**GT4's own sun** is painted for the hour the course was made at: its disc and rays (scene flag 0x400) and its shine on the road
-(`RacePS2Base::render_reflection`) go with the sun of the mod's clock and with what is before it (`rygar_weather_sun`,
-`TestSunByDay`, `TestNoSunAtNight`, `TestNoSunBehindClouds`). A test of the rays needs a race that runs: stepped, they blink.
+What is lit on the car itself is GT4's own picture of a lit lamp, which the night used to darken with the rest of the body. GT4 draws a car's
+lamps one way when they are out and another when they are lit: what only the second has is what shines ([car_lamps.h](../src/hal/rygar/car_lamps.h);
+798 of the 807 cars have such headlights, 800 such tail lamps, the others have none on the disc). Those shapes are marked while GT4 draws them
+(marks 7 and 8) and drawn once more on the finished night (`LampsAgain` in [gs.cpp](../src/hal/gs.cpp), `TestLampsOfACar`).
+
+**The sun goes round** ([sun.h](../src/hal/rygar/sun.h)). GT4 has painted each course for one place of its sun. The day's way across the
+sky is turned so that it goes through that very place in the afternoon: at that hour the picture is GT4's own. Since weather version 4,
+twilight lasts a realistic ~115 minutes and golden-hour warmth peaks right at sunrise (06:10) and sunset (18:20), while the moon rises,
+sets and brightens by its phase (dark at new moon, opposition surge at full). Its disc, its rays
+(scene flag 0x400) and the cars' shadows go with it (`gt4_rygar_env_sun`, `rygar_weather_sun_at`, `TestSunByDay`, `TestNoSunAtNight`,
+`TestNoSunBehindClouds`). A test of the rays needs a race that runs: stepped, they blink.
+
+**Shadows** ([casters.h](../src/hal/rygar/casters.h), [castshadow.cpp](../src/host/castshadow.cpp)). GT4's shadows are flat dark shapes painted
+on the road and the walls, and stay there at noon and at night.
+
+- The painted ones are taken away while there is weather (their corners get the colour of a clear road in the course's file as it lies
+  in memory) and put back when there is none (`gt4_rygar_course_paint`). A skid mark is drawn like a shadow: a shadow is what
+  has something between itself and GT4's own sun. Some (New York's, El Capitan's) are black pictures drawn with bright corners: the picture
+  itself is looked at, and how much of what it covers is in that shade. Those of some bridges (Autumn Ring's) are no shapes but the road's own colours: from
+  their hard edge on, the dark part of the road gets the brightness of the road beside it.
+- Real ones are drawn from what stands on the course, leaves and fences with the holes of their pictures (whose mipmaps keep their
+  alpha-test coverage across cascades so foliage and catch fences do not disappear from afar), into three maps shifted ahead of the
+  camera along its view direction; a map is made anew only when the camera or the sun has moved far enough, and at low sun its vertical
+  extent fits the course's height span rather than wasting resolution on empty sky. A fourth map looks straight down: how much sky a
+  place sees (under a bridge it is darker) and whether a bridge is between a mast's lamp and the road.
+- Sampling uses a center-inclusive blocker search (so thin poles, gantry beams and branches cannot fall into a blind spot), a bounded
+  normal offset with analytical receiver-plane depth slope, and world-consistent penumbra scaling so shadows do not retract or appear
+  only when the car enters the near cascades (`TestSunriseShadowsKeepTheirShape`).
+- They get weaker from 0.7 of clouds (of 2) on and are gone from 1.1 (`rygar_weather_sun`): by how much of the sky is covered. A single
+  cloud that goes before the sun takes them away as well, with the sun's light, disc, rays and the car's shadow, and gives them back when it
+  has gone by ([clouds.h](../src/hal/rygar/clouds.h): the sky shader's own clouds, worked out where the sun is; `gt4_rygar_env_sunlight`,
+  `TestACloudBeforeTheSun`). Change its numbers in both places.
+- They are as dark and as blue as the painted ones were. Among high houses the eye gets used to it, as GT4 has painted it (`shut`):
+  by how much of the 48 m around lies in the shade (`ShadePS`). All the shadows in the picture go by it, so it is kept from picture to picture
+  and changes with the metres the camera goes (a tenth of the way in a hundred): worked out afresh for every picture, it made all the shadows
+  flicker at each crossing of New York (`TestShadowsKeepTheirLight`). At GT4's own hour the 32 asphalt courses are as bright as GT4 has them (`TestShadowsOfTheSun`).
+- GT4's shine on a dry road towards its sun (`RacePS2Base::render_reflection`) has holes where the painted shadows are. Ours is laid in its
+  place: a glow about the sun's bearing, exp(-(angle / 42 degrees)²), as strong as the course's number says (`Shine`).
+- Nothing of the light on the road may end at a distance from the camera or a height in the picture: the end goes along with the car and looks
+  like a shadow that is taken away ahead of it. The shine ended just below the horizon, and the map from above at 60 m, now at 180
+  (`TestTheRoadAheadKeepsItsLight`, `TestTheShadeAheadKeepsItsLight`: a place on the road is as bright from afar as from near).
+
+**The night** is as dark as GT4's own night courses, so that what lights it are lamps. A beam is a narrow core and a weak wide light, less
+with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). A course painted as a night gets a
+blue sky by day (`TestDayOverANightCourse`). Clouds are heaps with frayed edges, lit from where the sun is (`Clouds`).
+Three races in ten have none, but while it rains or snows and before it does (`rygar_weather_clear`, since weather version 3; the odds of rain,
+snow and fog are the same), and neither has Arcade's Clear.
+
+**Each lamp's glow is its own.** GT4 tests whether a lamp can be seen with a patch that is read back some pictures late, when the lamps may
+have other numbers. Through a replay's long lens the headlights of a car hidden by the one before it took that one's light, and shone
+through it. Each patch has its lamp's number in its colour now ([lamp_key.c](../src/game/runtime/lamp_key.c), `TestGlowBehindACar`).
 
 **Triple screens.** A side screen's projection is turned (`src/hal/triple.h`): it looks another way than the camera. `gt4_rygar_env_begin`
 takes the way it looks from the projection's w and turns the world, the cars and the depths into it (`TestTripleScreen`).
 
 **What it costs.** The lamps' light and the mist change little from one pixel to the next, so `AirPS` works them out for one pixel
-in four, and `EnvPS` takes them from the ones around it that show the same surface; where none does it works them out itself. The high
-quality does without it. What is only looked at takes its random numbers from a small texture (`Soft`); where the road is wet or
+in four, and `EnvPS` takes them from the ones around it that show the same surface. At high quality only the wet road's mirror uses it.
+
+A shader pays for the lamps' code in every pixel, used or not. So `EnvMostPS` (at night `EnvDarkPS`, without the sun's shadows) draws the pixels
+for which that quarter does and marks them in a stencil, and `EnvPS` draws the few that are left. `GT4_ENV_WHOLE=1` has it draw all of them: the
+picture is the same. With no lamp and no mist neither the quarter nor the second pass is there. The compiled
+shaders are kept in the renderer's shader cache ([shader_cache.h](../src/host/shader_cache.h)): from the second start on the light is ready in
+0.4 s, not 3.7. Seattle, 6 cars, scale 4, Radeon RX 7900 XT, the
+whole GPU's time a picture, 0.10.1 and now: noon 2.64 and 2.02 ms, night 2.21 and 2.28, a storm at night 3.69 and 3.77.
+
+Where nothing falls and nothing lies on the ground (`Dry` in [envlight.cpp](../src/host/envlight.cpp)) the same shaders are used compiled with `DRY`,
+which has no rain, snow or wet road in it: the picture is the same (`TestDryShaders`; the sixth number in `GT4_ENV_LIVE`'s file, 1, or `GT4_ENV_NO_DRY=1` has the
+whole ones draw it). FXC works out both sides of a `?:`, so what is dear stands in an `if` with `[branch]`. Neighbouring barriers go in one call. Special
+Stage Route 5 at night, 6 cars, 1920 x 1080, the same card, the light's own passes: 0.249 ms a picture before, 0.10 now. At high quality every pixel has its own lamps: `EnvPS` with `DRY`, by night
+`EnvNightPS`, and no quarter, which only a wet road reads (`TestDryShadersHigh`). `GT4_PROF=1`
+with `GT4_GPU_SECTIONS=1` counts each of them as `line 90NN` (`Mark`).
+
+What is only looked at takes its random numbers from a small texture (`Soft`); where the road is wet or
 white keeps `Noise`, which must be the numbers of the grip. A storm at night with 16 cars (Tsukuba, 1720 x 1440, scale 4, a Radeon RX
 7900): 190 pictures a second before, 264 now.
 
@@ -517,15 +617,19 @@ endlessly, so the camera moves among the drops and none moves with it. A streak 
 the camera goes (`TestRainInTheWorld`). They are drawn as quads into a picture of their own, against
 the course's depth, and that is laid over the scene (`DropVS`, `DropPS` in [envlight_hlsl.h](../src/host/envlight_hlsl.h)).
 
-**A shower is seen from outside it.** The renderer has a map of how hard it rains over the whole course, 128 cells square, made from
-the lap's plan whenever that changes (`MakeField`, `RainAt`). A drop is drawn when it rains where the drop is, not where the camera is,
-and the rain between the camera and what it looks at greys the view with the distance (`Veil`, `TestShowerFromAfar`), in sheets that stand in the world and drift with the wind. Under a
-roof there is neither rain nor mist in the way (`TestTunnel`). It snows
-all over the lap or nowhere, so snow needs no map.
+**A shower is seen from outside it.** The renderer has a map of how hard it rains or snows over the whole course, 128 cells square, made from
+the lap's plan whenever that changes (`MakeField`, `FieldAt`). A drop or flake is drawn when it falls where the particle is, not where the
+camera is, and the precipitation between the camera and what it looks at greys the view with the distance (`Veil`, `TestShowerFromAfar`),
+in sheets that stand in the world and drift with the wind. Under a roof there is neither rain nor mist in the way (`TestTunnel`).
+Since weather version 4, new puddles and snow cover form only where rain or snow actually falls (`TestNoPuddlesWithoutRain`,
+`TestLocalizedSnow`); pre-existing puddles or snow from the start of a race remain and gradually dry outside any shower. Snowflakes flutter
+gently as they fall.
 
 **What the wet road mirrors** it mirrors along its own slope: the collision mesh's normals, smooth over the triangles that meet, are drawn
 beside the mask's depths (`Slopes`, `SlopeIn`). Taken as level, High Speed Ring's banking had a dark wedge across it
-(`TestBankedMirror`). No puddles stand on a slope. The ripples fade where a pixel is larger than they are, and the mirror dulls there.
+(`TestBankedMirror`). No puddles stand on a slope. Puddle shapes use domain-warped rotated noise (no axis-aligned grid blotches),
+active rainfall draws procedural expanding concentric ripples on open road, and screen-space reflections use per-pixel jitter plus
+binary refinement to eliminate horizontal stepping bands. The ripples fade where a pixel is larger than they are, and the mirror dulls there.
 Beside the picture, the scenery is taken to go on as at its edge.
 
 **The hands feel the road.** How loose it is under the wheels (`gt4_rygar_weather_loose`: 0 dry, 1 ice) goes to the controller with
@@ -615,7 +719,7 @@ TIME AND WEATHER                           restart needed
 
 RACE WEEKEND
   Qualifying                                         [x]
-  Cup start types                                    [x]
+  Start types                                        [x]
      Overridden: Start type is set to Standing
      Super Wagon and Six Cylinder need a Spec II image
 
@@ -660,7 +764,10 @@ Prizes   (after the multiplier)
 [Cancel] [Garage] [Buy Used] [OK]
 ```
 
-- Icons, in fixed order: qualifying, start, penalties, disqualification, weather. A rule that is off has no icon.
+- Icons, in fixed order: qualifying, start, penalties, disqualification, weather. A rule that is off, or not for this hall (4.5), has
+  no icon. The start is on every event's page.
+- The start is the one the race will have (`gt4_rygar_start_of`, the same answer as `gt4_choose_start`): the player's choice, else the
+  cup's, else the course's. One page stands for all of an event's races, so it says Rolling, Standing, or Mixed with how many roll.
 - The icons can be focused; the focused one's text is the native tooltip.
 - Widescreen and 4:3 are both checked, with four buttons in the row.
 
@@ -669,6 +776,7 @@ Prizes   (after the multiplier)
 ```
 First visit              After qualifying
 > Qualifying             > Race   P2, 1:32.418
+  Race (start last)
   B-Spec                   B-Spec
   Settings                 Settings
   Exit                     Exit
@@ -736,6 +844,9 @@ Gold in                         -0.166
 - Exit, from the result or the pause, leads past what was won: the page with the new cup and its credits counted into the player's
   money (`RygarPrizeRoot`; a first platinum lap has it too, "Full lap: platinum cup", though it pays nothing), then the car of a
   first platinum lap, then the trial's menu (Start, Next, Exit). Without a new cup it is that menu at once.
+- That page looks and counts as the one GT4 pays a race's prize on: the same places and letters, the turning cup of 1st, 2nd or
+  3rd place for gold, silver or bronze (azure for platinum, made from the silver one), tens of credits twenty times a second, and
+  a button held for hundreds, thousands and more.
 - Next appears only if there is a next trial that is open.
 - The gap line names the next medal, up to gold. Platinum is never announced: it is hidden, as in 1.3.3.
 - Instant restart: hold the button for about half a second (proposed), with a ring filling up. It must not clash with any
@@ -928,6 +1039,7 @@ What each finished file here comes from:
 | `src/game/include/rygar_weather.h` | Planner, odds and grip adapted from `rygar_weather_plan.c`, `rygar_weather_render.c`, `rygar_grip.c`. Compared over 420,000 plans: identical |
 | `src/game/runtime/rygar_weather.c`, `rygar_scene.c` | Written for this port, on retail GT4's functions |
 | `src/hal/rygar/weather_data.h` | The hour and length of each event, from `rygar_weather_catalog.h` |
+| `src/hal/rygar/car_lamps*`, `lamp_heads.h`, `lamp_models*` | Written for this port: read out of the disc's own models when they are loaded. No model or picture is shipped |
 | `src/hal/rygar/road_data.h`, `light_data.h` | `game/tracks/*.json` and `game/lamps.json`, the author's drawings, converted by `tools/rygar_data.py` |
 | `src/host/envlight*` | Written for this port. No part of `rygar_night.c`, `rygar_wet.c` or `storm/` |
 | `src/hal/rygar/storm_sound.h` | Rain, wind and thunder are made by the code itself: no recording |

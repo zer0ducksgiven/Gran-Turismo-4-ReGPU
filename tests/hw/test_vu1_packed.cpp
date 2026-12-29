@@ -3,10 +3,14 @@
 // MAC and status flags, on random registers weighted to the edge cases (exponent 0 and 255,
 // overflow, underflow, signed zero), for every operand form and a spread of dest masks.
 // Run: bash tests/hw/build_vu1_packed.sh
+#include <atomic>
+#include <iterator>
+#include <thread>
+#include <vector>
 #include "hal/vu1_rt.h"
 #include <cstdio>
 using namespace hal;
-static uint32_t rs = 12345;
+static thread_local uint32_t rs = 12345;
 static uint32_t rnd() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
 static uint32_t rbits()
 {
@@ -95,8 +99,14 @@ int opm()
 template <int D> int all() { int n = 0; for (int op = 0; op < 5; op++) for (int f = 0; f < 4; f++) n += run<D>(op, f); return n; }
 int main()
 {
-    // the build's MXCSR (no FTZ/DAZ change here, as in the game threads)
-    int n = opm() + all<15>() + all<8>() + all<14>() + all<1>() + all<7>() + all<5>() + all<10>() + all<12>() + all<3>();
-    printf("mismatches: %d\n", n);
+    // the build's MXCSR (no FTZ/DAZ change here, as in the game threads). A thread for each mask, with random numbers of its own.
+    int (*const parts[])() = { opm, all<15>, all<8>, all<14>, all<1>, all<7>, all<5>, all<10>, all<12>, all<3> };
+    std::atomic<int> n{ 0 };
+    std::vector<std::thread> threads;
+    for (uint32_t i = 0; i < std::size(parts); i++)
+        threads.emplace_back([&n, part = parts[i], i] { rs ^= i * 0x9E3779B9u; n += part(); });
+    for (std::thread& t : threads)
+        t.join();
+    printf("mismatches: %d\n", n.load());
     return n != 0;
 }

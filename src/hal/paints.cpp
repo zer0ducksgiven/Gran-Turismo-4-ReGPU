@@ -28,6 +28,7 @@
 #include "hal/game_abi.h"
 #include "hal/ini_text.h"
 #include "hal/low_memory.h"
+#include "hal/memory.h"
 #include "hal/vspec.h"
 #include "host/log.h"
 
@@ -166,8 +167,8 @@ template <typename F> void Blocks(const uint8_t* pat, int paint, F f)
     {
         uint32_t at; // (the game's own 4-byte addresses, also in the 64-bit build)
         memcpy(&at, pat + 0x20 + 4 * (paint * n[1] + i), 4);
-        if (const Block* b = reinterpret_cast<const Block*>(uintptr_t(at)))
-            f(*b);
+        if (at)
+            f(*reinterpret_cast<const Block*>(hal::Ptr(at)));
     }
 }
 
@@ -286,6 +287,12 @@ extern "C" int GT4_GAME_ABI gt4_paint_count(unsigned variation)
     const auto at = g_cars.find(variation);
     return at == g_cars.end() ? 0 : int(at->second.size());
 }
+// GT4_PAINT=<n> (tests): every car in its paint number n, from 0 (one it does not have: as its model file has it)
+extern "C" int GT4_GAME_ABI gt4_paint_test(int paint)
+{
+    static const int only = getenv("GT4_PAINT") ? atoi(getenv("GT4_PAINT")) : -1;
+    return only >= 0 ? only : paint;
+}
 extern "C" int GT4_GAME_ABI gt4_paint_listed(unsigned variation)
 {
     int n = gt4_paint_count(variation);
@@ -328,7 +335,7 @@ extern "C" void GT4_GAME_ABI gt4_paint_put(int paint, const void* patches, void*
 
     // where the set has its materials and its textures (docs/formats/model.md of GT4 Revisited); the rest is no colour
     const auto offset = [&](uint32_t at) {
-        const uint32_t v = U32(body + at), base = uint32_t(reinterpret_cast<uintptr_t>(body));
+        const uint32_t v = U32(body + at), base = hal::GuestAddr(body);
         return v >= base ? v - base : v;
     };
     uint16_t counts[4]; // materials, texture sets a list, lists

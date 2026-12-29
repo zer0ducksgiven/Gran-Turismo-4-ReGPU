@@ -30,7 +30,16 @@ extern "C" int gt4_paint_chips(unsigned long long car, unsigned *chips, int most
     }
     return n < 0 ? 0 : n;
 }
+extern "C" int gt4_car_missing(void *db, long long id);
+extern "C" long long gt4_stand_car(void *db);
+extern "C" long long func_004457B0(void *car);
+
 extern "C" int func_004458D0(Obj *o, int idx, Out *out) {
+    /* GT4 port: a car that is not in the tables has no paints either: the stand-in's (getRow_2) */
+    if (gt4_car_missing(D_006235A8, *(long long *)o)) {
+        long long car = gt4_stand_car(D_006235A8), paint = func_004457B0(&car);
+        return paint != -1 && disc((unsigned long long)paint, 0, out);
+    }
     int n = func_00443FB8(D_006235A8, (long long)o->f10);
     int paint = idx < n ? -1 : gt4_paint_find((unsigned)o->f10, idx - n);
     if (paint < 0) return disc(o->f10, idx < n ? idx : 0, out); /* none of that number (any more): the car's first */

@@ -1,6 +1,6 @@
 "use strict"
 // What is on the screen and how one moves about in it: with a controller first, and as well with the keyboard and the
-// mouse. A place is a path: "home", "options/graphics", "options/graphics/lighting"; "start/…" and "drive/…" are the screens of
+// mouse. A place is a path: "home", "options/graphics", "options/graphics/colour"; "start/…" and "drive/…" are the screens of
 // start.js and controls.js. The design is written down in docs/DESIGN-LANGUAGE.md.
 
 const TILES = [
@@ -27,7 +27,7 @@ const wasOn = {}
 // ---- going somewhere
 
 const panelAt = (p) => document.querySelector(`#panels > [data-at="${p}"]`)
-const usable = (p) => p && getComputedStyle(p).display !== "none" || !p.classList.contains("win-only") || state.platform !== "linux"
+const usable = (p) => !(state.platform !== "windows" && p.classList.contains("win-only")) && !(state.platform === "mac" && p.classList.contains("not-mac"))
 function groupsOf(p) {
   const b = plainOf(p)
   return [...document.querySelectorAll("#panels > [data-at]")].filter((e) => { const x = e.dataset.at; return (b ? plainOf(x) === b : area(x) === area(p) && !plainOf(x)) && usable(e) && (x !== "options/legacy" || state.checks.specii) })
@@ -118,7 +118,7 @@ async function leave() {
 
 // ---- boxes over the page
 
-const LAYERS = ["picker", "confirm", "music-box", "stick-box", "module-modal", "card-modal", "evo-story"]
+const LAYERS = ["picker", "confirm", "music-box", "stick-box", "module-modal", "card-modal", "convert-box", "evo-story"]
 const layer = () => LAYERS.map($).find((e) => !e.hidden) || null
 const under = [] // the open boxes, each with what was pointed at when it opened
 function openLayer(box, on, sound) { under.push([box, document.activeElement]); box.hidden = false; blip(sound || "ok"); if (on) focusOn(on, true); else land(); keys() }
@@ -406,7 +406,7 @@ function lookAbout(v, now) {
   look.rest -= by
   if (by) p.scrollTop += by
 }
-function padTick() {
+function padTick(wheelMuted) {
   const trying = layer() === $("stick-box") // (the sticks are being tried there: only the D-pad moves)
   const now = performance.now(), front = document.hasFocus()
   const down = new Set()
@@ -418,10 +418,17 @@ function padTick() {
     if (!trying && Math.abs(p.axes[3]) > Math.max(.2, Math.abs(view))) { view = p.axes[3]; if (front) use("pad", p.kind) }
     if (front && down.size && !held.any) use("pad", p.kind)
   }
-  held.any = down.size > 0
+  const wDown = typeof wheelNavButtons === "function" ? wheelNavButtons() : new Set()
+  const wMuted = !!wheelMuted || !!wmListen || (at("drive/wheel/1") && !wz.said)
+  if (!wMuted && wDown.size) {
+    for (const i of wDown) down.add(i)
+    if (front && !held.any) use("pad", "ps")
+  }
+  held.any = down.size > 0 || (wMuted && wDown.size > 0)
   if (front) { drivePad(padsNow); lookAbout(view, now) }
   for (const k of Object.keys(PAD)) {
     const i = +k
+    if (wMuted && wDown.has(i) && !down.has(i)) { held[i] = held[i] || Infinity; continue }
     if (!down.has(i)) { delete held[i]; continue }
     if (!front || (held[i] && (i < 12 || now < held[i]))) { held[i] = held[i] || Infinity; continue }
     held[i] = now + (held[i] ? 100 : 333) // (as GT4: after 20 of its pictures, then every 6)
@@ -520,7 +527,7 @@ function info(row, name, tip) {
 function infoPic(pic) { if (!pic) $("info-pic").removeAttribute("src"); else if ($("info-pic").getAttribute("src") !== pic) $("info-pic").src = pic }
 // beside the graphics options: the picture they draw, all of them together (preview.js). An option that is seen better from close
 // by has a second one, close up; where a long text leaves room for one only, that is the one.
-const CLOSE = ["quality", "resolution", "renderScale", "carDetail", "clarity", "deflicker", "sharpTextures", "sharpUi", "paintCoat", "lights", "ssLighting", "ssLightingStrength", "ssShadows", "rtShadows", "raceGauge", "texturePacks", "oldRenderer"]
+const CLOSE = ["quality", "resolution", "renderScale", "carDetail", "clarity", "deflicker", "sharpTextures", "sharpUi", "raceGauge", "texturePacks", "oldRenderer"]
 let viewRow = "", viewDial = ""
 function viewShow(id, dial) {
   if (id !== undefined) { viewRow = id; viewDial = dial || "" }
@@ -603,10 +610,6 @@ const QUALITY = [
   ["PlayStation 2", { renderScale: 1, nativeLines: false, sceneLines: 1, msaa: 0, sharpTextures: false, clarity: false, carDetail: "original" }], ["Medium", { renderScale: 0, nativeLines: true, sceneLines: 1, msaa: 0, sharpTextures: false, clarity: true, carDetail: "original" }],
   ["High", { renderScale: 0, nativeLines: true, sceneLines: 1, msaa: 0, sharpTextures: false, clarity: true, carDetail: "high" }], ["Ultra", { renderScale: 0, nativeLines: true, sceneLines: 1, msaa: 4, sharpTextures: true, clarity: true, carDetail: "ultra" }],
 ]
-const LIGHTS = [
-  ["Original", { ssLighting: false, rtShadows: false, paintCoat: 0 }], ["Enhanced", { ssLighting: true, ssLightingStrength: 1.5, ssShadows: true, rtShadows: false, paintCoat: 0 }],
-  ["Ray traced", { ssLighting: true, ssLightingStrength: 1.5, ssShadows: true, rtShadows: true, paintCoat: .5 }],
-]
 function choice(id, list) {
   const now = list.findIndex(([, p]) => Object.entries(p).every(([k, v]) => state.settings[k] === v))
   fill($(id), [...list.map(([name], i) => ({ value: i, name })), ...(now < 0 ? [{ value: -1, name: "Custom" }] : [])], now)
@@ -632,7 +635,6 @@ function shellRender() {
     if (ready === !tile.querySelector(".badge")) ready ? tile.append(el("div", "badge", "1")) : tile.querySelector(".badge").remove()
   }
   choice("quality", QUALITY)
-  choice("lights", state.platform === "linux" ? LIGHTS.slice(0, 2) : LIGHTS)
   for (const s of document.querySelectorAll("[data-same]")) {
     const real = $(s.dataset.same)
     if (real.tagName === "SELECT") fill(s, [...real.options].map((o) => ({ value: o.value, name: o.textContent })), real.value)
@@ -705,17 +707,24 @@ function bar() {
 
 // ---- the start: the first questions, or the garage
 
+// this version put everyone's settings back once (GameSettings.ResetOnce): said at every start until OK is pressed
+async function resetNotice() {
+  if (state.settings.launcherNotice !== "reset") return
+  if (!known() || await askBox("Your settings have been reset", `Some graphics options weren't working properly and have been removed for now, so this version had to reset your settings. The picture, sound, camera and physics options are back to what ${experience().name} uses. Your saves, disc, controls, display and mods haven't changed. You can set the rest again in Options.`, "OK", { say: true })) change({ launcherNotice: "" })
+}
 async function begin() {
   bar()
   await refresh()
   if (!state) return
   const wanted = location.hash.slice(1)
   if (state.platform === "linux") call("pads.watch").catch(() => { })
+  if (state.platform !== "mac") wheelInit()
   await garageLook()
   if (wanted) go(wanted, true); else if (needsStart()) { discOnly = known(); discGiven = state.checks.disc; go(state.checks.disc ? "start/prep" : "start/disc", true) } else go("home", true)
   if (known() && !state.settings.launcherSetup) change({ launcherSetup: true }) // (a save is there: not a new player, whichever card is played next)
   if (!using) use("board") // (the arrow is there from the start, until the mouse is moved)
   loadSounds()
+  resetNotice()
   checkUpdates(true)
   if (!layoutStart()) garageMake()
 }

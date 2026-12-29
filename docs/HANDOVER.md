@@ -68,14 +68,13 @@ Detail in docs/SWARM-PLAN.md. Next: find the writer of the remaining qNaN blocks
 start); black streaks (GS or VU1, plan phases 3.4-3.8); then 4.4-4.5, phase 5 performance, 6 64-bit, 7 cleanup.
 
 ## Build and run
-- Build: `bash tools/rebuild.sh [--recomp] [--full]` (17 s to 2 min). It stops on any failed stage.
-- Race route: from PowerShell,
-  `Start-Process cmd -ArgumentList "/c D:\GT4\tools\route_arcade.cmd 4"`.
-  Output goes to `port_arc4/gt4.log` and `port_arc4/frame_<t>.png`. About 40 s of wall time.
+- Build, test and play: `tools/dev` ([DEVELOPING.md](DEVELOPING.md)), on Windows and Linux; where things are in the
+  source: [CODE-MAP.md](CODE-MAP.md). By hand on Windows: `bash tools/rebuild.sh [--recomp] [--full]` (`--recomp`
+  after a change to `tools/gen_recomp.py`).
+- A race to look at: `tools/dev game`, then `tools/dev shot out.png` ([AUTOMATED-TESTING.md](AUTOMATED-TESTING.md)).
 - Original MIPS code: `py -3 tools/ee_dis.py ADDR` (hex, no `0x`). Native address to function:
   `py -3 tools/addr2func.py ADDR`.
-- There is one build directory, so only one agent may change and build the main tree at a time.
-- More detail and the known bug classes are in the memory note `gt4-build-loop`.
+- Each checkout has its own `build/`: two people or agents work in two git worktrees, not in one checkout.
 
 ## The owner's rules for this phase
 1. Do not modernise the game's C logic.

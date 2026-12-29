@@ -74,10 +74,12 @@ static int logging(void)
 }
 
 void gt4_dmg_model_reset(void);
+extern void gt4_scratch_reset(void);
 void gt4_damage_reset(void)
 {
     g_dumped = 0;
     gt4_dmg_model_reset();
+    gt4_scratch_reset();
     char *p = (char *)g_car;
     unsigned i;
     for (i = 0; i < sizeof g_car; i++)
@@ -110,6 +112,68 @@ void gt4_damage_hit(int car, int zone, float amount, float cx, float cy, float p
         d->amount = amount;
         d->zone = zone;
     }
+}
+
+/* Scratches (src/host/scratches.h). A car leaning on a wall touches it at a corner, but its whole side drags along it: the longer
+   it slides and the flatter it lies against it, the further along the car they reach from there, away from where it is going */
+extern void gt4_scratch_reset(void);
+extern void gt4_scratch_heal(int car, const float *keep);
+extern void gt4_scratch_rub(int car, int by, int face, const float *at);
+extern int gt4port_phys_div;
+static struct { float slid; unsigned frame; } g_slide[GT4_GRID_MAX][4];
+static unsigned g_frame;
+void gt4_damage_slide(int car, int other, float amount, float cx, float cy, float px, float py, float vx, float vy)
+{
+    static float at[6];
+    float ax = px < 0 ? -px : px, ay = py < 0 ? -py : py, along, v, half, flat, press, ds, reach;
+    int face, fresh;
+    unsigned gap;
+    if (!gt4_damage_on() || car < 0 || car >= GT4_GRID_MAX || !(ax + ay > 0.5f) || !(amount > 0.0003f)) /* (less: the solver settling, any way round) */
+        return;
+    if (ax >= ay) { /* a side: pushed to the right, it is the left one */
+        face = px > 0 ? 0 : 1;
+        half = 2.0f;
+        along = cy;
+        v = vy;
+        flat = (ax - 0.84f) / 0.14f;
+    } else {
+        face = py > 0 ? 2 : 3;
+        half = 0.9f;
+        along = cx;
+        v = vx;
+        flat = 0.0f;
+    }
+    if (cx == 0.0f && cy == 0.0f) /* (the contact not known: at the end that leads) */
+        along = ax >= ay ? (v > 0 ? 1.6f : -1.6f) : (px > 0 ? -0.7f : 0.7f);
+    flat = flat < 0 ? 0 : flat > 1 ? 1 : flat;
+    ds = (v < 0 ? -v : v) / (60.0f * (float)(gt4port_phys_div > 1 ? gt4port_phys_div : 1));
+    if (!(ds < 2.0f))
+        return;
+    press = amount * 8.0f;
+    press = press > 1 ? 1 : press;
+    if (ds < 0.0005f && press < 0.2f) /* standing against it */
+        return;
+    gap = g_frame - g_slide[car][face].frame;
+    fresh = !g_slide[car][face].slid || gap > 40; /* another touch than the last */
+    if (fresh)
+        g_slide[car][face].slid = 0.0f;
+    else if (gap > 0) /* (a wall throws the car off a little each time: it drags along it between the touches too) */
+        ds = (v < 0 ? -v : v) * (float)(gap > 15 ? 15 : gap) / 60.0f;
+    g_slide[car][face].frame = g_frame;
+    g_slide[car][face].slid += ds;
+    reach = 0.3f + g_slide[car][face].slid * 0.8f;
+    if (reach > 0.8f + 3.0f * flat)
+        reach = 0.8f + 3.0f * flat;
+    at[0] = along / half;
+    at[1] = (v > 0 ? along - reach : along + reach) / half;
+    at[2] = other < 0 ? 0.10f : 0.16f; /* a barrier's height; another car's bumpers and doors */
+    at[3] = other < 0 ? 0.62f : 0.54f;
+    at[4] = (ds * (0.22f + 0.80f * press) + (fresh ? 0.20f + 0.50f * press : 0.0f)) * (other < 0 ? 1.0f : 2.0f); /* (cars rub at about one speed: little sliding) */
+    at[5] = 0.42f + 0.58f * press;
+    gt4_scratch_rub(car, other < 0 ? 0 : 1 + other, face, at);
+    if (logging() && (fresh || g_slide[car][face].slid - ds < (float)(int)g_slide[car][face].slid))
+        gt4_dbg("damage: car %d scrapes %s face %d at (%.2f,%.2f) push (%.2f,%.2f) %.1f m/s, slid %.1f m, amount %.4f", car, other < 0 ? "a wall" : "a car", face,
+                (double)cx, (double)cy, (double)px, (double)py, (double)v, (double)g_slide[car][face].slid, (double)amount);
 }
 
 static void compute_fx(gt4_damage_car *c);
@@ -176,9 +240,10 @@ void gt4_damage_repair(int car, float fraction)
     if (!gt4_damage_on() || car < 0 || car >= GT4_GRID_MAX)
         return;
     c = &g_car[car];
+    keep = fraction >= 1.0f ? 0.0f : 1.0f - fraction;
+    gt4_scratch_heal(car, &keep);
     if (!c->ndents && !c->nscuffs)
         return;
-    keep = fraction >= 1.0f ? 0.0f : 1.0f - fraction;
     for (z = 0; z < GT4_DMG_ZONES; z++)
         c->zone[z] *= keep;
     for (j = 0; j < c->ndents; j++)
@@ -431,6 +496,7 @@ void gt4_damage_commit(int cars)
         return;
     if (cars > GT4_GRID_MAX)
         cars = GT4_GRID_MAX;
+    g_frame++;
     for (i = 0; i < cars; i++) {
         gt4_damage_car *c = &g_car[i];
         if (!c->npending)

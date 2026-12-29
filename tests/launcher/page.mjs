@@ -64,6 +64,7 @@ try {
   const said = await js(`return document.getElementById("toast").hidden ? "" : document.getElementById("toast").textContent`)
   same(said, "", "a message at the start")
   if (errors.length || said) throw new Error("the page does not start")
+  same(await js(`return !!document.getElementById("discordStatus").closest(".win-only")`), false, "Discord status hidden on Linux")
 
   // the arrow is there before anything is touched, on what is pointed at; it goes when the mouse is really moved, and comes back with a key
   const arrowOn = `const c = document.getElementById("cur").getBoundingClientRect(), r = document.activeElement.getBoundingClientRect(); return [document.getElementById("cur").drawn && c.width > 10 && c.left > r.left && c.left < r.right && c.top > r.top - 5 && c.top < r.bottom, document.activeElement !== document.body, getComputedStyle(document.body).cursor === "none"]`
@@ -111,7 +112,7 @@ try {
   same(await js(`return [JSON.stringify(test.settings), ${$("quality")}.selectedOptions[0].textContent]`), [before, "High"], "right changes nothing")
   await js(`$("quality").focus()`); await key("ArrowLeft"); same(await js(`return ${focus}`), "options/graphics", "left: the groups again")
   await key("ArrowRight"); same(await js(`return ${focus}`), "quality", "right: back to the row one came from")
-  await heard(); await key("Enter"); await wait(50)
+  await heard(); await key("Enter"); await wait(600)
   same(await js(`return [layer().id, ${focus}]`), ["picker", "High"], "the list opens on what is chosen")
   await wait(70); await key("Enter"); await wait(70)
   same([await js(`return [layer(), ${focus}]`), await heard()], [[null, "quality"], ["ok", "ok"]], "what was chosen already: the list closes without the way back's sound")
@@ -135,16 +136,16 @@ try {
       return [a[0] !== b[0], a[1] !== b[1], JSON.stringify(a) === JSON.stringify(again)]
     }`)
   same(await js(`return toned(60 / 255, 60 / 255, 55 / 255, .3).map(Math.round)`), [49, 49, 42], "the tone mapping gives what the game gave for the same colour")
-  const base = { renderScale: 0, nativeLines: true, clarity: true, sharpTextures: false, msaa: 0, carDetail: "high", ssLighting: false, tonemap: false, hdr: false, deflicker: false, gt3Camera: false, chaseCamera: false, aspect: "native", texturePacks: false, sharpUi: true, raceGauge: "original", oldRenderer: false, resolution: "1920x1080", fullscreen: false }
+  const base = { renderScale: 0, nativeLines: true, clarity: true, sharpTextures: false, msaa: 0, carDetail: "high", ssLighting: false, tonemap: false, deflicker: false, gt3Camera: false, chaseCamera: false, aspect: "native", texturePacks: false, sharpUi: true, raceGauge: "original", oldRenderer: false, resolution: "1920x1080", fullscreen: false }
   const lit = { ssLighting: true, ssLightingStrength: 1.5, ssShadows: true, rtShadows: false, paintCoat: 0 }, both = [true, true, true], close = [false, true, true], far = [true, false, true]
   for (const [what, under, patch, want, row] of [
     ["the PS2's resolution", {}, { renderScale: 1 }, both], ["a small window", {}, { resolution: "1280x720" }, close], ["clarity off", {}, { clarity: false }, both], ["deflicker", {}, { deflicker: true }, both],
     ["MSAA", {}, { msaa: 4 }, close], ["sharper textures", {}, { sharpTextures: true }, both], ["GT4's own car models", {}, { carDetail: "original" }, close],
     ["lighting", {}, lit, both], ["its strength", lit, { ssLightingStrength: 2 }, both], ["contact shadows", lit, { ssShadows: false }, both], ["ray-traced shadows", lit, { rtShadows: true }, both], ["clear coat", lit, { paintCoat: .5 }, both],
     ["none of it with the older renderer", { oldRenderer: true }, { ...lit, rtShadows: true, paintCoat: 1, sharpTextures: true }, [false, false, true]],
-    ["tone mapping", {}, { tonemap: true, vibrance: 0 }, both], ["vibrance", { tonemap: true, vibrance: 0 }, { vibrance: .6 }, both], ["vibrance without tone mapping", {}, { vibrance: .6 }, [false, false, true]],
+    ["tone mapping", {}, { tonemap: true }, both],
     ["the race display", {}, { sharpUi: false }, far], ["a gauge", {}, { raceGauge: "sweep" }, far], ["4:3", {}, { aspect: "4:3" }, far], ["the GT3 style camera", {}, { gt3Camera: true }, both], ["Ultracam, pointed at", {}, { chaseCamera: true }, far, "chaseCamera"], ["texture packs, pointed at", {}, { texturePacks: true }, both, "texturePacks"], ["and nowhere else, as what they draw is not known", {}, { texturePacks: true }, [false, false, true]], ["the older renderer", {}, { oldRenderer: true }, both, "oldRenderer"], ["the race display, close", {}, { sharpUi: false }, both, "sharpUi"],
-    ["one more on top of many", { ...lit, paintCoat: 1, sharpTextures: true, msaa: 4, tonemap: true, vibrance: .3, gt3Camera: true }, { rtShadows: true }, both],
+    ["one more on top of many", { ...lit, paintCoat: 1, sharpTextures: true, msaa: 4, tonemap: true, gt3Camera: true }, { rtShadows: true }, both],
   ]) same(await js(`return await draws(${JSON.stringify({ ...base, ...under })}, ${JSON.stringify(patch)}, ${JSON.stringify(row || "")})`), want, `the picture: ${what}`)
   // a gauge is shown in the race as soon as it is pointed at, close up as well; its name and what is said of it are two things
   await js(`change({ raceGauge: "original" }); go("options/graphics/hud"); document.querySelector(".gauge[data-value=original]").focus()`); const gauge0 = await js(`return await drawn()`)
@@ -157,16 +158,30 @@ try {
   same(await js(`return [seen($("info-view")), seen($("info-pic")), $("side-title").textContent]`), [false, true, "Z-Tune"], "the experience's own picture beside its button")
 
   // what is greyed can be pointed at like the rest, and says why when it is chosen
-  await js(`change({ ssLighting: false }); go("options/graphics/lighting"); $("paintCoat").focus()`); await key("Enter", "ArrowRight")
-  same(await js(`return [layer().id, $("confirm-title").textContent, $("confirm-text").textContent, seen(document.querySelector("#confirm [data-choice=no]")), $("paintCoat").value, edit]`),
-    ["confirm", "Clear-coat paint", "This is part of Screen-space lighting. Turn Screen-space lighting on first.", false, "0", null], "clear coat without the lighting it is part of")
-  await key("Enter"); same(await js(`return [layer(), ${focus}]`), [null, "paintCoat"], "read, and back on it")
-  await js(`$("ssShadows").click()`); same(await js(`return [layer().id, $("confirm-title").textContent, test.settings.ssShadows]`), ["confirm", "Contact shadows", true], "with the mouse too")
-  await key("Escape"); await js(`change({ ssLighting: true })`); await wait(20)
-  same(await js(`return ["why" in $("paintCoat").dataset, $("paintCoat").closest(".field").classList.contains("off")]`), [false, false], "with it on, it can be changed")
+  await js(`change({ physicsHz: 360 }); go("options/graphics/speed"); $("frameInterpolation").focus()`); await key("Enter")
+  const free = "Races already draw as many pictures as they can, because the physics run at 360 Hz. This option is for physics at 60 Hz."
+  same(await js(`return [layer().id, $("confirm-title").textContent, $("confirm-text").textContent, seen(document.querySelector("#confirm [data-choice=no]")), test.settings.frameInterpolation, edit]`),
+    ["confirm", "High frame rate races", free, false, false, null], "an option of 60 Hz physics, with 360")
+  await key("Enter"); same(await js(`return [layer(), ${focus}]`), [null, "frameInterpolation"], "read, and back on it")
+  await js(`$("frameInterpolation").click()`); same(await js(`return [layer().id, $("confirm-title").textContent, test.settings.frameInterpolation]`), ["confirm", "High frame rate races", false], "with the mouse too")
+  await key("Escape"); await js(`change({ physicsHz: 60 })`); await wait(20)
+  same(await js(`return ["why" in $("frameInterpolation").dataset, $("frameInterpolation").closest(".toggle-row").classList.contains("off")]`), [false, false], "at 60 Hz, it can be changed")
+  await js(`change({ physicsHz: 360 })`)
+  // everyone's settings were reset by this version: said at the start, until it has been read
+  await js(`change({ launcherNotice: "reset" }); resetNotice()`); await wait(600)
+  same(await js(`return [layer().id, $("confirm-title").textContent, $("confirm-text").textContent.includes(XP.ztune.name + " uses"), seen(document.querySelector("#confirm [data-choice=no]")), test.settings.launcherNotice]`),
+    ["confirm", "Your settings have been reset", true, false, "reset"], "the reset is said")
+  await shot("reset-notice"); await key("Escape"); await wait(600)
+  same(await js(`resetNotice(); return [layer().id, test.settings.launcherNotice]`), ["confirm", "reset"], "closed without OK: said again at the next start")
+  same(await js(`land(); return document.activeElement.id`), "confirm-yes", "what is pointed at stays in the box")
+  await wait(600); await key("Enter"); await wait(600)
+  same(await js(`await resetNotice(); return [layer(), test.settings.launcherNotice]`), [null, ""], "and not again once it has been read")
+  // the lighting, ray tracing and HDR options are out, and GT7's tone mapping is there
+  same(await js(`return ["lights", "ssLighting", "ssLightingStrength", "ssShadows", "rtShadows", "paintCoat", "hdr", "hdrPeak", "hdrHighlights", "hdrPaperWhite", "vibrance", "wideGamut", "gt7look"].filter((id) => $(id) || document.querySelector("[data-same=" + id + "]"))`), [], "options that are out")
+  same(await js(`go("options/graphics/colour"); return [seen($("tonemap")), [...document.querySelectorAll("#panels > [data-at='options/graphics/colour'] :is(select, input, button)")].length, groupsOf(place).some((g) => /light|hdr/i.test(JSON.stringify(g)))]`), [true, 1, false], "tone mapping alone on its page")
   same(await js(`
     const bad = [], was = place, set = { ...state.settings }
-    change({ vspec: false, ssLighting: false, tonemap: false, hdr: false, telemetry: false, fullscreen: true, physicsHz: 360, tripleMode: "auto" })
+    change({ vspec: false, tonemap: false, telemetry: false, fullscreen: true, physicsHz: 360, tripleMode: "auto" })
     let greyed = 0
     for (const p of [...document.querySelectorAll("#panels > [data-at]")].map((e) => e.dataset.at)) {
       go(p, true); await new Promise((r) => setTimeout(r, 20))
@@ -197,23 +212,24 @@ try {
   await js(`move(0, -1)`); same(await js(`return document.activeElement.classList.contains("cat")`), false, "and never to the group beside it")
   await js(`$("panels").style.maxHeight = ""; go("options"); $("panels").style.maxHeight = "50rem"; focusOn([...document.querySelectorAll(".xp-row")].at(-1), true); for (let i = 0; i < 9 && document.activeElement.matches(".xp-row"); i++) { window.low = $("panels").scrollHeight - $("panels").clientHeight - $("panels").scrollTop; move(0, 1) }`)
   same(await js(`$("panels").style.maxHeight = ""; return low <= 1`), true, "down from the last row: the words under it, before the pointer goes on")
-  await js(`change({ ssLighting: true }); go("options/graphics/lighting"); $("ssLightingStrength").focus()`); await wait(50)
+  await js(`change({ launcherSounds: 90 }); go("options/sound"); $("launcherSounds").focus()`); await wait(50)
   // a slider: chosen, changed with the arrows, then kept or put back
-  const amount = `Number($("ssLightingStrength").value)`
-  await key("ArrowRight"); same(await js(`return ${amount}`), 1.5, "a slider that isn't chosen stays as it is")
-  await js(`$("ssLightingStrength").focus()`); await key("Enter", "ArrowRight", "ArrowRight")
-  same(await js(`return [${amount}, ${act}.id, $("keys").textContent.includes("Keep")]`), [2, "ssLightingStrength", true], "chosen: the arrows change it")
-  const slider = `(() => { const e = $("ssLightingStrength"), bg = getComputedStyle(e).backgroundImage; return [e.dataset.end, e.style.getPropertyValue("--n"), (bg.match(/%3Cpath/g) || []).length, bg.includes("8a898e")] })()`
-  same(await js(`const row = $("ssLightingStrength").closest(".field, .toggle-row").getBoundingClientRect(), hole = $("edit").firstChild.getBoundingClientRect()
+  const amount = `Number($("launcherSounds").value)`
+  await key("ArrowRight"); same(await js(`return ${amount}`), 90, "a slider that isn't chosen stays as it is")
+  await js(`$("launcherSounds").focus()`); await key("Enter", "ArrowRight", "ArrowRight")
+  same(await js(`return [${amount}, ${act}.id, $("keys").textContent.includes("Keep")]`), [100, "launcherSounds", true], "chosen: the arrows change it")
+  const slider = `(() => { const e = $("launcherSounds"), bg = getComputedStyle(e).backgroundImage; return [e.dataset.end, e.style.getPropertyValue("--n"), (bg.match(/%3Cpath/g) || []).length, bg.includes("8a898e")] })()`
+  same(await js(`const row = $("launcherSounds").closest(".field, .toggle-row").getBoundingClientRect(), hole = $("edit").firstChild.getBoundingClientRect()
     return [${slider}, seen($("edit")), Math.abs(hole.top - row.top) < 1 && Math.abs(hole.height - row.height) < 1, getComputedStyle($("cur")).display]`), [["more", "1", 2, true], true, true, "none"], "with an arrow in each of its ends, the one at its limit grey, and the rest darker")
-  same(await js(`arrow(-1, 0); const e = $("ssLightingStrength"), lit = getComputedStyle(e).backgroundImage.includes("255, 243, 214"), way = e.dataset.push; await new Promise((ok) => setTimeout(ok, 200)); const after = ["push" in e.dataset, getComputedStyle(e).backgroundImage.includes("255, 243, 214")]; arrow(1, 0); return [way, lit, ...after]`), ["less", true, false, false], "the arrow that is pressed lights up for a moment")
+  same(await js(`arrow(-1, 0); const e = $("launcherSounds"), lit = getComputedStyle(e).backgroundImage.includes("255, 243, 214"), way = e.dataset.push; await new Promise((ok) => setTimeout(ok, 200)); const after = ["push" in e.dataset, getComputedStyle(e).backgroundImage.includes("255, 243, 214")]; arrow(1, 0); return [way, lit, ...after]`), ["less", true, false, false], "the arrow that is pressed lights up for a moment")
   await key("ArrowLeft"); same(await js(`return ${slider}.filter((v, i) => i !== 1)`), ["", 2, false], "both arrows again, away from the limit")
   await key("Escape"); await wait(400)
-  same(await js(`return [${amount}, place, test.settings.ssLightingStrength, edit]`), [1.5, "options/graphics/lighting", 1.5, null], "the way back puts it back")
+  same(await js(`return [${amount}, place, test.settings.launcherSounds, edit]`), [90, "options/sound", 90, null], "the way back puts it back")
   same(await js(`return [seen($("edit")), ${slider}[2], document.querySelectorAll("[data-end]").length]`), [false, 0, 0], "and the arrows are gone")
   await key("Enter", "ArrowLeft", "Enter"); await wait(400)
-  same(await js(`return [${amount}, test.settings.ssLightingStrength, edit]`), [1.25, 1.25, null], "or it is kept")
-  await js(`change({ ssLightingStrength: 1.5 })`)
+  same(await js(`return [${amount}, test.settings.launcherSounds, edit]`), [85, 85, null], "or it is kept")
+  await js(`change({ launcherSounds: 80 })`)
+  await js(`go("options/graphics/colour"); $("tonemap").focus()`); await wait(50)
   await key("Escape"); same(await js(`return place`), "options/graphics", "from an advanced page back to its simple one")
   await key("Escape"); same(await js(`return place`), "home", "Escape: the garage")
   await heard(); await js(`go("update")`); await wait(70); await js(`document.querySelector('#bar [data-go=home]').click()`)
@@ -324,10 +340,62 @@ try {
   same(await js(`return [$("wz-ask").textContent, [...$("wz-rows").querySelectorAll(".ok")].length]`), ["Your wheel turns the right way", 3], "left, right and back")
   await wheel({ a: { 0: -16384 } })
   same(await js(`return Math.round(parseFloat($("wz-rim").style.transform.slice(7)))`), -225, "the wheel in the picture turns as the real one does")
+  // a wheel that steers on another axis, its X resting at an end; nothing is reported (all 0) until it is first moved (report 134, a MOZA R9)
+  for (const end of [-32768, 32767]) {
+    const r9 = (a, r) => js(`tell("wheel", ${JSON.stringify({ state: { [G29.id]: { a, r, b: "0".repeat(25), h: [-1] } } })})`).then(() => wait(40))
+    const off = Array(8).fill(0), rest = [end, 0, 0, 0, 0, 0, 0, 0], turned = (v) => [end, 0, v, 0, 0, 0, 0, 0]
+    await js(`test.bindings.steer = []; go("drive/wheel/1")`); await js(`go("drive/wheel/2")`); await r9(off, off); await r9(turned(-300), rest)
+    same(await js(`return $("wz-ask").textContent`), "Turn the wheel to the left", "the first report is no turn, X at " + end)
+    await r9(turned(-12000), rest); await r9(turned(12000), rest); await r9(turned(100), rest); await wait(60)
+    same(await js(`return [$("wz-ask").textContent, test.bindings.steer]`), ["Your wheel turns the right way", ["046d_c24f/a2"]], "steering on another axis, X at " + end)
+  }
+  // the same wheel not straight when it is first moved: the game's rest (SettleRest) goes out with it, which is still a turn (reports 135, 140, 141)
+  for (const from of [-6000, 6000]) {
+    let rest = 0
+    const r9 = (v) => { if (!rest) rest = v; else if (v > 0 === rest > 0 && Math.abs(v) > Math.abs(rest)) rest = v; const a = [32767, 0, v, 0, 0, 0, 0, 0]
+      return js(`tell("wheel", ${JSON.stringify({ state: { [G29.id]: { a, r: [32767, 0, rest, 0, 0, 0, 0, 0], b: "0".repeat(25), h: [-1] } } })})`).then(() => wait(20)) }
+    const off = () => js(`tell("wheel", ${JSON.stringify({ state: { [G29.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "0".repeat(25), h: [-1] } } })})`).then(() => wait(20))
+    const turn = async (a, b) => { for (let k = 0; k <= 10; k++) await r9(Math.round(a + (b - a) * k / 10)) }
+    await js(`test.bindings.steer = []; go("drive/wheel/1")`); await js(`go("drive/wheel/2")`); await off()
+    await turn(from, -30000); await turn(-30000, 30000); await turn(30000, 100); await wait(60)
+    same(await js(`return [$("wz-ask").textContent, test.bindings.steer]`), ["Your wheel turns the right way", ["046d_c24f/a2"]], "a wheel first moved from " + from)
+    rest = 0; await js(`wmBindings.steer = []; await wmSave(); go("options/controls/bindings")`); await wait(60); await off()
+    await js(`wmStartListen(wmTarget("steer"), false)`); await turn(from, 30000); await wait(60)
+    same(await js(`return [!!wmListen, test.bindings.steer]`), [false, ["046d_c24f/a2"]], "Bind, first moved from " + from)
+  }
+  await js(`wmBindings.steer = []; await wmSave(); go("drive/wheel/1")`); await js(`go("drive/wheel/2")`)
   await js(`wz.id = null`); await wheel({ a: { 0: 16384 } })
   same(await js(`return [wz.id, Math.round(parseFloat($("wz-rim").style.transform.slice(7)))]`), [G29.id, 225], "a wheel found after the page was opened")
   await js(`go("drive/wheel/3")`); await wheel(); await wheel(); await wheel({ a: { 1: -30000 } }); await wait(900); await wheel(); await wheel({ a: { 5: -30000 } }); await wait(300)
   same(await js(`return [$("wz-ask").textContent, test.bindings.throttle, test.bindings.brake]`), ["Your pedals are ready", ["046d_c24f/a1"], ["046d_c24f/a5"]], "the pedals")
+  // separate pedals on one USB box pressed gradually over several frames (as a foot does): gas never binds brake too
+  const SIMLAB = { id: "30b70001", name: "Sim-Lab XP1 Pedals", vid: 0x30b7, pid: 0x0001, wheel: false, forceFeedback: false, axes: [0, 1, 2], buttons: 0, hats: 0 }
+  const sim = (a0 = -32768, a1 = -32768, r0 = -32768, r1 = -32768) => js(`tell("wheel", ${JSON.stringify({
+    state: {
+      [G29.id]: { a: [0, 32767, 32767, 0, 0, 32767, 0, 0], r: [0, 32767, 32767, 0, 0, 32767, 0, 0], b: "0".repeat(25), h: [-1] },
+      [SIMLAB.id]: { a: [a0, a1, -32768, 0, 0, 0, 0, 0], r: [r0, r1, -32768, 0, 0, 0, 0, 0], b: "", h: [] },
+    },
+  })})`).then(() => wait(35))
+  await js(`wmBindings = {}; tell("wheel", ${JSON.stringify({ devices: [G29, SIMLAB] })}); go("drive/wheel/3")`); await sim(); await sim()
+  for (const v of [-24000, -10000, 10000, 32767]) await sim(v, -32768)
+  same(await js(`return [wz.phase, test.bindings.throttle, test.bindings.brake || [], $("wz-throttle").style.height, $("wz-brake").style.height]`),
+    [1, ["30b70001/a0"], [], "100%", "0%"], "pressing the gas pedal steadily binds only throttle, not brake")
+  await wait(800); await sim(25000, -32768); await sim(32767, -32768) // still on the gas past the pause: still ignored for brake
+  same(await js(`return [wz.phase, test.bindings.brake || []]`), [1, []], "moving the gas pedal further still does not bind brake")
+  await sim(-32768, -32768); await sim(-32768, -20000); await sim(-32768, 32767); await wait(100)
+  same(await js(`return [$("wz-ask").textContent, test.bindings.throttle, test.bindings.brake]`),
+    ["Your pedals are ready", ["30b70001/a0"], ["30b70001/a1"]], "brake then binds to its own axis")
+  await sim(32767, -32768)
+  same(await js(`return [$("wz-throttle").style.height, $("wz-brake").style.height]`), ["100%", "0%"], "gas moves only the throttle bar")
+  await sim(-32768, 32767)
+  same(await js(`return [$("wz-throttle").style.height, $("wz-brake").style.height]`), ["0%", "100%"], "brake moves only the brake bar")
+  // a pedal resting at 0 (half-range 0..32767) reaches 100%, matching wheel.cpp FromRest
+  await sim(32767, 0, 0, 0)
+  same(await js(`return [$("wz-throttle").style.height, $("wz-brake").style.height]`), ["100%", "0%"], "a 0-resting pedal fills the bar")
+  // unbound brake never mirrors throttle when throttle is bound to the wheel's fallback brake axis (a5)
+  await js(`wmBindings = { throttle: ["046d_c24f/a5"] }`); await wheel({ a: { 5: -32768 } })
+  same(await js(`return [$("wz-throttle").style.height, $("wz-brake").style.height]`), ["100%", "0%"], "unbound brake does not mirror throttle on a5")
+  await js(`wmBindings = {}; tell("wheel", ${JSON.stringify({ devices: [G29] })})`)
   await js(`go("drive/wheel/5")`); await wait(60)
   await js(`[...$("wz-bt").children].find((b) => b.textContent === "Pull").click()`); await wait(150)
   same(await js(`return [test.calls.includes("wheel.pull"), $("wz-ask").textContent]`), [true, "Did the wheel pull to the left?"], "the pull")
@@ -336,6 +404,56 @@ try {
   await js(`go("drive/wheel/6")`); await wait(60); await shot("wheel")
   await js(`driveDone()`); await wait(60)
   same(await js(`return place`), "options/controls", "done: back at Controls")
+
+  // wheel buttons navigate the launcher everywhere: bound buttons and the picked wheel's own defaults, without firing on pads or during Bind
+  const wheelState = (devs) => js(`tell("wheel", ${JSON.stringify({ state: devs })})`).then(() => wait(40))
+  const g29 = (o = {}) => { const b = Array(25).fill("0"); if (o.b !== undefined) b[o.b] = "1"; return { a: [0, 32767, 32767, 0, 0, 32767, 0, 0], r: [0, 32767, 32767, 0, 0, 32767, 0, 0], b: b.join(""), h: [o.h ?? -1] } }
+  const DS_DI = { id: "054c0ce6", name: "DualSense Wireless Controller", vid: 0x054c, pid: 0x0ce6, wheel: false, forceFeedback: false, axes: [0, 1, 2, 5], buttons: 14, hats: 1 }
+  await js(`go("home", true); test.watches = []; test.settings.wheel = "auto"; wmBindings = {}; tell("wheel", ${JSON.stringify({ devices: [G29, DS_DI] })}); $("launch").focus(); use("mouse")`)
+  await wheelState({ [G29.id]: g29(), [DS_DI.id]: g29() })
+  // a gamepad reported by DirectInput (not a wheel, no bindings) must not drive wheel navigation
+  await wheelState({ [G29.id]: g29(), [DS_DI.id]: g29({ h: 18000, b: 0 }) }); await wheelState({ [G29.id]: g29(), [DS_DI.id]: g29() })
+  same(await js(`return [place, ${focus}, using]`), ["home", "launch", "mouse"], "a non-wheel DirectInput pad does not fire wheel navigation")
+  // default wheel hat down moves from Play to the bar, and wheel Cross opens the focused tile; Circle goes back
+  await wheelState({ [G29.id]: g29({ h: 18000 }) }); await wheelState({ [G29.id]: g29() })
+  same(await js(`return [!!document.activeElement.closest("#bar"), using]`), [true, "ps"], "wheel hat down moves to the bar and shows PS prompts")
+  await js(`document.querySelector('#bar [data-go=options]').focus()`)
+  await wheelState({ [G29.id]: g29({ b: 0 }) }); await wheelState({ [G29.id]: g29() })
+  same(await js(`return place`), "options", "wheel Cross opens Options")
+  await wheelState({ [G29.id]: g29({ b: 4 }) }); await wheelState({ [G29.id]: g29() })
+  same(await js(`return place`), "options/graphics", "wheel R1 advances group")
+  await wheelState({ [G29.id]: g29({ b: 5 }) }); await wheelState({ [G29.id]: g29() })
+  same(await js(`return place`), "options", "wheel L1 goes back a group")
+  await wheelState({ [G29.id]: g29({ b: 2 }) }); await wheelState({ [G29.id]: g29() })
+  same(await js(`return place`), "home", "wheel Circle returns to Home")
+  // custom wheel_bindings.ini buttons override defaults and work anywhere in the launcher (even on a non-wheel device like a button box)
+  const BOX = { id: "1234abcd", name: "Sim Button Box", vid: 0x1234, pid: 0xabcd, wheel: false, forceFeedback: false, axes: [], buttons: 8, hats: 0 }
+  await js(`tell("wheel", ${JSON.stringify({ devices: [G29, BOX] })}); wmBindings = { down: ["1234abcd/b0"], cross: ["1234abcd/b1"], circle: ["1234abcd/b2"] }; $("launch").focus()`)
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "00000000", h: [] } })
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "10000000", h: [] } })
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "00000000", h: [] } })
+  same(await js(`return !!document.activeElement.closest("#bar")`), true, "bound button on a separate device navigates down")
+  await js(`document.querySelector('#bar [data-go=options]').focus()`)
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "01000000", h: [] } })
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "00000000", h: [] } })
+  same(await js(`return place`), "options", "bound Cross opens Options")
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "00100000", h: [] } })
+  await wheelState({ [G29.id]: g29(), [BOX.id]: { a: Array(8).fill(0), r: Array(8).fill(0), b: "00000000", h: [] } })
+  same(await js(`return place`), "home", "bound Circle goes back to Home")
+  // pressing wheel Cross on Bind in Wheel buttons starts listening, releasing and pressing Cross binds Cross without firing nav
+  await js(`wmBindings = {}; tell("wheel", ${JSON.stringify({ devices: [G29] })}); go("options/controls/bindings"); wmLoaded = true; wmDrawRows()`); await wait(60)
+  await wheelState({ [G29.id]: g29() })
+  await js(`[...document.querySelectorAll(".wm-row")].find((r) => r.querySelector(".what").textContent === "Cross").querySelector(".primary").focus()`)
+  await wheelState({ [G29.id]: g29({ b: 0 }) }) // presses Bind via wheel Cross
+  same(await js(`return wmListen && wmListen.key`), "cross", "wheel Cross activates Bind")
+  await wheelState({ [G29.id]: g29() }) // release Cross
+  await wheelState({ [G29.id]: g29({ b: 0 }) }) // press Cross again to bind it
+  same(await js(`return [wmListen, test.bindings.cross, place]`), [null, ["046d_c24f/b0"], "options/controls/bindings"], "releasing and pressing Cross binds it without triggering navigation")
+  await wheelState({ [G29.id]: g29() })
+  // wheel watch starts at launcher startup (before visiting Controls) and restarts after the game exits
+  await js(`go("home", true); test.watches = []; test.running = true; await refresh(); test.running = false; await refresh()`)
+  same(await js(`return test.watches.some((w) => w && w.on === true)`), true, "wheel watch restarts when the game exits")
+  await js(`wmBindings = {}; go("options/controls", true)`)
 
   // Mods: Z-tune first, then what belongs to it, the first party mod, and the player's own
   await js(`change({ rygar: false, vspec: true, evoOff: "" }); go("mods")`); await wait(400)
@@ -361,6 +479,21 @@ try {
   await js(`$("card-manage").click()`); await wait(60); await js(`$("card-delete").click()`); await wait(60)
   same(await js(`return [layer().id, $("card-modal").hidden]`), ["confirm", false], "Delete asks first")
   await js(`$("confirm-yes").click()`); await wait(150); same(await js(`return layer()`), null, "and closes the card's box: it doesn't go on with the next card")
+  // a Spec II save: imported, offered to be converted, and the new card shown with what came of it
+  await js(`test.specCard = { name: "Mcd001", bytes: 1540000, lastSaved: "2026-12-20T08:55:00", active: false, gt4: false, saves: ["Gran Turismo 4 (Spec II)"], specii: true, speciiActive: false, cheats: null }; test.calls = []; $("card-import").click()`); await wait(200)
+  same(await js(`return [layer().id, $("confirm-title").textContent, $("side-title").textContent, seen($("card-convert"))]`), ["confirm", "This is a Spec II save", "Mcd001", true], "a Spec II save imported: converting it is offered")
+  await shot("specii-card")
+  await js(`$("confirm-yes").click()`); await wait(250)
+  same(await js(`return [layer().id, $("convert-title").textContent, $("convert-info").children[3].textContent, [...$("convert-notes").querySelectorAll(".meta, .names")].map((x) => x.textContent), seen($("convert-disc")), document.activeElement.id]`),
+    ["convert-box", "Converted: Mcd001 Z-tune", "8,874,400", ["Replays and ghosts stay on the Spec II card: Z-tune can't play them.", "Parts Z-tune doesn't have: the stock ones are fitted instead. (6)", "Mini Cooper 1.3i '98: turbo kit, Mercedes-Benz SL 600 '04: gearbox, Audi TT Coupe 3.2 quattro '03: tyres, and 3 more", "Paint numbers changed, so that cars keep their colour."], true, "convert-disc"], "what came of it: what is gone before what is only different")
+  same(await js(`const d = document.querySelector(".convert-dialog").getBoundingClientRect(), b = $("convert-play").getBoundingClientRect(); return [d.bottom <= innerHeight, b.bottom <= d.bottom]`), [true, true], "its box fits, buttons and all")
+  await shot("specii-converted")
+  await js(`$("convert-play").click()`); await wait(200)
+  same(await js(`return [layer(), $("side-title").textContent, $("card-convert-box").hidden, test.calls.filter((c) => c.startsWith("saves.") && c !== "saves.list")]`), [null, "Mcd001 Z-tune", true, ["saves.import", "saves.convertSpecII", "saves.use"]], "and it is played")
+  await js(`[...document.querySelectorAll("#card-list .mc")].find((c) => c.textContent.includes("Mcd001") && !c.textContent.includes("Z-tune")).click()`); await wait(150)
+  same(await js(`return [$("side-title").textContent, seen($("card-convert")), test.calls.includes("saves.useSpecII")]`), ["Mcd001", true, false], "the Spec II card is still there, and picking it starts nothing in a Spec II that isn't installed")
+  await js(`$("card-convert").click()`); await wait(200); await js(`$("convert-disc").click()`); await wait(150)
+  same(await js(`return [layer(), place]`), [null, "ztune/specii"], "its disc is chosen on Z-tune's page")
   // nobody has to scroll
   await send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
   same(await js(`change({ rygar: true }); const long = []; for (const e of document.querySelectorAll("#panels > [data-at]")) { const p = e.dataset.at; if (p === "options/controls/bindings" || !groupsOf(p).includes(e)) continue; go(p, true); await new Promise((r) => setTimeout(r, 40)); for (const b of $("panels").querySelectorAll(".range-field > span b")) { const i = b.closest(".range-field").querySelector("input"); if (!seen(i)) continue; const x = b.getBoundingClientRect(), y = i.getBoundingClientRect(); if (x.left < y.left - 2 || x.right > y.right + 2 || Math.abs(x.top + x.height / 2 - y.top - y.height / 2) > 3) long.push([p, i.id || i.dataset.option, "its figure is elsewhere"]) }; if (canScroll($("panels"))) long.push([p, $("panels").scrollHeight, $("panels").clientHeight]) } change({ rygar: false }); go("ztune", true); return long`), [], "a page that has to be scrolled, or a slider's figure that isn't on it")
@@ -377,6 +510,40 @@ try {
   await js(`$("evo-all").click()`); await wait(400)
   same(await js(`return [test.settings.evoOff, $("evo-count").textContent]`), ["", `All ${all} on`], "and everything on")
   // from a switch on the right, left goes to the groups; from what stands beside another button, to that first
+  // the cockpit's mirrors: off until asked for, on their own switch, and only with the cockpit view on
+  const mirrors = `document.querySelector("[data-cockpit-mirrors]")`, glass = `[${mirrors}.classList.contains("on"), state.settings.cockpitMirrors]`
+  await js(`change({ vspec: true, evoOff: "" })`); await wait(50)
+  same(await js(`return ${glass}`), [false, "off"], "the cockpit's mirrors: off by default")
+  await js(`${mirrors}.click()`); await wait(50)
+  same(await js(`return ${glass}`), [true, "on"], "turned on")
+  await js(`change({ evoOff: "cockpits" })`); await wait(50)
+  same(await js(`return ${glass}`), [false, "on"], "without the cockpit view: shown off, and left as it was")
+  const cabins = `document.querySelector("[data-interiors]")`, says3d = `${cabins}.textContent`
+  same(await js(`return ${says3d}`), "Remove", "the 3D interiors: there")
+  const none = `Object.assign(test.interiors, { installed: false, current: false }); interiors = { ...test.interiors }`, gets = `test.calls.filter((c) => c === "interiors.get").length`
+  await js(`${none}; change({ vspec: false })`); await wait(50)
+  same(await js(`return [${gets}, ${cabins}.hasAttribute("data-why")]`), [0, true], "without Z-tune: not downloaded")
+  await js(`change({ evoOff: "cockpits", vspec: true })`); await wait(50)
+  same(await js(`return ${gets}`), 0, "nor without the cockpit view")
+  await js(`change({ wantInteriors: false, evoOff: "" })`); await wait(50)
+  same(await js(`return [${gets}, ${says3d}]`), [0, "Download (400 MB)"], "nor for a player who said no")
+  await js(`change({ wantInteriors: true })`); await wait(50)
+  same(await js(`return [${gets}, ${says3d}]`), [1, "Stop (0%)"], "with Z-tune: by themselves")
+  await js(`${cabins}.click()`); await wait(50)
+  same(await js(`return [${gets}, ${says3d}, state.settings.wantInteriors]`), [1, "Download (400 MB)", false], "stopped: a no that is kept")
+  await js(`interiorsAsked = false; ${cabins}.click()`); await wait(50); same(await js(`return ${gets}`), 2, "pressed: asked for once"); await js(`tell("interiors", { p: .25 })`); await wait(50)
+  same(await js(`return [${says3d}, ${cabins}.closest(".evo-row").dataset.tip]`), ["Stop (25%)", "Downloading 100 of 400 MB. You can leave this page."], "how far it is")
+  await js(`${cabins}.click()`); await wait(50)
+  same(await js(`return ${says3d}`), "Download (400 MB)", "stopped")
+  await js(`${cabins}.click()`); await wait(50); await js(`test.gotInteriors(true)`); await wait(50)
+  same(await js(`return ${says3d}`), "Remove", "there")
+  same(await js(`return state.settings.wantInteriors`), true, "and wanted again")
+  await js(`test.interiors.current = false; interiors = { ...test.interiors }; renderInteriors()`)
+  same(await js(`return ${says3d}`), "Update (400 MB)", "newer ones"); await js(`test.interiors.current = true; interiors = { ...test.interiors }; renderInteriors()`)
+  await js(`change({ evoOff: "", cockpitMirrors: "follow" })`); await wait(50)
+  same(await js(`return ${glass}`), [true, "follow"], "the game's Follow is on too")
+  await js(`${mirrors}.click()`); await wait(50)
+  same(await js(`return ${glass}`), [false, "off"], "and turned off")
   await js(`go("ztune/rules"); document.querySelectorAll("[data-evo]")[1].focus()`); await key("ArrowLeft")
   same(await js(`return document.activeElement === document.querySelectorAll("[data-evo]")[0]`), true, "left: the other column"); await key("ArrowLeft")
   same(await js(`return ${focus}`), "ztune/rules", "then the groups"); await js(`go("ztune")`); await wait(60)
@@ -410,6 +577,9 @@ try {
   // what the game said, and what is overridden
   await js(`test.status = { rygar: { on: true, notApplied: { payouts: "the menu is not GT4's" } } }; test.settings.startType = "standing"; await refresh()`); await wait(100)
   same(await js(`return [...document.querySelectorAll("#module-rows .module-note:not([hidden])")].map((n) => [n.dataset.note, n.classList.contains("bad")])`), [["start_types", false], ["payouts", true]], "the notes")
+  await js(`test.settings.startType = "rolling"; await refresh()`); await wait(100)
+  same(await js(`return document.querySelector('.module-note[data-note=start_types]').textContent`), "Every race rolls, in two files: the start type is set to rolling (Enhancements)", "a rolling start for every race is the edition's too")
+  await js(`test.settings.startType = "standing"; await refresh()`); await wait(100)
   await shot("notes")
   // every option and button says what it does, on every page that has room for it
   same(await js(`
@@ -542,12 +712,30 @@ try {
   await js(`driveDone()`); await wait(400); same(await js(`return [place, ${kept}]`), ["home", 4, "", true], "nor are the buttons")
   await js(`go("start/xp", true)`); await wait(60); await js(`[...$("xp-seg").children].find((b) => b.dataset.xp === "enhanced").click()`); await wait(400)
   same(await js(`return [test.settings.msaa, test.settings.vspec]`), [0, false], "another one: its own")
+  // a Mac: nothing it hasn't got is offered anywhere, and nothing speaks of a Windows program
+  {
+    const { identifier } = (await send("Page.addScriptToEvaluateOnNewDocument", { source: fake("mac") })).result
+    await send("Page.navigate", { url: "about:blank" }); await send("Page.navigate", { url })
+    for (let i = 0; i < 100 && !await js(`return typeof place === "string" && place !== "" && !!state`).catch(() => false); i++) await wait(50)
+    await wait(300)
+    const groups = async (at) => js(`go("${at}"); await new Promise((r) => setTimeout(r, 60)); return [...$("group-list").children].map((b) => b.dataset.go || b.textContent)`)
+    same(await groups("options"), ["options", "options/graphics", "options/sound", "options/controls", "options/race", "options/disc", "options/connections", "options/launcher", "options/about"], "Mac: Options")
+    same(await groups("options/graphics/picture"), ["options/graphics/picture", "options/graphics/speed", "options/graphics/hud", "options/graphics/cameras"], "Mac: Graphics, Advanced")
+    same(await js(`go("options/controls"); await new Promise((r) => setTimeout(r, 60)); return $("ctl-cards").childElementCount`), 2, "Mac: a controller and the keyboard, no wheel")
+    same(await js(`go("options/graphics/speed"); await new Promise((r) => setTimeout(r, 60)); $("perfOverlay").click(); await new Promise((r) => setTimeout(r, 400)); return [seen($("perfOverlay")), test.settings.perfOverlay]`), [true, true], "Mac: the FPS counter")
+    same(await js(`const out = []; for (const p of document.querySelectorAll("#panels > [data-at]")) { if (!usable(p)) continue; go(p.dataset.at); await new Promise((r) => setTimeout(r, 40)); for (const e of document.querySelectorAll("#panels *, #side *")) if (seen(e) && e.closest(".win-only, .not-mac")) { out.push(p.dataset.at); break } } return out`), [], "Mac: a page with something the Mac hasn't got")
+    same(await js(`return [...document.querySelectorAll("[data-tip], [data-help]")].filter((e) => !e.closest(".win-only, .not-mac")).flatMap((e) => [e.dataset.tip, e.dataset.help]).filter((t) => t && /gt4pc\\.exe|your PC|this PC/.test(t))`), [], "Mac: words of a Windows PC")
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier })
+  }
   // on Windows an update is installed from its page (report 121: its button was off in the page itself, which nothing took back)
   await comeBack("")
   const button = `[$("update-apply").disabled, $("update-apply").dataset.why || ""]`
   await js(`go("update", true)`); same(await js(`return ${button}`), [false, "You have the latest version."], "no update: its button says why not")
   await js(`test.update = { installed: "1.3.2", latest: "1.4.0", available: true, hasPatch: true, patchBytes: 2e7 }; await checkUpdates(true)`)
   same(await js(`return ${button}`), [false, ""], "an update: its button can be pressed")
+  await js(`state.checks.running = true; renderUpdate()`)
+  same(await js(`return [$("update-apply").dataset.why, /close it to install/.test($("update-state").textContent)]`), ["The game is running. Close it first.", true], "the game running: the page says why the button waits")
+  await js(`state.checks.running = false; renderUpdate()`); same(await js(`return ${button}`), [false, ""], "the game closed: it can be pressed again")
   await js(`$("update-apply").click()`); await wait(100); await js(`$("confirm-yes").click()`); await wait(200)
   same(await js(`return [test.calls.includes("update.apply"), $("update-status").textContent, ...${button}]`), [true, "Installed 3 files.", false, "You have the latest version."], "it is installed")
   same(errors, [], "errors by the end")

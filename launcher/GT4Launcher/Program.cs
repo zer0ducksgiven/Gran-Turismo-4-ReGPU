@@ -7,6 +7,12 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // a patch unpacked into the launcher folder: back to one install (Misplaced.cs)
+        if (!Misplaced.Mend())
+        {
+            Platform.Error(Title, "The game is still running. Close it, then open the launcher again: the launcher has to move your saves and settings to the right folder first.");
+            return 1;
+        }
         // mods <command>: the mods, for scripts and AI agents (ModsCli.cs)
         if (args.Length > 0 && args[0] == "mods") return ModsCli.Run(args[1..]);
         // --apply <patch.zip>: install a downloaded patch (as the Updates tab does) and report how it went
@@ -67,22 +73,37 @@ internal static class Program
                     if (p.Id != Environment.ProcessId && p.MainWindowHandle != IntPtr.Zero) SetForegroundWindow(p.MainWindowHandle);
             return 0;
         }
+        Game.EndHelpers(); // left by a launcher that crashed, or by one up to 0.10.5
         Updater.CleanUp();
+        try { if (GameSettings.ResetOnce(new(System.Text.Json.JsonSerializerDefaults.Web))) LauncherLog.Note("settings: reset to the preset's (the file as it was: gt4.ini.before-reset)"); }
+        catch (Exception x) { LauncherLog.Note($"settings: could not be reset: {x.GetType().Name}: {x.Message}"); } // (tried again at the next start; the game leaves the options out itself)
         if (Platform.Linux) Platform.PageOnTheProcessor();
         if (Platform.Linux) Platform.DesktopEntry();
+        // macOS: an app run from its quarantined download is moved somewhere random first, away from the game
+        if (Platform.Translocated)
+        {
+            Platform.Error(Title, "macOS is running the launcher from a temporary copy, so it can't find the game beside it. " +
+                "In Terminal, type this with a space after it, drag the whole GT4-ReGPU-Mac folder onto the window and press Return:\n\nxattr -dr com.apple.quarantine\n\nThen open the launcher again. README-MAC.md in the folder has the steps.");
+            return 1;
+        }
+        LauncherLog.Note($"launcher: {Environment.OSVersion}, game {Paths.Exe}");
         Photino.NET.PhotinoWindow window;
         // GT4_LAUNCHER_TAB=graphics/lighting: open on that page (screenshots, tests)
         var tab = Environment.GetEnvironmentVariable("GT4_LAUNCHER_TAB");
-        try { window = Web.Create(Title, "index.html" + (string.IsNullOrEmpty(tab) ? "" : "#" + tab), 1280, 720, 960, 540); }
+        try { window = Web.Create(Title, "index.html" + (string.IsNullOrEmpty(tab) ? "" : "#" + Uri.EscapeDataString(tab).Replace("%26", "&").Replace("%2F", "/")), 1280, 720, 960, 540); }
         catch (Exception ex)
         {
-            Platform.Error(Title, (Platform.Linux
-                ? "The launcher needs WebKitGTK (libwebkit2gtk-4.1) and GTK 3."
+            Platform.Error(Title, (Platform.Mac ? "The launcher's window couldn't open."
+                : Platform.Linux ? "The launcher needs WebKitGTK (libwebkit2gtk-4.1) and GTK 3."
                 : "The launcher needs Microsoft Edge WebView2 (part of Windows 11; a free download for Windows 10).") + "\n\n" + ex.Message);
             return 1;
         }
         _ = new Bridge(window);
         window.WaitForClose();
+        // closed by its X: a garage picture or the wheel's inputs may still be running (Exit has stopped them already)
+        var garage = Garage.Stop();
+        Game.EndHelpers();
+        try { garage.Wait(TimeSpan.FromSeconds(3)); } catch { } // (its copy of the save, in the temp folder)
         return 0;
     }
 

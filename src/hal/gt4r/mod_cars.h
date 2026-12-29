@@ -52,6 +52,8 @@ struct ModCarDef {
     std::optional<u8> front_weight_pct;
     std::optional<float> cd, frontal_area_m2;
     bool scale_suspension = true, scale_brakes = true;
+    std::optional<std::array<float, 3>> seat, steering_wheel; // a body of its own's: the driver's hip, the wheel's middle (metres, as its model)
+    std::optional<float> steering_wheel_mm;                   // across
 
     // [powertrain]
     bool electric = false;
@@ -79,6 +81,8 @@ struct ModCarDef {
     std::array<std::string, 3> model_time; // day, eve, night
     std::string wheel;
     float model_lower_mm = 0;
+    int model_race_pictures = 0; // pixels a side, the most for a race model's pictures (0: 256); for liveries
+    std::vector<std::pair<std::string, std::string>> parts; // [parts]: which of a body's exchangeable parts is fitted, by slot
     gt3r::race::ModLamps lamps; // [lamps]: a body of its own's lamp glows (the engine's race/car_lamp_list.h)
     // [material.<name>]: a body of its own's lighting and reflections per material by name (the engine's formats/model/gltf.h)
     std::vector<gt3r::GlbMaterialSettings> materials;

@@ -77,6 +77,17 @@ def rolling():  # cars two by two behind a line, moving
     return i
 
 
+def mixed():  # some roll, some stand: the chevron over the lights
+    i = Icon((60, 64, 76, 255))
+    for x in (17, 32):
+        i.line(x, 11, x + 9, 20, w=5), i.line(x + 9, 20, x, 29, w=5)
+    i.line(49, 10, 49, 30, w=5)
+    i.d.rounded_rectangle(u(11, 36, 53, 54), int(S * 0.07), fill=INK, outline=WHITE, width=int(2.5 * K))
+    for x in (21, 32, 43):
+        i.disc(x, 45, 4, (236, 70, 56, 255))
+    return i
+
+
 def penalty():  # a warning triangle
     i = Icon((196, 118, 20, 255))
     i.line(32, 12, 54, 49, w=5), i.line(54, 49, 10, 49, w=5), i.line(10, 49, 32, 12, w=5)
@@ -192,7 +203,7 @@ def lock():  # a padlock
     return i
 
 
-ICONS = {"qualifying": qualifying, "standing": standing, "rolling": rolling, "penalty": penalty, "dq": disqualification,
+ICONS = {"qualifying": qualifying, "standing": standing, "rolling": rolling, "mixed": mixed, "penalty": penalty, "dq": disqualification,
          **{k: (lambda k=k: weather(k)) for k in ("clear", "clouds", "rain", "storm", "snow", "fog", "night", "sun_clouds", "night_clouds", "clouds_maybe", "rain_maybe", "snow_maybe")},
          **{f"road_{k}": (lambda k=k: road(k)) for k in ("dry", "wet", "snow")}, "later": later, "best": best, "owned": owned, "no_cup": no_cup, "lock": lock}
 

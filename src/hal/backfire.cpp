@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "hal/game_abi.h"
+#include "hal/kernel.h"
 #include "host/log.h"
 
 namespace
@@ -155,6 +156,7 @@ std::shared_ptr<const GsTexture> hal::FlameTexture(uint64_t tex0)
     {
         g_asked = true;
         std::thread([] {
+            hal::BackgroundThread();
             const auto t0 = std::chrono::steady_clock::now();
             for (int i = 0; i < 3; i++)
             {

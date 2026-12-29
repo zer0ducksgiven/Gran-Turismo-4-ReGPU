@@ -39,6 +39,8 @@ extern int gt4_race_free(void);
 extern float gt4_race_free_t(void);
 extern int gt4_race_free_wait(unsigned vs);
 extern void gt4_race_free_shown(int first);
+extern int gt4_race_step_wait(int steps);
+extern void gt4_race_step_drawn(void);
 
 void f_0059CEB0(EeCtx *c);
 void f_00353B48(EeCtx *c);
@@ -177,6 +179,15 @@ static void LaterPicture(EeCtx *c, float t)
     *(uint32_t *)E_PTR(0x006657BCu) = since;
 }
 
+/* catch-up steps: race time keeps to real time. At most two, or five where the loop waited for the GPU
+   (gt4_race_step_wait), as retail's catch_up */
+static void CatchUp(EeCtx *c, int missed, int waited)
+{
+    for (int k = 0; k < missed && k < (waited ? 5 : 2); k++)
+        RunList(c, kUpdateList, f_00100738, 0x100CBC);
+}
+static unsigned g_plainVs = 0; /* the last VBLANK with one picture a step and neither loop (0: not in a race) */
+
 /* ---- 0x00100F18 the frame loop [0x001016E8] ---- */
 void f_00100F18_t(EeCtx *c);
 void f_00100F18(EeCtx *c)
@@ -186,6 +197,7 @@ void f_00100F18(EeCtx *c)
     Call(c, f_00353A80, 0x100F30);
     Call(c, f_00353AD8, 0x100F38);
     while (STOP() == 0) {
+        const int waited = gt4s_hfr_race ? gt4_race_step_wait(gt4s_hfr_steps) : 0;
         BeforeFrame(c);
         if (v) {
             GP(4) = 1000;
@@ -200,6 +212,9 @@ void f_00100F18(EeCtx *c)
         gt4s_hfr_t = gt4_hfr_test_flat() ? 0.0f : fr && gt4s_hfr_steps != 0 ? gt4_race_free_t() : (float)(n - 1) / (float)n;
         RunList(c, kRenderList, f_00100798, 0x100CC8); /* then the render list */
         gt4s_hfr_t = 0.0f;
+        const int plain = !hfr && !fr && gt4s_hfr_race;
+        if (plain)
+            gt4_race_step_drawn(); /* (the VBLANK waited for below closes its frame) */
         AfterRender(c);
         Call(c, f_00100DE8, 0x100F98);
         const unsigned waitFrom = gt4_hfr_now_us();
@@ -210,9 +225,8 @@ void f_00100F18(EeCtx *c)
             const int missed = hfr_learn(vs, slack) + (gt4s_hfr_steps != 0 && gt4_hfr_test_miss());
             const int stepped = gt4s_hfr_steps;
             gt4_hfr_shown(0, n);
-            if (missed && stepped && STOP() == 0) /* catch-up steps: race time keeps to real time */
-                for (int k = 0; k < missed && k < 2; k++)
-                    RunList(c, kUpdateList, f_00100738, 0x100CBC);
+            if (missed && stepped && STOP() == 0)
+                CatchUp(c, missed, waited);
             int shown = 1;
             for (int k = 1; k < n && !missed && STOP() == 0 && gt4_hfr_vsyncs() == vs && !gt4_hfr_render_behind(); k++) {
                 LaterPicture(c, (float)(n - 1 - k) / (float)n);
@@ -230,8 +244,7 @@ void f_00100F18(EeCtx *c)
             const int stepped = gt4s_hfr_steps;
             gt4_race_free_shown(1);
             if (missed && stepped && STOP() == 0)
-                for (int k = 0; k < missed && k < 2; k++)
-                    RunList(c, kUpdateList, f_00100738, 0x100CBC);
+                CatchUp(c, missed, waited);
             int shown = 1;
             while (stepped && !missed && STOP() == 0 && gt4_race_free_wait(vs)) {
                 LaterPicture(c, gt4_race_free_t());
@@ -244,6 +257,14 @@ void f_00100F18(EeCtx *c)
             g_lastVs = 0, g_shown = 1;
         if (!fr)
             g_freeVs = 0;
+        if (plain) { /* (only what the wait for the GPU cost, as retail's) */
+            const unsigned vs = gt4_hfr_vsyncs();
+            if (waited && g_plainVs != 0 && vs - g_plainVs > 1u && gt4s_hfr_steps != 0 && STOP() == 0)
+                CatchUp(c, (int)(vs - g_plainVs - 1u), 1);
+            g_plainVs = vs;
+        } else {
+            g_plainVs = 0;
+        }
         if (STOP() == 0)
             gt4s_spin(c);
     }

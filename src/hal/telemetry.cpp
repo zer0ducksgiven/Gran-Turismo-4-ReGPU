@@ -165,6 +165,8 @@ extern "C" int GT4_GAME_ABI gt4_telemetry_on(void)
 extern "C" void GT4_GAME_ABI gt4_telemetry_out(const Gt4Telemetry* tp)
 {
     const Gt4Telemetry& t = *tp;
+    if (!Target().ok)
+        return;
     std::lock_guard lock(g_lock);
     g_stepAt = GetTickCount64();
     State& s = g_st;

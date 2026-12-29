@@ -32,6 +32,7 @@
 #include "hal/game_abi.h"
 #include "hal/iop.h"
 #include "hal/mod_cars.h"
+#include "hal/texpack.h"
 #include "host/log.h"
 
 namespace
@@ -473,6 +474,11 @@ std::vector<uint8_t> hal::DiscUnpacked(std::vector<uint8_t> file) { return Unpac
 
 void hal::DiscModsStart()
 {
+#ifdef GT4_SPECII
+    PackMods({});
+#else
+    struct Told { ~Told() { hal::PackMods(mods::PictureDirs()); } } told; // (however this ends)
+#endif
     std::error_code ec;
     PlaceFiles();
     if (g_modsDir.empty() || !std::filesystem::is_directory(g_modsDir, ec))
@@ -880,7 +886,7 @@ void PlaceFiles()
     decltype(own) repainted;
     for (const auto& [path, theirs] : specIICars) // Spec II's cars (vspec.cpp): what the disc has stays, but their CARS/ files
     {
-        const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/") || !path.compare(0, 6, "sound/"); // (Spec II's take the place of the disc's)
+        const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/"); // (Spec II's take the place of the disc's)
         if (g_added.count(Lower(path)))
             continue;
         if (!own && known.count(Lower(path)))

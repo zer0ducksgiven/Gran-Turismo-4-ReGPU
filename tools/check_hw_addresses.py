@@ -45,7 +45,10 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEADER = os.path.join(ROOT, "src", "hal", "ps2_hw.h")
 REF = os.path.join(ROOT, "ref_src")
-CLANG = os.path.join(ROOT, "tools", "llvm", "bin", "clang.exe")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import host_toolchain  # noqa: E402
+
+CLANG = str(host_toolchain.llvm("clang"))
 SCAN_DIRS = ["src/hal", "src/host", "src/game/runtime", "src/game/override"]
 SCAN_EXT = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inc", ".inl")
 SELF = {os.path.normcase(HEADER)}
@@ -284,7 +287,7 @@ def compile_check():
     inc = os.path.join(ROOT, "src", "hal")
     for target in ("i686-pc-windows-msvc", "x86_64-pc-windows-msvc"):
         for lang, std in (("c", "c11"), ("c", "c17"), ("c++", "c++14"), ("c++", "c++20")):
-            cmd = [CLANG, "--target=" + target, "-fsyntax-only", "-Wall", "-Wextra", "-pedantic", "-Werror",
+            cmd = [CLANG, *host_toolchain.target(target.split("-")[0], link=False), "-fsyntax-only", "-Wall", "-Wextra", "-pedantic", "-Werror",
                    "-DPS2_HW_SELFTEST", "-I", inc, "-x", lang, "-std=" + std, "-"]
             r = subprocess.run(cmd, input=PROBE, capture_output=True, text=True)
             shown = "clang --target=%s -fsyntax-only -Wall -Wextra -pedantic -Werror -DPS2_HW_SELFTEST -Isrc/hal -x %s -std=%s -" % (target, lang, std)
@@ -294,7 +297,7 @@ def compile_check():
                 out.extend("      " + l for l in (r.stdout + r.stderr).splitlines()[:12])
         # negative: a wrong static assert must be rejected (proves asserts are evaluated)
         for lang, kw in (("c", "_Static_assert"), ("c++", "static_assert")):
-            cmd = [CLANG, "--target=" + target, "-fsyntax-only", "-I", inc, "-x", lang, "-"]
+            cmd = [CLANG, *host_toolchain.target(target.split("-")[0], link=False), "-fsyntax-only", "-I", inc, "-x", lang, "-"]
             r = subprocess.run(cmd, input=NEG % kw, capture_output=True, text=True)
             rejected = r.returncode != 0 and "static assertion failed" in (r.stdout + r.stderr)
             out.append("  [%s] negative test (%s, %s): wrong assert %s" % ("ok" if rejected else "FAIL", target, lang,

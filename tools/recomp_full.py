@@ -68,7 +68,7 @@ from specii_decode import decode, mnemonic  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, "build", "specii")
-CLANG = os.environ.get("GT4_CLANG", os.path.join(ROOT, "tools", "llvm", "bin", "clang.exe"))
+CLANG = os.environ.get("GT4_CLANG", os.path.join(ROOT, "tools", "llvm", "bin", "clang.exe" if os.name == "nt" else "clang"))
 EXE = os.environ.get("GT4_TOOL_EXE", ".exe")
 INCDIR = os.path.join(ROOT, "src", "specii")
 

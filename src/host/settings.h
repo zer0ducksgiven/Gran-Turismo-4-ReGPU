@@ -135,6 +135,7 @@ struct Settings
     std::string padLayout, padButtons, wheelButtons;
     // vspec: the Vspec rules, events and car data in place of GT4's own (docs/VSPEC-PLAN.md); GT4_VSPEC overrides it
     bool vspec = false;
+    int turboFlutter = 0;     // turbo_flutter: of a simulated engine: auto (by the turbo's size), soft, deep, pigeon
     bool damageDriving = false; // damage_driving: Z-tune's car damage (car_damage) also acts on driving; read once, at the first race
     std::string evoOff; // evo_off: the Z-tune features turned off, comma-separated keys (src/hal/vspec_features.h)
     // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other
@@ -149,6 +150,10 @@ struct Settings
     // The race options (src/game/include/race_options.h), each GT4's own way unless chosen:
     // start_type = original | rolling | standing: how ordinary races against other cars start
     uint32_t startType = 0;
+    // ai_drivers = auto | modern | original: the computer's drivers in races (docs/AI-DRIVERS.md); auto: the port's own with Rygar
+    // Edition, GT4's without it. ai_strength: how fast the port's own are, in percent (80 to 110) of what the event asks of them
+    uint32_t aiDrivers = 0;
+    uint32_t aiStrength = 100;
     // skip_mission_wait: the missions that hold the player's car while the others drive off run that wait at speed
     bool skipMissionWait = false;
     // driving_aids = original | tcs | off: ASM and TCS. The garage's cars are set to it once each (src/game/runtime/car_aids.c), and Arcade,
@@ -170,8 +175,10 @@ struct Settings
     bool ultrawide = true;
     // Texture packs made for PCSX2, from the textures folder beside the exe (src/hal/texpack.h)
     bool texturePacks = true;
-    // car_detail = original | high | ultra: how far away race cars keep their detailed models, GT4's own distances,
-    // three times them (the default: no measurable cost), or ten (src/game/runtime/car_detail.c); GT4_CAR_DETAIL overrides it
+    // car_detail = auto | original | high | ultra | max: how far away race cars keep their detailed models: GT4's own
+    // distances, three times them, ten, or however far; auto: max up to eight cars, high with more (src/hal/game.cpp);
+    // but for original the mirror shows the whole course too, not GT4's short list of it
+    // (src/game/runtime/car_detail.c). GT4_CAR_DETAIL overrides it
     uint32_t carDetail = 1;
     // render_scale: native (0), each screen or eye drawn with the pixels it is shown with; or a number: 640 times that
     // across, whatever the window
@@ -183,6 +190,8 @@ struct Settings
     // GT4's flicker filter (the field buffer blended with itself a line lower): softens the picture
     // for an interlaced TV; off on a progressive screen.
     bool deflicker = false;
+    // perf_overlay: frames a second and a frame time graph over the top right (perf_overlay.h; F8 in the game)
+    bool perfOverlay = false;
     // sound_filter = ps2 | clear: how the sound chip's voices are smoothed (src/hal/spu2_filter.h). ps2:
     // the SPU2's own soft filter. clear: a sharper one, with more of the highs than a PS2 plays.
     bool clearSound = true;
@@ -201,6 +210,27 @@ struct Settings
     // showroom_rotate: the right stick turns the car on GT4's showroom turntable, which starts turning by
     // itself again two seconds after the stick is let go; clicking the stick zooms (src/hal/look_camera.cpp)
     bool showroomRotate = true;
+    // roofs_down: convertibles race with their roofs down, where GT4 has such a body (77 cars); false: as GT4, with two
+    // cars on the track at most
+    bool roofsDown = true;
+    // driver_smooth: the drivers' arms and hands drawn rounder, each triangle cut and bent along its normals
+    // (renderer/driver.inl); false: as GT4
+    bool driverSmooth = true;
+    // driver_arms: in the cockpit view, a driver of ours (cockpit_arms.inl, cockpit_body.inl, cockpit_shift.inl): hands
+    // on the wheel and the gear lever, feet on the pedals; false: none in a closed car, GT4's own in an open one
+    bool driverArms = true;
+    // cockpit_mirrors: the cockpit view's mirrors show what is behind (hal/mirrors.h). on: set once for the driver as he sits,
+    // so that moving the head changes what they show, as real ones do; follow: they turn with the head (VR), always showing
+    // the road behind; off: plain glass, and GT4's mirror on the screen where its view has it. Off unless asked for: the world
+    // behind is drawn a second time each race step
+    uint32_t cockpitMirrors = 0; // 0 off, 1 on, 2 follow
+    float cockpitHead = 100;     // the cockpit view's head movement, percent; 0: none (hal/cockpit_head.h)
+    float cockpitLook = 0;       // the cockpit view turned into corners, percent (18 degrees at the most)
+    float cockpitLevel = 0;      // its horizon kept level as the car leans, percent
+    float cockpitSpeedFov = 0;   // its field of view wider with speed: degrees at 250 km/h
+    bool cockpitDetail = true;   // the 3D cabins' surfaces up close: leather's grain, cloth's weave, what shines in metal and gloss
+    bool cockpitGlass = true;    // the windscreen and the windows from inside the 3D cabins: a faint reflection, haze against the sun
+    bool cockpitSun = true;      // the sun through the windows of the 3D cabins, and its shadows in them
     // The older upscaler, in no menu (ui_upscale = off | 1080p | 1440p): the menus', fonts' and HUD's 2D art
     // redrawn this many times larger on the GPU when first drawn (gs_renderer.cpp, UpscaledFor), from
     // the textures the game reads off the disc: 1 off, 3 for 1080p, 4 for 1440p
@@ -225,6 +255,7 @@ struct Settings
     // (0..1); wide_gamut, HDR only: strong colours spread out towards Display P3 (0..1).
     float vibrance = 0.3f;
     float wideGamut = 0.6f;
+    // (HDR out and everything from here to rt_shadows: left out for now, settings_profile.h, LeaveOutUnfinished)
     // Screen-space lighting (src/host/sslight.h): ambient occlusion from the race world's Z buffer
     // (ss_lighting; ss_lighting_strength 0..2; ss_lighting_radius in world units, GT4's metres)
     bool ssLighting = false;
@@ -280,7 +311,6 @@ struct Settings
     std::string memoryCard;
     std::string specIIImage; // specii_image: the user's own Spec II v1.10 image, for its sounds, course, events and cars (docs/SPECII-ASSETS.md)
     bool specIIEventChanges = true; // specii_event_changes: with that image, GT4's own events as Spec II changed them
-    bool specIISounds = true; // specii_sounds: with that image, the disc's cars take Spec II's engine sounds (off: the disc's own)
 
     // The game picture inside an output of outW x outH: the largest rectangle of the chosen
     // aspect, centred (x, y, w, h).
@@ -305,7 +335,7 @@ extern const char* const kHudKeys[]; // gt4.ini's keys for Settings::hud (null-t
 bool SaveSettings(const std::vector<std::pair<std::string, std::string>>& want, const char* header);
 // ui_upscale's value (off, 1080p, 1440p, or 2-4) as the factor: 1 off
 uint32_t ParseUiUpscale(std::string v);
-// car_detail's value: 0 original, 1 high, 2 ultra
+// car_detail's value: 0 original, 1 high, 2 ultra, 3 max, 4 auto
 uint32_t ParseCarDetail(std::string v);
 
 // race_gauge's value: 0 original, 1 open arc, 2 sweep, 3 heritage, 4 gear ring

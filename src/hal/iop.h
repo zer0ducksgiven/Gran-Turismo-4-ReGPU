@@ -1,6 +1,7 @@
 // The IOP side, natively (src/hal/iop.cpp).
 #pragma once
 #include "hal/game_abi.h"
+#include <cstddef>
 #include <filesystem>
 #include <cstdint>
 

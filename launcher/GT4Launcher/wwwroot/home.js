@@ -58,8 +58,9 @@ function homeRender() {
   car.replaceChildren()
   if (saved && f.car) { car.append(f.car); if (f.power) car.append(el("small", "", [f.power, f.weight, f.engine].filter(Boolean).join("   "))) }
   else if (!saved) car.append("Your garage is empty", el("small", "plain", "Buy your first car in GT Mode, and it will be waiting here."))
-  $("g-making").hidden = !garageSays
-  $("g-making").textContent = garageSays
+  const says = garageSays || (interiorsAt !== null ? `Downloading 3D interiors, ${Math.round(interiorsAt * 100)}%` : "")
+  $("g-making").hidden = !says
+  $("g-making").textContent = says
 
   const head = $("head-car")
   head.replaceChildren()
@@ -71,10 +72,10 @@ function homeRender() {
   play.disabled = false
   block(play, (!c.exe || c.running) && cantPlay(c))
   play.textContent = c.running ? "Playing" : "Play"
-  play.dataset.help = !c.exe ? "gt4pc.exe is missing from this install" : !c.disc ? "Play: Choose your Gran Turismo 4 disc first" : saved ? `Play: Start Gran Turismo 4 with ${x.name}` : "Play: Start Gran Turismo 4 for the first time"
+  play.dataset.help = !c.exe ? (state.platform === "mac" ? "gt4pc" : "gt4pc.exe") + " is missing from this install" : !c.disc ? "Play: Choose your Gran Turismo 4 disc first" : saved ? `Play: Start Gran Turismo 4 with ${x.name}` : "Play: Start Gran Turismo 4 for the first time"
   const after = $("g-after")
   after.replaceChildren()
-  if (!c.exe) after.append("The game is missing", el("small", "", "gt4pc.exe isn't in this install. If your antivirus took it away, allow it there."))
+  if (!c.exe) after.append("The game is missing", el("small", "", state.platform === "mac" ? "Keep GT4 ReGPU inside the GT4-ReGPU-Mac folder, with gt4pc and the rest." : "gt4pc.exe isn't in this install. If your antivirus took it away, allow it there."))
   else if (!c.disc) after.append("Choose your disc", el("small", "", "Play asks for your Gran Turismo 4 disc image."))
   else if (saved) after.append(f.days ? `Continue from day ${f.days}` : "Continue your career", el("small", "", `Last played ${day(garage.lastSaved)}`))
   else after.append("Start a new career", el("small", "", "GT4 makes your save on a new memory card."))
@@ -106,7 +107,8 @@ $("launch").onclick = () => guarded(async () => {
 let wasRunning = false
 async function afterState() {
   const running = !!(state && state.checks.running)
-  if (wasRunning && !running) { await garageLook(); garageMake(); loudness() }
+  if (wasRunning && !running) { await garageLook(); garageMake(); loudness(); if (typeof wheelSync === "function") wheelSync(true) }
+  else if (!wasRunning && running && typeof wheelSync === "function") wheelSync()
   wasRunning = running
 }
 

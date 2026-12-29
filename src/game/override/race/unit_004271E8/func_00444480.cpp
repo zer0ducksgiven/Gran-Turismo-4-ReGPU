@@ -8,6 +8,8 @@ extern "C" void func_004442B8(void *);
 extern "C" s32 func_004449C0(void *);
 extern "C" s64 func_004457B0(void *);
 extern "C" s32 func_00443240(void *);
+extern "C" int gt4_car_missing(void *db, long long id);
+extern "C" long long gt4_stand_car(void *db);
 extern "C" s32 func_00444480(Self *self, s64 id) {
     s64 ref[4];
     Info info;
@@ -52,6 +54,13 @@ extern "C" s32 func_00444480(Self *self, s64 id) {
         if (r == -1) return 0;
         ((char *)self)[0x18] = 0;
         return func_00443240(self) != 0;
+    }
+    /* GT4 port: a car that is not in the tables (an imported Spec II car, without its disc or specii_cars.bin) that has no
+     * sheet yet, its record alone: the garage closed on the empty one. It gets the stand-in's parts under its own id, and
+     * its own again once it has rows (gt4_mend_stood_in, func_004413C8.cpp) */
+    if (gt4_car_missing(D_006235A8, id) && func_00444480(self, gt4_stand_car(D_006235A8))) {
+        self->q[0] = id;
+        return 1;
     }
     return res;
 }

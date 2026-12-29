@@ -3,6 +3,8 @@
 
   python3 tests/rygar/test_race_e2e.py [-v] [Test...]     (each class has a game of its own: they can run side by side)
 """
+import math
+import struct
 import time
 import unittest
 
@@ -95,6 +97,76 @@ class TestLimits(Race):
 
 class TestLimits360(TestLimits):
     settings = {"hz": 360}
+
+
+class TestPylons(Race):
+    """A pylon costs time once: the first time it is hit, and nothing when another car has knocked it onto the road before (a player's
+    report from Infineon: seconds lost on the later laps for what the computer's cars had left there)."""
+    settings = {"course": "infineon_nascar", "race": "am_spider_0003", "hz": 60}
+
+    def pylons(self):
+        """Where each of the course's movable objects is by now (RigidBodyManager: its first body; a body: the next one, its place at +0x10)."""
+        word = lambda at: struct.unpack("<I", self.g.read_mem(at, 4))[0]  # noqa: E731
+        out, body = {}, word(word(word(0x6D6060) + 12) + 8)
+        while body:
+            raw = self.g.read_mem(body, 0x1C)
+            out[body], body = struct.unpack_from("<3f", raw, 0x10), struct.unpack_from("<I", raw)[0]
+        return out
+
+    def nearest(self, at):
+        return min(self.track.points, key=lambda p: math.hypot(p["x"] - at[0], p["z"] - at[2]))
+
+    def hit(self, pylon, car=0):
+        """The car drives into it, wherever it lies, from 5 m before it (they stand 10 m apart); the penalties after that."""
+        was = self.pylons()[pylon]
+        p = self.nearest(was)
+        q = self.track.points[self.track.points.index(p) + 1]
+        h = math.atan2(q["x"] - p["x"], q["z"] - p["z"])
+        self.g.teleport_car(car=car, x=was[0] - math.sin(h) * 5, y=p["y"], z=was[2] - math.cos(h) * 5, heading=p["heading"], speed=8)
+        now = was
+        for _ in range(60):
+            self.g.step(1)
+            was, now = now, self.pylons()[pylon]
+            if math.dist(now, was) > 0.06:  # (in a frame; one that still rolls is slower)
+                break
+        else:
+            self.fail(f"the car missed the pylon at {was}")
+        self.g.step(2)
+        n = self.state()["penalties"]
+        self.track.put(100 if car else 300, 0, 0, car=car)  # (out of the way, on the road)
+        self.g.step(180)  # (it comes to rest)
+        return n
+
+    def row(self):
+        """Three that stand beside the road, from the row's end: what is knocked on does not reach another. (The last one stands before a wall)"""
+        beside = sorted((self.nearest(at)["d"], k) for k, at in self.pylons().items() if math.dist(at, [self.nearest(at)[c] for c in "xyz"]) < 4)
+        return [k for _, k in beside[-2:-5:-1]]
+
+    def test_once_each(self):
+        self.track.put(100, 0, 0, car=1)
+        n = self.settle(300)
+        first, second, third = self.row()
+        self.assertEqual(self.hit(first, car=1), n)  # the computer's car knocks it over
+        self.assertEqual(self.hit(first), n)  # and the player drives over it
+        self.assertEqual(self.hit(second), n + 1)  # one that still stands
+        self.assertEqual(self.state()["last_reason"], CONE)
+        self.assertEqual(self.settle(300), n + 1)
+        self.assertEqual(self.hit(second), n + 1)  # a lap later
+        self.assertEqual(self.settle(300), n + 1)
+        self.assertEqual(self.hit(third), n + 2)
+        self.assertEqual(self.state()["out"], 0)
+
+
+class TestPylonsWithoutTheMod(TestPylons):
+    """GT4 lets pylons be."""
+    settings = {**TestPylons.settings, "ini": ("rygar = false", "vspec = false")}
+
+    def test_once_each(self):
+        self.track.put(100, 0, 0, car=1)
+        for pylon in list(self.row())[:2]:
+            for _ in range(2):
+                self.assertEqual(self.hit(pylon), 0)
+        self.assertEqual((self.state()["penalty_s"], self.state()["last_reason"]), (0, NONE))
 
 
 class TestDisqualified(Race):

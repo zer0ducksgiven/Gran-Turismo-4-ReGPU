@@ -7,6 +7,10 @@
 // triangles, strips, fans and sprites; flat and Gouraud colour; PSMCT32/24 textures decoded from
 // the GS local memory (modulate/decal); alpha blending (Cs-Cd)*As+Cd; the alpha test with its
 // failure modes; a Z buffer per ZBUF.ZBP. Not yet: other blend equations, other texture formats, CLUTs, frame buffer feedback, points.
+#include "ab_test.h"
+#if GT4_MACOS
+#include "platform/macos/d3d12_sdl.h"
+#endif
 #include "hal/debug_panel.h"
 #include "hal/game_abi.h"
 #include <set>
@@ -14,6 +18,7 @@
 #include "host/automation.h"
 #include "gs_renderer.h"
 #include "hal/kernel.h"
+#include "hal/memory.h"
 #include "hal/arch_opt.h"
 
 #include <d3d12.h>
@@ -23,6 +28,8 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <bit>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -43,9 +50,15 @@
 #include "boot_screen.h"
 #include "hal/chase_camera.h"
 #include "hal/coop.h"
+#include "hal/cockpit_seat.h"
 #include "hal/hud_art.h"
+#include "host/cockpit_cabin.h"
+#include "host/cockpit_dash.h"
+#include "host/cockpit_fit.h"
+#include "host/livery.h"
 #include "hal/texpack.h"
 #include "host/texpack_load.h"
+#include "hal/mirrors.h"
 #include "hal/ultrawide.h"
 #include "hal/triple.h"
 #include "host/xr.h"
@@ -56,9 +69,11 @@
 #include "precise_sleep.h"
 #include "presenter.h"
 #include "settings.h"
+#include "perf_overlay.h"
 #include "shader_cache.h"
 #include "shader_compiler.h"
 #include "renderer/lifetime.h"
+#include "renderer/pso_keys.h"
 #include "ui_font.h"
 
 using Microsoft::WRL::ComPtr;
@@ -118,16 +133,27 @@ struct Target
     float sx = 0, sy = 0; // samples a GS pixel, across and down (GridFor)
     // the last pictures that drew a scene of full height into it, anything of full width, and that read it (or drew into
     // it) through GS addressing
-    uint64_t tallAt = 0, wideAt = 0, wholeAt = 0;
+    uint64_t tallAt = 0, wideAt = 0, wholeAt = 0, squareAt = 0;
     // MSAA (msaa): a multisampled copy of tex and ab that draws go into while msLive (newer than tex, which any read
     // brings up to date first: MsResolve). msOk: GT4 draws 3D shapes into it
     ComPtr<ID3D12Resource> ms, msAb;
     UINT msRtv = 0, msAbRtv = 0;
     bool msOk = false, msLive = false;
     bool msSynced = false; // (while msLive) tex holds the copy resolved, as nothing has been drawn into the copy since
+    // Counted up by every run drawn into it and every change to a state it can be written in: the same number, the same picture
+    uint32_t writes = 0;
+    // What it was copied from (plainCopy) in this picture, and the runs drawn over it since: the same copy again is those alone
+    // drawn once more, with the source's pixels. Good as long as neither target's `writes` says anything else happened.
+    struct Over { UINT first, count; D3D12_RECT rect; };
+    struct { uint64_t picture = 0; const void *from = nullptr, *tex = nullptr; uint32_t fromWrites = 0, writes = 0; D3D12_BOX box{}; std::vector<Over> over; } copied;
     uint64_t msShapesAt = ~0ull; // the picture that drew msShapes shapes into it (msOk from 64 a picture: a 3D scene)
     uint32_t msShapes = 0;
 };
+// (its colours or its alpha bytes are in this state now: one they can be written in?)
+inline void NoteState(Target& t, D3D12_RESOURCE_STATES to)
+{
+    t.writes += to == D3D12_RESOURCE_STATE_RENDER_TARGET || to == D3D12_RESOURCE_STATE_COPY_DEST || to == D3D12_RESOURCE_STATE_RESOLVE_DEST;
+}
 
 struct Depth
 {
@@ -215,6 +241,8 @@ struct Renderer
     ComPtr<ID3D12PipelineState> psoDepthCopy; // GrowDepth
     ComPtr<ID3D12PipelineState> psoRescale;   // RescaleTarget
     ComPtr<ID3D12PipelineState> psoCurves;    // CurvePass
+    ComPtr<ID3D12PipelineState> psoCopy;      // plainCopy
+    ComPtr<ID3D12PipelineState> psoCopyOver;  // the same where a run's vertices are (Target::copied)
     ComPtr<ID3D12PipelineState> psoDepthRescale; // GrowDepth, with other lines
     ComPtr<ID3D12PipelineState> psoZCopy;     // a Z buffer read as a texture into the Z buffer at FBP
     ComPtr<ID3D12PipelineState> psoPick;      // StartReadbacks: the GS pixels picked out at the render scale
@@ -225,6 +253,8 @@ struct Renderer
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
     ComPtr<ID3DBlob> vsCode, psCode;
     ComPtr<ID3D12DescriptorHeap> rtvHeap, srvHeap, dsvHeap;
+    D3D12_CPU_DESCRIPTOR_HANDLE rtvStart{}, srvCpuStart{}, dsvStart{};
+    D3D12_GPU_DESCRIPTOR_HANDLE srvGpuStart{};
     UINT dsvStride = 0, nextDsv = 0;
     std::map<uint32_t, Depth> depths;             // by ZBP
     UINT rtvStride = 0, srvStride = 0;
@@ -240,6 +270,7 @@ struct Renderer
     struct SelfCopyTex { Target t; std::chrono::steady_clock::time_point lastUse{}; };
     std::map<uint64_t, SelfCopyTex> selfCopies; // by width << 32 | height
     ComPtr<ID3D12Resource> vb[kFrames];
+    D3D12_GPU_VIRTUAL_ADDRESS vbGpu[kFrames] = {};
     Vertex* vbMapped[kFrames] = {};
     std::vector<ComPtr<ID3D12Resource>> uploads[kFrames]; // texture upload buffers kept until the frame retires
     UINT frame = 0;
@@ -353,10 +384,9 @@ typename M::mapped_type* Find(M& m, typename M::mapped_type* (&at)[512], uint32_
 
 ComPtr<ID3DBlob> g_plainPs[256]; // PsoFast's pixel shaders by kind; from 32 up for native shapes, from 64 without the alpha test
 ComPtr<ID3DBlob> g_nativeVs;
-constexpr uint32_t kSharpBit = 1u << 28;
-constexpr uint32_t kMergedBit = 1u << 29; // and: the merged shapes' vertex shader (GT4_SHAPE_MERGE)
-constexpr uint32_t kMsaaBit = 1u << 30;   // and: into an MSAA target (MsaaSamples)  // and: sharp_textures' sampling (g_plainPs from 128 up)
-constexpr uint32_t kNoTestBit = 1u << 27; // a PSO key's: the alpha test left out of the shader (it passes)
+ComPtr<ID3DBlob> g_nativeInstVs;
+ComPtr<ID3DBlob> g_sunVs, g_sunPs[256];       // (a cabin's part in the sun, the shaders with SUNNY: cabin_sun.inl; kSunBits)
+ComPtr<ID3DBlob> g_liveryVs, g_liveryPs[256]; // (a car body's shape with a livery on it, LIVERY: kOwnBits; made when first wanted, but the full pair, made at boot)
 
 // What the draw loop last set on the command list: a run sets only what differs (the same target, textures and
 // constants again and again cost the drawing thread more than the draws, all of it in the driver). Whoever sets any of
@@ -367,18 +397,18 @@ struct Bound
     D3D12_CPU_DESCRIPTOR_HANDLE rtv[2], dsv;
     D3D12_RECT rect;
     D3D12_VIEWPORT view;
-    UINT64 table[5];
+    UINT table[5];
     float blend;
     float consts[kConsts];
     ID3D12PipelineState* pso;
     bool target = false, rects = false, tables = false, factor = false, constants = false;
     D3D12_GPU_VIRTUAL_ADDRESS vb = 0; // the picture's whole vertex buffer, bound (a run draws from its first vertex in it)
     void Forget() { target = rects = tables = factor = constants = false, pso = nullptr, vb = 0; }
-    void Vertices(ID3D12GraphicsCommandList* l, ID3D12Resource* buf, UINT vertices, UINT stride)
+    void Vertices(ID3D12GraphicsCommandList* l, D3D12_GPU_VIRTUAL_ADDRESS addr, UINT vertices, UINT stride)
     {
-        if (vb == buf->GetGPUVirtualAddress())
+        if (vb == addr)
             return;
-        const D3D12_VERTEX_BUFFER_VIEW v{ vb = buf->GetGPUVirtualAddress(), vertices * stride, stride };
+        const D3D12_VERTEX_BUFFER_VIEW v{ vb = addr, vertices * stride, stride };
         l->IASetVertexBuffers(0, 1, &v);
     }
     void Targets(ID3D12GraphicsCommandList* l, const D3D12_CPU_DESCRIPTOR_HANDLE* r, D3D12_CPU_DESCRIPTOR_HANDLE d)
@@ -392,15 +422,16 @@ struct Bound
     {
         if (!rects || view.Width != vp.Width || view.Height != vp.Height)
             l->RSSetViewports(1, &vp), view = vp;
-        if (!rects || memcmp(&rect, &r, sizeof r))
+        if (!rects || rect.left != r.left || rect.top != r.top || rect.right != r.right || rect.bottom != r.bottom)
             l->RSSetScissorRects(1, &r), g_cnt.setRect++;
         rects = true, rect = r;
     }
-    void Tables(ID3D12GraphicsCommandList* l, const D3D12_GPU_DESCRIPTOR_HANDLE (&t)[5])
+    void Tables(ID3D12GraphicsCommandList* l, UINT t0, UINT t1, UINT t2, UINT t3, UINT t4)
     {
+        const UINT t[5] = { t0, t1, t2, t3, t4 };
         for (UINT k = 0; k < 5; k++)
-            if (!tables || table[k] != t[k].ptr)
-                l->SetGraphicsRootDescriptorTable(1 + k, t[k]), table[k] = t[k].ptr, g_cnt.setTable++;
+            if (!tables || table[k] != t[k])
+                l->SetGraphicsRootDescriptorTable(1 + k, { g_r.srvGpuStart.ptr + UINT64(t[k]) * g_r.srvStride }), table[k] = t[k], g_cnt.setTable++;
         tables = true;
     }
     void Factor(ID3D12GraphicsCommandList* l, float f)
@@ -416,10 +447,13 @@ struct Bound
             SetConsts(l, c, kConsts, 0), memcpy(consts, c, sizeof c), g_cnt.setConsts++;
         constants = true;
     }
-    void Pso(ID3D12GraphicsCommandList* l, ID3D12PipelineState* s)
+    // False: none, a pipeline the driver refused. Nothing may be drawn then: with the last one, made for other targets and
+    // another vertex layout, a draw is undefined, up to a hung GPU
+    bool Pso(ID3D12GraphicsCommandList* l, ID3D12PipelineState* s)
     {
-        if (pso != s && s) // (none: a pipeline the driver refused; the draw keeps the last one rather than crash in D3D12)
+        if (pso != s && s)
             l->SetPipelineState(pso = s), g_cnt.setPso++;
+        return s != nullptr;
     }
 } g_bound;
 
@@ -433,54 +467,25 @@ bool Check(HRESULT hr, const char* what)
     return true;
 }
 
-// A heap's first descriptor, asked of D3D12 once a heap (each lookup is a call into the runtime: thousands a picture)
-// (g_heapsMade: Init made them anew, perhaps where old ones were)
-unsigned g_heapsMade = 0;
-template <bool Gpu>
-auto HeapStart(ID3D12DescriptorHeap* heap)
-{
-    using H = std::conditional_t<Gpu, D3D12_GPU_DESCRIPTOR_HANDLE, D3D12_CPU_DESCRIPTOR_HANDLE>;
-    struct Seen { ID3D12DescriptorHeap* heap; unsigned made; H start; };
-    static Seen seen[4]{};
-    for (Seen& k : seen)
-        if (k.heap == heap && k.made == g_heapsMade)
-            return k.start;
-    static unsigned next = 0;
-    Seen& k = seen[next++ & 3];
-    k.heap = heap, k.made = g_heapsMade;
-    if constexpr (Gpu)
-        k.start = heap->GetGPUDescriptorHandleForHeapStart();
-    else
-        k.start = heap->GetCPUDescriptorHandleForHeapStart();
-    return k.start;
-}
-
-D3D12_CPU_DESCRIPTOR_HANDLE Rtv(UINT i)
-{
-    auto h = HeapStart<false>(g_r.rtvHeap.Get());
-    h.ptr += SIZE_T(i) * g_r.rtvStride;
-    return h;
-}
-D3D12_CPU_DESCRIPTOR_HANDLE SrvCpu(UINT i)
-{
-    auto h = HeapStart<false>(g_r.srvHeap.Get());
-    h.ptr += SIZE_T(i) * g_r.srvStride;
-    return h;
-}
-D3D12_GPU_DESCRIPTOR_HANDLE SrvGpu(UINT i)
-{
-    auto h = HeapStart<true>(g_r.srvHeap.Get());
-    h.ptr += UINT64(i) * g_r.srvStride;
-    return h;
-}
+inline D3D12_CPU_DESCRIPTOR_HANDLE Rtv(UINT i) { return { g_r.rtvStart.ptr + SIZE_T(i) * g_r.rtvStride }; }
+inline D3D12_CPU_DESCRIPTOR_HANDLE SrvCpu(UINT i) { return { g_r.srvCpuStart.ptr + SIZE_T(i) * g_r.srvStride }; }
+inline D3D12_GPU_DESCRIPTOR_HANDLE SrvGpu(UINT i) { return { g_r.srvGpuStart.ptr + UINT64(i) * g_r.srvStride }; }
 
 // Noted(list, __LINE__)->CopyResource(...): a copy, clear or barrier counted among the draws in the log a GPU hang
 // leaves (PresenterOp), from here to the end of the statement
 struct Noted
 {
     ID3D12GraphicsCommandList* list;
-    Noted(ID3D12GraphicsCommandList* l, int line) : list(l) { PresenterOp(line); }
-    ~Noted() { PresenterOpDone(); }
+    Noted(ID3D12GraphicsCommandList* l, int line) : list(l)
+    {
+        if (g_presenterOps) [[unlikely]]
+            PresenterOp(line);
+    }
+    ~Noted()
+    {
+        if (g_presenterOps) [[unlikely]]
+            PresenterOpDone();
+    }
     ID3D12GraphicsCommandList* operator->() const { return list; }
 };
 
@@ -933,7 +938,12 @@ struct ShaderCache
     std::atomic<bool> saving{ false };
     bool off = false; // GT4_SHADER_CACHE=0: nothing read or written (a first start, for testing)
 } g_sc;
-constexpr uint32_t kCacheMagic = 0x43535447, kCacheVersion = 105; // 'GTSC'
+#if GT4_MACOS
+constexpr uint32_t kCacheMagic = 0x35534D47; // 'GMS5': the Mac's shaders, by the form d3d12_sdl.cpp gives them (ShaderHeader): changed with it
+#else
+constexpr uint32_t kCacheMagic = 0x43535447; // 'GTSC'
+#endif
+constexpr uint32_t kCacheVersion = 105;
 
 std::wstring CachePath()
 {
@@ -969,9 +979,11 @@ host::ShaderCompiler LoadedCompiler()
         return c;
     c.found = true;
     c.wine = host::IsWineBuiltin(m, 0x80);
+#if !GT4_MACOS
     if (const HRSRC r = FindResourceW(m, MAKEINTRESOURCEW(1), MAKEINTRESOURCEW(16))) // (RT_VERSION)
         if (const HGLOBAL g = LoadResource(m, r))
             c.version = host::FixedFileVersion(LockResource(g), SizeofResource(m, r));
+#endif
     const unsigned a = unsigned(c.version >> 48), b = unsigned(c.version >> 32) & 0xFFFF, d = unsigned(c.version >> 16) & 0xFFFF, e = unsigned(c.version) & 0xFFFF;
     if (c.wine)
         Log("gs renderer: shaders compile with Wine's own d3dcompiler_47 (%u.%u.%u.%u), which can't build some of them and gets "
@@ -1319,8 +1331,6 @@ struct BootScreen
 UINT Scale();
 void PrecompilePsos();
 std::set<uint32_t> PsoKeysWanted();
-std::string PlainEntry(uint32_t v);
-uint32_t PlainOf(uint32_t key);
 bool MsReady();
 UINT MsaaSamples();
 UINT ScaleY();
@@ -1375,7 +1385,8 @@ bool Init()
     params[7].Descriptor = { 8, 0 };
     params[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV; // t9: the picture's shape constants, for merged shape draws
     params[8].Descriptor = { 9, 0 };
-    params[6].ShaderVisibility = params[7].ShaderVisibility = params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    params[6].ShaderVisibility = params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    params[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL; // (t8 the mesh ring: the livery's decals are read from its end too)
     D3D12_STATIC_SAMPLER_DESC samp[8]{};
     samp[0].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
     samp[0].AddressU = samp[0].AddressV = samp[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
@@ -1402,7 +1413,7 @@ bool Init()
         samp[k].AddressU = k == 4 || k == 6 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         samp[k].AddressV = k == 4 || k == 7 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     }
-    D3D12_ROOT_SIGNATURE_DESC rs{ 9, params, 8, samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
+    D3D12_ROOT_SIGNATURE_DESC rs{ 9, params, UINT(std::size(samp)), samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
     ComPtr<ID3DBlob> blob, err;
     if (!Check(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), "root signature") ||
         !Check(g_r.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&g_r.root)), "CreateRootSignature"))
@@ -1412,10 +1423,14 @@ bool Init()
     if (const char* dir = getenv("GT4_BOOT_SCREEN_PREVIEW"))
         BootScreenPreview(dir);
     std::thread(BootArtLoad).detach(); // (the panel's art, read off the disc now: not mid-game)
+    if (cabin::On())
+        std::thread([] { cabin::LookAhead(), dash::MakeHands(); }).detach();
     LoadShaderCache();
     constexpr int kRescaleVs = 11;
-    static const char* const kEntries[15][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
-                                                { "zcopyps", "ps_5_0" }, { "upscaleps", "ps_5_0" }, { "vsn:NATIVE", "vs_5_0" }, { "ps:NATIVE", "ps_5_0" }, { "rescalevs", "vs_5_0" }, { "rescaleps", "ps_5_0" }, { "depthscaleps", "ps_5_0" }, { "curvesps", "ps_5_0" } };
+    static const char* const kEntries[21][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
+                                                { "zcopyps", "ps_5_0" }, { "upscaleps", "ps_5_0" }, { "vsn:NATIVE", "vs_5_0" }, { "ps:NATIVE", "ps_5_0" }, { "rescalevs", "vs_5_0" }, { "rescaleps", "ps_5_0" }, { "depthscaleps", "ps_5_0" }, { "curvesps", "ps_5_0" },
+                                                { "copyps", "ps_5_0" }, { "vsn:NATIVE,INSTANCED", "vs_5_0" },
+                                                { "vsn:NATIVE,LIVERY", "vs_5_0" }, { "ps:NATIVE,LIVERY", "ps_5_0" }, { "vsn:NATIVE,SUNNY", "vs_5_0" }, { "ps:NATIVE,SUNNY", "ps_5_0" } };
     // those, then the PLAIN ones of the pipelines to be made (PsoFast)
     std::vector<std::pair<std::string, const char*>> programs;
     for (const auto& e : kEntries)
@@ -1425,7 +1440,23 @@ bool Init()
     for (const uint32_t key : wanted)
         if (const uint32_t v = PlainOf(key); v && std::find(plains.begin(), plains.end(), v) == plains.end())
             plains.push_back(v), programs.emplace_back(PlainEntry(v), "ps_5_0");
+    for (const uint32_t key : wanted) // (a livery's and a cabin's too: else each of PrecompilePsos' threads makes the same one, a second each)
+        if (const std::string own = OwnPlainEntry(key); !own.empty() &&
+            std::none_of(programs.begin(), programs.end(), [&](const auto& p) { return p.first == own; }))
+            programs.emplace_back(own, "ps_5_0");
     const int kCodes = int(programs.size());
+    // (the longest first, or the last of them is waited for alone)
+    std::vector<int> order(kCodes);
+    for (int i = 0; i < kCodes; i++)
+        order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+        const auto slow = [&](int i) {
+            const std::string& p = programs[i].first;
+            const bool pixel = p.compare(0, 2, "ps") == 0;
+            return !pixel ? 0 : (p.find("SUNNY") != p.npos ? 3 : p.find("LIVERY") != p.npos ? 2 : 0) + (p.find("PLAIN") == p.npos ? 2 : 0);
+        };
+        return slow(a) > slow(b);
+    });
     std::vector<ComPtr<ID3DBlob>> codes(kCodes);
     BootScreen boot;
     boot.total = uint32_t(kCodes + wanted.size());
@@ -1447,8 +1478,11 @@ bool Init()
             std::vector<std::thread> threads;
             for (unsigned t = std::clamp(std::thread::hardware_concurrency(), 4u, 16u); t; t--)
                 threads.emplace_back([&] {
-                    for (int i; (i = next++) < kCodes;)
+                    for (int n; (n = next++) < kCodes;)
+                    {
+                        const int i = order[n];
                         codes[i] = Compile(programs[i].first.c_str(), programs[i].second), left--;
+                    }
                 });
             while (left)
             {
@@ -1485,7 +1519,8 @@ bool Init()
     pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
     pd.SampleDesc.Count = 1;
     g_r.vsCode = vs;
-    g_nativeVs = codes[9], g_plainPs[32] = codes[10];
+    g_nativeVs = codes[9], g_plainPs[32] = codes[10], g_nativeInstVs = codes[16];
+    g_liveryVs = codes[17], g_liveryPs[32] = codes[18], g_sunVs = codes[19], g_sunPs[32] = codes[20];
     for (size_t i = 0; i < plains.size(); i++)
         g_plainPs[plains[i]] = codes[std::size(kEntries) + i];
     g_r.psCode = ps;
@@ -1535,8 +1570,18 @@ bool Init()
         rs.BlendState.RenderTarget[0].RenderTargetWriteMask = rs.BlendState.RenderTarget[1].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
         if (!Check(g_r.device->CreateGraphicsPipelineState(&rs, IID_PPV_ARGS(&g_r.psoRescale)), "rescale PSO"))
             return false;
-        if (!codes[14])
+        if (!codes[14] || !codes[15])
             return false;
+        rs.PS = { codes[15]->GetBufferPointer(), codes[15]->GetBufferSize() };
+        if (!Check(g_r.device->CreateGraphicsPipelineState(&rs, IID_PPV_ARGS(&g_r.psoCopy)), "copy PSO"))
+            return false;
+        {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC over = g_r.pd; // (the runs' own vertex shader: the same pixels)
+            over.VS = { g_r.vsCode->GetBufferPointer(), g_r.vsCode->GetBufferSize() }, over.DSVFormat = DXGI_FORMAT_UNKNOWN;
+            over.PS = rs.PS, over.NumRenderTargets = 2, over.RTVFormats[0] = rs.RTVFormats[0], over.RTVFormats[1] = rs.RTVFormats[1], over.BlendState = rs.BlendState;
+            if (!Check(g_r.device->CreateGraphicsPipelineState(&over, IID_PPV_ARGS(&g_r.psoCopyOver)), "copy over PSO"))
+                return false;
+        }
         rs.PS = { codes[14]->GetBufferPointer(), codes[14]->GetBufferSize() };
         rs.NumRenderTargets = 1, rs.RTVFormats[1] = DXGI_FORMAT_UNKNOWN;
         if (!Check(g_r.device->CreateGraphicsPipelineState(&rs, IID_PPV_ARGS(&g_r.psoCurves)), "curves PSO"))
@@ -1583,14 +1628,30 @@ bool Init()
     // them to the worker threads while the game starts (the shader compile panel shows them).
     if (boot.mode != 0)
     {
-        while (g_act.aheadRunning || passes)
+#if GT4_MACOS
+        // (Metal's own pipelines too, of which more come as these are made: the bar's end moves a little)
+        const uint32_t before = boot.total;
+        uint32_t most = 0;
+        const auto metalLeft = [] { return uint32_t(std::max(0, gpu_shim::PipelinesLeft())); };
+        const auto aheadT0 = std::chrono::steady_clock::now();
+#else
+        const auto metalLeft = [] { return 0u; };
+#endif
+        while (g_act.aheadRunning || passes || metalLeft())
         {
-            boot.Show(boot.shown || g_act.aheadMade ? "BUILDING PIPELINES" : "LOADING PIPELINES", uint32_t(kCodes) + g_act.aheadDone, g_act.aheadMade > 2);
+            uint32_t done = uint32_t(kCodes) + g_act.aheadDone;
+#if GT4_MACOS
+            most = std::max(most, metalLeft()), boot.total = before + most, done += most - std::min(most, metalLeft());
+#endif
+            boot.Show(boot.shown || g_act.aheadMade ? "BUILDING PIPELINES" : "LOADING PIPELINES", done, g_act.aheadMade > 2);
             AliveIfFirst();
             if (boot.shown)
                 PresenterPump();
             Sleep(2);
         }
+#if GT4_MACOS
+        Log("gs renderer: Metal's pipelines ready after %.2f s", std::chrono::duration<double>(std::chrono::steady_clock::now() - aheadT0).count());
+#endif
         boot.Finish();
         std::lock_guard lock(g_act.m);
         g_act.aheadEnd = {}; // (all made before the game drew: nothing for the panel)
@@ -1606,14 +1667,17 @@ bool Init()
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.srvHeap));
     hd = { D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvs };
     g_r.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g_r.dsvHeap));
-    g_heapsMade++; // (and looked up now, before other threads use them: from here on they only read)
-    HeapStart<false>(g_r.rtvHeap.Get()), HeapStart<false>(g_r.srvHeap.Get()), HeapStart<false>(g_r.dsvHeap.Get()), HeapStart<true>(g_r.srvHeap.Get());
+    g_r.rtvStart = g_r.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    g_r.srvCpuStart = g_r.srvHeap->GetCPUDescriptorHandleForHeapStart();
+    g_r.srvGpuStart = g_r.srvHeap->GetGPUDescriptorHandleForHeapStart();
+    g_r.dsvStart = g_r.dsvHeap->GetCPUDescriptorHandleForHeapStart();
     g_r.dsvStride = g_r.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
     g_r.rtvStride = g_r.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     g_r.srvStride = g_r.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     for (UINT i = 0; i < kFrames; i++)
     {
         g_r.vb[i] = Buffer(sizeof(Vertex) * kMaxVertices, D3D12_HEAP_TYPE_UPLOAD);
+        g_r.vbGpu[i] = g_r.vb[i]->GetGPUVirtualAddress();
         g_r.vb[i]->Map(0, nullptr, reinterpret_cast<void**>(&g_r.vbMapped[i]));
     }
     g_r.white = Texture2D(1, 1, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COMMON, nullptr);
@@ -1707,7 +1771,7 @@ bool NativeNow()
 {
     static const bool turn = getenv("GT4_NATIVE_LINES") && atoi(getenv("GT4_NATIVE_LINES")) == 9;
     static const double once = getenv("GT4_NATIVE_FROM") ? atof(getenv("GT4_NATIVE_FROM")) : 0.0; // (one change, at that second: tests)
-    if (hal::GameSeconds() < once)
+    if (once > 0.0 && hal::GameSeconds() < once)
         return false;
     return g_native.h && (!turn || (int(hal::GameSeconds()) & 1));
 }
@@ -1840,21 +1904,21 @@ template <class X> bool DrawnOver(const X& x, uint32_t first)
 }
 
 // What the draws at an FBP asked of its target's grid (Target::tallAt and on), for the next target there
-struct FbpNotes { uint64_t tallAt = 0, wideAt = 0, wholeAt = 0; };
+struct FbpNotes { uint64_t tallAt = 0, wideAt = 0, wholeAt = 0, squareAt = 0; };
 FbpNotes g_fbpNotes[512];
 void KeepNotes(uint32_t fbp, const Target& t)
 {
     if (PagesOn() && fbp / 32 < 512)
-        g_fbpNotes[fbp / 32] = { t.tallAt, t.wideAt, t.wholeAt };
+        g_fbpNotes[fbp / 32] = { t.tallAt, t.wideAt, t.wholeAt, t.squareAt };
 }
 void GiveNotes(uint32_t fbp, Target& t)
 {
     if (PagesOn() && fbp / 32 < 512)
-        t.tallAt = g_fbpNotes[fbp / 32].tallAt, t.wideAt = g_fbpNotes[fbp / 32].wideAt, t.wholeAt = g_fbpNotes[fbp / 32].wholeAt;
+        t.tallAt = g_fbpNotes[fbp / 32].tallAt, t.wideAt = g_fbpNotes[fbp / 32].wideAt, t.wholeAt = g_fbpNotes[fbp / 32].wholeAt, t.squareAt = g_fbpNotes[fbp / 32].squareAt;
 }
 }
 Grid GridFor(const Target& t);
-bool CompileShaderCached(const char* group, const char* source, size_t length, const char* entry, const char* target, ComPtr<ID3DBlob>& code, ComPtr<ID3DBlob>& errors)
+bool CompileShaderCached(const char* group, const char* source, size_t length, const char* entry, const char* target, ComPtr<ID3DBlob>& code, ComPtr<ID3DBlob>& errors, const D3D_SHADER_MACRO* defines)
 {
     char hash[17];
     snprintf(hash, sizeof hash, "%016llx", (unsigned long long)Fnv(source, length));
@@ -1867,7 +1931,7 @@ bool CompileShaderCached(const char* group, const char* source, size_t length, c
             return true;
         }
     }
-    if (FAILED(D3DCompile(source, length, group, nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, code.ReleaseAndGetAddressOf(), errors.ReleaseAndGetAddressOf())))
+    if (FAILED(D3DCompile(source, length, group, defines, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, code.ReleaseAndGetAddressOf(), errors.ReleaseAndGetAddressOf())))
         return false;
     if (name.size() <= 64) // (as LoadShaderCache reads them)
     {
@@ -1896,7 +1960,7 @@ Target& RealTargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list, UINT w = 0,
     const UINT ew = ExtentW(std::max(64u, w + 1) - 1), eh = ExtentH(std::max(32u, h + 1) - 1);
     Target noted;
     GiveNotes(fbp, noted);
-    const Grid made = noted.tallAt || noted.wideAt || noted.wholeAt ? GridFor(noted) : g_makeGrid.y ? g_makeGrid : Grid{ float(Scale()), float(ScaleY()) };
+    const Grid made = noted.tallAt || noted.wideAt || noted.wholeAt || noted.squareAt ? GridFor(noted) : g_makeGrid.y ? g_makeGrid : Grid{ float(Scale()), float(ScaleY()) };
     auto take = g_r.targets.end(); // (one drawn over, the last used, at the same grid; else any unused for long)
     for (auto it = g_r.targets.begin(); reuse && it != g_r.targets.end(); ++it)
     {
@@ -1918,9 +1982,10 @@ Target& RealTargetFor(uint32_t fbp, ID3D12GraphicsCommandList* list, UINT w = 0,
         Target& t = g_r.targets.insert(std::move(node)).position->second;
         const float black[4] = { 0, 0, 0, 1 }, none[4] = {};
         TransitionBoth(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        list->OMSetRenderTargets(0, nullptr, FALSE, nullptr); // (it may still be bound, beside a smaller Z buffer: see the fills as clears)
         Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr), Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
         t.msLive = t.msSynced = false; // (cleared: the copy starts again from it)
-        t.writeNum = ~0ull, t.writeView = -1, t.usedW = t.usedH = t.lateW = t.lateH = 0, t.usedAt = 0, t.tallAt = t.wideAt = t.wholeAt = 0, t.pages = 0, t.pagesAt = 0;
+        t.writeNum = ~0ull, t.writeView = -1, t.usedW = t.usedH = t.lateW = t.lateH = 0, t.usedAt = 0, t.tallAt = t.wideAt = t.wholeAt = t.squareAt = 0, t.pages = 0, t.pagesAt = 0;
         GiveNotes(fbp, t);
         g_bound.Forget();
         static int told = 0;
@@ -2141,12 +2206,7 @@ void RescaleTarget(ID3D12GraphicsCommandList* list, Target& t, Grid g)
     g_bound.Forget();
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE Dsv(UINT i)
-{
-    auto h = HeapStart<false>(g_r.dsvHeap.Get());
-    h.ptr += SIZE_T(i) * g_r.dsvStride;
-    return h;
-}
+inline D3D12_CPU_DESCRIPTOR_HANDLE Dsv(UINT i) { return { g_r.dsvStart.ptr + SIZE_T(i) * g_r.dsvStride }; }
 
 // The Z buffer at ZBUF.ZBP, the size of a frame buffer target. GS depth grows towards the viewer
 // (tests are GEQUAL / GREATER), so it starts at 0.
@@ -2417,10 +2477,6 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC PsoDesc(uint32_t key)
     return pd;
 }
 
-// The shader's PLAIN versions (PsoFast), by the key's bits from kPlainShift up: 1 plain, 2 filtered, 4 repeated,
-// 8 from a render target, 16 with TEST.DATE as well
-constexpr uint32_t kPlainShift = 19;
-
 // from the library when it has it, else made and stored there (any thread)
 ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
 {
@@ -2432,15 +2488,29 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
     {
         if (!g_nativeVs)
             return nullptr;
-        pd.VS = { g_nativeVs->GetBufferPointer(), g_nativeVs->GetBufferSize() };
-        if (key >> 29 & 1) // (kMergedBit)
+        const bool own = OwnShaders(key), sunny = own && SunShaders(key);
+        ID3DBlob* const vs = sunny ? g_sunVs.Get() : own ? g_liveryVs.Get() : g_nativeVs.Get();
+        if (!vs)
+            return nullptr;
+        pd.VS = { vs->GetBufferPointer(), vs->GetBufferSize() };
+        pd.InputLayout = {};
+        if (own)
+            ;
+        else if (key >> 29 & 1) // (kMergedBit)
         {
             static const ComPtr<ID3DBlob> merged = Compile("vsn:NATIVE,MERGED", "vs_5_0");
             if (!merged)
                 return nullptr;
             pd.VS = { merged->GetBufferPointer(), merged->GetBufferSize() };
         }
-        pd.InputLayout = {};
+        else if (key >> 31 & 1) // (kInstancedBit)
+        {
+            if (!g_nativeInstVs)
+                return nullptr;
+            static const D3D12_INPUT_ELEMENT_DESC instLayout = { "SHAPEID", 0, DXGI_FORMAT_R32_UINT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 };
+            pd.VS = { g_nativeInstVs->GetBufferPointer(), g_nativeInstVs->GetBufferSize() };
+            pd.InputLayout = { &instLayout, 1 };
+        }
         pd.RasterizerState.CullMode = (key >> 25 & 3) == 1 ? D3D12_CULL_MODE_BACK : (key >> 25 & 3) == 2 ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_NONE;
     }
     const bool depthOnly = nat && (key >> 27 & 1) && !(key >> kPlainShift & 31); // (DepthFirst)
@@ -2448,10 +2518,27 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
         pd.PS = {};
     else if (const uint32_t v = (key >> kPlainShift & 31) | (nat ? 32u : 0u) | (key >> 27 & 1 ? 64u : 0u) | (key >> 28 & 1 ? 128u : 0u)) // (PsoFast)
     {
+        const bool ours = nat && OwnShaders(key), sunny = ours && SunShaders(key);
+        ComPtr<ID3DBlob>* const own = sunny ? g_sunPs : g_liveryPs;
+        if (ours)
+        {
+            bool have;
+            {
+                std::lock_guard lock(g_sc.m);
+                have = own[v] != nullptr;
+            }
+            if (const std::string entry = have ? std::string() : OwnPlainEntry(key); !entry.empty()) // (else the full shader does)
+            {
+                ComPtr<ID3DBlob> code = Compile(entry.c_str(), "ps_5_0");
+                std::lock_guard lock(g_sc.m);
+                own[v] = code;
+            }
+        }
         std::lock_guard lock(g_sc.m);
-        if (!g_plainPs[v])
+        const ComPtr<ID3DBlob>& ps = ours ? own[v] : g_plainPs[v];
+        if (!ps)
             return nullptr;
-        pd.PS = { g_plainPs[v]->GetBufferPointer(), g_plainPs[v]->GetBufferSize() };
+        pd.PS = { ps->GetBufferPointer(), ps->GetBufferSize() };
     }
     wchar_t name[10] = L"p";
     for (int d = 0; d < 8; d++)
@@ -2478,79 +2565,8 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
     return pso;
 }
 
-// pipelines seen in test runs (menus, races, replays): made at boot even with no cache file
-constexpr uint32_t kKnownPsos[] = {
-    0x0007E000, 0x0007D000, 0x0007A158, 0x00079164, 0x00079000, 0x00045000, 0x00042000, 0x00041000, 0x0003E144, 0x0003A344,
-    0x0003A144, 0x00039364, 0x00039348, 0x00039344, 0x00039000, 0x00005000, 0x00001000, 0x0003E344, 0x0003E000, 0x00039368,
-    0x0007E144, 0x0007A144, 0x0007A000, 0x000795A9, 0x00079158, 0x00079148, 0x00042144, 0x00041144, 0x0003D000, 0x0003A148,
-    0x00039168, 0x00039164, 0x00039144, 0x00021364, 0x00011364, 0x00009364, 0x00005144, 0x0007A168, 0x000791A8, 0x00079188,
-    0x0003A000, 0x0003A348, 0x00039321, 0x000415A9, 0x00041188, 0x0003A158,
-    // the native shapes' and the later menus' (cold starts of nine courses, the World Map, a used car lot, the garage and Arcade)
-    0x00041588, 0x00079558, 0x00079588, 0x000795A8, 0x0007A958, 0x03039348, 0x0303A144, 0x0303A148, 0x0303A344, 0x0303A348,
-    0x0303E000, 0x0303E144, 0x0303E344, 0x03042000, 0x03079148, 0x0307A144, 0x0307A158, 0x0307A168, 0x0307A958, 0x0307E000,
-    0x0307E144, 0x0B006000,
-    // seen in the caches and logs of every copy played or tested up to 0.10.2 (142 of them, 2026-12-24)
-    0x00006000, 0x00039121, 0x00039300, 0x00039336, 0x00039362, 0x000393A4, 0x00039758, 0x0003A342, 0x0003A358, 0x0003E342,
-    0x00041148, 0x00041158, 0x00079100, 0x00079144, 0x00079154, 0x0007A148, 0x03006000, 0x03039144, 0x0303A000, 0x0303A158,
-    0x0303A358, 0x03041144, 0x03042144, 0x0307A000, 0x0307A164,
-    // and the PLAIN versions (PsoFast), which no list or cache kept: each start of the game made them again as they were first drawn
-    0x00085000, 0x00091364, 0x000B9000, 0x000B9144, 0x000B9300, 0x000B9321, 0x000B9336, 0x000B9344, 0x000B9348, 0x000B9362,
-    0x000B9364, 0x000B93A4, 0x000BA000, 0x000BA144, 0x000BA148, 0x000BA158, 0x000BA342, 0x000BA344, 0x000BA348, 0x000BE000,
-    0x000BE144, 0x000BE344, 0x000C1000, 0x000C2000, 0x000C2144, 0x000C5000, 0x000F9000, 0x000F9144, 0x000F9164, 0x000FA000,
-    0x000FA144, 0x000FA148, 0x000FA158, 0x000FA168, 0x000FE000, 0x000FE144, 0x00481000, 0x00485000, 0x00485144, 0x004B9000,
-    0x004B9144, 0x004B9300, 0x004B9336, 0x004B9344, 0x004B9364, 0x004B9368, 0x004BA000, 0x004BA144, 0x004BA148, 0x004BA342,
-    0x004BE000, 0x004BE342, 0x004C1000, 0x004C1144, 0x004C1148, 0x004C1158, 0x004F9000, 0x004F9164, 0x004FA000, 0x004FA144,
-    0x004FA158, 0x004FD000, 0x004FE000, 0x004FE144, 0x005F9558, 0x006B9000, 0x00889364, 0x00891364, 0x008B9000, 0x008B9144,
-    0x008B9164, 0x008B9364, 0x008B9368, 0x008BA000, 0x008BA344, 0x008F9000, 0x008F9154, 0x008F9158, 0x008FA000, 0x008FA144,
-    0x009F9558, 0x00AB9000, 0x00ABA000, 0x00BB9758, 0x00CC2000, 0x00CF9100, 0x00CFA158, 0x00CFA958, 0x030BA344, 0x030BE000,
-    0x030BE344, 0x030FA000, 0x030FA144, 0x030FE000, 0x030FE144, 0x034BA144, 0x034FA158, 0x034FE000, 0x034FE144, 0x03CC2000,
-    0x03CFA000, 0x03CFA158, 0x03CFA958, 0x0B0B9144, 0x0B0B9348, 0x0B0BA144, 0x0B0BA148, 0x0B0BA158, 0x0B0BA344, 0x0B0BA348,
-    0x0B0BA358, 0x0B0BE000, 0x0B0BE144, 0x0B0BE344, 0x0B0C1144, 0x0B0C2000, 0x0B0C2144, 0x0B0F9148, 0x0B0FA144, 0x0B0FA158,
-    0x0B0FA168, 0x0B0FE000, 0x0B0FE144,
-};
 std::atomic<unsigned> g_precompileLeft{ 0 };
 
-// The pixel shader of g_plainPs's place v (PsoFast's kinds, 32 for native shapes, 64 without the alpha test, 128 sharp),
-// as Compile takes it; empty: no such one
-std::string PlainEntry(uint32_t v)
-{
-    const uint32_t kinds = v & 31, more = v >> 5;
-    std::string e;
-    switch (kinds)
-    {
-    case 1: e = "ps:PLAIN"; break;
-    case 3: e = "ps:PLAIN,FILTERED"; break;
-    case 5: e = "ps:PLAIN,REPEATED"; break;
-    case 7: e = "ps:PLAIN,FILTERED,REPEATED"; break;
-    case 9: e = "ps:PLAIN,TARGET"; break;
-    case 11: e = "ps:PLAIN,TARGET,GLARE"; break;
-    case 13: e = "ps:PLAIN,TARGET,CURVED"; break;
-    case 15: e = "ps:PLAIN,TARGET,GLARE,CURVED"; break;
-    case 17: e = "ps:PLAIN,TARGET,LEAN"; break;
-    case 19: e = "ps:PLAIN,TARGET,GLARE,LEAN"; break;
-    case 21: e = "ps:PLAIN,TARGET,CURVED,LEAN"; break;
-    case 23: e = "ps:PLAIN,TARGET,GLARE,CURVED,LEAN"; break;
-    case 25: e = "ps:PLAIN,TARGET,DATED"; break;
-    default: return {};
-    }
-    if ((more & 6) && (!(more & 1) || kinds > 7))
-        return {};
-    if ((more & 4) && kinds != 3 && kinds != 7) // (the bilinear ones, sharp)
-        return {};
-    if (more & 1)
-        e += ",NATIVE";
-    if (more & 4)
-        e += ",SHARP";
-    if (more & 2)
-        e += ",NOTEST";
-    return e;
-}
-// a key's place in g_plainPs; 0: the shader for everything (or none)
-uint32_t PlainOf(uint32_t key)
-{
-    const uint32_t kinds = key >> kPlainShift & 31;
-    return kinds ? kinds | (key >> 24 & 1) << 5 | (key >> 27 & 1) << 6 | (key >> 28 & 1) << 7 : 0;
-}
 bool PlainReady(uint32_t v)
 {
     {
@@ -2566,32 +2582,38 @@ bool PlainReady(uint32_t v)
     return g_plainPs[v] != nullptr;
 }
 
-// The pipelines to make at boot: those known and the cache file's, as far as these settings draw with them, and the same
-// again for the settings that change every pipeline (sharp_textures, msaa)
+// How this start of the game draws (pso_keys.h): the settings and switches a pipeline's key hangs on
+const PsoWays& Ways()
+{
+    static const PsoWays ways = [] {
+        const auto env = [](const char* name, int otherwise) { const char* e = getenv(name); return e ? atoi(e) : otherwise; };
+        PsoWays w;
+        // (The Mac: its GPU is what a picture waits for, not the drawing thread, so there each kind has its own shader. And its
+        // indirect draws are played back one by one, so the shapes' numbers by instance save nothing.)
+        w.merge = env("GT4_PS_MERGE", GT4_MACOS ? 0 : 2);
+        w.instanced = env("GT4_SHAPE_INDIRECT", GT4_MACOS ? 0 : 1) != 0 && env("GT4_SHAPE_MERGE", 0) != 1;
+        w.sharp = env("GT4_SHARP", GetSettings().sharpTextures) != 0;
+        w.msaa = MsaaSamples() > 1;
+        return w;
+    }();
+    return ways;
+}
+
+// The pipelines to make at boot: those known and the cache file's, as this start draws with them
 std::set<uint32_t> PsoKeysWanted()
 {
-    const bool ms = MsaaSamples() > 1, sharp = getenv("GT4_SHARP") ? atoi(getenv("GT4_SHARP")) != 0 : GetSettings().sharpTextures;
-    std::set<uint32_t> all;
-    const auto add = [&](uint32_t k) {
-        if ((k >> 30 & 1 && !ms) || (k >> 28 & 1 && !sharp) || (PlainOf(k) && PlainEntry(PlainOf(k)).empty()))
-            return;
-        all.insert(k);
-        if (sharp && (k >> 24 & 1) && (k >> kPlainShift & 31) == 1)
-            for (const uint32_t kinds : { 3u, 7u })
-                all.insert((k & ~(31u << kPlainShift)) | kinds << kPlainShift | kSharpBit);
+    std::vector<uint32_t> from(std::begin(kKnownPsos), std::end(kKnownPsos));
+#if GT4_MACOS // (seen in the Mac's test runs: tools/macos/pipeline_seed.py)
+    static constexpr uint32_t kMacPsos[] = {
+#include "platform/macos/pso_seed.inl"
     };
-    for (const uint32_t k : kKnownPsos)
-        add(k);
+    from.insert(from.end(), std::begin(kMacPsos), std::end(kMacPsos));
+#endif
     {
         std::lock_guard lock(g_sc.m);
-        for (const uint32_t k : g_sc.keys)
-            add(k);
+        from.insert(from.end(), g_sc.keys.begin(), g_sc.keys.end());
     }
-    if (ms)
-        for (const uint32_t k : std::set<uint32_t>(all))
-            if (const uint32_t kinds = k >> kPlainShift & 31; kinds < 8 || kinds == 9 || kinds == 25) // (not the passes over a whole picture)
-                all.insert(k | kMsaaBit);
-    return all;
+    return PsoKeysFor(from, Ways());
 }
 
 void PrecompilePsos()
@@ -2684,7 +2706,7 @@ ID3D12PipelineState* PsoFor(unsigned blend, unsigned ztst, bool zwrite, unsigned
     // the drawing thread's last pipelines: they are never let go, so no lock or tree is needed
     struct Seen { uint32_t key = ~0u; ID3D12PipelineState* pso = nullptr; };
     thread_local Seen seen[64];
-    Seen& slot = seen[(key ^ key >> 6 ^ key >> 12 ^ key >> 23) & 63];
+    Seen& slot = seen[(key ^ key >> 6 ^ key >> 12 ^ key >> 23 ^ key >> 28) & 63];
     if (slot.key == key)
         return slot.pso;
     {
@@ -2736,8 +2758,9 @@ void PlainPsoThread()
         PlainReady(PlainOf(key));
         ComPtr<ID3D12PipelineState> pso = MakePso(key, loaded);
         std::lock_guard lock(g_sc.m);
-        if (pso)
-            g_r.pso[key] = pso;
+        // (never in place of one there already: the drawing thread and the GPU use that one, and letting it go under them hangs the GPU)
+        if (ComPtr<ID3D12PipelineState>& have = g_r.pso[key]; pso && !have)
+            have = pso;
         if (g_sc.keys.insert(key).second || !loaded) // (made at boot from the next start on)
             g_sc.dirty = true, g_sc.lastNew = std::chrono::steady_clock::now();
         static unsigned told = 0;
@@ -2754,22 +2777,18 @@ ID3D12PipelineState* PsoFast(unsigned blend, unsigned ztst, bool zwrite, unsigne
     kinds &= only;
     // The plain kinds' FILTERED/REPEATED shaders are left to the plain one (the same results, worked out per pixel): half
     // the pipeline changes of a race picture went between those alone, and a change costs the drawing thread more in the
-    // driver than a draw (an FX: +4% frames). GT4_PS_MERGE=0: the shader for each (test); 2: the alpha test kept in the
-    // shapes' shader too (fewer changes again, but no early depth test for them)
-    static const int merge = getenv("GT4_PS_MERGE") ? atoi(getenv("GT4_PS_MERGE")) : 1;
-    if (merge && kinds < 8 && !(nat & kSharpBit))
-        kinds = kinds ? 1u : 0u;
-    if (merge >= 2)
-        nat &= ~kNoTestBit;
-    if (!(kinds & 1))
+    // driver than a draw (an FX: +4% frames). GT4_PS_MERGE=0: the shader for each (test); 1: keep NOTEST separate;
+    // 2 (default): merge NOTEST and SHARP REPEATED as well (cuts ~30% of pipeline switches with identical output).
+    static const int merge = Ways().merge;
+    const uint32_t key = PsoDrawn(PsoKey(blend, ztst, zwrite, mask) | kinds << kPlainShift | nat, merge);
+    if (!(key >> kPlainShift & 1))
         return PsoFor(blend, ztst, zwrite, mask, nat & ~(kNoTestBit | kSharpBit));
     static const bool started = (std::thread(PlainPsoThread).detach(), true);
     (void)started;
-    const uint32_t key = blend | ztst << 12 | unsigned(zwrite) << 14 | mask << 15 | kinds << kPlainShift | nat;
     struct Seen { uint32_t key = ~0u; ID3D12PipelineState* pso = nullptr; };
     thread_local Seen seen[128];
     thread_local std::set<uint32_t> asked;
-    Seen& slot = seen[(key ^ key >> 7 ^ key >> 13 ^ key >> 23) & 127];
+    Seen& slot = seen[(key ^ key >> 7 ^ key >> 13 ^ key >> 23 ^ key >> 28) & 127];
     if (slot.key == key)
         return slot.pso;
     {
@@ -2887,6 +2906,36 @@ void DrawMouseToast(ID3D12GraphicsCommandList* list)
     CopyOverlay(list, g_toast, bb, UINT((bd.Width - g_toast.w) / 2), UINT(bd.Height - g_toast.h - margin));
 }
 
+// The frame rate overlay (perf_overlay.h): over the top middle, redrawn each shown picture
+OverlayPicture g_perfPanel;
+void DrawPerfOverlay(ID3D12GraphicsCommandList* list)
+{
+    PerfOverlayNote();
+    if (!PerfOverlayOn())
+        return;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 3.0f);
+    uint32_t w, h;
+    PerfOverlayCompose(scale, w, h, g_perfPanel.px);
+    const UINT margin = UINT(16 * scale);
+    if (w + margin > bd.Width || h + margin > bd.Height || !UploadOverlay(list, g_perfPanel, w, h))
+        return;
+    if (!g_perfPanel.told)
+        g_perfPanel.told = true, Log("gs renderer: perf overlay shown");
+    // GT4_PERF_OVERLAY_PNG=file@t: the panel as drawn t seconds into the game, to a PNG (a test aid)
+    static const char* dump = getenv("GT4_PERF_OVERLAY_PNG");
+    if (dump)
+        if (const char* at = strrchr(dump, '@'); at && hal::GameSeconds() >= atof(at + 1))
+        {
+            WritePng(std::string(dump, at), w, h, g_perfPanel.px);
+            Log("gs renderer: perf overlay written to %.*s", int(at - dump), dump);
+            dump = nullptr;
+        }
+    // top middle: GT4's race HUD leaves it clear (position and lap left, lap times right, the race clock lower)
+    CopyOverlay(list, g_perfPanel, bb, UINT((bd.Width - w) / 2), margin / 2);
+}
+
 // The debug panel (src/hal/debug_panel.cpp), at the picture's right, a little down, while open
 OverlayPicture g_debugPanel;
 uint32_t g_debugPanelVersion = 0;
@@ -2922,19 +2971,36 @@ void DrawDebugPanel(ID3D12GraphicsCommandList* list)
 
 // The chase camera's page (over the game at the left, middle height, while open) and the chip that
 // offers it beside the race pause menu (hal/chase_camera.cpp; pictures from boot_screen.cpp)
-OverlayPicture g_chasePage, g_chaseChip;
-uint32_t g_chasePageVersion = 0;
+OverlayPicture g_chasePage, g_chaseChip, g_seatPage, g_seatChip; // (the cockpit view's seat's likewise: hal/cockpit_seat.h)
+uint32_t g_chasePageVersion = 0, g_seatPageVersion = 0;
 bool g_chasePageActive = false;
 void DrawChaseOverlay(ID3D12GraphicsCommandList* list)
 {
-    const bool page = ChasePageOpen(), chip = !page && ChaseChipShown();
+    const bool seatPage = SeatPageOpen(), page = seatPage || ChasePageOpen(), chip = !page && ChaseChipShown(), seat = seatPage || (chip && SeatViewShown());
+    if (seatPage && MultiviewVr()) // (drawn into the headset's eyes)
+        return;
     if (!page && !chip)
         return;
     ID3D12Resource* bb = PresenterBackBuffer();
     const D3D12_RESOURCE_DESC bd = bb->GetDesc();
     const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
-    OverlayPicture& o = page ? g_chasePage : g_chaseChip;
-    if (page)
+    OverlayPicture& o = seat ? (page ? g_seatPage : g_seatChip) : page ? g_chasePage : g_chaseChip;
+    if (seatPage)
+    {
+        ChasePageRow rows[16];
+        int selected = 0;
+        uint32_t version = 0;
+        const int n = SeatPageRows(rows, 16, selected, version);
+        if (!o.have || scale != o.scale || version != g_seatPageVersion)
+        {
+            uint32_t w, h;
+            SeatPageCompose(scale, rows, n, selected, w, h, o.px);
+            if (!UploadOverlay(list, o, w, h))
+                return;
+            o.scale = scale, o.have = true, g_seatPageVersion = version;
+        }
+    }
+    else if (page)
     {
         ChasePageRow rows[16];
         int selected = 0;
@@ -2953,7 +3019,7 @@ void DrawChaseOverlay(ID3D12GraphicsCommandList* list)
     else if (!o.have || scale != o.scale)
     {
         uint32_t w, h;
-        ChaseChipCompose(scale, w, h, o.px);
+        seat ? SeatChipCompose(scale, w, h, o.px) : ChaseChipCompose(scale, w, h, o.px);
         if (!UploadOverlay(list, o, w, h))
             return;
         o.scale = scale, o.have = true;
@@ -2963,14 +3029,53 @@ void DrawChaseOverlay(ID3D12GraphicsCommandList* list)
     // 60 % down)
     uint32_t px, py, pw, ph;
     GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
+    if (seatPage && UINT(bd.Width) * 9 > UINT(bd.Height) * 40) // (three screens wide: on the middle one)
+        px = uint32_t(bd.Width / 3), pw = px;
     const UINT margin = UINT(40 * scale);
     if (o.w + margin > pw || o.h + margin > ph)
         return;
     if (!o.told)
-        o.told = true, Log("gs renderer: chase camera %s shown", page ? "page" : "chip");
+        o.told = true, Log("gs renderer: %s %s shown", seat ? "cockpit seat" : "chase camera", page ? "page" : "chip");
     const UINT x = page ? UINT(px) + margin : UINT(px + (pw - o.w) / 2);
     const UINT y = page ? UINT(py + (ph - o.h) / 2) : UINT(py + std::min<uint32_t>(ph * 69 / 100, ph - o.h - margin / 2));
     CopyOverlay(list, o, bb, x, y);
+}
+
+// The livery editor's page (host/livery.h), at the picture's left, middle height, while open
+OverlayPicture g_liveryPage;
+uint32_t g_liveryPageVersion = 0;
+void DrawLiveryOverlay(ID3D12GraphicsCommandList* list)
+{
+    if (!livery::EditorOpen())
+        return;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    OverlayPicture& o = g_liveryPage;
+    ChasePageRow rows[32];
+    int selected = 0;
+    uint32_t version = 0;
+    const int n = livery::EditorRows(rows, 32, selected, version);
+    if (!n)
+        return;
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
+    const UINT margin = UINT(40 * scale);
+    if (!o.have || scale != o.scale || version != g_liveryPageVersion)
+    {
+        uint32_t w, h;
+        LiveryPageCompose(scale, rows, n, selected, w, h, o.px);
+        if (h + margin > ph && ph > margin) // (taller than the picture: smaller)
+            LiveryPageCompose(scale * 0.98f * float(ph - margin) / float(h), rows, n, selected, w, h, o.px);
+        if (!UploadOverlay(list, o, w, h))
+            return;
+        o.scale = scale, o.have = true, g_liveryPageVersion = version;
+    }
+    if (o.w + margin > pw || o.h + margin > ph)
+        return;
+    if (!o.told)
+        o.told = true, Log("gs renderer: livery editor page shown");
+    CopyOverlay(list, o, bb, UINT(px) + margin, UINT(py + (ph - o.h) / 2));
 }
 
 uint64_t g_slotFence[kFrames] = {}; // the fence value of each frame slot's last picture (DrawPicture)
@@ -3001,7 +3106,7 @@ void DrawTripleGrid(ID3D12GraphicsCommandList* list, UINT bw, UINT bh, float sca
         return v;
     }();
     const UINT sw = bw / 3;
-    const LONG dot = std::max(2L, LONG(std::lround(2 * scale)));
+    const LONG dot = std::max<LONG>(2, LONG(std::lround(2 * scale)));
     const float step = float(dot) * 1.5f;
     std::vector<D3D12_RECT> rects[3];
     for (int slot = 0; slot < 3; slot++)
@@ -3190,7 +3295,7 @@ void TransitionAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
     b.Transition.StateBefore = t.state;
     b.Transition.StateAfter = to;
     NoteBarrierAt(line), Noted(list, __LINE__)->ResourceBarrier(1, &b);
-    t.state = to;
+    t.state = to, NoteState(t, to);
 }
 
 void TransitionBothAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to, int line)
@@ -3209,7 +3314,7 @@ void TransitionBothAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE
     {
         b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b[n].Transition = { t.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.state, to };
-        t.state = to;
+        t.state = to, NoteState(t, to);
         NoteBarrierAt(line);
         n++;
     }
@@ -3217,7 +3322,7 @@ void TransitionBothAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE
     {
         b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b[n].Transition = { t.ab.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.abState, to };
-        t.abState = to;
+        t.abState = to, NoteState(t, to);
         NoteBarrier();
         n++;
     }
@@ -3227,7 +3332,7 @@ void TransitionBothAt(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE
 
 struct BarrierBatch
 {
-    D3D12_RESOURCE_BARRIER b[8]{};
+    D3D12_RESOURCE_BARRIER b[12]{};
     UINT n = 0;
     void Tex(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to, int line)
     {
@@ -3239,10 +3344,12 @@ struct BarrierBatch
         }
         if (t.state == to)
             return;
+        if (n == std::size(b))
+            Flush(list);
         NoteBarrierAt(line);
         b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b[n].Transition = { t.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.state, to };
-        t.state = to;
+        t.state = to, NoteState(t, to);
         n++;
     }
     void Ab(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STATES to)
@@ -3254,10 +3361,12 @@ struct BarrierBatch
         }
         if (!t.ab || t.abState == to)
             return;
+        if (n == std::size(b))
+            Flush(list);
         NoteBarrier();
         b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         b[n].Transition = { t.ab.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, t.abState, to };
-        t.abState = to;
+        t.abState = to, NoteState(t, to);
         n++;
     }
     void Flush(ID3D12GraphicsCommandList* list)
@@ -3280,7 +3389,7 @@ void AbTransition(ID3D12GraphicsCommandList* list, Target& t, D3D12_RESOURCE_STA
     b.Transition.StateBefore = t.abState;
     b.Transition.StateAfter = to;
     NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &b);
-    t.abState = to;
+    t.abState = to, NoteState(t, to);
 }
 
 // ---- MSAA (gt4.ini msaa = 2, 4 or 8; GT4_MSAA over it) ----
@@ -3436,6 +3545,7 @@ void MsSync(ID3D12GraphicsCommandList* list, Target& t)
     MsBarriers(list, { { t.ms.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_SOURCE }, { t.msAb.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_SOURCE },
                        { t.tex.Get(), t.state, D3D12_RESOURCE_STATE_RESOLVE_DEST }, { t.ab.Get(), t.abState, D3D12_RESOURCE_STATE_RESOLVE_DEST } });
     t.state = t.abState = D3D12_RESOURCE_STATE_RESOLVE_DEST;
+    t.writes++;
     Noted(list, __LINE__)->ResolveSubresource(t.tex.Get(), 0, t.ms.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
     Noted(list, __LINE__)->ResolveSubresource(t.ab.Get(), 0, t.msAb.Get(), 0, DXGI_FORMAT_R8_UNORM);
     g_cnt.worked = true, g_cnt.copies += 2;
@@ -3464,6 +3574,7 @@ void MsResolveBox(ID3D12GraphicsCommandList* list, Target& t, const D3D12_BOX& b
     MsBarriers(list, { { t.ms.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_SOURCE }, { t.msAb.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_SOURCE },
                        { t.tex.Get(), t.state, D3D12_RESOURCE_STATE_RESOLVE_DEST }, { t.ab.Get(), t.abState, D3D12_RESOURCE_STATE_RESOLVE_DEST } });
     t.state = t.abState = D3D12_RESOURCE_STATE_RESOLVE_DEST;
+    t.writes++;
     D3D12_RECT r{ LONG(box.left), LONG(box.top), LONG(box.right), LONG(box.bottom) };
     g_cnt.msBox++;
     l1->ResolveSubresourceRegion(t.tex.Get(), 0, box.left, box.top, t.ms.Get(), 0, &r, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOLVE_MODE_AVERAGE);
@@ -3598,6 +3709,67 @@ void MsTargetDrop(Target& t)
         g_r.freeRtv.push_back(t.msRtv), g_r.freeRtv.push_back(t.msAbRtv), t.msRtv = t.msAbRtv = 0;
 }
 
+// GT4_COPY_RUNS=2 and 3: is a run that is copied (2: drawn as any other for once) the same as what it is taken from?
+// GT4_LAMP_TESTS=3: are the lamps' tests the same either way? Both targets' colours and alpha bytes come back to memory and
+// are compared once the GPU is through (only: what of the box counts, when not all of it)
+void CompareCopy(ID3D12GraphicsCommandList* list, Target& from, Target& to, const D3D12_BOX& box, std::vector<D3D12_RECT> only = {})
+{
+    struct Check { ComPtr<ID3D12Resource> memory; uint64_t at; UINT w, h; std::vector<D3D12_RECT> only; };
+    static std::vector<Check> checks;
+    static uint64_t last = 0, compared = 0, runs = 0, apart = 0, set = 0;
+    const UINT w = box.right - box.left, h = box.bottom - box.top, wide = (w * 4 + 255) & ~255u, narrow = (w + 255) & ~255u;
+    for (size_t k = 0; k < checks.size(); k++)
+        if (Check& c = checks[k]; c.at + 16 < g_r.number) // (more pictures than are ever on their way)
+        {
+            const UINT pitch = (c.w * 4 + 255) & ~255u, bytes = (c.w + 255) & ~255u;
+            uint8_t* m = nullptr;
+            if (SUCCEEDED(c.memory->Map(0, nullptr, reinterpret_cast<void**>(&m))))
+            {
+                for (const D3D12_RECT& o : c.only)
+                    for (UINT y = UINT(o.top); y < UINT(o.bottom); y++)
+                    {
+                        const uint8_t *a = m + size_t(y) * pitch, *b = m + size_t(c.h) * pitch + size_t(y) * pitch, *d = m + size_t(c.h) * pitch * 2 + size_t(y) * bytes, *e = d + size_t(c.h) * bytes;
+                        for (UINT x = UINT(o.left) * 4; x < UINT(o.right) * 4; x++)
+                            apart += a[x] != b[x], set += a[x] != 0, compared++;
+                        for (UINT x = UINT(o.left); x < UINT(o.right); x++)
+                            apart += d[x] != e[x], set += d[x] != 0, compared++;
+                    }
+                runs++;
+                c.memory->Unmap(0, nullptr);
+            }
+            checks.erase(checks.begin() + ptrdiff_t(k)), k--;
+            Log("gs renderer: copied runs: %llu compared, %llu bytes (%llu not 0), %llu differ", (unsigned long long)runs, (unsigned long long)compared, (unsigned long long)set, (unsigned long long)apart);
+        }
+    if (last + 20 > g_r.number || runs >= 40)
+        return;
+    last = g_r.number;
+    D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_READBACK };
+    D3D12_RESOURCE_DESC rd{};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER, rd.Width = UINT64(wide) * h * 2 + UINT64(narrow) * h * 2, rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1, rd.SampleDesc.Count = 1, rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    if (only.empty())
+        only.push_back({ 0, 0, LONG(w), LONG(h) });
+    Check c{ nullptr, g_r.number, w, h, std::move(only) };
+    if (FAILED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&c.memory))))
+        return;
+    UINT64 at = 0;
+    for (const bool ab : { false, true })
+        for (Target* t : { &from, &to })
+        {
+            BarrierBatch bb;
+            ab ? bb.Ab(list, *t, D3D12_RESOURCE_STATE_COPY_SOURCE) : bb.Tex(list, *t, D3D12_RESOURCE_STATE_COPY_SOURCE, __LINE__);
+            bb.Flush(list);
+            D3D12_TEXTURE_COPY_LOCATION dst{ c.memory.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, {} };
+            const D3D12_TEXTURE_COPY_LOCATION src{ ab ? t->ab.Get() : t->tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {} };
+            dst.PlacedFootprint = { at, { ab ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM, w, h, 1, ab ? narrow : wide } };
+            Noted(list, __LINE__)->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+            at += UINT64(ab ? narrow : wide) * h;
+        }
+    BarrierBatch bb;
+    bb.Tex(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__), bb.Ab(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    bb.Flush(list);
+    checks.push_back(std::move(c));
+}
+
 // A draw whose texture is the frame buffer it draws into (GT4's car thumbnails: the picture drawn
 // onto itself half a texel over, filtered, and alpha passes reading their own alpha) reads a copy
 // made just before it; a resource cannot be read and written by one draw. Its ab plane is not
@@ -3702,15 +3874,25 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
         D3D12_RECT r{ LONG(box->left), LONG(box->top), LONG(box->right), LONG(box->bottom) };
         l1->ResolveSubresourceRegion(c.tex.Get(), 0, box->left, box->top, t.ms.Get(), 0, &r, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOLVE_MODE_AVERAGE);
         g_cnt.worked = true, g_cnt.copies++, g_cnt.msBox++;
-        MsBarriers(list, { { t.ms.Get(), D3D12_RESOURCE_STATE_RESOLVE_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET } });
-        c.state = D3D12_RESOURCE_STATE_RESOLVE_DEST;
+        MsBarriers(list, { { t.ms.Get(), D3D12_RESOURCE_STATE_RESOLVE_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET }, { c.tex.Get(), D3D12_RESOURCE_STATE_RESOLVE_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE } });
+        c.state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         c.w = t.w, c.h = t.h;
         return c;
+    }
+    const bool copyAb = withAb;
+    if (copyAb && !c.ab)
+    {
+        c.ab = Texture2D(UINT(want.Width), want.Height, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, DXGI_FORMAT_R8_UNORM);
+        c.abState = D3D12_RESOURCE_STATE_COPY_DEST;
+        c.abSrv = AllocSrv();
+        MakeSrv(c.ab.Get(), c.abSrv, DXGI_FORMAT_R8_UNORM);
     }
     {
         BarrierBatch bb;
         bb.Tex(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE, __LINE__);
         bb.Tex(list, c, D3D12_RESOURCE_STATE_COPY_DEST, __LINE__);
+        if (copyAb)
+            bb.Ab(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE), bb.Ab(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
         bb.Flush(list);
     }
     if (box) // (only what the draw reads: the rest of the copy is left as it was)
@@ -3722,22 +3904,8 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
     else
         CopyWhole(list, c.tex.Get(), t.tex.Get());
     // withAb: the alpha bytes too (a draw reading its own target's alpha, which can be above 0x80), the box's alone with one
-    if (withAb)
+    if (copyAb)
     {
-        if (!c.ab)
-        {
-            c.ab = Texture2D(UINT(want.Width), want.Height, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, DXGI_FORMAT_R8_UNORM);
-            c.abState = D3D12_RESOURCE_STATE_COPY_DEST;
-            c.abSrv = AllocSrv();
-            MakeSrv(c.ab.Get(), c.abSrv, DXGI_FORMAT_R8_UNORM);
-        }
-        {
-            BarrierBatch bb;
-            bb.Tex(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__);
-            bb.Ab(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            bb.Ab(list, c, D3D12_RESOURCE_STATE_COPY_DEST);
-            bb.Flush(list);
-        }
         const D3D12_RESOURCE_DESC ad = t.ab->GetDesc(), cd = c.ab->GetDesc();
         if (box && ad.Width == cd.Width && ad.Height == cd.Height && box->right <= ad.Width && box->bottom <= ad.Height)
         {
@@ -3747,10 +3915,15 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
         }
         else
             CopyWhole(list, c.ab.Get(), t.ab.Get());
-        AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
-    else
-        Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    {
+        BarrierBatch bb;
+        bb.Tex(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__);
+        bb.Tex(list, c, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
+        if (copyAb)
+            bb.Ab(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET), bb.Ab(list, c, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        bb.Flush(list);
+    }
     c.w = t.w, c.h = t.h;
     return c;
 }
@@ -3790,6 +3963,25 @@ std::pair<ID3D12Resource*, UINT64> RingAlloc(UINT64 bytes, uint8_t*& at)
 // up to the first thing that reads the picture or writes depths any other way (Close). GT4_DEPTH_FIRST=0: not, 1 (default):
 // always, 2: every other second, 3: whichever is faster (AutoOn; it picks as measured by hand, off on tsukuba_wet and
 // nurburgring, on on newyork and grandcanyon, but the gains after it, +1.4% on tsukuba_wet, are within noise).
+// (LiveryBodies')
+std::vector<int32_t> g_liveryBody;  // by GsFrame::shapes' index: -1, or the body's number
+std::vector<float> g_liveryBoxes;   // 8 a body: its middle and livery, half its size (GT4's units)
+std::vector<uint8_t> g_insideSkip; // by GsFrame::shapes' index: 1: not drawn, 2: the car's own, solid (the shaders with LIVERY: smooth window frames, the cabin's light); empty: no view from inside
+std::vector<int> g_liveryCar;       // by body: the race's car whose scratches are on it (scratches.h), -1 none
+bool LiveryOn(size_t shape) { return (shape < g_liveryBody.size() && g_liveryBody[shape] >= 0) || (shape < g_insideSkip.size() && g_insideSkip[shape] >= 2); } // (a car body's, with a livery on it)
+// (the sun in the cabin the eye is in: cabin_sun.inl)
+struct SunLit { float at[3][4] = {}, colour[3] = {}, key[3] = {}, stuff = 0, gloss = 0; };  // the part's points to the map (0 .. 1, away from the sun), its colour in the sun; the way to the windscreen's light (as long as it is bright), what it is made of, how glossy
+struct SunDraw { float at[3][4]; uint32_t mesh, index, indices; };
+std::vector<int32_t> g_sunOf; // by GsFrame::shapes' index: -1, or its SunLit
+std::vector<SunLit> g_sunLit;
+std::vector<SunDraw> g_sunDraws;
+bool SunOn(size_t shape) { return shape < g_sunOf.size() && g_sunOf[shape] >= 0; }
+// a shape's way of drawing: its pipeline's bits (a cabin's parts in the sun have culling 0, dash.inl)
+uint32_t NativeWay(size_t shape, uint32_t cull) { return kNativeBit | (SunOn(shape) ? kSunBits : cull << 25 | (LiveryOn(shape) ? kOwnBits : 0)); }
+bool LiveryAny() { return !g_liveryBoxes.empty(); }
+bool g_oursDrawn = false; // (this picture has shapes of our own, their culling not in their indices)
+// The car the eye is inside of (the cockpit view, src/game/runtime/cockpit.c; VR's head too): its shapes
+std::vector<size_t> g_insideRun;
 struct DepthFirst
 {
     struct Args { D3D12_GPU_VIRTUAL_ADDRESS consts; D3D12_DRAW_INDEXED_ARGUMENTS draw; uint32_t pad; };
@@ -3800,12 +3992,13 @@ struct DepthFirst
     D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
     D3D12_RECT rect{};
     uint8_t* at = nullptr;
-    uint32_t n[3] = {};
+    uint32_t n[7] = {}, most[7] = {}, start[7] = {}, stride[7] = {}; // (by culling; from 3 up the shapes with a livery, 6 the cabin's in the sun, of culling 0 all; start in bytes)
     ComPtr<ID3D12CommandSignature> sig;
+    ComPtr<ID3D12CommandSignature> sigInst;
     uint64_t draws = 0, opened = 0;
     // (GT4_SHAPE_MERGE: its draws from the picture's merged index list, with the colour draws' vertex shader: the same
     // depths to the bit)
-    bool merged = false, msaa = false; // (msaa: the run it was opened in draws into an MSAA target)
+    bool merged = false, instanced = false, msaa = false; // (msaa: the run it was opened in draws into an MSAA target)
     D3D12_INDEX_BUFFER_VIEW mergedIb{}, ringIb{};
     void Close() { open = false; }
     // GT4_DEPTH_FIRST=3: on or off, whichever the GPU draws a picture in less time. After the race's first 15 s, 20 s of
@@ -3849,6 +4042,9 @@ struct DepthFirst
     }
     bool On()
     {
+        static const bool abTest = host::ab::name && !strcmp(host::ab::name, "GT4_DEPTH_FIRST");
+        if (abTest && !host::ab::Phase())
+            return false;
         static const int mode = getenv("GT4_DEPTH_FIRST") ? atoi(getenv("GT4_DEPTH_FIRST")) : 1;
         if (!mode || (mode == 2 && (int(hal::GameSeconds()) & 1)) || (mode == 3 && !AutoOn()) || hal::InBetweens() || GetSettings().ssLighting)
             return false;
@@ -3862,43 +4058,72 @@ struct DepthFirst
             a[1].Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
             D3D12_COMMAND_SIGNATURE_DESC d{ sizeof(Args), 2, a, 0 };
             failed = !Check(g_r.device->CreateCommandSignature(&d, g_r.root.Get(), IID_PPV_ARGS(&sig)), "the depth draws' command signature");
+            if (!failed)
+            {
+                D3D12_INDIRECT_ARGUMENT_DESC ai{};
+                ai.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+                D3D12_COMMAND_SIGNATURE_DESC di{ sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), 1, &ai, 0 };
+                g_r.device->CreateCommandSignature(&di, nullptr, IID_PPV_ARGS(&sigInst));
+            }
         }
         return sig != nullptr;
     }
     // (the run's targets, viewport and rectangle are set)
     void Open(ID3D12GraphicsCommandList* list, uint32_t target, uint32_t z, D3D12_CPU_DESCRIPTOR_HANDLE d, const D3D12_RECT& r)
     {
-        // (shapes with their culling in their indices, native::FoldedCull: all are culling 1's, one list of them all)
+        // (a kind of culling each, then the same for the shapes with a livery, by their own vertex shader: the same depths to
+        // the bit as their colour draws'. With the culling in the indices, native::FoldedCull, GT4's shapes are all culling
+        // 1's: that list is three times as long, and the others are there only for shapes of ours)
         static const bool folded = native::FoldedCull();
-        ID3D12PipelineState* pso[3];
-        for (uint32_t cull = folded ? 1 : 0; cull < (folded ? 2u : 3u); cull++)
-            if (!(pso[cull] = PsoFor(0, 2, true, 0, 1u << 24 | cull << 25 | kNoTestBit | (merged ? kMergedBit : 0) | (msaa ? kMsaaBit : 0))))
+        const bool useInst = instanced && !merged && sigInst;
+        const uint32_t vsBit = merged ? kMergedBit : useInst ? kInstancedBit : 0u;
+        ID3D12PipelineState* pso[7]{};
+        const uint32_t kinds = !g_sunDraws.empty() ? 7 : LiveryAny() || !g_insideRun.empty() ? 6 : 3;
+        uint32_t room = 0;
+        for (uint32_t kind = 0; kind < 7; kind++)
+        {
+            const uint32_t cull = kind % 3;
+            const bool here = kind < kinds && (!folded || cull == 1 || g_oursDrawn);
+            most[kind] = !here ? 0 : folded && kind == 1 ? 3 * kMost : kMost, start[kind] = room;
+            stride[kind] = useInst && kind < 3 ? uint32_t(sizeof(D3D12_DRAW_INDEXED_ARGUMENTS)) : uint32_t(sizeof(Args));
+            room += most[kind] * stride[kind];
+            const uint32_t way = kind == 6 ? kSunBits : kind >= 3 ? cull << 25 | kOwnBits : cull << 25 | vsBit;
+            if (here && !(pso[kind] = PsoFor(0, 2, true, 0, kNativeBit | way | kNoTestBit | (msaa ? kMsaaBit : 0))))
                 return;
-        const auto [buf, off] = RingAlloc(256 + 3 * kMost * sizeof(Args), at);
-        memset(at, 0, 16), n[0] = n[1] = n[2] = 0;
+        }
+        const auto [buf, off] = RingAlloc(256 + room, at);
+        memset(at, 0, 64), memset(n, 0, sizeof n);
         if (merged)
             list->IASetIndexBuffer(&mergedIb);
-        if (folded)
-            g_bound.Pso(list, pso[1]), list->ExecuteIndirect(sig.Get(), 3 * kMost, buf, off + 256, buf, off);
-        else
-            for (UINT cull = 0; cull < 3; cull++)
+        for (UINT kind = 0; kind < kinds; kind++)
+            if (most[kind])
             {
-                g_bound.Pso(list, pso[cull]);
-                list->ExecuteIndirect(sig.Get(), kMost, buf, off + 256 + UINT64(cull) * kMost * sizeof(Args), buf, off + cull * 4);
+                g_bound.Pso(list, pso[kind]);
+                list->ExecuteIndirect(stride[kind] == sizeof(Args) ? sig.Get() : sigInst.Get(), most[kind], buf, off + 256 + start[kind], buf, off + kind * 4);
             }
         if (merged)
             list->IASetIndexBuffer(&ringIb);
         open = true, fbp = target, zbp = z, dsv = d, rect = r, opened++;
     }
-    void Add(uint32_t cull, D3D12_GPU_VIRTUAL_ADDRESS consts, UINT indices, UINT index)
+    // own: 0 GT4's shapes, 1 those with a livery, 2 a cabin's part in the sun
+    void Add(uint32_t cull, int own, D3D12_GPU_VIRTUAL_ADDRESS consts, UINT indices, UINT index, UINT shapeSlot)
     {
-        static const bool folded = native::FoldedCull();
-        if (folded)
-            cull = 0; // (one list, three times as long)
-        if (cull > 2 || n[cull] >= (folded ? 3 * kMost : kMost))
+        if (cull > 2)
             return;
-        const Args a{ consts, { indices, 1, index, 0, 0 }, 0 };
-        memcpy(at + 256 + (cull * kMost + n[cull]) * sizeof(Args), &a, sizeof a);
+        cull += uint32_t(own) * 3;
+        if (n[cull] >= most[cull])
+            return;
+        uint8_t* const to = at + 256 + start[cull] + n[cull] * stride[cull];
+        if (stride[cull] != sizeof(Args))
+        {
+            const D3D12_DRAW_INDEXED_ARGUMENTS a{ indices, 1, index, 0, shapeSlot };
+            memcpy(to, &a, sizeof a);
+        }
+        else
+        {
+            const Args a{ consts, { indices, 1, index, 0, 0 }, 0 };
+            memcpy(to, &a, sizeof a);
+        }
         const uint32_t now = ++n[cull];
         memcpy(at + cull * 4, &now, 4), draws++;
     }
@@ -4210,7 +4435,7 @@ Target& OwnPicture(uint32_t n, ID3D12GraphicsCommandList* list)
     static const float per = getenv("GT4_OWN_TEXELS") ? float(atof(getenv("GT4_OWN_TEXELS"))) : 2.0f; // texels a pixel of the car
     const OwnPic& p = g_own[n];
     uint32_t s = BaseScale();
-    if (static const bool sized = !getenv("GT4_OWN_SIZES") || atoi(getenv("GT4_OWN_SIZES")) != 0; sized)
+    if (GT4_AB_SWITCH("GT4_OWN_SIZES", true))
     {
         const Target* into = Find(g_r.targets, g_r.targetAt, p.into, true);
         const float sx = into && into->sx ? into->sx : float(Scale()), sy = into && into->sy ? into->sy : float(ScaleY());
@@ -4226,11 +4451,46 @@ Target& OwnPicture(uint32_t n, ID3D12GraphicsCommandList* list)
         o.t.push_back(std::move(t));
     }
     Target& t = o.t[o.next++];
-    t.lastUse = g_r.number, t.usedW = t.usedH = 256;
+    t.lastUse = g_r.number, t.usedW = t.usedH = 256, t.writes++; // (cleared: no copy held over it)
     const float black[4] = { 0, 0, 0, 1 }, none[4] = {};
     TransitionBoth(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
     g_cnt.worked = true, Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr), Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
     return *(g_ownNow[n] = &t);
+}
+// GsPrim::regBits: drawn only within a box, in 4 GS pixels, in fogcol's upper half: x0, y0, x1, y1 from its lowest byte (CarBox)
+constexpr uint8_t kBoxed = 0x80;
+// A wheel's blur (OwnWheels): the rim, and the rim stretched and turned, 64 x 192 each at the scale of the buffer it ends in.
+// Marked by these numbers, where a car's reflections have theirs.
+constexpr uint32_t kRim = 0x7E, kStretched = 0x7F;
+struct WheelTargets { Target t[2]; };
+std::map<std::pair<float, float>, WheelTargets> g_wheelTargets; // by scale
+WheelTargets* g_wheelNow = nullptr;                             // the wheel's being drawn
+bool g_wheels = false;                                          // this picture has some
+Target& WheelPicture(uint32_t n) { return g_wheelNow->t[n - kRim]; }
+void WheelBegin(const Target& into, ID3D12GraphicsCommandList* list) // (a wheel's first step: both black)
+{
+    for (auto it = g_wheelTargets.begin(); it != g_wheelTargets.end();)
+        if (it->second.t[0].lastUse + 600 < g_r.number)
+        {
+            for (Target& t : it->second.t)
+                DropTarget(t);
+            it = g_wheelTargets.erase(it);
+        }
+        else
+            ++it;
+    g_wheelNow = &g_wheelTargets[{ into.sx, into.sy }];
+    for (Target& t : g_wheelNow->t)
+    {
+        if (!t.tex)
+        {
+            t.rtv = AllocRtv(), t.abRtv = AllocRtv(), t.sx = into.sx, t.sy = into.sy;
+            ResizeTarget(list, t, 72, 200, false); // (black round the 64 x 192)
+        }
+        t.lastUse = g_r.number, t.usedW = 64, t.usedH = 192, t.writes++;
+        const float black[4] = { 0, 0, 0, 1 }, none[4] = {};
+        TransitionBoth(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        g_cnt.worked = true, Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.rtv), black, 0, nullptr), Noted(list, __LINE__)->ClearRenderTargetView(Rtv(t.abRtv), none, 0, nullptr);
+    }
 }
 // Those drawn over (DrawnOver) that nothing has taken over, last used before picture `before`; and the in-between copies
 // of 300 pictures ago, which nothing reads (a race of whole pictures makes none: the menus' stayed for all of it)
@@ -4408,7 +4668,7 @@ namespace
 // where draws that write no alpha send it: as large as any target (a larger one made when the window's grows)
 void AbSinkHolds(const PictureGrids& g)
 {
-    const UINT w = std::min(16384u, UINT(std::ceil(float(kTargetW) * std::max({ float(Scale()), g.scene.x, g.wide.x })))),
+    const UINT w = std::min(16384u, std::max(1600u, UINT(std::ceil(float(kTargetW) * std::max({ float(Scale()), g.scene.x, g.wide.x }))))),
                h = std::min(16384u, UINT(std::ceil(float(kTargetH) * std::max({ float(ScaleY()), g.scene.y, g.wide.y }))));
     if (g_r.abSink)
     {
@@ -4422,12 +4682,30 @@ void AbSinkHolds(const PictureGrids& g)
     g_r.device->CreateRenderTargetView(g_r.abSink.Get(), nullptr, Rtv(g_r.abSinkRtv));
 }
 }
+// The cars' reflections, a picture of 256 x 256 for each of them at night (the surroundings copied, the lamps drawn over it):
+// as many lines as columns, where a display buffer's 224 lines have two to each. It was half of what a 16-car night race at
+// native scale cost the M1 there: ten such pictures of 1024 x 2048. GT4_SQUARE_GRID=0: two lines to a column.
+bool SquareGrids()
+{
+#if GT4_MACOS
+    static const bool on = !getenv("GT4_SQUARE_GRID") || atoi(getenv("GT4_SQUARE_GRID")) != 0;
+#else
+    static const bool on = getenv("GT4_SQUARE_GRID") && atoi(getenv("GT4_SQUARE_GRID")) != 0;
+#endif
+    return on;
+}
+Grid SquareGrid() { return { float(Scale()), float(BaseScale()) }; }
+constexpr Grid kMirrorGrid{ 3.0f, 3.5f };
 Grid GridFor(const Target& t)
 {
     const PictureGrids& g = GridsNow();
+    if (&t == g_r.targetAt[mirrors::kFramePage]) // (the cockpit's mirrors: as fine as they are seen, no finer)
+        return kMirrorGrid;
     const auto lately = [](uint64_t at) { return at && g_r.number - at < 600; };
     if (lately(t.wholeAt)) // (GS addressing counts on whole samples)
         return g.whole;
+    if (lately(t.squareAt) && !lately(t.tallAt) && !lately(t.wideAt))
+        return SquareGrid();
     return lately(t.tallAt) ? g.scene : t.wideAt ? g.wide : g.whole; // (wide for good: GT4 takes its side buffers where there is room, and each change makes a texture)
 }
 // the scene and a display buffer drawn pixel for pixel: the window's own lines, both as they are and as they will be (FoldScene)
@@ -4518,13 +4796,44 @@ void FillMips(const hal::GsTexture& tx, const MipPlan& plan, uint8_t* at, bool c
     }
 }
 
+// Pictures wanted soon (another car's cabin, 50 MB and more: all in one picture took 10 to 17 ms): sent a few a picture,
+// before anything is drawn with them. True: all of them are there
+constexpr size_t kWarmBytes = 4u << 20; // of their first level, a picture
+std::vector<std::shared_ptr<const hal::GsTexture>> g_warm;
+bool WarmTextures(const std::vector<std::shared_ptr<const hal::GsTexture>>& want)
+{
+    bool all = true;
+    size_t bytes = 0;
+    for (const auto& w : g_warm)
+        bytes += size_t(w->w) * w->h * 4;
+    for (const auto& w : want)
+    {
+        if (!w || !w->w || !w->h || w->pixels.size() < size_t(w->w) * w->h)
+            continue;
+        if (const auto it = g_r.textures.find(w->hash); it != g_r.textures.end() && it->second.hash == w->hash)
+        {
+            it->second.lastUse = g_r.number;
+            continue;
+        }
+        all = false;
+        if (bytes < kWarmBytes && std::none_of(g_warm.begin(), g_warm.end(), [&](const auto& g) { return g->hash == w->hash; }))
+            g_warm.push_back(w), bytes += size_t(w->w) * w->h * 4;
+    }
+    return all;
+}
+
+struct FrameTex { uint64_t gen; UINT srv; uint8_t alphaMin; bool cut, mips; };
+std::vector<FrameTex> g_frameTex;
+uint64_t g_frameTexGen = 0;
+
 void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
 {
-    // the textures this picture's shapes want with mipmaps
-    static std::vector<uint8_t> wantMips;
-    static std::vector<TexPart> parts;
-    bool anyMips = false;
-    wantMips.assign(f.textures.size(), 0), parts.assign(f.textures.size(), TexPart{});
+    ++g_frameTexGen;
+    static std::vector<std::shared_ptr<const hal::GsTexture>> warm; // (kept till the next picture: the jobs point into it)
+    warm.clear(), warm.swap(g_warm);
+    const size_t nTex = f.textures.size();
+    if (g_frameTex.size() < nTex)
+        g_frameTex.resize(nTex, { 0, 0, 0, false, false });
     if (static const bool count = getenv("GT4_SHARP_COUNT") != nullptr; count && f.prims.size() > 500) // which draws stay as they are, every 1000 pictures
     {
         static std::map<uint32_t, unsigned> n;
@@ -4540,10 +4849,47 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
                 if (c > 20000)
                     Log("sharp: %s mag %u min %u wms %u wmt %u atst %u abe %u: %.1f a picture", (k & 3) == 0 ? "texture" : (k & 3) == 1 ? "target" : "none", (k >> 2) & 1, (k >> 4) & 7, (k >> 8) & 3, (k >> 10) & 3, (k >> 12) & 7, (k >> 16) & 1, c / double(pics));
     }
-    if (SharpOn())
-        for (const hal::GsPrim& p : f.prims)
+    // Resolve every texture in the frame once into g_frameTex so DrawPicture never repeats the hash-table lookup.
+    bool anyMiss = false, anyNoMip = false;
+    for (size_t k = 0; k < nTex; k++)
+    {
+        const auto& sp = f.textures[k];
+        if (!sp || sp->w == 0 || sp->h == 0 || sp->pixels.size() < size_t(sp->w) * sp->h)
+            continue;
+        if (const auto it = g_r.textures.find(sp->hash); it != g_r.textures.end() && it->second.hash == sp->hash)
+        {
+            it->second.lastUse = g_r.number;
+            g_frameTex[k] = { g_frameTexGen, it->second.srv, it->second.alphaMin, it->second.cutout, it->second.mips };
+            if (!it->second.mips)
+                anyNoMip = true;
+        }
+        else
+            anyMiss = true;
+    }
+    const bool sharpOn = SharpOn();
+    if (!anyMiss && (!anyNoMip || !sharpOn) && warm.empty())
+        return;
+    // the textures this picture's shapes want with mipmaps
+    static std::vector<uint8_t> wantMips;
+    static std::vector<TexPart> parts;
+    bool anyMips = false;
+    if (sharpOn)
+    {
+        bool initialized = false;
+        const size_t nPrims = f.prims.size();
+        const hal::GsPrim* const prims = f.prims.data();
+        for (size_t i = 0; i < nPrims; i++)
+        {
+            const hal::GsPrim& p = prims[i];
+            if (p.type != native::kPrimShape || p.tex < 0)
+                continue;
+            const FrameTex& ft = g_frameTex[size_t(p.tex)];
+            if (ft.gen == g_frameTexGen && ft.mips)
+                continue;
             if (SharpDraw(p) && f.textures[size_t(p.tex)])
             {
+                if (!initialized)
+                    wantMips.assign(nTex, 0), parts.assign(nTex, TexPart{}), initialized = true;
                 wantMips[size_t(p.tex)] = 1;
                 const hal::GsTexture& tx = *f.textures[size_t(p.tex)];
                 TexPart& t = parts[size_t(p.tex)];
@@ -4552,24 +4898,41 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
                 t.u0 = std::min<uint16_t>(t.u0, uint16_t(ru ? std::min(uint32_t(p.clamp >> 4) & 0x3FF, lu) : 0)), t.u1 = std::max<uint16_t>(t.u1, uint16_t(ru ? std::min(uint32_t(p.clamp >> 14) & 0x3FF, lu) : lu));
                 t.v0 = std::min<uint16_t>(t.v0, uint16_t(rv ? std::min(uint32_t(p.clamp >> 24) & 0x3FF, lv) : 0)), t.v1 = std::max<uint16_t>(t.v1, uint16_t(rv ? std::min(uint32_t(p.clamp >> 34) & 0x3FF, lv) : lv));
             }
+        }
+        if (!anyMiss && !initialized && warm.empty())
+            return;
+        if (!initialized)
+            wantMips.assign(nTex, 0), parts.assign(nTex, TexPart{});
+    }
+    else
+        wantMips.assign(nTex, 0), parts.assign(nTex, TexPart{});
     struct Job { const hal::GsTexture* tx; UINT pitch; ID3D12Resource* from; UINT64 off; uint8_t* at; ComPtr<ID3D12Resource> tex; uint8_t alphaMin = 0; MipPlan plan{}; TexPart part{}; bool cutout = false; };
     static std::vector<Job> jobs;
     static std::unordered_set<uint64_t> seen;
     jobs.clear(), seen.clear();
     // (those first: a texture can be there twice, once for art that wants none)
     for (int pass = 0; pass < 2; pass++)
-        for (size_t k = 0; k < f.textures.size(); k++)
+        for (size_t k = 0; k < nTex; k++)
         {
             const auto& sp = f.textures[k];
             const bool mips = wantMips[k] != 0;
             if (mips != (pass == 0) || !sp || sp->w == 0 || sp->h == 0 || sp->pixels.size() < size_t(sp->w) * sp->h)
                 continue;
-            if (const auto it = g_r.textures.find(sp->hash); (it != g_r.textures.end() && (it->second.mips || !mips)) || !seen.insert(sp->hash).second)
+            const FrameTex& ft = g_frameTex[k];
+            if ((ft.gen == g_frameTexGen && (ft.mips || !mips)) || !seen.insert(sp->hash).second)
                 continue;
             jobs.push_back({ sp.get(), (sp->w * 4 + 255) & ~255u, nullptr, 0, nullptr, nullptr, 0, PlanMips(sp->w, sp->h, mips), parts[k] });
             anyMips = anyMips || mips;
             if (mips)
                 jobs.back().plan.l[7].w = 1; // (asked for, even when it is too small for a second level)
+        }
+    for (const auto& w : warm)
+        if (seen.insert(w->hash).second && !g_r.textures.contains(w->hash))
+        {
+            jobs.push_back({ w.get(), (w->w * 4 + 255) & ~255u, nullptr, 0, nullptr, nullptr, 0, PlanMips(w->w, w->h, sharpOn), TexPart{} });
+            anyMips = true;
+            if (sharpOn)
+                jobs.back().plan.l[7].w = 1;
         }
     if (jobs.size() < 2 && !anyMips)
         return; // (one: TextureFor makes it where it is drawn)
@@ -4612,6 +4975,7 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
         RecordUpload(list, t.tex.Get(), j.from, j.off, j.tx->w, j.tx->h, j.pitch, &j.plan);
         g_hitch.textures++, g_hitch.uploadKb += j.tx->w * j.tx->h * 4 / 1024;
     }
+    ++g_frameTexGen; // (uploaded/upgraded textures: let DrawPicture refresh their slots via TextureFor)
     g_hitch.texMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
@@ -4899,7 +5263,7 @@ void StartReadbacks(ID3D12GraphicsCommandList* list, const hal::GsFrame& f)
         // the render scale, the two 640x224 display fields mirrored every picture were 5 MB each
         // at scale 3, ~0.75 ms a picture of the GPU's time in a race. GT4_READBACK_FULL=1: as before.
         static const bool full = getenv("GT4_READBACK_FULL") != nullptr;
-        const bool pick = !full && g_r.psoPick && (s > 1 || sy > 1);
+        const bool pick = !full && g_r.psoPick && (s != 1 || sy != 1); // (below 1 too: 360 lines of 448 at scale 1 on 16:9 were a copy 0 lines high, never made)
         const UINT bs = pick ? 1 : UINT(s), bsy = pick ? 1 : UINT(sy);
         const UINT w = r.w * bs, h = r.h * bsy, pitch = (w * 4 + 255) & ~255u;
         if (!rb->buf || rb->pitch != pitch || rb->s != bs || rb->sy != bsy)
@@ -4990,75 +5354,131 @@ void StartReadbacks(ID3D12GraphicsCommandList* list, const hal::GsFrame& f)
     }
 }
 
+bool ReadbackPixels(Renderer::Readback& rb);
+// The light flares' test (hal::GsReadbackRect::Lamp) doesn't wait for its slot: that was kFrames pictures, and a flare
+// coming into view (a look back, a brake light) showed some 100 ms late at 60 a second. The GPU is mostly through with a
+// picture as the next one is drawn, so the GS back end takes the newest one done as it answers the game
+// (RendererLampCollect), and never waits for one. GT4_FLARE_EARLY=0: with the slot, as before.
+const bool g_lampEarly = !getenv("GT4_FLARE_EARLY") || atoi(getenv("GT4_FLARE_EARLY")) != 0;
+std::mutex g_lampMutex; // g_lampSent and the lamp readbacks in it. Never held into GsReadbackDrawn: the renderer would wait for whoever has the GS back end's
+struct LampSent { UINT slot; uint64_t fence; };
+std::vector<LampSent> g_lampSent; // tests on the GPU, the oldest first
+
+// the slot's picture has gone to the GPU, with this fence value
+void SlotSent()
+{
+    g_slotFence[g_r.frame] = PresenterLastFence();
+    if (!g_lampEarly || MultiviewCount() > 1) // (triple screen, VR: the newest may be another screen's test; those keep their slot's turn)
+        return;
+    std::lock_guard lock(g_lampMutex);
+    for (const Renderer::Readback& rb : g_r.readbacks[g_r.frame])
+        if (rb.pending && rb.r.Lamp())
+            g_lampSent.push_back({ g_r.frame, g_slotFence[g_r.frame] });
+}
+
+// the newest test the GPU is through with, to the GS back end; older ones are dropped
+void RendererLampCollect()
+{
+    if (!g_lampEarly)
+        return;
+    hal::GsReadbackRect r{};
+    std::vector<uint32_t> px;
+    std::vector<float> at;
+    {
+        std::lock_guard lock(g_lampMutex);
+        size_t n = g_lampSent.size();
+        while (n > 0 && !PresenterFenceDone(g_lampSent[n - 1].fence))
+            n--;
+        for (size_t i = 0; i < n; i++)
+            for (Renderer::Readback& rb : g_r.readbacks[g_lampSent[i].slot])
+                if (rb.pending && rb.r.Lamp())
+                {
+                    if (i + 1 == n && ReadbackPixels(rb))
+                        r = rb.r, px = std::move(rb.px), at = std::move(rb.lampAt);
+                    rb.pending = false;
+                }
+        g_lampSent.erase(g_lampSent.begin(), g_lampSent.begin() + n);
+    }
+    if (r.w)
+        hal::GsReadbackDrawn(r, px, at);
+}
+
 // This slot's readbacks, from kFrames frames ago: to GS pixels (the target holds alpha 0x80 as
 // 1.0, so alpha comes back as 0..0x80) for the GS back end
 void FinishReadbacks()
 {
+    if (g_lampEarly)
+        RendererLampCollect(); // (this slot's picture is done: its test goes now at the latest, before it is filled again)
     for (Renderer::Readback& rb : g_r.readbacks[g_r.frame])
+        if (rb.pending && ReadbackPixels(rb))
+        {
+            if (rb.car)
+                KeepCar(rb);
+            hal::GsReadbackDrawn(rb.r, rb.px, rb.lampAt);
+        }
+}
+
+// a readback the GPU is through with, into its px
+bool ReadbackPixels(Renderer::Readback& rb)
+{
+    rb.pending = false;
+    void* m = nullptr;
+    const D3D12_RANGE range{ 0, SIZE_T(rb.pitch) * rb.r.h * rb.sy };
+    if (FAILED(rb.buf->Map(0, &range, &m)))
+        return false;
+    // the target's alpha byte (0x80 = 1.0 stored as 255) back to GS units: (A * 128 + 127) / 255
+    static const struct AlphaLut
     {
-        if (!rb.pending)
-            continue;
-        rb.pending = false;
-        void* m = nullptr;
-        const D3D12_RANGE range{ 0, SIZE_T(rb.pitch) * rb.r.h * rb.sy };
-        if (FAILED(rb.buf->Map(0, &range, &m)))
-            continue;
-        // the target's alpha byte (0x80 = 1.0 stored as 255) back to GS units: (A * 128 + 127) / 255
-        static const struct AlphaLut
-        {
-            uint32_t a[256];
-            AlphaLut() { for (uint32_t i = 0; i < 256; i++) a[i] = ((i * 128 + 127) / 255) << 24; }
-        } lut;
-        std::vector<uint32_t>& px = rb.px; // (every pixel is written below)
-        if (px.size() != size_t(rb.r.w) * rb.r.h)
-            px.resize(size_t(rb.r.w) * rb.r.h);
-        const uint8_t* base = static_cast<const uint8_t*>(m);
-        const size_t rowStep = size_t(rb.sy) * rb.pitch, colStep = size_t(rb.s) * 4;
-        uint32_t* o = px.data();
-        if (rb.r.psm == 2 || rb.r.psm == 0x0A) // PSMCT16(S): 5:5:5:1, the alpha bit set where A is 0x80 (stored 255) or more
-            for (uint32_t y = 0; y < rb.r.h; y++)
-                for (const uint8_t *c = base + y * rowStep, *e = c + rb.r.w * colStep; c != e; c += colStep)
-                {
-                    uint32_t v;
-                    memcpy(&v, c, 4);
-                    *o++ = ((v & 0xF8) >> 3) | ((v & 0xF800) >> 6) | ((v & 0xF80000) >> 9) | uint32_t((v >> 24) == 255) << 15;
-                }
-        else if (colStep == 4) // (four at a time: (A * 128 + 127) / 255 is (A * 128 + 127) * 0x8081 >> 23 for every A)
-        {
-            const __m128i rgb = _mm_set1_epi32(0xFFFFFF), m = _mm_set1_epi32(0x8081), r = _mm_set1_epi32(127);
-            for (uint32_t y = 0; y < rb.r.h; y++)
+        uint32_t a[256];
+        AlphaLut() { for (uint32_t i = 0; i < 256; i++) a[i] = ((i * 128 + 127) / 255) << 24; }
+    } lut;
+    std::vector<uint32_t>& px = rb.px; // (every pixel is written below)
+    if (px.size() != size_t(rb.r.w) * rb.r.h)
+        px.resize(size_t(rb.r.w) * rb.r.h);
+    const uint8_t* base = static_cast<const uint8_t*>(m);
+    const size_t rowStep = size_t(rb.sy) * rb.pitch, colStep = size_t(rb.s) * 4;
+    uint32_t* o = px.data();
+    if (rb.r.psm == 2 || rb.r.psm == 0x0A) // PSMCT16(S): 5:5:5:1, the alpha bit set where A is 0x80 (stored 255) or more
+        for (uint32_t y = 0; y < rb.r.h; y++)
+            for (const uint8_t *c = base + y * rowStep, *e = c + rb.r.w * colStep; c != e; c += colStep)
             {
-                const uint8_t* c = base + y * rowStep;
-                uint32_t x = 0;
-                for (; x + 4 <= rb.r.w; x += 4, o += 4)
-                {
-                    const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(c + size_t(x) * 4));
-                    const __m128i t = _mm_add_epi32(_mm_slli_epi32(_mm_srli_epi32(v, 24), 7), r); // (under 2^15: a 16-bit lane's)
-                    const __m128i q = _mm_srli_epi32(_mm_mulhi_epu16(t, m), 7);
-                    _mm_storeu_si128(reinterpret_cast<__m128i*>(o), _mm_or_si128(_mm_and_si128(v, rgb), _mm_slli_epi32(q, 24)));
-                }
-                for (; x < rb.r.w; x++)
-                {
-                    uint32_t v;
-                    memcpy(&v, c + size_t(x) * 4, 4);
-                    *o++ = (v & 0xFFFFFF) | lut.a[v >> 24];
-                }
+                uint32_t v;
+                memcpy(&v, c, 4);
+                *o++ = ((v & 0xF8) >> 3) | ((v & 0xF800) >> 6) | ((v & 0xF80000) >> 9) | uint32_t((v >> 24) == 255) << 15;
+            }
+    else if (colStep == 4) // (four at a time: (A * 128 + 127) / 255 is (A * 128 + 127) * 0x8081 >> 23 for every A)
+    {
+        const __m128i rgb = _mm_set1_epi32(0xFFFFFF), m = _mm_set1_epi32(0x8081), r = _mm_set1_epi32(127);
+        for (uint32_t y = 0; y < rb.r.h; y++)
+        {
+            const uint8_t* c = base + y * rowStep;
+            uint32_t x = 0;
+            for (; x + 4 <= rb.r.w; x += 4, o += 4)
+            {
+                const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(c + size_t(x) * 4));
+                const __m128i t = _mm_add_epi32(_mm_slli_epi32(_mm_srli_epi32(v, 24), 7), r); // (under 2^15: a 16-bit lane's)
+                const __m128i q = _mm_srli_epi32(_mm_mulhi_epu16(t, m), 7);
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(o), _mm_or_si128(_mm_and_si128(v, rgb), _mm_slli_epi32(q, 24)));
+            }
+            for (; x < rb.r.w; x++)
+            {
+                uint32_t v;
+                memcpy(&v, c + size_t(x) * 4, 4);
+                *o++ = (v & 0xFFFFFF) | lut.a[v >> 24];
             }
         }
-        else
-            for (uint32_t y = 0; y < rb.r.h; y++)
-                for (const uint8_t *c = base + y * rowStep, *e = c + rb.r.w * colStep; c != e; c += colStep)
-                {
-                    uint32_t v;
-                    memcpy(&v, c, 4);
-                    *o++ = (v & 0xFFFFFF) | lut.a[v >> 24];
-                }
-        const D3D12_RANGE none{ 0, 0 };
-        rb.buf->Unmap(0, &none);
-        if (rb.car)
-            KeepCar(rb);
-        hal::GsReadbackDrawn(rb.r, px, rb.lampAt);
     }
+    else
+        for (uint32_t y = 0; y < rb.r.h; y++)
+            for (const uint8_t *c = base + y * rowStep, *e = c + rb.r.w * colStep; c != e; c += colStep)
+            {
+                uint32_t v;
+                memcpy(&v, c, 4);
+                *o++ = (v & 0xFFFFFF) | lut.a[v >> 24];
+            }
+    const D3D12_RANGE none{ 0, 0 };
+    rb.buf->Unmap(0, &none);
+    return true;
 }
 
 // A frame the GS back end closed early for a readback of what it drew (hal::GsFrame::sync): its
@@ -5133,6 +5553,9 @@ void VideoWriter()
         g_video.room.notify_all();
         if (job.video == 2 || job.w != w || job.h != h)
             close();
+#if GT4_MACOS
+        continue; // (GT4_VIDEO: not on the Mac yet)
+#else
         if (!in)
         {
             SECURITY_ATTRIBUTES sa{ sizeof sa, nullptr, TRUE };
@@ -5168,6 +5591,7 @@ void VideoWriter()
             CloseHandle(in), in = nullptr, CloseHandle(proc), proc = nullptr;
         }
         pictures++;
+#endif
     }
 }
 struct
@@ -5310,8 +5734,23 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
 
 #include "renderer/multiview.inl"
 
+#if GT4_MACOS
+#define GT4_LAMP_ORDER_DEFAULT 1
+#else
+#define GT4_LAMP_ORDER_DEFAULT 0 // (a GPU that draws at once has nothing to save here)
+#endif
+// The samples a GS pixel of the target at fbp; false: there is none
+bool GridAt(uint32_t fbp, float (&by)[2])
+{
+    const Target* t = Find(g_r.targets, g_r.targetAt, fbp, true);
+    return t ? by[0] = t->sx, by[1] = t->sy, true : false;
+}
+// GT4_LAMP_TESTS=3 (FoldLampTests): the primitive after which the two targets hold the lamps' results of either way, and what of them
+struct LampCheck { size_t at = 0; uint32_t out = 0; std::vector<std::array<float, 4>> of; } g_lampCheck;
 #include "renderer/passes.inl"
 #include "renderer/command_replay.inl"
+#include "renderer/dash.inl"
+#include "renderer/driver.inl"
 
 void NoteCost(std::chrono::steady_clock::duration d);
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt);
@@ -5383,19 +5822,39 @@ void GsRendererFrame()
     struct Recycle { hal::GsFrame& f; ~Recycle() { hal::GsRecycle(f); } } recycle{ f };
     const bool have = hal::GsTakeFrame(f);
     PhaseMark("idle/other");
+    // GT4_TEST_GPU_SLOW=ms (test runs): a race picture takes at least that long, as many times that as were merged into the
+    // frame: what a slow GPU does to the game, without loading this one
+    if (static const int slow = getenv("GT4_TEST_GPU_SLOW") ? atoi(getenv("GT4_TEST_GPU_SLOW")) : 0; slow > 0 && have)
+    {
+        static uint32_t last = 0;
+        const uint32_t steps = f.step - std::exchange(last, f.step);
+        Sleep(DWORD(slow) * std::min(f.why == uint8_t(hal::GsClose::Vblank) ? steps : steps || f.racePic ? uint32_t(f.merged) : 0u, 8u));
+    }
+    // GT4_TEST_LOAD_SLOW=ms[,s] (test runs): from s seconds after the first picture on, every picture before the first race
+    // step takes that long, the loading screen's too
+    if (static const char* const load = getenv("GT4_TEST_LOAD_SLOW"); load && have && !f.step)
+    {
+        static const auto first = std::chrono::steady_clock::now();
+        static const char* const comma = strchr(load, ',');
+        if (!comma || std::chrono::steady_clock::now() - first >= std::chrono::milliseconds(int64_t(atof(comma + 1) * 1000)))
+            Sleep(DWORD(atoi(load)));
+    }
     if (have)
     {
+        host::ab::picture++;
+        g_own.clear(), g_wheels = false;
         // (what comes before the renderer's own state is asked for: done ahead for a race's pictures)
         // (one frame at a time: the passes keep things from picture to picture)
-        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), FoldDarken(q), DropDead(q), OwnReflections(q); }), true);
+        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), MirrorPrims(q), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q), OwnWheels(q); }), true);
         (void)ahead;
         if (!f.prepared)
         {
             std::lock_guard one(passing);
-            TileSets(f);
+            TileSets(f), MirrorPrims(f);
             PhaseMark("tiles");
-            FoldDarken(f), DropDead(f);
+            FoldDarken(f), DropDead(f), LampOrder(f), ShineFirst(f);
         }
+        g_glareInPlace = f.shineFirst;
         if (hal::InBetweens()) // (matched with the last frame's, one by one)
             std::erase_if(f.prims, [](const hal::GsPrim& p) { return p.type == kDeadPrim; });
         PhaseMark("drop");
@@ -5447,9 +5906,17 @@ void GsRendererFrame()
         if (!f.prepared)
         {
             std::lock_guard one(passing);
-            OwnReflections(f);
+            OwnReflections(f), OwnWheels(f);
         }
-        g_own = std::move(f.own);
+        g_own = std::move(f.own), g_wheels = f.wheels;
+        // (the picture's new meshes first: what is near the driver's eye is told by its size, and a mesh not here yet was
+        // measured as what lay there before: a panel of the sky, whose middle is the eye, was hidden the first time it was drawn)
+        PullMeshes();
+        MirrorOwnCar(f);
+        CockpitDash(f);
+        SmoothDrivers(f);
+        CarBox(f);
+        FoldLampTests(f); // (asks for the renderer's targets: not done ahead)
         PhaseMark("fold");
     }
     else if (!have && TripleShowing() && g_tri.view >= 0 && g_tri.view < MultiviewCount() - 1)
@@ -5496,17 +5963,37 @@ void GsRendererFrame()
         replay->Capture(f);
         g_commandReplay = replay.get();
     }
-    g_r.snapshot = plan == 2 || hold || replay != nullptr;
+    // A double-buffered game late by a VBLANK flips no buffer at it. The in-between pictures before went towards the
+    // buffer it was to show; the one shown still is a frame behind them, and the whole page stepped back for a frame
+    // (the World Map scrolling). That buffer stays up until the flip, as it was when it was whole
+    static uint64_t aheadFb = 0;
+    static uint32_t aheadOver = ~0u; // the FBP shown before those pictures; ~0: none went ahead
+    const bool ahead = have && plan == 0 && !hold && aheadOver != ~0u && f.why == uint8_t(hal::GsClose::Vblank) && f.merged == 1 && g_tri.view < 0 && uint32_t(f.displayFb & 0x1FF) == aheadOver &&
+                       std::none_of(f.prims.begin(), f.prims.end(), [&](const hal::GsPrim& b) { return uint32_t(b.frame & 0x1FF) == aheadOver; });
+    bool aheadKept = false; // (its copy made at a frame before this one)
+    if (ahead && g_r.heldGen)
+        if (Renderer::ShadowTarget* s = Find(g_r.snapTargets, g_r.snapTargetAt, uint32_t(aheadFb & 0x1FF), true); s && s->gen == g_r.heldGen)
+            aheadKept = true;
+    if (have && !ahead)
+        aheadOver = ~0u;
+    if (ahead)
+        lastDispFb = aheadFb;
+    g_r.snapshot = plan == 2 || hold || replay != nullptr || (ahead && !aheadKept);
     g_r.snapGen++;
-    if (have) // (a picture with no new frame goes on showing what the last one showed)
-        g_r.heldGen = hold ? g_r.snapGen : 0;
+    if (have && !aheadKept) // (a picture with no new frame goes on showing what the last one showed)
+        g_r.heldGen = hold || ahead ? g_r.snapGen : 0;
     g_triSkipSlot = skipSlot;
     g_drawView = have && !g_tri.untagged && MultiviewCount() > 1 ? f.view : -1;
-    if (have && f.racePic && PresenterFrameLogOn())
+    if (have && (f.racePic || f.vblankAt) && PresenterFrameLogOn())
     {
-        const hal::RacePic r = hal::RacePicture(f.racePic);
+        // (a frame closed at a VBLANK, the race capped: its time is the VBLANK's)
+        const hal::RacePic r = f.racePic ? hal::RacePicture(f.racePic) : hal::RacePic{};
         FrameLogLine l;
-        l.n = f.racePic, l.start = r.start, l.end = r.end, l.world = r.world, l.closed = r.closed, l.first = r.first, l.merged = f.merged, l.prims = uint32_t(f.prims.size());
+        l.n = f.racePic ? f.racePic : f.number, l.merged = f.merged, l.prims = uint32_t(f.prims.size());
+        if (f.racePic)
+            l.start = r.start, l.end = r.end, l.world = r.world, l.closed = r.closed, l.first = r.first;
+        else
+            l.start = l.end = l.world = int64_t(f.vblankAt), l.closed = f.closedAt;
         l.ready = f.readyAt, l.picked = f.pickedAt;
         l.taken = std::chrono::duration_cast<std::chrono::nanoseconds>(takenAt.time_since_epoch()).count();
         PresenterFrameLog(l);
@@ -5519,7 +6006,7 @@ void GsRendererFrame()
     if (logged && have && f.vblankAt && !f.prims.empty()) // (nothing drawn: what was shown stays)
         shows = double(f.vblankAt) - (std::any_of(f.prims.begin(), f.prims.end(), [&](const hal::GsPrim& b) { return uint32_t(b.frame & 0x1FF) == uint32_t(f.displayFb & 0x1FF); }) ? 0.0 : 1e9 / 59.94);
     PresenterNext(have ? 0 : 2, have ? g_inPictures : 1, uint32_t(f.prims.size()), f.merged, shows);
-    DrawPicture(f, have, false, f.displayFb);
+    DrawPicture(f, have, false, ahead ? aheadFb : f.displayFb);
     g_drawView = -1;
     g_triSkipSlot = false;
     g_r.snapshot = false;
@@ -5557,6 +6044,7 @@ void GsRendererFrame()
         // shown next), not the one shown before them: that stepped back a frame (L's Home's menu
         // icons jumped back whenever a frame came late)
         lastDispFb = InShownFb();
+        aheadFb = lastDispFb, aheadOver = uint32_t(f.displayFb & 0x1FF);
     }
     // GT4_PROF: frames taken outside the race, the game frames merged into them (the renderer
     // fell behind: those were never shown), and how many had in-between pictures
@@ -5868,11 +6356,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     uint32_t* mergedMem = nullptr;
     UINT64 mergedCap = 0, mergedUsed = 0;
     D3D12_GPU_VIRTUAL_ADDRESS mergedGpu = 0;
-    if (shapeMem && mergeMode && (mergeMode != 2 || (int(hal::GameSeconds()) & 1)) && f.shapes.size() < 65536 && g_meshMirror)
+    if (shapeMem && mergeMode && !livery::On() && !scratches::Any() && g_insideRun.empty() && (mergeMode != 2 || (int(hal::GameSeconds()) & 1)) && f.shapes.size() < 65536 && g_meshMirror)
     {
         for (const native::ShapeDraw& sd : f.shapes)
             mergedCap += sd.indices;
-        mergedCap *= 2; // (room for the depth-first draws' copies)
+        mergedCap *= 4; // (room for the depth-first draws' copies, and for culling folded in: twice the triangles)
         if (mergedCap)
         {
             uint8_t* at = nullptr;
@@ -5900,9 +6388,23 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         return start;
     };
     g_depthFirst.merged = mergedMem != nullptr;
+    static const bool shapeIndirectMode = Ways().instanced;
+    const bool shapeIndirect = !mergedMem && shapeIndirectMode && shapeMem && g_meshRing && g_nativeInstVs && f.shapes.size() <= kMaxShapeIds && EnsureShapeIndirect(list);
+    g_depthFirst.instanced = shapeIndirect;
+    ID3D12Resource* drawArgBuf = nullptr;
+    UINT64 drawArgOff = 0;
+    D3D12_DRAW_INDEXED_ARGUMENTS* drawArgMem = nullptr;
+    size_t drawArgCap = 0, drawArgUsed = 0;
+    if (shapeIndirect)
+    {
+        drawArgCap = std::max<size_t>(f.shapes.size() * 2, 1024);
+        uint8_t* at = nullptr;
+        const auto [buf, off] = RingAlloc(UINT64(drawArgCap) * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), at);
+        drawArgBuf = buf, drawArgOff = off, drawArgMem = reinterpret_cast<D3D12_DRAW_INDEXED_ARGUMENTS*>(at);
+    }
     if (mergedMem)
         g_depthFirst.mergedIb = { mergedGpu, UINT(mergedCap * 4), DXGI_FORMAT_R32_UINT },
-        g_depthFirst.ringIb = { g_meshRing->GetGPUVirtualAddress(), native::kMeshRing, DXGI_FORMAT_R16_UINT };
+        g_depthFirst.ringIb = { g_meshRing->GetGPUVirtualAddress(), kDashAt + dash::kBytes, DXGI_FORMAT_R16_UINT };
     FinishReadbacks();
     PhaseMark("readbacks");
     g_r.drawn.clear();
@@ -5916,13 +6418,31 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             return;
         list->SetGraphicsRootShaderResourceView(7, g_meshRing->GetGPUVirtualAddress());
         list->SetGraphicsRootShaderResourceView(8, shapeGpu);
-        const D3D12_INDEX_BUFFER_VIEW ibv{ g_meshRing->GetGPUVirtualAddress(), native::kMeshRing, DXGI_FORMAT_R16_UINT };
+        const D3D12_INDEX_BUFFER_VIEW ibv{ g_meshRing->GetGPUVirtualAddress(), kDashAt + dash::kBytes, DXGI_FORMAT_R16_UINT };
         list->IASetIndexBuffer(&ibv);
+        if (g_shapeIds)
+        {
+            const D3D12_VERTEX_BUFFER_VIEW idv{ g_shapeIds->GetGPUVirtualAddress(), kMaxShapeIds * sizeof(uint32_t), sizeof(uint32_t) };
+            list->IASetVertexBuffers(1, 1, &idv);
+        }
     };
     bindMeshes();
 
+    const auto texSlot = [&](int32_t idx) -> UINT {
+        FrameTex& c = g_frameTex[idx];
+        if (c.gen == g_frameTexGen)
+        {
+            g_texAlphaMin = c.alphaMin, g_texCut = c.cut, g_texMips = c.mips;
+            return c.srv;
+        }
+        const UINT srv = TextureFor(*f.textures[idx], list);
+        c = { g_frameTexGen, srv, g_texAlphaMin, g_texCut, g_texMips };
+        return srv;
+    };
     Vertex* vb = g_r.vbMapped[g_r.frame];
     UINT used = 0;
+    static uint64_t pictureDrawn = 0; // (Target::copied: vertices are this call's own)
+    pictureDrawn++;
     const UINT s = Scale();
     const float sy = float(ScaleY());
     g_native = NativeSize();
@@ -6058,6 +6578,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             for (size_t k = a; k < b; k++)
             {
                 const hal::GsPrim& p = f.prims[k];
+                if (p.type == native::kPrimShape && f.shapes[p.shapeIndex].pad == kOursMark)
+                    continue;
                 if (p.type == native::kPrimShape && g_meshMirror)
                 {
                     // a native shape: its vertices through its matrix, in view space as below (w is the distance)
@@ -6123,7 +6645,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (!ground.empty())
                 if (const D3D12_CPU_DESCRIPTOR_HANDLE zc = SsLightDepthCopy(g_r.device, list, zb->tex.Get()); zc.ptr)
                 {
-                    copy = true;
+                    copy = true, PresenterGpuMark(9011u << 16);
                     const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), Rtv(g_r.abSinkRtv) };
                     list->OMSetRenderTargets(2, rtvs, FALSE, &zc);
                     const D3D12_VIEWPORT vp{ 0, 0, float(kTargetW * s), float(kTargetH * sy), 0, 1 };
@@ -6142,12 +6664,15 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         {
                             SetConsts(list, gr.consts, kConsts, 0);
                             uint32_t cull = ~0u;
+                            bool drawable = false;
                             for (size_t k = gr.from; k < gr.to; k++)
                             {
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
                                 if (sd.cull != cull)
-                                    cull = sd.cull, list->SetPipelineState(PsoFor(0, gr.ztst, true, 0, NativeKey(cull)));
+                                    cull = sd.cull, drawable = g_bound.Pso(list, PsoFor(0, gr.ztst, true, 0, NativeKey(cull)));
+                                if (!drawable)
+                                    continue;
                                 list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
                                 g_cnt.draws++, Noted(list, __LINE__)->DrawIndexedInstanced(sd.indices, 1, sd.index, 0, 0);
                             }
@@ -6155,7 +6680,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         }
                         D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(gr.first) * sizeof(Vertex), gr.count * UINT(sizeof(Vertex)), sizeof(Vertex) };
                         list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
-                        list->SetPipelineState(PsoFor(0, gr.ztst, true, 0));
+                        if (!g_bound.Pso(list, PsoFor(0, gr.ztst, true, 0)))
+                            continue;
                         SetConsts(list, gr.consts, kConsts, 0);
                         g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(gr.count, 1, 0, 0);
                     }
@@ -6184,6 +6710,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (Depth* zb = Find(g_r.depths, g_r.depthAt, ssl.zbp, false) ? &DepthFor(ssl.zbp, list, ssl.f.gsW, ssl.f.gsH) : nullptr; zb && zb->tex)
             {
                 Target& t = TargetFor(ssl.fbp, list);
+                t.writes++;
                 MsResolve(list, t), MsDepthResolve(list, *zb); // (drawn into and read as they are)
                 {
                     Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -6207,10 +6734,13 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             bool drawn = false;
             if (Depth* zb = Find(g_r.depths, g_r.depthAt, env->zbp, false) ? &DepthFor(env->zbp, list, env->w, env->h) : nullptr; zb && zb->tex)
             {
+                PresenterGpuMark(9008u << 16); // (the picture's copy, envlight.cpp's Mark)
                 Target& t = TargetFor(env->fbp, list);
+                t.writes++;
                 MsResolve(list, t), MsDepthResolve(list, *zb);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 const bool copy = (sslCopied && ssl.zbp == env->zbp) || groundDepths(t, zb, env->ground, env->zbp);
+                PresenterGpuMark(9010u << 16);
                 Target& scene = SelfCopy(t, list);
                 Transition(list, scene, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -6228,6 +6758,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (!envlight::Has(picture))
                 return;
             Target& t = TargetFor(env->fbp, list);
+                t.writes++;
             MsResolve(list, t);
             Transition(list, t, D3D12_RESOURCE_STATE_COPY_SOURCE);
             envlight::KeepSky(g_r.device, list, picture, t.tex.Get(), { nullptr, nullptr, {}, g_drawView, std::min(env->w, t.w), std::min(env->h, t.h), t.sx, t.sy, UINT(g_r.frame), g_r.number });
@@ -6238,6 +6769,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (Depth* zb = Find(g_r.depths, g_r.depthAt, env->zbp, false) ? &DepthFor(env->zbp, list, env->w, env->h) : nullptr; zb && zb->tex && envlight::HasGround(picture))
             {
                 Target& t = TargetFor(env->fbp, list);
+                t.writes++;
                 MsDepthResolve(list, *zb);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 const bool copy = groundDepths(t, zb, env->ground, env->zbp);
@@ -6250,6 +6782,33 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         };
         constexpr uint32_t shapesMark = 1;
         PhaseMark("draw prep");
+        if (std::exchange(g_insideFor, nullptr) != &f)
+            InsideCar(f);
+        LiveryBodies(f), InsideOverLivery(f); // (the draws choose their shaders by it, BakeShape reads it)
+        // (only now: the cockpit and the liveries know a car's pieces by their triangles as GT4 has them)
+        // and for this drawing alone: a menu's picture is drawn again, a little on (InBetweenPictures; both callers' frames
+        // are their own to change)
+        struct Folded
+        {
+            struct Was { uint32_t index, indices, whole; uint8_t cull; };
+            std::vector<native::ShapeDraw>& shapes;
+            std::vector<Was>& was;
+            ~Folded()
+            {
+                for (size_t k = 0; k < was.size(); k++)
+                    shapes[k].index = was[k].index, shapes[k].indices = was[k].indices, shapes[k].whole = was[k].whole, shapes[k].cull = was[k].cull;
+            }
+        };
+        static std::vector<Folded::Was> was;
+        was.clear(), g_oursDrawn = false;
+        const Folded folded{ const_cast<std::vector<native::ShapeDraw>&>(f.shapes), was };
+        for (native::ShapeDraw& s : folded.shapes)
+        {
+            was.push_back({ s.index, s.indices, s.whole, s.cull });
+            if (s.pad == kOursMark)
+                s.whole = 0;
+            native::FoldCull(s), g_oursDrawn |= s.cull != 1;
+        }
         const bool original = GetSettings().profile == Profile::Original;
         const bool depthFirst = g_native.h && !shadow && g_depthFirst.On();
         g_depthFirst.Close();
@@ -6305,13 +6864,16 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (i >= segEnd)
             {
                 segW = segH = 0;
-                for (segEnd = i; segEnd < f.prims.size() && f.prims[segEnd].frame == p0.frame; segEnd++)
+                const size_t nPrims = f.prims.size();
+                for (segEnd = i; segEnd < nPrims && f.prims[segEnd].frame == p0.frame; segEnd++)
                 {
                     const hal::GsPrim& p = f.prims[segEnd];
+                    const UINT sw = UINT((p.scissor >> 16) & 0x7FF) + 1, sh = UINT((p.scissor >> 48) & 0x7FF) + 1;
+                    if (sw <= segW && sh <= segH)
+                        continue;
                     float mx = 0, my = 0;
                     for (int n = 0; n < p.count; n++)
                         mx = std::max(mx, p.v[n].x), my = std::max(my, p.v[n].y);
-                    const UINT sw = UINT((p.scissor >> 16) & 0x7FF) + 1, sh = UINT((p.scissor >> 48) & 0x7FF) + 1;
                     // (0..2048: through int, as float to unsigned is a library call here)
                     segW = std::max(segW, std::min(sw, UINT(int32_t(std::min(mx, 2048.0f))) + 2));
                     segH = std::max(segH, std::min(sh, UINT(int32_t(std::min(my, 2048.0f))) + 2));
@@ -6324,36 +6886,48 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             const bool wideNow = needW >= 512 || (needW >= 256 && ((p0.test >> 16) & 1) && (((p0.test >> 17) & 3) > 1 || !((p0.zbuf >> 32) & 1)));
             // At 1x, classify the scene by its dimensions on both geometry
             // paths. A VU1 frame has no shape command to identify it by.
-            const bool fixedScene = original && needH > 288 &&
+            // (No scene is over 640 lines: the clear of all the memory at boot is. Taken for one it had a display buffer drawn
+            // with half the lines of the other for 600 pictures: the first page's lettering shimmered.)
+            const bool sceneTall = needH > 288 && needH <= 640;
+            const bool fixedScene = original && sceneTall &&
                 fbp != uint32_t(f.displayFb & 0x1FF) * 32;
             if (wideNow && (fixedScene || NativeNow()))
-                g_makeGrid = needH > 288 ? GridsNow().scene : GridsNow().wide;
-            const uint32_t ownInto = g_own.empty() ? 0 : uint32_t(p0.frame >> 9) & 0x7F; // (OwnReflections)
-            Target& t = ownInto ? OwnPicture(ownInto, list) : TargetFor(fbp, list, needW, needH);
+                g_makeGrid = sceneTall ? GridsNow().scene : GridsNow().wide;
+            const bool squareNow = SquareGrids() && !wideNow && ((p0.frame >> 16) & 0x3F) == 4 && needW >= 200 && needW <= 260 && needH >= 200 && needH <= 260 && fbp != uint32_t(f.displayFb & 0x1FF) * 32;
+            if (squareNow)
+                g_makeGrid = SquareGrid();
+            const uint32_t wheelInto = g_wheels && (uint32_t(p0.frame >> 9) & 0x7F) >= kRim ? uint32_t(p0.frame >> 9) & 0x7F : 0; // (OwnWheels)
+            const uint32_t ownInto = g_own.empty() || wheelInto ? 0 : uint32_t(p0.frame >> 9) & 0x7F; // (OwnReflections)
+            Target& own = ownInto ? OwnPicture(ownInto, list) : TargetFor(fbp, list, needW, needH);
             g_makeGrid = {};
             if (!ownInto)
-                GrowTarget(list, t, needW, needH);
-            if (!ownInto && NoteUsed(t, needW, needH))
+                GrowTarget(list, own, needW, needH);
+            if (!ownInto && NoteUsed(own, needW, needH))
             {
                 static int told = 0;
                 if (told++ < 20)
-                    Log("gs renderer: the target at FBP %u, %ux%u, is made %ux%u: no more of it is used", fbp, t.w, t.h, ExtentW(t.usedW), ExtentH(t.usedH));
-                ResizeTarget(list, t, ExtentW(t.usedW), ExtentH(t.usedH), true);
+                    Log("gs renderer: the target at FBP %u, %ux%u, is made %ux%u: no more of it is used", fbp, own.w, own.h, ExtentW(own.usedW), ExtentH(own.usedH));
+                ResizeTarget(list, own, ExtentW(own.usedW), ExtentH(own.usedH), true);
             }
             if (!ownInto)
-                NotePages(t, fbp / 32, uint32_t(p0.frame >> 16) & 0x3F, uint32_t(p0.frame >> 24) & 0x3F, needH);
+                NotePages(own, fbp / 32, uint32_t(p0.frame >> 16) & 0x3F, uint32_t(p0.frame >> 24) & 0x3F, needH);
             // a race's scene (3D shapes over more lines than a display buffer has, not shown itself): SceneSy's lines
             if (!g_r.shadow && !g_r.snapshot && !ownInto)
             {
                 if (needH > 288 && p0.type == native::kPrimShape && fbp != uint32_t(f.displayFb & 0x1FF) * 32)
-                    t.tallAt = g_r.number;
+                    own.tallAt = g_r.number;
                 if (wideNow)
-                    (fixedScene || (needH > 288 && g_native.h) ? t.tallAt : t.wideAt) = g_r.number;
+                    (fixedScene || (sceneTall && g_native.h) ? own.tallAt : own.wideAt) = g_r.number;
+                if (squareNow)
+                    own.squareAt = g_r.number;
                 if (((p0.prim >> 4) & 1) && p0.Mem() && (p0.memIdxFbp >= 0 || p0.memClutFbp >= 0))
-                    t.wholeAt = g_r.number;
-                if (const Grid want = GridFor(t); Grid{ t.sx, t.sy } != want)
-                    RescaleTarget(list, t, want);
+                    own.wholeAt = g_r.number;
+                if (const Grid want = GridFor(own); Grid{ own.sx, own.sy } != want)
+                    RescaleTarget(list, own, want);
             }
+            if (wheelInto && p0.fbTex < 0 && (i == 0 || f.prims[i - 1].frame != p0.frame))
+                WheelBegin(own, list);
+            Target& t = wheelInto ? WheelPicture(wheelInto) : own;
             if (g_depthFirst.open) // (does this run end what the depths went first for?)
             {
                 const bool z = (p0.test >> 16) & 1, zw = z && !((p0.zbuf >> 32) & 1);
@@ -6365,7 +6939,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
             const float s = t.sx, sy = t.sy; // (this run's)
             t.writeNum = g_r.number, t.writeView = g_drawView;
-            Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            const bool copyHeld = t.copied.picture == pictureDrawn && t.copied.writes == t.writes && t.copied.tex == t.tex.Get();
+            t.writes++;
             if (!ownInto && std::find(g_r.drawn.begin(), g_r.drawn.end(), fbp) == g_r.drawn.end())
                 g_r.drawn.push_back(fbp);
             if (p0.type == kCurvePass) // (FoldCurves)
@@ -6379,9 +6954,13 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     std::swap(t.tex, was->tex), std::swap(t.state, was->state), std::swap(t.rtv, was->rtv), std::swap(t.srv, was->srv);
                 else
                     was = &SelfCopy(t, list);
-                Transition(list, *was, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-                const UINT curves = TextureFor(*f.textures[p0.memPal], list);
+                {
+                    BarrierBatch bb;
+                    bb.Tex(list, *was, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
+                    bb.Tex(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__);
+                    bb.Flush(list);
+                }
+                const UINT curves = texSlot(p0.memPal);
                 const D3D12_CPU_DESCRIPTOR_HANDLE rt = Rtv(t.rtv);
                 list->OMSetRenderTargets(1, &rt, FALSE, nullptr);
                 const D3D12_VIEWPORT vp{ 0, 0, float(td.Width), float(td.Height), 0, 1 };
@@ -6404,7 +6983,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // kTargetW x kTargetH GS pixels, not TW x TH, so the coordinates are rescaled)
             // TEST.DATE reads the target's alpha bit 7 from a copy too (GT4's car thumbnails: the
             // pixels of alpha 0x80 and up set to 0x80; without the test the whole picture was)
-            const bool date = (p0.test >> 14) & 1, selfTex = textured && p0.fbTex >= 0 && uint32_t(p0.fbTex) == fbp;
+            const bool date = (p0.test >> 14) & 1, selfTex = textured && !wheelInto && p0.fbTex >= 0 && uint32_t(p0.fbTex) == fbp;
             const bool darkens = p0.darken; // (FoldDarken)
             // BlendFromCs: the shader blends on its own (no copy of the target), keeping As and FIX above 0x80
             const bool fromCs = blend && !darkens && BlendFromCs(0x100 | unsigned(p0.alpha & 0xFF));
@@ -6474,9 +7053,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
             }
             Target* dc = readsItself ? &t : selfTex || ((date || needDst) && fullCopies) ? &SelfCopy(t, list, selfBoxAt, selfTex) : ontoDisplay ? &TargetFor(uint32_t(p0.composite.scene), list) : nullptr;
-            Target* fb = textured && p0.fbTex >= 0 ? (selfTex ? dc : p0.fbTex >= 0x10000 && !g_own.empty() ? &OwnPicture(uint32_t(p0.fbTex) >> 16, list) : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
+            Target* fb = textured && p0.fbTex >= 0 ? (selfTex ? dc : g_wheels && uint32_t(p0.fbTex) >> 16 >= kRim ? &WheelPicture(uint32_t(p0.fbTex) >> 16) : p0.fbTex >= 0x10000 && !g_own.empty() ? &OwnPicture(uint32_t(p0.fbTex) >> 16, list) : &TargetFor(uint32_t(p0.fbTex), list)) : nullptr;
             // another view's last picture read as this one's: this view's own copy of it (ViewHistory)
-            if (fb && !selfTex && g_drawView >= 0 && fb->writeNum != g_r.number && fb->writeView >= 0 && fb->writeView != g_drawView)
+            if (fb && !selfTex && g_drawView >= 0 && uint32_t(p0.fbTex) != mirrors::kFramePage * 32 && fb->writeNum != g_r.number && fb->writeView >= 0 && fb->writeView != g_drawView)
             {
                 if (!g_viewFeedback.count(uint32_t(p0.fbTex)))
                     Log("gs renderer: views: FBP %u read as the last picture: kept per view from now on", unsigned(p0.fbTex));
@@ -6485,12 +7064,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (h != g_viewHist.end() && h->second.tex)
                     fb = &h->second;
             }
-            if (dc)
-                Transition(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             // (MSAA: a target read as a texture, of an MSAA target drawn into since: only the box its UVs cover resolved, when
             // the run's UVs are known here and stay inside the texture. GT4's light tests read spots of the scene several times a
             // picture, and a resolve of all of it each time cost Hong Kong most of its pictures. GT4_MSAA_BOXES=0: all of it)
             static const bool msBoxes = !getenv("GT4_MSAA_BOXES") || atoi(getenv("GT4_MSAA_BOXES")) != 0;
+            bool fbMsHold = false;
             if (fb && fb != &t && fb->msLive && !fb->msSynced && msBoxes && !p0.Mem() && p0.type != native::kPrimShape && p0.type != kCurvePass)
             {
                 const bool fst = (p0.prim >> 8) & 1;
@@ -6523,13 +7101,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     if (box.right > box.left && box.bottom > box.top)
                     {
                         MsResolveBox(list, *fb, box);
-                        g_msHold = true;
+                        fbMsHold = true;
                     }
                 }
             }
-            if (fb)
-                Transition(list, *fb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            g_msHold = false;
             // an 8-bit texture read through GS addressing (hal::GsPrim::Mem): t0 the indices (a target, or
             // the raw indices), t1 the CLUT (a target, or its colours)
             const bool mem = textured && p0.Mem();
@@ -6549,20 +7124,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // 1.0 at most). GT4's light flares copy and reduce each lamp's test patch, alpha 0xFF where it
             // passed, and use the result as As in Cs As >> 7.
             Target* fbAb = fb && !mi && fb->ab && ((p0.tex0 >> 20) & 0x3F) == 0 ? fb : nullptr; // (PSMCT32 reads: 16 and 24 bit alpha comes from TEXA)
-            {
-                BarrierBatch bb;
-                if (mi && !idxAlpha)
-                    bb.Tex(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
-                if (mi)
-                    bb.Ab(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                if (mc)
-                    bb.Tex(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__), bb.Ab(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                if (fbAb)
-                    bb.Ab(list, *fbAb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                bb.Flush(list);
-            }
-            UINT srv = mem ? (mi ? (idxAlpha ? 0 : mi->srv) : TextureFor(*f.textures[p0.memIdx], list))
-                     : fb ? fb->srv : textured && p0.tex >= 0 ? TextureFor(*f.textures[p0.tex], list) : 0;
+            UINT srv = mem ? (mi ? (idxAlpha ? 0 : mi->srv) : texSlot(p0.memIdx))
+                     : fb ? fb->srv : textured && p0.tex >= 0 ? texSlot(p0.tex) : 0;
             const unsigned texLeast = g_texAlphaMin; // (p0.tex's, TextureFor's last)
             const bool texCut = g_texCut, sharp = g_texMips && SharpOn() && SharpDraw(p0);
             // Enhancements, sharp UI: 2D art from a texture drawn larger (UpscaledFor), read through m6.x
@@ -6574,7 +7137,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             const hal::GsTexture* hudLive = nullptr;
             // a texture pack's picture goes before the port's own art: it was put there by hand
             const UINT pack = srv && !mem && !fb && textured && p0.pack >= 0 ? PackFor(p0.pack / 4) : 0;
-            const hal::GsTexture* hud = !pack && srv && !mem && !fb && textured && p0.tex >= 0 && SharpHud() ? hal::HudArt(*f.textures[p0.tex], p0.clamp, hudRoom, hudSome, hudLive) : nullptr;
+            const hal::GsTexture* hud = !pack && srv && !mem && !fb && textured && p0.tex >= 0 && (p0.clamp & 0x3FF003FFFull) == 10 && SharpHud() ? hal::HudArt(*f.textures[p0.tex], p0.clamp, hudRoom, hudSome, hudLive) : nullptr;
             // (text with any character that is not redrawn keeps the game's own throughout: the two do not mix in a line)
             if (hud && hudSome)
                 for (size_t k = i; hud && k < f.prims.size() && f.prims[k].tex == p0.tex && f.prims[k].tex0 == p0.tex0 && ((f.prims[k].prim >> 4) & 1); k++)
@@ -6610,7 +7173,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (const UINT hs = UpscaledFor(*f.textures[p0.tex], p0.tex0, srv, list, up))
                     uiBase = srv, srv = hs, uiScale = float(up);
             const bool curved = fb && !mem && p0.memPal >= 0; // (FoldCurves)
-            const UINT srv1 = mem ? (mc ? mc->srv : TextureFor(*f.textures[p0.memPal], list)) : curved ? TextureFor(*f.textures[p0.memPal], list) : uiBase;
+            const UINT srv1 = mem ? (mc ? mc->srv : texSlot(p0.memPal)) : curved ? texSlot(p0.memPal) : uiBase;
             const uint32_t tfx = uint32_t((p0.tex0 >> 35) & 3);
             // TEST: the alpha test and what a failing pixel still writes, the depth test; ZBUF: the Z buffer
             const uint64_t test = p0.test;
@@ -6665,19 +7228,26 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // native shapes: runs of their own, each an indexed draw (no vertices here)
             const auto operation = p0.Operation();
             const bool shapes = operation == hal::GsPrim::Op::Shape;
-            for (; j < f.prims.size() && used + 12 <= kMaxVertices; j++)
+            const size_t nPrims = f.prims.size();
+            const hal::GsPrim* const prims = f.prims.data();
+            for (; j < nPrims && used + 12 <= kMaxVertices; j++)
             {
-                const hal::GsPrim& p = f.prims[j];
-                if (p.Operation() != operation || (darkens && p.composite != p0.composite))
-                    break;
-                // GT4's wheel blur (func_00453BB0): the rim over itself turned, on every other line, then shrunk to half its
-                // height, and again. Each step reads what the one before drew.
-                if (((p.regBits ^ p0.regBits) & 0x30) || (selfTex && p.type != p0.type && ((p0.frame >> 16) & 0x3F) <= 1))
-                    break;
-                if (p.frame != p0.frame || p.scissor != p0.scissor || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
-                                  p.memClutFbp != p0.memClutFbp || p.clamp != p0.clamp || p.tex1 != p0.tex1 || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
-                    p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)) || (blend && p.type != p0.type && (p.type == 6 || p0.type == 6) && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF))))
-                    break;
+                const hal::GsPrim& p = prims[j];
+                if (j > i)
+                {
+                    if (p.Operation() != operation || (darkens && p.composite != p0.composite))
+                        break;
+                    if (((p.regBits ^ p0.regBits) & kBoxed) || ((p0.regBits & kBoxed) && (p.fogcol ^ p0.fogcol) >> 32)) // (CarBox)
+                        break;
+                    // GT4's wheel blur (func_00453BB0): the rim over itself turned, on every other line, then shrunk to half its
+                    // height, and again. Each step reads what the one before drew.
+                    if (((p.regBits ^ p0.regBits) & 0x30) || (selfTex && p.type != p0.type && ((p0.frame >> 16) & 0x3F) <= 1))
+                        break;
+                    if (p.frame != p0.frame || p.scissor != p0.scissor || ((p.prim >> 4) & 1) != textured || ((p.prim >> 6) & 1) != blend || (blend && p.alpha != p0.alpha) || (textured && (p.tex0 != p0.tex0 || p.tex != p0.tex || p.fbTex != p0.fbTex || p.memIdxFbp != p0.memIdxFbp ||
+                                      p.memClutFbp != p0.memClutFbp || p.clamp != p0.clamp || p.tex1 != p0.tex1 || p.memIdx != p0.memIdx || p.memPal != p0.memPal)) ||
+                        p.test != p0.test || p.zbuf != p0.zbuf || ((p.prim >> 5) & 1 && (p.fogcol & 0xFFFFFF) != (p0.fogcol & 0xFFFFFF)) || (blend && p.type != p0.type && (p.type == 6 || p0.type == 6) && BlendFloors(0x100 | unsigned(p0.alpha & 0xFF))))
+                        break;
+                }
                 // (its vertices built below, once all runs are recorded)
                 // (a line, PRIM 1 or 2: a quad one GS pixel wide, as two triangles)
                 const UINT n = p.type == 6 ? 6 : p.type >= 3 && p.type <= 5 ? 3 : (p.type == 1 || p.type == 2) && p.count >= 2 ? 6 : 0;
@@ -6701,15 +7271,39 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             static const int alphaKnown = getenv("GT4_ALPHA_KNOWN") ? atoi(getenv("GT4_ALPHA_KNOWN")) : 1; // (0: always tested, 2: every other second)
             if (drawShapes && (atst == 5 || atst == 6) && !fb && !mem && !date && alphaKnown && (alphaKnown != 2 || (int(hal::GameSeconds()) & 1)))
             {
-                unsigned least = 128;
-                for (size_t k = i; k < j; k++)
-                    least = std::min<unsigned>(least, f.shapes[f.prims[k].shapeIndex].alphaMin);
-                if (textured && ((p0.tex0 >> 34) & 1))
-                    least = p0.tex < 0 ? 0 : tfx == 0 ? texLeast * least / 128 : tfx == 1 ? texLeast : 0;
-                else if (textured && tfx > 1)
-                    least = 0;
-                if (atst == 5 ? least >= aref : least > aref)
+                const unsigned minPass = atst == 5 ? aref : aref + 1;
+                if (minPass == 0)
                     atst = 1;
+                else
+                {
+                    const bool useTex = textured && ((p0.tex0 >> 34) & 1);
+                    if (useTex)
+                    {
+                        if (p0.tex >= 0 && tfx == 1)
+                        {
+                            if (texLeast >= minPass)
+                                atst = 1;
+                        }
+                        else if (p0.tex >= 0 && tfx == 0 && texLeast >= minPass)
+                        {
+                            // Need texLeast * least / 128 >= minPass <=> least >= ceil(minPass * 128 / texLeast).
+                            const unsigned need = (minPass * 128u + texLeast - 1u) / texLeast;
+                            unsigned least = 128;
+                            for (size_t k = i; k < j && least >= need; k++)
+                                least = std::min<unsigned>(least, f.shapes[prims[k].shapeIndex].alphaMin);
+                            if (least >= need)
+                                atst = 1;
+                        }
+                    }
+                    else if (!textured || tfx <= 1)
+                    {
+                        unsigned least = 128;
+                        for (size_t k = i; k < j && least >= minPass; k++)
+                            least = std::min<unsigned>(least, f.shapes[prims[k].shapeIndex].alphaMin);
+                        if (least >= minPass)
+                            atst = 1;
+                    }
+                }
             }
             // a cut-out (alpha > 0 passes, nothing blended): at half its alpha, where its smoothed edge really is. By the GS's
             // rule every texel bleeds half a texel out, and a mipmap's whole
@@ -6843,6 +7437,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             bool msNow = msN > 1 && t.msOk && ((readsItself && msSky) || (fb != &t && dc != &t)) && mi != &t && mc != &t && MsMake(t);
             Target* other = nullptr; // (OtherOf: the target as it was)
             UINT alphaSrv = 0;       // (SelfCopyAlpha)
+            // RT1: the target's alpha bytes when the draw writes alpha, else a sink
+            const bool writesAlpha = (p0.frame >> 56) != 0xFF && ((p0.frame >> 24) & 0xF) != 1;
+            bool alphaDirect = false;
             if ((used > first || drawShapes) && dcBox)
             {
                 float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
@@ -6867,7 +7464,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
                 static const int light = getenv("GT4_LIGHT_COPIES") ? atoi(getenv("GT4_LIGHT_COPIES")) : 1; // (0: whole colours copied as before, 2: every other second)
                 const bool lighter = light && (light != 2 || (int(hal::GameSeconds()) & 1));
-                if (lighter && shaderBlend && !date && uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0 && box.left == 0 && box.top == 0 && box.right >= std::min(tw, UINT(Rows(float(t.usedW), s))) &&
+                if (lighter && shaderBlend && !date && !(p0.regBits & kBoxed) && !(darkens && g_glareInPlace) && uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0 && box.left == 0 && box.top == 0 && box.right >= std::min(tw, UINT(Rows(float(t.usedW), s))) &&
                     box.bottom >= std::min(th, UINT(Rows(float(t.usedH), sy))) && sc % 2048 == 0)
                 {
                     // all of the target, read and written: into the other texture, the target from here on
@@ -6887,13 +7484,15 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     MsSync(list, t); // (no box: all of it)
                 g_msHold = msNow;
                 if (lighter && date && !shaderBlend)
-                    alphaSrv = SelfCopyAlpha(t, list, box);
-                else
                 {
-                    if (!other)
-                        dc = &SelfCopy(t, list, box.right > box.left && box.bottom > box.top ? &box : nullptr);
-                    Transition(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                    // When the draw writes no alpha bytes (RT1 is abSinkRtv), t.ab is not written and can be read directly.
+                    if (!writesAlpha && !msNow && !t.msLive)
+                        alphaSrv = t.abSrv, alphaDirect = true;
+                    else
+                        alphaSrv = SelfCopyAlpha(t, list, box);
                 }
+                else if (!other)
+                    dc = &SelfCopy(t, list, box.right > box.left && box.bottom > box.top ? &box : nullptr);
                 g_msHold = false;
             }
             // A Z buffer read as a texture of its own Z format (PSMZ32/24/16/16S) into a frame buffer of
@@ -6908,10 +7507,6 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                !shapes && Find(g_r.depths, g_r.depthAt, uint32_t(p0.fbTex) / 32, false) != nullptr;
             if (used > first || drawShapes)
             {
-                // RT1: the target's alpha bytes when the draw writes alpha, else a sink
-                const bool writesAlpha = (p0.frame >> 56) != 0xFF && ((p0.frame >> 24) & 0xF) != 1;
-                if (writesAlpha)
-                    AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 g_makeGrid = { t.sx, t.sy };
                 Depth& zb = DepthFor(uint32_t(p0.zbuf & 0x1FF), list, needW, needH);
                 g_makeGrid = {};
@@ -6953,14 +7548,42 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         MsSeed(list, t);
                     if (!readsItself)
                         t.msSynced = false; // (drawn into below)
-                    else
-                        Transition(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE); // (read below: what it holds is up to date)
                 }
                 else
                 {
                     MsResolve(list, t); // (drawn into as it is)
                     if (usesZ && zFits)
                         MsDepthResolve(list, zb);
+                }
+                {
+                    BarrierBatch bb;
+                    if (!msNow && !readsItself)
+                        bb.Tex(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__);
+                    if (writesAlpha && !msNow)
+                        bb.Ab(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                    else if (alphaDirect)
+                        bb.Ab(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                    if (dc)
+                        bb.Tex(list, *dc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
+                    if (fb)
+                    {
+                        g_msHold = fbMsHold;
+                        bb.Tex(list, *fb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
+                        g_msHold = false;
+                    }
+                    if (mi && !idxAlpha)
+                        bb.Tex(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
+                    if (mi && (!writesAlpha || mi != &t))
+                        bb.Ab(list, *mi, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                    if (mc)
+                        bb.Tex(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__), bb.Ab(list, *mc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                    if (fbAb)
+                    {
+                        g_msHold = fbMsHold;
+                        bb.Ab(list, *fbAb, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                        g_msHold = false;
+                    }
+                    bb.Flush(list);
                 }
                 const D3D12_RESOURCE_DESC msd = msNow ? t.ms->GetDesc() : D3D12_RESOURCE_DESC{};
                 const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(msNow ? t.msRtv : t.rtv), msNow ? (writesAlpha ? Rtv(t.msAbRtv) : MsAbSink(UINT(msd.Width), msd.Height)) : Rtv(writesAlpha ? t.abRtv : g_r.abSinkRtv) },
@@ -6989,17 +7612,27 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 // inside the target and Z buffer as allocated (the scissor's far corner can be past 1024)
                 const UINT xe = std::min(UINT((sc >> 16) & 0x7FF) + 1, std::min(t.w, zb.w)), ye = std::min(UINT((sc >> 48) & 0x7FF) + 1, std::min(t.h, zb.h));
                 const UINT xs = UINT(sc & 0x7FF), ys = UINT((sc >> 32) & 0x7FF);
-                const D3D12_RECT rect{ Rows(float(xs), s), Rows(float(ys), sy), Rows(float(std::max(xe, xs)), s), Rows(float(std::max(ye, ys)), sy) };
+                D3D12_RECT rect{ Rows(float(xs), s), Rows(float(ys), sy), Rows(float(std::max(xe, xs)), s), Rows(float(std::max(ye, ys)), sy) };
+                if (p0.regBits & kBoxed)
+                {
+                    const uint32_t b = uint32_t(p0.fogcol >> 32);
+                    rect.left = std::max(rect.left, LONG(Rows(float((b & 0xFF) * 4), s))), rect.top = std::max(rect.top, LONG(Rows(float((b >> 8 & 0xFF) * 4), sy)));
+                    rect.right = std::max(rect.left, std::min(rect.right, LONG(Rows(float((b >> 16 & 0xFF) * 4), s)))), rect.bottom = std::max(rect.top, std::min(rect.bottom, LONG(Rows(float((b >> 24) * 4), sy))));
+                }
                 g_bound.Rect(list, vp, rect);
-                g_bound.Tables(list, { SrvGpu(srv), SrvGpu(srv1), SrvGpu(mi ? mi->abSrv : fbAb ? fbAb->abSrv : 0), SrvGpu(mc ? mc->abSrv : 0), SrvGpu(alphaSrv ? alphaSrv : date || needDst ? dc->srv : 0) });
+                g_bound.Tables(list, srv, srv1, mi ? mi->abSrv : fbAb ? fbAb->abSrv : 0, mc ? mc->abSrv : 0, alphaSrv ? alphaSrv : date || needDst ? dc->srv : 0);
                 // (the whole buffer, bound once: each run draws from its first vertex. GT4_VB_RUNS=1: a view each, as before (test))
                 static const bool viewEach = getenv("GT4_VB_RUNS") && atoi(getenv("GT4_VB_RUNS")) == 1;
-                D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vb[g_r.frame]->GetGPUVirtualAddress() + UINT64(first) * sizeof(Vertex), (used - first) * UINT(sizeof(Vertex)),
-                                              sizeof(Vertex) };
-                if (!shapes && viewEach)
-                    list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
-                else if (!shapes)
-                    g_bound.Vertices(list, g_r.vb[g_r.frame].Get(), kMaxVertices, sizeof(Vertex));
+                if (!shapes)
+                {
+                    if (viewEach)
+                    {
+                        const D3D12_VERTEX_BUFFER_VIEW vbv{ g_r.vbGpu[g_r.frame] + UINT64(first) * sizeof(Vertex), (used - first) * UINT(sizeof(Vertex)), sizeof(Vertex) };
+                        list->IASetVertexBuffers(0, 1, &vbv), g_bound.vb = 0;
+                    }
+                    else
+                        g_bound.Vertices(list, g_r.vbGpu[g_r.frame], kMaxVertices, sizeof(Vertex));
+                }
                 // Sprites side by side in one colour at one depth, no texture: a rectangle filled. As a clear the GPU
                 // need not run a shader on each of its pixels (GT4 clears the screen, and its depths twice, for the
                 // picture and for each thing the cars reflect)
@@ -7028,13 +7661,63 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     if (fillRect.right <= fillRect.left || fillRect.bottom <= fillRect.top)
                         flatFill = false;
                 }
+                // Sprites side by side that take a target's pixels each to its own place, as they are: a copy. GT4 does this for each
+                // car, its reflections' background (256 x 256) into a picture of its own, blended Cs 0x80 >> 7: six times the shader
+                // for all of the GS on a million pixels each was a sixth of the GPU's time. GT4_COPY_RUNS=0: drawn, 2: drawn and
+                // compared with what it was drawn from, 3: copied and compared (CompareCopy), 4: always copied whole.
+                // (another number of samples a GS pixel: the nearest, as the GS's shader takes it)
+                static const int copyRuns = getenv("GT4_COPY_RUNS") ? atoi(getenv("GT4_COPY_RUNS")) : 1;
+                D3D12_BOX copyBox{};
+                bool plainCopy = false, copyOver = false, copyDrawn = copyRuns == 2; // (copyDrawn: by the GS's shader for once)
+                const bool asItIs = !blend || ((p0.alpha & 0xFF) == 0xA8 && ((p0.alpha >> 32) & 0xFF) == 0x80); // ((Cs - 0) FIX >> 7 + 0, FIX 0x80)
+                const bool sameGrid = fb && fb->sx == t.sx && fb->sy == t.sy; // (another grid: the sample the GS shader takes, the nearest)
+                if (copyRuns && fb && fb != &t && !mem && !curved && !dc && !dcBox && !msNow && !fb->msLive && p0.type == 6 && asItIs && !date && atst == 1 && ztst <= 1 && !zwrite && fb->ab && fbAb == fb &&
+                    ((p0.frame >> 24) & 0x3F) == 0 && uint32_t(p0.frame >> 32) == 0 && ((p0.tex0 >> 34) & 1) && tfx <= 1 && !((p0.clamp & 2) || (p0.clamp & 8)) && !((p0.regBits >> 1) & 3) && (sameGrid || !((p0.tex1 >> 5) & 15)))
+                {
+                    const hal::GsVertex &first0 = p0.v[0], &last1 = f.prims[j - 1].v[1];
+                    const float field = (f.smode2 & 3) == 3 ? (float((p0.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f; // (PrimVertices' dy)
+                    plainCopy = field == 0;
+                    for (size_t k = i; k < j && plainCopy; k++)
+                    {
+                        const hal::GsPrim& q = f.prims[k];
+                        const hal::GsVertex &a = q.v[0], &b = q.v[1];
+                        // (UVs, no fog, no edges smoothed; each pixel's middle on its own texel's)
+                        plainCopy = q.count == 2 && (q.prim & 0x1B0) == 0x110 && b.x > a.x && b.y > a.y && a.s == a.x + 0.5f && a.t == a.y + 0.5f && b.s == b.x + 0.5f && b.t == b.y + 0.5f &&
+                                    q.xyoffset == p0.xyoffset && q.clamp == p0.clamp && (tfx == 1 || (a.rgba == 0x80808080 && b.rgba == 0x80808080));
+                        if (k == i || a.y != f.prims[k - 1].v[0].y) // (in rows, as a fill)
+                            plainCopy = plainCopy && a.x == first0.x && (k == i || (a.y == f.prims[k - 1].v[1].y && f.prims[k - 1].v[1].x == last1.x));
+                        else
+                            plainCopy = plainCopy && a.x == f.prims[k - 1].v[1].x && b.y == f.prims[k - 1].v[1].y;
+                    }
+                    if (plainCopy)
+                    {
+                        const auto from = [](float v, float by) { return int32_t(std::ceil((v + 0.5f) * by - 0.5f)); };
+                        const D3D12_RESOURCE_DESC to = t.tex->GetDesc(), have = fb->tex->GetDesc();
+                        const LONG x0 = std::max(rect.left, LONG(from(first0.x, float(s)))), y0 = std::max(rect.top, LONG(from(first0.y, float(sy)))), x1 = std::min(rect.right, LONG(from(last1.x, float(s)))), y1 = std::min(rect.bottom, LONG(from(last1.y, float(sy))));
+                        plainCopy = x0 >= 0 && y0 >= 0 && x1 > x0 && y1 > y0 && x1 <= LONG(to.Width) && y1 <= LONG(to.Height) && (!sameGrid || (x1 <= LONG(have.Width) && y1 <= LONG(have.Height))) &&
+                                    last1.x < float(1u << ((p0.tex0 >> 26) & 0xF)) && last1.y < float(1u << ((p0.tex0 >> 30) & 0xF)) && last1.x < float(fb->w) && last1.y < float(fb->h);
+                        copyBox = { UINT(x0), UINT(y0), 0, UINT(x1), UINT(y1), 1 };
+                        // the same copy as the car before had, and only a few lights drawn over it: those alone
+                        copyOver = plainCopy && copyHeld && !copyDrawn && copyRuns != 4 && t.copied.from == fb->tex.Get() && t.copied.fromWrites == fb->writes && !memcmp(&t.copied.box, &copyBox, sizeof copyBox);
+                        copyDrawn = copyDrawn || (copyRuns == 3 && !sameGrid && !(g_r.number >> 5 & 1));
+                        copyOver = copyOver && !copyDrawn;
+                    }
+                }
+                const auto copyConsts = [&] {
+                    float consts[kConsts] = {};
+                    if (g_bound.constants)
+                        memcpy(consts, g_bound.consts, sizeof consts);
+                    consts[0] = 2.0f / float(kTargetW * s), consts[1] = 2.0f / float(kTargetH * sy); // (vs's scale, as below)
+                    consts[48] = sameGrid ? 0.0f : 1.0f / (float(s) * float(fb->w)), consts[49] = sameGrid ? 0.0f : 1.0f / (float(sy) * float(fb->h));
+                    g_bound.Constants(list, consts);
+                };
                 // the pixels that pass the alpha test, then those that fail it with what TEST.AFAIL
                 // leaves them: nothing (KEEP), colour only (FB_ONLY, RGB_ONLY) or depth only (ZB_ONLY)
                 // Then the reflections of a car (Cs Ad + Cd, only where the target's alpha is under 0x80, 0x80 left there): once a
                 // pixel, however many parts lie over each other. TEST.DATE looks at the target as it was before the run, so the
                 // reflections write alpha 0 (a second layer adds nothing), and the run again its own alpha. Without it a badge's
                 // whole square and the edges of mirrors shone twice.
-                static const bool onceOn = !getenv("GT4_REFLECT_ONCE") || atoi(getenv("GT4_REFLECT_ONCE"));
+                const bool onceOn = GT4_AB_SWITCH("GT4_REFLECT_ONCE", true);
                 const bool once = onceOn && date && !((p0.test >> 15) & 1) && blend && !shaderBlend && (p0.alpha & 0xFF) == 0x58 && !zwrite && atst == 1 && p0.type >= 3 && p0.type != 6 &&
                                   uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0;
                 for (int step = 0; step < 3; step++)
@@ -7065,6 +7748,32 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             mask |= 1u << c;
                     if (alphaPass)
                         mask = 8;
+                    if (plainCopy && !copyDrawn)
+                    {
+                        copyConsts();
+                        if (static int told = 0; told < 2)
+                            told++, Log("gs renderer: FBP %d copied into FBP %u, %ux%u", p0.fbTex, fbp, copyBox.right - copyBox.left, copyBox.bottom - copyBox.top);
+                        // (by a shader that does nothing else. CopyTextureRegion takes the GPU as long, and the drawing thread longer: the
+                        // Vulkan driver saves its state and sets it again round each)
+                        if (copyOver)
+                        {
+                            g_bound.Vertices(list, g_r.vbGpu[g_r.frame], kMaxVertices, sizeof(Vertex));
+                            g_bound.Pso(list, g_r.psoCopyOver.Get());
+                            for (const Target::Over& o : t.copied.over)
+                            {
+                                const D3D12_RECT in{ std::max(o.rect.left, LONG(copyBox.left)), std::max(o.rect.top, LONG(copyBox.top)), std::min(o.rect.right, LONG(copyBox.right)), std::min(o.rect.bottom, LONG(copyBox.bottom)) };
+                                if (in.right > in.left && in.bottom > in.top)
+                                    g_bound.Rect(list, vp, in), g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(o.count, 1, o.first, 0);
+                            }
+                            if (static bool told = false; !told)
+                                told = true, Log("gs renderer: FBP %d copied into FBP %u again, only where it was drawn over", p0.fbTex, fbp);
+                            continue;
+                        }
+                        g_bound.Rect(list, vp, { LONG(copyBox.left), LONG(copyBox.top), LONG(copyBox.right), LONG(copyBox.bottom) });
+                        g_bound.Pso(list, g_r.psoCopy.Get());
+                        g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(3, 1, 0, 0);
+                        continue;
+                    }
                     // a flat rectangle over everything: a clear (below)
                     if (flatFill && !date && ztst <= 1 && !(blend && colour) && (mask == 0 || mask == 15 || (noAlpha && mask == 7)))
                     {
@@ -7077,6 +7786,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         // all but the margin: all of it, the fast way, and the margin black again
                         const D3D12_RESOURCE_DESC td = t.tex->GetDesc();
                         const LONG uw = Rows(float(std::min(t.usedW, t.w)), s), uh = Rows(float(std::min(t.usedH, t.h)), sy);
+                        // (neither is bound while they are cleared, where they differ in size: vkd3d-proton clears within the pass that is open,
+                        // which reaches as far as the smaller of the two, and Vulkan leaves a clear past that undefined)
+                        const D3D12_RESOURCE_DESC zd = zb.tex->GetDesc();
+                        const bool apart = td.Width != zd.Width || td.Height != zd.Height;
+                        if (apart)
+                            list->OMSetRenderTargets(0, nullptr, FALSE, nullptr), g_bound.target = false;
                         if (mask == 15 && !whole(t.tex.Get()) && fillRect.left <= 0 && fillRect.top <= 0 && fillRect.right >= uw && fillRect.bottom >= uh && uw > 256 && uh > 256)
                         {
                             const float black[4] = { 0, 0, 0, 1 }, none[4] = {};
@@ -7100,6 +7815,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             const UINT n = whole(zb.tex.Get()) || (fillRect.left <= 0 && fillRect.top <= 0 && fillRect.right >= Rows(float(std::min(zb.usedW, 8192u)), s) && fillRect.bottom >= Rows(float(std::min(zb.usedH, 8192u)), sy)) ? 0 : 1;
                             g_cnt.worked = true, Noted(list, __LINE__)->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, U32ToFloat(p0.v[1].z) * (1.0f / zmax), 0, n, n ? &fillRect : nullptr);
                         }
+                        if (apart)
+                            g_bound.Targets(list, rtvs, dsv);
                         if (static const bool log = getenv("GT4_CLEAR_LOG") != nullptr; log && fillRect.right >= 2560 && hal::GameSeconds() > 15)
                         {
                             static int told = 0;
@@ -7115,7 +7832,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     const float fix = float((p0.alpha >> 32) & 0xFF) / 128.0f;
                     if (eq)
                         g_bound.Factor(list, std::min(fix, 1.0f));
-                    const bool ordinary = !mem && uiScale == 1.0f && !shaderBlend && paintCoat == 0.0f, plain = ordinary && !fb && !date;
+                    // (a pack texture carries its cut bits in uiScale, so !pack keeps it off the PLAIN/FILTERED shaders
+                    //  without shadowing the outer `pack` SRV that drives m6.z below)
+                    const bool ordinary = !mem && !pack && uiScale == 1.0f && !shaderBlend && paintCoat == 0.0f, plain = ordinary && !fb && !date;
                     const uint32_t tex1 = uint32_t(p0.tex1), mmin = (tex1 >> 6) & 7;
                     const bool filtered = plain && textured && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && (p0.clamp & 15) == 0;
                     unsigned psoKinds = darkens && !mem && fb && !date && uiScale == 1.0f && paintCoat == 0.0f ? (ontoDisplay ? 15u : 11u) : plain ? 1u | unsigned(filtered) << 1 | unsigned(repeated) << 2 : ordinary && fb ? (curved && date ? 0u : date ? 25u : curved ? 13u : 9u) : 0u;
@@ -7132,18 +7851,19 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         if (std::fabs(u) * fb->sx <= std::fabs(p0.v[1].x - p0.v[0].x) * t.sx * 1.005f && std::fabs(w) * fb->sy <= std::fabs(p0.v[1].y - p0.v[0].y) * t.sy * 1.005f && p0.v[0].q == p0.v[1].q)
                             psoKinds += 8;
                     }
-                    if (!shapes)
-                        g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, msBit));
+                    bool drawable = shapes || g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, msBit));
                     // GT4_SMOOTH_SHINE=0: the shine on the road in whole levels, as the GS has it; 2: every other second
                     static const int shineMode = getenv("GT4_SMOOTH_SHINE") ? atoi(getenv("GT4_SMOOTH_SHINE")) : 1;
                     const bool smoothShine = shineMode && (shineMode != 2 || (int(hal::GameSeconds()) & 1));
                     const uint32_t tbp = uint32_t(p0.tex0 & 0x3FFF), cbp = uint32_t((p0.tex0 >> 37) & 0x3FFF);
+                    // (a GS texture's side is 1024 at most; our own models' pictures, dash.inl, up to 2048)
+                    const uint32_t sideBits = p0.tex >= 0 && (f.textures[p0.tex]->w > 1024 || f.textures[p0.tex]->h > 1024) ? 11 : 10;
                     float consts[kConsts] = { 2.0f / float(kTargetW * s), 2.0f / float(kTargetH * sy), float(atst), float(aref),
                                               float(tfx), float((p0.tex0 >> 34) & 1), float(failing),
                                               fb && ((p0.tex0 >> 20) & 0x3F) == 1 ? 1.0f + float(p0.texa & 0xFF) / 128.0f : 0.0f, // PSMCT24: alpha is TEXA.TA0
                                               // m0..m3: MemTexel
                                               mem ? 1.0f : 0.0f, mi ? 1.0f : curved ? 2.0f : 0.0f, mc ? 1.0f : 0.0f, float((p0.tex1 >> 19) & 3), // TEX1.L
-                                              float(1u << std::min<uint32_t>(10, uint32_t((p0.tex0 >> 26) & 0xF))), float(1u << std::min<uint32_t>(10, uint32_t((p0.tex0 >> 30) & 0xF))),
+                                              float(1u << std::min<uint32_t>(sideBits, uint32_t((p0.tex0 >> 26) & 0xF))), float(1u << std::min<uint32_t>(sideBits, uint32_t((p0.tex0 >> 30) & 0xF))),
                                               float((p0.tex0 >> 14) & 0x3F), float(ontoDisplay ? p0.composite.scene / 32 + 1 : p0.memIdxFbw),
                                               mi ? float((tbp - uint32_t(p0.memIdxFbp)) * 64) : darkens ? float(p0.composite.alpha) : 0.0f, mc ? float((cbp - uint32_t(p0.memClutFbp)) * 64) : 0.0f, float(ontoDisplay ? p0.composite.rgb : p0.memClutFbw), idxAlpha ? 1.0f : 0.0f,
                                               float(s), float(sy), float(p0.clamp & 15), (f.smode2 & 3) == 3 ? (float((p0.xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f,
@@ -7177,10 +7897,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             {
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
+                                if (InsideOf(at) == 1)
+                                    continue;
                                 if (!g_depthFirst.merged)
-                                    g_depthFirst.Add(sd.cull, shapeGpu + UINT64(at) * kShapeBytes, sd.indices, sd.index);
+                                    g_depthFirst.Add(sd.cull, SunOn(at) ? 2 : LiveryOn(at) ? 1 : 0, shapeGpu + UINT64(at) * kShapeBytes, sd.indices, sd.index, at);
                                 else if (mergedUsed + sd.indices <= mergedCap) // (else left to the colour draw, which writes its own depths)
-                                    g_depthFirst.Add(sd.cull, shapeGpu + UINT64(at) * kShapeBytes, sd.indices, UINT(appendMerged(at, sd)));
+                                    g_depthFirst.Add(sd.cull, SunOn(at) ? 2 : LiveryOn(at) ? 1 : 0, shapeGpu + UINT64(at) * kShapeBytes, sd.indices, UINT(appendMerged(at, sd)), at);
                             }
                     }
                     if (shapes)
@@ -7212,7 +7934,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             list->IASetIndexBuffer(&mibv);
                             UINT64 groupAt = mergedUsed;
                             const auto flush = [&] {
-                                if (mergedUsed > groupAt)
+                                if (mergedUsed > groupAt && drawable)
                                     g_cnt.draws++, Noted(list, __LINE__)->DrawIndexedInstanced(UINT(mergedUsed - groupAt), 1, UINT(groupAt), 0, 0);
                                 groupAt = mergedUsed;
                             };
@@ -7221,12 +7943,68 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
                                 if (sd.cull != cull)
-                                    flush(), cull = sd.cull, g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | kMergedBit | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                    flush(), cull = sd.cull, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | kMergedBit | msBit | noTest | (sharp ? kSharpBit : 0)));
                                 appendMerged(at, sd);
                             }
                             flush();
-                            const D3D12_INDEX_BUFFER_VIEW ibv{ g_meshRing->GetGPUVirtualAddress(), native::kMeshRing, DXGI_FORMAT_R16_UINT };
+                            const D3D12_INDEX_BUFFER_VIEW ibv{ g_meshRing->GetGPUVirtualAddress(), kDashAt + dash::kBytes, DXGI_FORMAT_R16_UINT };
                             list->IASetIndexBuffer(&ibv);
+                            g_cnt.worked = true;
+                        }
+                        else if (shapeIndirect && drawArgUsed + (j - i) <= drawArgCap)
+                        {
+                            // (with none of our own shapes in the picture, no culling but the indices' own)
+                            const bool ours = g_oursDrawn || LiveryAny() || !g_insideRun.empty();
+                            const bool foldedCull = native::FoldedCull() && !ours;
+                            const auto wayOf = [&](size_t k) { const uint32_t at = prims[k].shapeIndex; return ours ? NativeWay(at, f.shapes[at].cull) : NativeKey(f.shapes[at].cull); };
+                            const auto gone = [&](size_t k) { return ours && InsideOf(prims[k].shapeIndex) == 1; };
+                            for (size_t k = i; k < j;)
+                            {
+                                if (gone(k))
+                                {
+                                    k++;
+                                    continue;
+                                }
+                                const uint32_t way = foldedCull ? NativeKey(1) : wayOf(k);
+                                const bool own = OwnShaders(way);
+                                size_t m = foldedCull ? j : k + 1;
+                                if (!foldedCull && !own)
+                                    while (m < j && !gone(m) && wayOf(m) == way)
+                                        m++;
+                                if (way != cull)
+                                    cull = way, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, way | (own ? 0 : kInstancedBit) | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                if (drawable && own) // (its constants bound: they reach past those the shapes' numbers bring)
+                                {
+                                    const uint32_t at = prims[k].shapeIndex;
+                                    const native::ShapeDraw& sd = f.shapes[at];
+                                    list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
+                                    Noted(list, __LINE__)->DrawIndexedInstanced(sd.indices, 1, sd.index, 0, 0);
+                                    g_cnt.draws++;
+                                }
+                                else if (drawable)
+                                {
+                                    const UINT count = UINT(m - k);
+                                    if (count == 1)
+                                    {
+                                        const uint32_t at = prims[k].shapeIndex;
+                                        const native::ShapeDraw& sd = f.shapes[at];
+                                        Noted(list, __LINE__)->DrawIndexedInstanced(sd.indices, 1, sd.index, 0, at);
+                                    }
+                                    else
+                                    {
+                                        const size_t argStart = drawArgUsed;
+                                        for (size_t q = k; q < m; q++)
+                                        {
+                                            const uint32_t at = prims[q].shapeIndex;
+                                            const native::ShapeDraw& sd = f.shapes[at];
+                                            drawArgMem[drawArgUsed++] = { sd.indices, 1, sd.index, 0, at };
+                                        }
+                                        Noted(list, __LINE__)->ExecuteIndirect(g_shapeSig.Get(), count, drawArgBuf, drawArgOff + UINT64(argStart) * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), nullptr, 0);
+                                    }
+                                    g_cnt.draws++;
+                                }
+                                k = m;
+                            }
                             g_cnt.worked = true;
                         }
                         else
@@ -7235,15 +8013,19 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             {
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
-                                if (sd.cull != cull)
-                                    cull = sd.cull, g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                if (InsideOf(at) == 1)
+                                    continue;
+                                if (const uint32_t way = NativeWay(at, sd.cull); way != cull)
+                                    cull = way, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, way | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                if (!drawable)
+                                    continue;
                                 list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
                                 Noted(list, __LINE__)->DrawIndexedInstanced(sd.indices, 1, sd.index, 0, 0);
                             }
                             g_cnt.worked = true, g_cnt.draws += j - i;
                         }
                     }
-                    else
+                    else if (drawable)
                         g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(used - first, 1, viewEach ? 0 : UINT(first), 0);
                     // the ground (depth-tested, opaque, no depth written) into the world: kept to draw its depths for
                     // the screen-space lighting (SsLightDepthCopy)
@@ -7252,6 +8034,43 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         sslDirty = !envDone, sslCopied = false, ssl.zbp = uint32_t(p0.zbuf & 0x1FF); // (lit with the world Z buffer it last drew with)
                         if (rtOn && sslCars && !failing && !blend)
                             rtAddTris(i, j);
+                    }
+                    // GT4_CAR_LOG=seconds (livery work): the race world's shapes from the cars' start, one picture
+                    {
+                        static const double carLogAt = getenv("GT4_CAR_LOG") ? atof(getenv("GT4_CAR_LOG")) : -1;
+                        static uint32_t carLogPic = 0;
+                        if (carLogAt >= 0 && sslCars && shapes && fbp == ssl.fbp && g_meshMirror && hal::GameSeconds() >= carLogAt &&
+                            (carLogPic == 0 || carLogPic == g_r.number))
+                        {
+                            carLogPic = g_r.number;
+                            for (size_t k = i; k < j; k++)
+                            {
+                                const hal::GsPrim& p = f.prims[k];
+                                if (!Gt4Shape(f, p))
+                                    continue;
+                                const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
+                                float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+                                for (uint32_t n = 0; n < sd.verts; n++)
+                                {
+                                    const uint8_t* at = g_meshMirror + sd.mesh + n * native::kVertexBytes;
+                                    float q[3];
+                                    if (sd.pre >= 1 && sd.pre <= 3)
+                                    {
+                                        int32_t iq[3];
+                                        memcpy(iq, at, 12);
+                                        q[0] = float(iq[0]), q[1] = float(iq[1]), q[2] = float(iq[2]);
+                                    }
+                                    else
+                                        memcpy(q, at, 12);
+                                    for (int c = 0; c < 3; c++)
+                                        lo[c] = std::min(lo[c], q[c]), hi[c] = std::max(hi[c], q[c]);
+                                }
+                                Log("carlog %zu: light %u pre %u v %u i %u tex0 %llx alpha %llx zw %d blend %d mesh %u | m %.4f %.4f %.4f %.4f / %.4f %.4f %.4f %.4f / %.4f %.4f %.4f %.4f / %.4f %.4f %.4f %.4f | box %.3f %.3f %.3f .. %.3f %.3f %.3f",
+                                    k, sd.light, sd.pre, sd.verts, sd.indices, (unsigned long long)p.tex0, (unsigned long long)p.alpha, int(zw), int(blend), sd.mesh,
+                                    sd.k[0][0], sd.k[0][1], sd.k[0][2], sd.k[0][3], sd.k[1][0], sd.k[1][1], sd.k[1][2], sd.k[1][3], sd.k[2][0], sd.k[2][1], sd.k[2][2], sd.k[2][3],
+                                    sd.k[3][0], sd.k[3][1], sd.k[3][2], sd.k[3][3], lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+                            }
+                        }
                     }
                     const bool sslHere = ssl.at != SIZE_MAX && fbp == ssl.fbp, envHere = env && fbp == env->fbp;
                     if ((sslHere || envHere) && !failing && !zw && zte && ztst >= 2 && colour && !blend && !mem && !fb && !dc && !dcBox && !date && p0.type >= 3)
@@ -7302,6 +8121,42 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             told++, Log("gs renderer: Z buffer %u read as a texture into the Z buffer at %u", uint32_t(p0.fbTex), fbp);
                     }
                 }
+                if (plainCopy && (copyRuns == 2 ? sameGrid : copyRuns == 3 && copyOver == bool(g_r.number >> 5 & 1))) // (3: whole copies and those of a part in turn)
+                {
+                    if (sameGrid)
+                        CompareCopy(list, *fb, t, copyBox);
+                    else // (with a whole copy beside it; the whole ones here drawn by the GS's shader)
+                    {
+                        g_makeGrid = { t.sx, t.sy };
+                        Target& beside = TargetFor(kCopyCheckPage, list, t.w, t.h);
+                        g_makeGrid = {};
+                        BarrierBatch bb;
+                        bb.Tex(list, beside, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__), bb.Ab(list, beside, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                        bb.Flush(list);
+                        const D3D12_CPU_DESCRIPTOR_HANDLE to[2] = { Rtv(beside.rtv), Rtv(beside.abRtv) };
+                        list->OMSetRenderTargets(2, to, FALSE, nullptr);
+                        copyConsts(), g_bound.Rect(list, vp, { LONG(copyBox.left), LONG(copyBox.top), LONG(copyBox.right), LONG(copyBox.bottom) }), g_bound.Pso(list, g_r.psoCopy.Get());
+                        Noted(list, __LINE__)->DrawInstanced(3, 1, 0, 0), g_bound.target = false;
+                        if (beside.sx == t.sx && beside.sy == t.sy)
+                            CompareCopy(list, beside, t, copyBox);
+                    }
+                }
+                if (plainCopy)
+                    t.copied = { pictureDrawn, fb->tex.Get(), t.tex.Get(), fb->writes, t.writes, copyBox, std::move(t.copied.over) }, t.copied.over.clear();
+                else if (copyHeld && !shapes && !flatFill && !msNow && !viewEach && used > first && used - first <= 6000 && t.copied.over.size() < 4)
+                    t.copied.over.push_back({ first, used - first, rect }), t.copied.writes = t.writes;
+                if (g_lampCheck.at && j == g_lampCheck.at + 1)
+                    if (Target* own = Find(g_r.targets, g_r.targetAt, g_lampCheck.out, true); own && own->sx == t.sx && own->sy == t.sy)
+{
+                        std::vector<D3D12_RECT> only;
+                        D3D12_BOX all{ 0, 0, 0, 1, 1, 1 };
+                        for (const auto& o : g_lampCheck.of) // (the samples whose middles are inside)
+                        {
+                            only.push_back({ LONG(std::ceil(o[0] * s - .5f)), LONG(std::ceil(o[1] * sy - .5f)), LONG(std::ceil(o[2] * s - .5f)), LONG(std::ceil(o[3] * sy - .5f)) });
+                            all.right = std::max(all.right, UINT(only.back().right)), all.bottom = std::max(all.bottom, UINT(only.back().bottom));
+                        }
+                        CompareCopy(list, *own, t, all, std::move(only));
+                    }
             }
             i = std::max(j, i + 1);
         }
@@ -7324,7 +8179,23 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (jb.at == kShapeJob)
                     BakeShape(f, p, f.shapes[p.shapeIndex], g_vertexRuns[jb.run], reinterpret_cast<float*>(shapeMem + size_t(p.shapeIndex) * kShapeBytes));
                 else
+                {
                     PrimVertices(f, p, g_vertexRuns[jb.run], vb + jb.at);
+                    // the player's headlights' flares in the colour painted on them (a sprite's vertices up to the next job's)
+                    if (!g_beamSprites.empty())
+                        if (const auto it = g_beamSprites.find(jb.prim); it != g_beamSprites.end())
+                        {
+                            uint32_t end = jb.at + 6;
+                            for (size_t y = x + 1; y < g_vertexJobs.size(); y++)
+                                if (g_vertexJobs[y].at != kShapeJob)
+                                {
+                                    end = g_vertexJobs[y].at;
+                                    break;
+                                }
+                            for (uint32_t v = jb.at; v < end && v < jb.at + 6; v++)
+                                vb[v].r *= it->second[0], vb[v].g *= it->second[1], vb[v].b *= it->second[2];
+                        }
+                }
             }
         };
         if (g_vertexJobs.size() < 600)
@@ -7542,14 +8413,31 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         drawFull(Rtv(im.rtv), float(ew * unsigned(g_tri.view)), 0, float(ew), float(eh));
                         // F7's HUD adjust mode: its panel in the eye, where the HUD's middle is (at the HUD's depth)
                         XrEyePoses ps;
-                        if (VrHudAdjustOpen() && XrPoses(f.pose, ps))
+                        const bool seat = SeatPageOpen() && !VrHudAdjustOpen(); // (the cockpit seat's page, a little to the left)
+                        if ((VrHudAdjustOpen() || seat) && XrPoses(f.pose, ps))
                         {
                             const VrSettings& vs = GetSettings().vr;
                             const float s = std::clamp(float(ew) * 0.32f / 560.0f, 0.75f, 3.0f);
                             const float key = s * 7919.0f + vs.hudDistance * 101.0f + vs.hudFov;
-                            OverlayPicture& o = g_vrHudPage;
+                            OverlayPicture& o = seat ? g_vrSeatPage : g_vrHudPage;
                             bool ok = o.have && key == g_vrHudPageKey;
-                            if (!ok)
+                            if (seat)
+                            {
+                                ChasePageRow rows[16];
+                                int selected = 0;
+                                uint32_t version = 0;
+                                const int n = SeatPageRows(rows, 16, selected, version);
+                                ok = o.have && o.scale == s && version == g_vrSeatPageVersion;
+                                if (!ok)
+                                {
+                                    uint32_t pw, ph;
+                                    SeatPageCompose(s, rows, n, selected, pw, ph, o.px);
+                                    ok = UploadOverlay(list, o, pw, ph);
+                                    if (ok)
+                                        o.have = true, o.scale = s, g_vrSeatPageVersion = version;
+                                }
+                            }
+                            else if (!ok)
                             {
                                 ChasePageRow rows[2] = {};
                                 strncpy_s(rows[0].label, "HUD distance", _TRUNCATE);
@@ -7572,7 +8460,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             if (ok && tr > tl && tu > td && o.w < ew && o.h < eh)
                             {
                                 const float nx = (2 * (-ex / vs.hudDistance) - (tr + tl)) / (tr - tl), ny = -(tu + td) / (tu - td);
-                                const float cxp = (nx + 1) * 0.5f * float(ew), cyp = (1 - ny) * 0.5f * float(eh);
+                                const float cxp = (nx + 1) * 0.5f * float(ew) - (seat ? 0.15f * float(ew) : 0.0f), cyp = (1 - ny) * 0.5f * float(eh) - (seat && SeatWheelPage() ? 0.20f * float(eh) : 0.0f); // (the wheel's rows: clear of the wheel)
                                 const UINT px = UINT(std::clamp(cxp - float(o.w) * 0.5f, 0.0f, float(ew - o.w)));
                                 const UINT py = UINT(std::clamp(cyp - float(o.h) * 0.5f, 0.0f, float(eh - o.h)));
                                 CopyOverlay(list, o, im.tex.Get(), ew * unsigned(e) + px, py);
@@ -7697,6 +8585,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawShaderPanel(list);
                 DrawMouseToast(list);
                 DrawChaseOverlay(list);
+                DrawPerfOverlay(list);
                 DrawDebugPanel(list);
                 DrawTripleOverlay(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
@@ -7722,7 +8611,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 Transition(list, *tt, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 PresenterEndFrame();
-                g_slotFence[g_r.frame] = PresenterLastFence();
+                SlotSent();
                 PresenterWaitIdle();
                 SyncReadbacksDone(f);
                 rgba.resize(size_t(w) * h * 4);
@@ -7761,7 +8650,10 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             return v;
         }();
         const double now = hal::GameSeconds(); // game time, as GT4_INPUT
-        if (!shadow && !triHold && !shots.empty() && now >= shots.front())
+        const int tour = !shadow && !triHold ? fit::TourShot() : 0; // (tests: cockpit_fit.h)
+        if (tour)
+            shots.insert(shots.begin(), double(tour));
+        if (!shadow && !triHold && !shots.empty() && (tour || now >= shots.front()))
         {
             const double when = shots.front();
             shots.erase(shots.begin());
@@ -7798,7 +8690,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawShaderPanel(list); // (this picture is presented here: the panel and toast go on it too)
                 DrawMouseToast(list);
                 DrawChaseOverlay(list);
+                DrawPerfOverlay(list);
                 DrawDebugPanel(list);
+                DrawLiveryOverlay(list);
                 DrawTripleOverlay(list);
                 DrawCoop(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
@@ -7834,7 +8728,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 Transition(list, *tt, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 PresenterEndFrame();
-                g_slotFence[g_r.frame] = PresenterLastFence();
+                SlotSent();
                 PresenterWaitIdle();
                 SyncReadbacksDone(f);
                 std::vector<uint8_t> rgba(size_t(w) * h * 4);
@@ -7877,7 +8771,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         snprintf(name, sizeof name, "ram_%g.bin", when);
                         if (FILE* fp = fopen(name, "wb"))
                         {
-                            fwrite(reinterpret_cast<const void*>(uintptr_t(0x600000)), 1, (32u << 20) - 0x600000, fp);
+                            fwrite(hal::Ptr(0x600000), 1, (32u << 20) - 0x600000, fp);
                             fclose(fp);
                         }
                     }
@@ -8056,11 +8950,13 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     DrawMouseToast(list);
     DrawChaseOverlay(list);
     DrawDebugPanel(list);
+    DrawLiveryOverlay(list);
     DrawTripleOverlay(list);
     DrawCoop(list);
+    DrawPerfOverlay(list);
     PhaseMark("shown picture");
     PresenterEndFrame();
-    g_slotFence[g_r.frame] = PresenterLastFence();
+    SlotSent();
     SeqCollect();
     if (!shadow)
         SyncReadbacksDone(f);
@@ -8159,6 +9055,14 @@ struct InState
     bool on = true;             // in-between pictures (adaptive: InBetweenPlan)
     int n = 1;                  // this frame's pictures (its own included)
     uint64_t shownFb = 0;       // DISPFB the in-between pictures show
+    bool sceneKnown = false;    // the 3D scene's move since the frame before (PairBatchesInPlace)
+    float sceneX = 0.0f, sceneY = 0.0f;
+    struct Scroll { uint64_t scissor; float x, y; };
+    std::vector<Scroll> scrolls;  // how far each part of the page scrolled, those that did (PairScrolled)
+    std::vector<Scroll> pages; // the same, standing ones too (then what most of what moves there goes by)
+    std::vector<uint32_t> flat;   // (a part's 2D primitives)
+    std::vector<uint32_t> ghosts; // the frame before's primitives put into this one (PairEdges), in order
+    size_t ghostTextures = 0;     // (this frame's own textures: those after are theirs)
     uint64_t prevShownBefore = 0; // DISPFB of the frame before the frame before
     double base = 0;            // steady_clock ns: the frame's VBLANK and the usual lag
 } g_in;
@@ -8530,7 +9434,35 @@ size_t PairBatchesInPlace(const hal::GsFrame& p, const hal::GsFrame& f)
         std::nth_element(g_in.runMoveX.begin(), g_in.runMoveX.begin() + ptrdiff_t(mid), g_in.runMoveX.end());
         std::nth_element(g_in.runMoveY.begin(), g_in.runMoveY.begin() + ptrdiff_t(mid), g_in.runMoveY.end());
         sceneX = g_in.runMoveX[mid], sceneY = g_in.runMoveY[mid];
+        // The same goes for a run paired by its batch: icons drawn by one program differ only in their number in
+        // the frame, so one coming on screen shifts those after it. France's flag took Italy's place before and swung in
+        // from it, for one picture; the icons' shadows lay about loose. Such a run is looked for anew, with the rest
+        bool again = false;
+        for (size_t x = 0; x < g_in.fRuns.size(); x += 3)
+        {
+            const uint32_t i = g_in.fRuns[x], len = g_in.fRuns[x + 1], run = g_in.fRuns[x + 2], s = g_in.runStart[run];
+            if (g_in.search[i] || g_in.partner[i] < 0)
+                continue;
+            const hal::GsVertex &a = p.prims[size_t(g_in.partner[i])].v[0], &b = f.prims[i].v[0];
+            const float off = std::max(std::fabs(b.x - a.x - sceneX), std::fabs(b.y - a.y - sceneY));
+            if (off <= 48.0f && (off <= 8.0f || SameImage(p, s, f, i, len)))
+                continue;
+            for (uint32_t k = 0; k < len; k++)
+                g_in.search[i + k] = 1, g_in.listed[s + k] = 1, g_in.used[s + k] = 0, g_in.partner[i + k] = -1;
+            g_in.runClaimed[run] = 0, placed -= len, again = true;
+            g_in.orphans.push_back(i), g_in.orphans.push_back(len);
+        }
+        if (again) // (in drawing order, as the search below takes them)
+        {
+            std::vector<std::pair<uint32_t, uint32_t>> order(g_in.orphans.size() / 2);
+            for (size_t o = 0; o < order.size(); o++)
+                order[o] = { g_in.orphans[o * 2], g_in.orphans[o * 2 + 1] };
+            std::sort(order.begin(), order.end());
+            for (size_t o = 0; o < order.size(); o++)
+                g_in.orphans[o * 2] = order[o].first, g_in.orphans[o * 2 + 1] = order[o].second;
+        }
     }
+    g_in.sceneKnown = sceneKnown, g_in.sceneX = sceneX, g_in.sceneY = sceneY;
     // the batches new to this frame, against the frame before's unclaimed ones: each one's
     // candidates that line up (of the next few unclaimed after the one the new batch before it
     // liked best, and of those about as far into the frame before as it is into this frame), then
@@ -8704,13 +9636,41 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
     const size_t n = f.prims.size();
     std::vector<uint8_t> changed(n, 0);
     bool any = false;
+    const auto glyph = [&](const hal::GsPrim& h) { return !h.batch && Textured(h) && h.type >= 3; };
+    // the first half of the quad whose second is i (two triangles of a strip), else i
+    const auto half = [&](uint32_t i) {
+        if (i == 0 || f.prims[i].count != 3 || f.prims[i - 1].count != 3 || !glyph(f.prims[i]) || !glyph(f.prims[i - 1]) || f.prims[i].tex0 != f.prims[i - 1].tex0)
+            return i;
+        const hal::GsVertex *u = f.prims[i - 1].v, *v = f.prims[i].v; // (a strip's: the next letter's touch another way)
+        return u[1].x == v[0].x && u[1].y == v[0].y && u[2].x == v[1].x && u[2].y == v[1].y ? i - 1 : i;
+    };
+    // What grows or shrinks is no glyph of a line: its corners go different ways. Arcade's car icons stand in a
+    // row, and as one was picked the line's move was one half's and not the other's: a line of the page showed
+    // between the halves for one picture. GT4_INB_GROW=0, for tests: as it was
+    static const bool grow = !getenv("GT4_INB_GROW") || atoi(getenv("GT4_INB_GROW")) != 0;
+    std::vector<uint8_t> grows(n, 0);
+    for (uint32_t i = 0; i < n && grow; i++)
+    {
+        const hal::GsPrim& h = f.prims[i];
+        if (!glyph(h))
+            continue;
+        if (const int32_t j = g_in.partner[i]; j >= 0)
+        {
+            const hal::GsPrim& a = p.prims[size_t(j)];
+            for (int k = 1; k < h.count; k++)
+                if (std::fabs((h.v[k].x - a.v[k].x) - (h.v[0].x - a.v[0].x)) > 0.25f || std::fabs((h.v[k].y - a.v[k].y) - (h.v[0].y - a.v[0].y)) > 0.25f)
+                    grows[i] = 1;
+        }
+        if (const uint32_t o = half(i); o != i)
+            grows[i] = grows[o] = grows[i] | grows[o];
+    }
     // the candidates, by look and then left edge
     struct Cand { uint64_t tex, tex1, alpha, frame; uint32_t shape, i; float x0, y0, x1, y1; };
     std::vector<Cand> cand;
     for (uint32_t i = 0; i < n; i++)
     {
         const hal::GsPrim& h = f.prims[i];
-        if (h.batch || !Textured(h) || h.type < 3)
+        if (!glyph(h) || grows[i])
             continue;
         Cand& c = cand.emplace_back();
         c.tex = TexState(h), c.tex1 = h.tex1, c.alpha = h.alpha, c.frame = h.frame, c.shape = uint32_t(h.type) | uint32_t(h.count) << 8, c.i = i;
@@ -8779,8 +9739,12 @@ void AgreeRuns(const hal::GsFrame& p, const hal::GsFrame& f)
             if (const int32_t j = g_in.partner[idx[r]]; j >= 0)
             {
                 hal::GsVertex was[3];
-                Was(p, p.prims[size_t(j)], f, f.prims[idx[r]], was);
-                dx[r] = f.prims[idx[r]].v[0].x - was[0].x, dy[r] = f.prims[idx[r]].v[0].y - was[0].y;
+                // (a quad's halves by one corner's move: both go or neither)
+                uint32_t i = idx[r];
+                if (const uint32_t o = grow ? half(i) : i; o != i && g_in.partner[o] >= 0)
+                    i = o;
+                Was(p, p.prims[size_t(g_in.partner[i])], f, f.prims[i], was);
+                dx[r] = f.prims[i].v[0].x - was[0].x, dy[r] = f.prims[i].v[0].y - was[0].y;
                 pairedCount++;
             }
         size_t best = run, votes = 0;
@@ -9054,6 +10018,47 @@ void PairShapes(const hal::GsFrame& p, const hal::GsFrame& f)
             if (uint32_t* v = g_in.shapeKey.Find(WithOcc(k, Occurrence(k, g_in.shapeTotal)), true))
                 *v = i;
         }
+    // Where a shape's origin is on the screen, and how far one went (in b's field). Icons of one model stand all over the
+    // World Map, and one coming on screen or leaving shifts those after it: a shadow went with another icon's and
+    // lay about loose for one picture, a flag swung in from its neighbour's place. Where most shapes move as one
+    // (the page scrolls), each goes with the copy that moved so, and one with none is new: it came along
+    const auto origin = [](const native::ShapeDraw& s, float& x, float& y) {
+        x = s.k[3][0] / s.k[3][3] * s.k[4][0] + s.k[5][0], y = s.k[3][1] / s.k[3][3] * s.k[4][1] + s.k[5][1];
+        return s.k[3][3] > 0.0f && Finite(x) && Finite(y);
+    };
+    const auto went = [&](const hal::GsPrim& a, const hal::GsPrim& b, float& dx, float& dy) {
+        float ax, ay, bx, by;
+        if (!origin(p.shapes[a.shapeIndex], ax, ay) || !origin(f.shapes[b.shapeIndex], bx, by))
+            return false;
+        dx = bx - ax - (offsetX(b) - offsetX(a)), dy = by - ay - (offsetY(f, b) - offsetY(p, a));
+        return true;
+    };
+    bool scene = false;
+    float sceneX = 0.0f, sceneY = 0.0f;
+    {
+        std::vector<float>&mx = g_in.runMoveX, &my = g_in.runMoveY;
+        mx.clear(), my.clear();
+        for (const hal::GsPrim& b : f.prims)
+        {
+            if (b.type != native::kPrimShape)
+                continue;
+            const uint64_t k = key(b, f.shapes[b.shapeIndex]);
+            float dx, dy;
+            if (const uint32_t* v = g_in.shapeKey.Find(WithOcc(k, Occurrence(k, g_in.shapeCount)), false); v && went(p.prims[*v], b, dx, dy))
+                mx.push_back(dx), my.push_back(dy);
+        }
+        g_in.shapeCount.Clear(f.shapes.size());
+        if (mx.size() >= 6)
+        {
+            std::vector<float> sx = mx, sy = my;
+            std::nth_element(sx.begin(), sx.begin() + ptrdiff_t(sx.size() / 2), sx.end()), std::nth_element(sy.begin(), sy.begin() + ptrdiff_t(sy.size() / 2), sy.end());
+            sceneX = sx[sx.size() / 2], sceneY = sy[sy.size() / 2];
+            size_t with = 0;
+            for (size_t x = 0; x < mx.size(); x++)
+                with += std::fabs(mx[x] - sceneX) <= 8.0f && std::fabs(my[x] - sceneY) <= 8.0f;
+            scene = with * 2 > mx.size() && (std::fabs(sceneX) > 0.5f || std::fabs(sceneY) > 0.5f);
+        }
+    }
     size_t cuts = 0;
     const size_t none = g_in.left.size(); // (the shapes left over, listed behind the triangles left)
     for (uint32_t i = 0; i < f.prims.size(); i++)
@@ -9071,7 +10076,14 @@ void PairShapes(const hal::GsFrame& p, const hal::GsFrame& f)
         for (uint32_t o = occ > span ? occ - span : 0, hi = std::min(all, occ + span + 1); o < hi; o++)
             if (const uint32_t* v = g_in.shapeKey.Find(WithOcc(k, o), false); v && !g_in.shapeUsed[*v])
             {
-                const float d = ShapeApart(p.shapes[p.prims[*v].shapeIndex], to);
+                float d = ShapeApart(p.shapes[p.prims[*v].shapeIndex], to), dx, dy;
+                if (scene && went(p.prims[*v], b, dx, dy))
+                {
+                    const float off = std::max(std::fabs(dx - sceneX), std::fabs(dy - sceneY));
+                    if (off > 16.0f && std::max(std::fabs(dx), std::fabs(dy)) > 1.0f) // (or it stands still: no part of the page)
+                        continue;
+                    d = std::min(d, 0.35f) * 1e-3f + off * 1e-3f; // (the one that went as the page did)
+                }
                 if (o == occ)
                     same = *v, sameAt = d;
                 if (d < nearestAt)
@@ -9102,12 +10114,16 @@ void PairShapes(const hal::GsFrame& p, const hal::GsFrame& f)
             const hal::GsPrim& b = f.prims[i];
             const native::ShapeDraw& to = f.shapes[b.shapeIndex];
             const uint32_t* v = g_in.shapeMatrix.Find(matrix(b, to), false);
-            if (!v || !*v)
+            const bool with = v && *v;
+            if (!with && !scene)
                 continue;
             InState::ShapePair q;
             q.prim = i, q.shape = b.shapeIndex, q.to = q.from = to;
-            for (int r = 0; r < 6; r++)
-                memcpy(q.from.k[r], g_in.shapes[*v - 1].from.k[r], r < 4 ? 16 : 12);
+            if (with)
+                for (int r = 0; r < 6; r++)
+                    memcpy(q.from.k[r], g_in.shapes[*v - 1].from.k[r], r < 4 ? 16 : 12);
+            else // (come on screen with the page)
+                q.from.k[5][0] -= sceneX, q.from.k[5][1] -= sceneY;
             q.box[0] = b.v[0], q.box[1] = b.v[1];
             g_in.shapes.push_back(q);
         }
@@ -9139,6 +10155,300 @@ void BlendShape(hal::GsFrame& f, const InState::ShapePair& q, float a)
     const float ox = q.box[0].x - q.to.box[0], oy = q.box[0].y - q.to.box[1]; // (XYOFFSET out)
     b.v[0].x = std::min(q.box[0].x, q.from.box[0] + ox - std::fabs(dx)), b.v[0].y = std::min(q.box[0].y, q.from.box[1] + oy - std::fabs(dy));
     b.v[1].x = std::max(q.box[1].x, q.from.box[2] + ox + std::fabs(dx)), b.v[1].y = std::max(q.box[1].y, q.from.box[3] + oy + std::fabs(dy));
+}
+
+// What scrolls in and out at the edges. The game draws only what shows: a tile of the World Map's ground, a letter, a list's
+// row that has left the screen is not in this frame, yet part of the way it still shows (a pale strip at the map's
+// edge for one picture), and one just come in stood at its end place beside things still on their way. Both
+// go as their neighbour does, where that takes them just off the screen (or in from off it): anything else that went
+// or came is no scrolling. Those gone are put into this frame for the pictures between (off the screen in its own),
+// and taken out again after (DropGhosts)
+bool OffScreen(const hal::GsPrim& b, const hal::GsVertex* v)
+{
+    float x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+    for (int k = 0; k < b.count; k++)
+        x0 = std::min(x0, v[k].x), x1 = std::max(x1, v[k].x), y0 = std::min(y0, v[k].y), y1 = std::max(y1, v[k].y);
+    const float sx0 = float(b.scissor & 0x7FF), sx1 = float((b.scissor >> 16) & 0x7FF), sy0 = float((b.scissor >> 32) & 0x7FF), sy1 = float((b.scissor >> 48) & 0x7FF);
+    return x1 <= sx0 + 0.25f || x0 >= sx1 + 0.25f || y1 <= sy0 + 0.25f || y0 >= sy1 + 0.25f;
+}
+void DropGhosts(hal::GsFrame& f)
+{
+    if (g_in.ghosts.empty())
+        return;
+    size_t at = 0, g = 0;
+    for (size_t i = 0; i < f.prims.size(); i++)
+        if (g < g_in.ghosts.size() && g_in.ghosts[g] == i)
+            g++;
+        else
+        {
+            if (at != i)
+                f.prims[at] = f.prims[i];
+            at++;
+        }
+    f.prims.resize(at), f.textures.resize(g_in.ghostTextures);
+    g_in.ghosts.clear();
+}
+void PairEdges(const hal::GsFrame& p, hal::GsFrame& f)
+{
+    const auto flat = [](const hal::GsPrim& b) { return !b.batch && (b.type >= 3 && b.type <= 6) && !b.Mem() && b.fbTex < 0; };
+    const auto kin = [](const hal::GsPrim& a, const hal::GsPrim& b) { return a.prim == b.prim && a.alpha == b.alpha && a.frame == b.frame && a.scissor == b.scissor && a.xyoffset == b.xyoffset; };
+    const auto touch = [](const hal::GsPrim& a, const hal::GsPrim& b) {
+        int n = 0;
+        for (int k = 0; k < a.count; k++)
+            for (int q = 0; q < b.count; q++)
+                if (std::fabs(a.v[k].x - b.v[q].x) < 0.6f && std::fabs(a.v[k].y - b.v[q].y) < 0.6f)
+                {
+                    n++;
+                    break;
+                }
+        return n >= 2;
+    };
+    // the neighbour of list[i] that was drawn in both: one it touches, else the nearest in drawing order
+    const auto neighbour = [&](const std::vector<hal::GsPrim>& list, size_t i, const auto& paired) -> int64_t {
+        int64_t found = -1;
+        for (size_t d = 1; d <= 64; d++)
+            for (const int64_t j : { int64_t(i) - int64_t(d), int64_t(i + d) })
+                if (j >= 0 && size_t(j) < list.size() && flat(list[size_t(j)]) && paired(size_t(j)) && kin(list[i], list[size_t(j)]))
+                {
+                    if (touch(list[i], list[size_t(j)]))
+                        return j;
+                    if (found < 0)
+                        found = j;
+                }
+        return found;
+    };
+    const auto moved = [&](size_t j, size_t i, float& dx, float& dy) { // (the frame before's j, this one's i)
+        hal::GsVertex was[3];
+        Was(p, p.prims[j], f, f.prims[i], was);
+        dx = f.prims[i].v[0].x - was[0].x, dy = f.prims[i].v[0].y - was[0].y;
+        return std::fabs(dx) > 0.5f || std::fabs(dy) > 0.5f;
+    };
+    constexpr size_t kMost = 512; // (a page's change, not an edge)
+    float dx, dy;
+    size_t came = 0;
+    for (size_t i = 0; i < f.prims.size() && came < kMost; i++)
+    {
+        const hal::GsPrim& b = f.prims[i];
+        if (g_in.partner[i] >= 0 || g_in.paired[i] || !flat(b) || !Shows(b) || OffScreen(b, b.v))
+            continue;
+        came++;
+        const int64_t j = neighbour(f.prims, i, [&](size_t x) { return g_in.partner[x] >= 0; });
+        if (j < 0 || !moved(size_t(g_in.partner[size_t(j)]), size_t(j), dx, dy))
+            continue;
+        InState::Pair q;
+        q.i = uint32_t(i);
+        for (int k = 0; k < b.count; k++)
+            q.to[k] = q.from[k] = b.v[k], q.from[k].x -= dx, q.from[k].y -= dy;
+        if (OffScreen(b, q.from) || std::any_of(g_in.scrolls.begin(), g_in.scrolls.end(), [&](const InState::Scroll& t) { return t.scissor == b.scissor && std::fabs(dx - t.x) <= 1.5f && std::fabs(dy - t.y) <= 1.5f; }))
+            g_in.pairs.push_back(q);
+    }
+    struct Ghost { uint32_t at; hal::GsPrim b; InState::Pair q; };
+    static std::vector<Ghost> ghosts;
+    static std::vector<int32_t> now; // by the frame before's primitive: this frame's
+    ghosts.clear(), now.assign(p.prims.size(), -1);
+    for (size_t i = 0; i < f.prims.size(); i++)
+        if (g_in.partner[i] >= 0)
+            now[size_t(g_in.partner[i])] = int32_t(i);
+    size_t gone = 0;
+    for (size_t i = 0; i < p.prims.size() && gone < kMost; i++)
+    {
+        const hal::GsPrim& a = p.prims[i];
+        if (now[i] >= 0 || !flat(a) || !Shows(a) || OffScreen(a, a.v) || (Textured(a) && (a.tex < 0 || size_t(a.tex) >= p.textures.size())))
+            continue;
+        gone++;
+        const int64_t j = neighbour(p.prims, i, [&](size_t x) { return now[x] >= 0; });
+        if (j < 0 || !moved(size_t(j), size_t(now[size_t(j)]), dx, dy))
+            continue;
+        const hal::GsPrim& nb = f.prims[size_t(now[size_t(j)])];
+        Ghost g{ uint32_t(now[size_t(j)]) + (size_t(j) < i), a, {} };
+        hal::GsVertex was[3];
+        g.b.frame = nb.frame, g.b.zbuf = (a.zbuf & ~uint64_t(0x1FF)) | (nb.zbuf & 0x1FF), g.b.xyoffset = nb.xyoffset;
+        Was(p, a, f, g.b, was);
+        for (int k = 0; k < a.count; k++)
+            g.q.to[k] = g.q.from[k] = was[k], g.q.to[k].x += dx, g.q.to[k].y += dy, g.b.v[k] = g.q.to[k];
+        if (OffScreen(g.b, g.q.to))
+            ghosts.push_back(g);
+    }
+    if (ghosts.empty())
+        return;
+    std::stable_sort(ghosts.begin(), ghosts.end(), [](const Ghost& a, const Ghost& b) { return a.at < b.at; });
+    // everything after one moves up
+    static std::vector<uint32_t> place;
+    place.resize(f.prims.size());
+    for (size_t i = 0, g = 0; i < place.size(); i++)
+    {
+        while (g < ghosts.size() && ghosts[g].at <= i)
+            g++;
+        place[i] = uint32_t(i + g);
+    }
+    for (InState::Pair& q : g_in.pairs)
+        q.i = place[q.i];
+    for (InState::ShapePair& q : g_in.shapes)
+        q.prim = place[q.prim];
+    const size_t n = f.prims.size();
+    g_in.ghostTextures = f.textures.size();
+    f.prims.resize(n + ghosts.size());
+    for (size_t i = n; i-- > 0;)
+        if (place[i] != i)
+            f.prims[place[i]] = f.prims[i];
+    for (size_t g = 0; g < ghosts.size(); g++)
+    {
+        const uint32_t at = ghosts[g].at + uint32_t(g);
+        hal::GsPrim& b = f.prims[at] = ghosts[g].b;
+        if (b.tex >= 0)
+            f.textures.push_back(p.textures[size_t(b.tex)]), b.tex = int(f.textures.size() - 1);
+        ghosts[g].q.i = at;
+        g_in.pairs.push_back(ghosts[g].q), g_in.ghosts.push_back(at);
+    }
+}
+
+// A page that scrolls: how far it went is the move most of what the frame before drew only once goes by (repeated
+// labels say nothing: by them a list all but stopped had gone a whole row's height). What has a copy where it stands goes with that one, and what
+// has one just that far off with that, before any goes with the nearest: the rows of the event list have the same
+// labels, and with one row gone and another come they went with another row's (doubled, or over a title, for one picture).
+// Each part of a page clipped by itself (its scissor) has its own: the list, and the picture drifting behind it
+void PairScrolled(const hal::GsFrame& p, const hal::GsFrame& f)
+{
+    g_in.scrolls.clear(), g_in.pages.clear();
+    static const bool on = !getenv("GT4_INB_SCROLL") || atoi(getenv("GT4_INB_SCROLL")) != 0; // (0, for tests: as it was)
+    if (!on)
+        return;
+    const auto each = [&](uint32_t i, uint32_t most, const auto& take) {
+        const hal::GsPrim& b = f.prims[i];
+        const uint64_t k = BaseKey(b);
+        const uint32_t* t = g_in.total.Find(k, false);
+        const uint32_t all = t ? *t : 0;
+        if (!all || all > most)
+            return;
+        for (uint32_t o = 0; o < all; o++)
+            if (const uint32_t* v = g_in.byKey.Find(WithOcc(k, o), false); v && !g_in.used[*v] && p.prims[*v].count == b.count)
+            {
+                hal::GsVertex was[3];
+                Was(p, p.prims[*v], f, b, was);
+                const float dx = b.v[0].x - was[0].x, dy = b.v[0].y - was[0].y;
+                bool rigid = Finite(dx) && Finite(dy);
+                for (int q = 1; q < b.count; q++)
+                    rigid = rigid && std::fabs(b.v[q].x - was[q].x - dx) < 0.5f && std::fabs(b.v[q].y - was[q].y - dy) < 0.5f;
+                if (rigid && std::fabs(dx) <= 128.0f && std::fabs(dy) <= 128.0f)
+                    take(*v, dx, dy, all);
+            }
+    };
+    // the one copy of it the frame before had, and how far it went; false: none, or more
+    const auto sole = [&](uint32_t i, float& dx, float& dy) {
+        const hal::GsPrim& b = f.prims[i];
+        const uint64_t k = BaseKey(b);
+        const uint32_t* t = g_in.total.Find(k, false);
+        const uint32_t all = t ? *t : 0;
+        if (!all || all > 8)
+            return false;
+        int64_t j = -1;
+        for (uint32_t o = 0; o < all; o++)
+            if (const uint32_t* v = g_in.byKey.Find(WithOcc(k, o), false); v && p.prims[*v].count == b.count && SameTexels(p, p.prims[*v], f, b))
+            {
+                if (j >= 0)
+                    return false;
+                j = *v;
+            }
+        if (j < 0)
+            return false;
+        hal::GsVertex was[3];
+        Was(p, p.prims[size_t(j)], f, b, was);
+        dx = b.v[0].x - was[0].x, dy = b.v[0].y - was[0].y;
+        for (int q = 1; q < b.count; q++)
+            if (!(std::fabs(b.v[q].x - was[q].x - dx) < 0.5f && std::fabs(b.v[q].y - was[q].y - dy) < 0.5f))
+                return false;
+        return std::fabs(dx) <= 128.0f && std::fabs(dy) <= 128.0f;
+    };
+    struct Vote { float x, y; };
+    static std::vector<Vote> voters;
+    // the votes, by whole GS pixels
+    constexpr int kSpan = 257;
+    static std::vector<float> votes(size_t(kSpan) * kSpan, 0.0f);
+    static std::vector<uint32_t> cast;
+    const auto cell = [](float dx, float dy) { return uint32_t(int(std::lround(dy)) + 128) * uint32_t(kSpan) + uint32_t(int(std::lround(dx)) + 128); };
+    std::vector<uint64_t> parts;
+    for (const hal::GsPrim& b : f.prims)
+        if (!b.batch && b.type >= 3 && b.type <= 6 && std::find(parts.begin(), parts.end(), b.scissor) == parts.end() && parts.size() < 8)
+            parts.push_back(b.scissor);
+    for (const uint64_t part : parts)
+    {
+        cast.clear(), g_in.flat.clear();
+        for (uint32_t i = 0; i < f.prims.size(); i++)
+            if (const hal::GsPrim& b = f.prims[i]; g_in.search[i] && b.scissor == part && !b.batch && b.type >= 3 && b.type <= 6 && Shows(b))
+                g_in.flat.push_back(i);
+        const size_t step = g_in.flat.size() / 1500 + 1; // (enough of them)
+        voters.clear();
+        float still = 0.0f;
+        for (size_t x = 0; x < g_in.flat.size(); x += step)
+            if (Vote v; sole(g_in.flat[x], v.x, v.y))
+            {
+                if (std::fabs(v.x) < 0.25f && std::fabs(v.y) < 0.25f)
+                {
+                    still += 1.0f;
+                    continue;
+                }
+                const uint32_t c = cell(v.x, v.y);
+                if (votes[c] == 0.0f)
+                    cast.push_back(c);
+                votes[c] += 1.0f, voters.push_back(v);
+            }
+        // (a move between two whole numbers has its votes in both)
+        float most = 0.0f;
+        uint32_t at = 0;
+        const auto around = [&](uint32_t c) {
+            float n = 0.0f;
+            for (int y = -1; y <= 1; y++)
+                for (int x = -1; x <= 1; x++)
+                    if (const int64_t w = int64_t(c) + y * kSpan + x; w >= 0 && w < int64_t(votes.size()))
+                        n += votes[size_t(w)];
+            return n;
+        };
+        for (const uint32_t c : cast)
+            if (const float n = around(c) + votes[c] * 0.01f; n > most)
+                most = n, at = c;
+        for (const uint32_t c : cast)
+            votes[c] = 0.0f;
+        if (most < 6.0f)
+        {
+            if (still >= 6.0f)
+                g_in.pages.push_back({ part, 0.0f, 0.0f });
+            continue;
+        }
+        // the move itself: the mean of those by it
+        const float cx = float(int(at % uint32_t(kSpan)) - 128), cy = float(int(at / uint32_t(kSpan)) - 128);
+        double mx = 0.0, my = 0.0;
+        size_t n = 0;
+        for (const Vote& v : voters)
+            if (std::fabs(v.x - cx) <= 1.5f && std::fabs(v.y - cy) <= 1.5f)
+                mx += v.x, my += v.y, n++;
+        if (!n)
+            continue;
+        const float scrollX = float(mx / double(n)), scrollY = float(my / double(n));
+        g_in.pages.push_back({ part, scrollX, scrollY });
+        if (most <= still)
+            continue; // (most of it stands)
+        g_in.scrolls.push_back({ part, scrollX, scrollY });
+        // (a slow one's copies are no further than the nearest ones; and a letter's shadow, a pixel off it, is none of them)
+        if (std::max(std::fabs(scrollX), std::fabs(scrollY)) < 2.0f)
+            continue;
+        for (const uint32_t i : g_in.flat)
+        {
+            const hal::GsPrim& b = f.prims[i];
+            int64_t j = -1;
+            float best = 0.76f;
+            each(i, 256, [&](uint32_t v, float dx, float dy, uint32_t) {
+                const float off = std::max(std::fabs(dx - scrollX), std::fabs(dy - scrollY));
+                const float d = std::max(std::fabs(dx), std::fabs(dy)) < 0.07f ? 0.0f : off + 0.01f;
+                float moved;
+                if (d < best && SamePrim(p, p.prims[v], f, b, moved))
+                    j = v, best = d;
+            });
+            if (j < 0)
+                continue;
+            g_in.used[size_t(j)] = 1, g_in.paired[i] = 1, g_in.partner[i] = int32_t(j);
+            AddPair(p, p.prims[size_t(j)], f, b, i, g_in.pairs);
+        }
+    }
 }
 
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt)
@@ -9290,6 +10600,7 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
             g_in.left.insert(g_in.left.end(), g_in.parts[c].left.begin(), g_in.parts[c].left.end());
         }
     }
+    PairScrolled(p, f);
     // the rest by key
     for (uint32_t i = 0; i < f.prims.size(); i++)
     {
@@ -9298,6 +10609,8 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         const hal::GsPrim& b = f.prims[i];
         const uint64_t k = BaseKey(b);
         const uint32_t occ = Occurrence(k, g_in.count);
+        if (g_in.paired[i])
+            continue; // (PairScrolled's)
         int64_t j = -1, pick = -1;
         float moved = 0.0f, pickAt = 0.0f;
         // a thing drawn more than once (the car thumbnails at car select, their boxes) may draw its
@@ -9338,6 +10651,34 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
             if (pick >= 0 && !g_in.used[size_t(pick)] && SamePrim(p, p.prims[size_t(pick)], f, b, moved))
                 j = pick;
         }
+        // (a triangle of a batch goes by the batch's number too: not where the scene did not go, PairBatchesInPlace)
+        if (j >= 0 && b.batch && g_in.sceneKnown)
+        {
+            const hal::GsVertex &u = p.prims[size_t(j)].v[0], &v = b.v[0];
+            if (!(std::max(std::fabs(v.x - u.x - g_in.sceneX), std::fabs(v.y - u.y - g_in.sceneY)) <= 48.0f))
+                j = -1;
+        }
+        // (one of several alike goes with the page or stands: a balloon come in at the World Map's edge had no copy yet, and
+        // swung over from the next one's for one picture)
+        if (j >= 0 && !b.batch)
+            for (const InState::Scroll& w : g_in.pages)
+                if (w.scissor == b.scissor)
+                {
+                    const hal::GsVertex &u = p.prims[size_t(j)].v[0], &v = b.v[0];
+                    const float dx = v.x - u.x, dy = v.y - u.y;
+                    if (std::max(std::fabs(dx), std::fabs(dy)) > 24.0f && std::max(std::fabs(dx - w.x), std::fabs(dy - w.y)) > 24.0f)
+                    {
+                        // (alone in both, it moves by itself: the cursor)
+                        const uint32_t* t = g_in.total.Find(k, false);
+                        bool more = t && *t > 1;
+                        for (uint32_t o = 0; o < f.prims.size() && !more; o++)
+                            if (const hal::GsPrim& c = f.prims[o]; o != i && c.type == b.type && c.count == b.count && !c.batch && c.v[0].s == b.v[0].s && c.v[0].t == b.v[0].t) // (their slots may differ)
+                                more = BaseKey(c) == k && SameTexels(f, c, f, b);
+                        if (more)
+                            j = -1;
+                    }
+                    break;
+                }
         // GT4_INB_DEBUG=d: each 2D primitive's pairing, those that moved more than d GS pixels and
         // those left unpaired (a pairing study: "frame" is the picture number before this frame's)
         static const float dbg = getenv("GT4_INB_DEBUG") ? float(atof(getenv("GT4_INB_DEBUG"))) : -1.0f;
@@ -9508,6 +10849,9 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
     // else pictures before the frame only where it draws into the buffer it shows
     if (!flips && !drawsShown)
         return alone(12);
+    static const bool edges = !getenv("GT4_INB_EDGES") || atoi(getenv("GT4_INB_EDGES")) != 0; // (0, for tests: as it was)
+    if (edges)
+        PairEdges(p, f);
     g_in.shownFb = flips ? p.displayFb : f.displayFb;
     g_in.base = double(f.vblankAt) + std::min(g_in.lagNs, 0.5 * kFrameNs);
     return flips ? 2 : 1;
@@ -9581,6 +10925,7 @@ void InBetweenPictures(hal::GsFrame& f, bool after)
         }
     }
     blendAll(1.0f);
+    DropGhosts(f);
     if (!after)
     {
         // this frame, at its time

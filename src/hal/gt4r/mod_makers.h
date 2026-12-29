@@ -28,7 +28,8 @@ struct ModMakerDef {
     std::string key;     // the file's name, lower case: the menus' name of the maker ("tesla": NewCarData.tesla_carlist)
     std::string name;    // what the pages show
     std::string country; // a country code of the program's list ("US")
-    std::string icon, logo, description; // the mod's files, from its folder
+    std::string icon, logo, description;
+    std::string banner, banner2; // its dealer page's two pictures, 640 x 182 // the mod's files, from its folder
     std::string mod, file;
     int maker = -1, tuner = -1, country_number = -1; // the numbers it is given (the car table's columns)
     std::string folder() const;                      // the mod's folder (the one makers/ is in), with its slash

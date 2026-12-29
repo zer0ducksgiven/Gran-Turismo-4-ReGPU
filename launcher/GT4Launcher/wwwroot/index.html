@@ -20,6 +20,7 @@
 </div>
 <div class="pillar"></div>
 <div class="wall">
+<img class="wall-logo" src="regpu_logo.svg" alt="Gran Turismo 4 ReGPU">
 <button class="play" id="launch" data-help="Play: Start Gran Turismo 4">Play</button>
 <div class="after" id="g-after"></div>
 <div class="status" id="status"></div>
@@ -34,7 +35,7 @@
 <div class="xlist" id="xp-list"></div><p class="hint">It changes how the game looks and feels, and which additions are on. Your save, your disc and your controls stay as they are.</p>
 </section>
 <section class="panel " data-at="options/graphics" data-title="Graphics" hidden>
-<label class="field" data-tip="How finely the game is drawn. High suits most graphics cards. Advanced sets each part on its own."><span>Quality</span><select id="quality"></select></label><label class="field" data-tip="A window, or the whole screen without changing its resolution."><span>Display</span><select data-same="display"></select></label><label class="field" data-tip="The window's size. Fullscreen always uses the display's own size."><span>Resolution</span><select data-same="resolution"></select></label><label class="field" data-tip="The most pictures a second. The game itself always runs at 60 steps a second, so this changes only how smooth it looks."><span>Frame rate</span><select data-same="maxFps"></select></label><label class="field" data-tip="Soft shadows where surfaces meet, contact shadows under cars, and, with ray tracing, real shadows from the sun. Original keeps the PlayStation 2's."><span>Lighting and shadows</span><select id="lights"></select></label><div class="win-only"><label class="field" data-tip="Real highlights on an HDR display: sky, sun, lights and paint. Turn on Use HDR in Windows first."><span>HDR</span><select data-same="hdr"></select></label></div><div class="bt"><button class="pill" id="gfx-reset" data-tip="Puts every graphics option back to what your experience uses. Display and resolution stay.">Reset</button><button class="pill" data-go="options/graphics/picture" data-tip="Every graphics option on its own: the picture, lighting, colour and HDR, frame rate, the race display, cameras, textures, three screens and VR.">Advanced…</button></div>
+<label class="field" data-tip="How finely the game is drawn. High suits most graphics cards. Advanced sets each part on its own."><span>Quality</span><select id="quality"></select></label><label class="field" data-tip="A window, or the whole screen without changing its resolution."><span>Display</span><select data-same="display"></select></label><label class="field" data-tip="The window's size. Fullscreen always uses the display's own size."><span>Resolution</span><select data-same="resolution"></select></label><label class="field" data-tip="The most pictures a second. The game itself always runs at 60 steps a second, so this changes only how smooth it looks."><span>Frame rate</span><select data-same="maxFps"></select></label><div class="bt"><button class="pill" id="gfx-reset" data-tip="Puts every graphics option back to what your experience uses. Display and resolution stay.">Reset</button><button class="pill" data-go="options/graphics/picture" data-tip="Every graphics option on its own: the picture, colour, frame rate, the race display, cameras, textures, three screens and VR.">Advanced…</button></div>
 </section>
 <section class="panel " data-at="options/sound" data-way="cols2 under" data-title="Sound" hidden>
 <div class="sub-head">This launcher</div><label class="field range-field" data-tip="The songs of GT4's own menus, played from your disc while this launcher is open. 0 turns them off."><span>Menu music <b id="launcherMusic-v"></b></span><input type="range" id="launcherMusic" min="0" max="100" step="5"></label><label class="field range-field" data-tip="The sounds of GT4's own menus, read from your disc. 0 turns them off."><span>Menu sounds <b id="launcherSounds-v"></b></span><input type="range" id="launcherSounds" min="0" max="100" step="5"></label><label class="field" data-tip="The song that plays now. When it ends, the next one starts."><span>Song</span><select id="song"></select></label>
@@ -55,7 +56,7 @@
 </div>
 <div class="status" id="gt2-status"></div>
 <p class="hint">No GT2 music comes with the port: it's made from the disc you choose. Not in Spec II.</p>
-<div class="sub-head">mp3 songs, in races</div><p class="hint">Put mp3 files in the mp3 folder and they join the Jukebox, with their own title, artist and genre. Add them to the Race or Slideshow playlist there. Up to 63 songs, read when the game starts.</p><div class="bt"><button class="pill" data-open="mp3" data-tip="Opens the mp3 folder. The songs you put there are added to the races' music, up to 63 of them.">Open the mp3 folder</button></div>
+<div class="sub-head not-mac">mp3 songs, in races</div><p class="hint not-mac">Put mp3 files in the mp3 folder and they join the Jukebox, with their own title, artist and genre. Add them to the Race or Slideshow playlist there. Up to 63 songs, read when the game starts.</p><div class="bt not-mac"><button class="pill" data-open="mp3" data-tip="Opens the mp3 folder. The songs you put there are added to the races' music, up to 63 of them.">Open the mp3 folder</button></div>
 </section>
 <section class="panel" data-at="options/controls" data-way="noside" data-title="Controls" hidden>
 <div class="dcards" id="ctl-cards"></div><div class="bt"><button class="pill" data-go="options/controls/pad">Advanced…</button></div>
@@ -69,6 +70,14 @@
 <div><div class="toggle-title">Race start</div><div class="toggle-sub">Rolling, or from the grid with a countdown</div></div>
 <select id="startType" aria-label="Race start"></select>
 </div>
+<div class="toggle-row" data-tip="Who drives the other cars. GT4's own drivers follow their line whatever is in the way, and know nothing of weather their course never had. Modern drivers see you and each other: they leave you room, pass where there is room, stop behind you, and brake and steer for the rain or snow there is. Automatic uses them with Rygar Edition and leaves GT4's own without it. Licences, missions and B-Spec keep GT4's own; a replay keeps its race's. Takes effect from the next race; also on the game's Options screen (ReGPU, Races).">
+<div><div class="toggle-title">Computer drivers</div><div class="toggle-sub">Drivers that see you, race you fairly and cope with weather</div></div>
+<select id="aiDrivers" aria-label="Computer drivers"></select>
+</div>
+<div class="toggle-row" data-tip="How fast modern computer drivers take the corners, in percent of what the event asks of them: 100% is the event's own difficulty. GT4's own drivers ignore it. Takes effect from the next race; also on the game's Options screen (ReGPU, Races).">
+<div><div class="toggle-title">Their pace</div><div class="toggle-sub">For modern computer drivers</div></div>
+<select id="aiStrength" aria-label="Their pace"></select>
+</div>
 <div class="toggle-row" data-tip="Missions 25 to 34 hold your car on the grid, up to two minutes in mission 34, while the others drive off. This runs through that wait in a few seconds, every time you start or retry. The other cars end up exactly where they would have been, and the last four seconds still count down. Also on the game's Options screen (ReGPU, Enhancements). Not in Spec II yet.">
 <div><div class="toggle-title">Skip mission waits</div><div class="toggle-sub">When a mission holds your car while the others go</div></div>
 <button class="switch" id="skipMissionWait" role="switch"></button>
@@ -77,14 +86,14 @@
 <div><div class="toggle-title">GT Mode co-op</div><div class="toggle-sub">Race GT Mode's events with friends, up to six players</div></div>
 <button class="switch" id="coop" role="switch"></button>
 </div>
-<div class="toggle-row" data-tip="How many cars start every race: Arcade, GT Mode events and championships. The extra rivals are picked the way the game picks its own. Each extra car costs CPU time in the physics: past about 48 cars even a fast PC can slow down at times. You hear the engines of the six cars nearest you, as in a race of six; saved replays keep the first eight cars, and results, pit crews and B-spec show the first six.">
+<div class="toggle-row" data-tip="You always start last, so a bigger grid is a harder race, and more laps give you more time to work up from the back. How many cars start every race: Arcade, GT Mode events and championships. The extra rivals are picked the way the game picks its own. Each extra car costs CPU time in the physics: past about 48 cars even a fast PC can slow down at times. You hear the engines of the six cars nearest you, as in a race of six; saved replays keep the first eight cars, and results, pit crews and B-spec show the first six.">
 <div><div class="toggle-title">Cars on the grid</div><div class="toggle-sub">In every race, Arcade and GT Mode alike</div></div>
 <select id="gridCars" aria-label="Cars on the grid"></select>
 </div>
 <div class="toggle-row" data-tip="GT Mode events and championships run this many times their usual laps, to the nearest whole lap: 5 laps become 8 at 1.5x. A one-lap race needs 1.5x or more to grow. Prize money stays the same. Arcade has its own lap setting; endurance races, licences and missions keep their length. Takes effect the next time the game starts; in the game, the Options screen (ReGPU, Enhancements, Career laps) changes it from the next race.">
 <div><div class="toggle-title">Career race laps</div><div class="toggle-sub">For GT Mode events and championships</div></div>
 <select id="lapMultiplier" aria-label="Career race laps"></select>
-</div><p class="hint">You always start last, so a bigger grid is a harder race. More laps give you more time to work up from the back.</p>
+</div>
 </section>
 <section class="panel " data-at="options/disc" data-title="Disc" hidden>
 <div class="field" data-tip="Your own Gran Turismo 4 disc (NTSC-U, SCUS-97328) as an .iso image. The game reads it while it runs, so keep it where it is.">
@@ -96,7 +105,7 @@
 </div><div class="hint" id="disc-note"></div><div class="bt"><button class="pill" data-open="disc" data-tip="Opens the folder that holds your disc image.">Open its folder</button></div>
 </section>
 <section class="panel " data-at="options/connections" data-title="Connections" hidden>
-<div class="toggle-row win-only" data-tip="Shows what you're doing under your name in Discord: the menu you're in, or the race's course, your car, the lap and your place. Only while Discord is running on this PC. Nothing else is sent.">
+<div class="toggle-row" data-tip="Shows what you're doing under your name in Discord: the menu you're in, or the race's course, your car, the lap and your place. Only while Discord is running on this PC. Nothing else is sent.">
 <div><div class="toggle-title">Discord status</div><div class="toggle-sub">Takes effect the next time the game starts</div></div>
 <button class="switch" id="discordStatus" role="switch"></button>
 </div>
@@ -138,16 +147,17 @@
 <pre class="log-preview" id="log-preview">Loading…</pre>
 </section>
 <section class="panel text" data-at="options/about" data-way="cols3 noside" data-title="About" hidden>
-<div class="about-head"><img src="icon.png" alt=""><div><b>Gran Turismo 4 ReGPU</b><div class="about-ver" id="about-version"></div></div></div><p>Gran Turismo 4 (NTSC-U, SCUS-97328) as a native PC game. The game's own code, rebuilt from the gt4-decomp
+<div class="about-head"><img src="regpu_logo.svg" alt="Gran Turismo 4 ReGPU"><div><div class="about-ver" id="about-version"></div></div></div><p>Gran Turismo 4 (NTSC-U, SCUS-97328) as a native PC game. The game's own code, rebuilt from the gt4-decomp
 project's decompiled C and C++, runs as PC code, with the PS2's hardware replaced rather than emulated.</p>
 <p>On top of the original it adds any resolution and ultrawide, high frame rate races with 360 Hz physics,
-HDR, triple screens and VR, wheels with force feedback, texture packs and file mods, and Z-tune, its own GT
-Mode overhaul. It runs on Windows, and on Linux through Proton.</p>
+triple screens and VR, wheels with force feedback, texture packs and file mods, and Z-tune, its own GT
+Mode overhaul. It runs on Windows, on Linux through Proton,
+and on Apple Silicon Macs, where some of these are still to come.</p>
 <h3>How it was made</h3>
 <ul>
-<li>The game code is gt4-decomp's, compiled for 64-bit Windows with clang-cl. Every place the PS2 and the PC disagree (calling conventions,
+<li>The game code is gt4-decomp's, compiled for 64-bit Windows and for Apple Silicon with clang. Every place the PS2 and the PC disagree (calling conventions,
 float maths, 64-bit values) was found and fixed one function at a time.</li>
-<li>The PS2's hardware is replaced, not emulated: a native Direct3D 12 renderer builds the game's shapes on the GPU
+<li>The PS2's hardware is replaced, not emulated: a native Direct3D 12 (on a Mac, Metal) renderer builds the game's shapes on the GPU
 and draws them in place of the PS2's vector units and Graphics Synthesizer, and the sound chip and the disc,
 memory card and music servers are rewritten for the PC.</li>
 <li>Pictures were matched against PCSX2 screenshots, then taken further.</li>
@@ -160,10 +170,9 @@ memory card and music servers are rewritten for the PC.</li>
 <li><button class="title-link" data-url="https://github.com/braaap-stututu" data-tip="braaap-stututu on GitHub">braaap-stututu</button>: VU1 shapes on the GPU, triple screens and VR, MSAA, HDR highlight roll-off</li>
 <li><button class="title-link" data-url="https://github.com/Aiden-Piercee" data-tip="Aiden-Piercee on GitHub">Aiden-Piercee</button>: car damage</li>
 </ul>
-<p class="about-note">Your disc is the only source of game data: nothing from Sony or Polyphony Digital is
-included. The garage, the menus' pictures, their sounds and their songs are all made from your disc, on your computer.
+<p class="about-note">Your disc is the only source of game data: no game files from Sony or Polyphony Digital are included. The garage, the menus' pictures, their sounds and their songs are all made from your disc, on your computer.
 An independent project, not affiliated with or endorsed by Sony Interactive Entertainment or Polyphony
-Digital.</p>
+Digital. The Gran Turismo name and logo are theirs.</p>
 <div class="bt"><button class="ghost" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU" data-tip="Opens the project’s page on GitHub: news, releases and its source code.">The project</button><button class="ghost" data-url="https://github.com/gustavocanepa/gt4-decomp" data-tip="Opens gt4-decomp on GitHub: the decompilation of Gran Turismo 4 that this port is made from.">gt4-decomp</button><button class="ghost" data-url="https://github.com/zer0ducksgiven/ReGPU">ReGPU</button></div>
 </section>
 <section class="panel win-only" data-at="options/legacy" data-title="Spec II (legacy)" hidden>
@@ -205,61 +214,11 @@ Digital.</p>
 <button class="switch" id="deflicker" role="switch"></button>
 </div>
 </section>
-<section class="panel " data-at="options/graphics/lighting" data-title="Lighting" hidden>
-<div class="toggle-row new-renderer-only" data-tip="Soft shadows where surfaces meet: the road under and around the cars, wheel arches, the foot of walls, barriers and trees. The HUD and menus stay as they are. Costs about a millisecond a frame.">
-<div><div class="toggle-title">Screen-space lighting</div><div class="toggle-sub">Ambient occlusion in races</div></div>
-<button class="switch" id="ssLighting" role="switch"></button>
-</div>
-<label class="field range-field sslight-only" data-tip="How dark the shading where surfaces meet gets. 1.5 is the default; 2 is strong.">
-<span>Lighting strength <b id="ssLightingStrength-v"></b></span>
-<input type="range" id="ssLightingStrength" min="0.25" max="2" step="0.25">
-</label>
-<div class="toggle-row sslight-only" data-tip="Short shadows under whatever overhangs a surface: under a car's body, a barrier's lip, a kerb's edge.">
-<div><div class="toggle-title">Contact shadows</div><div class="toggle-sub">Under bodywork and overhangs</div></div>
-<button class="switch" id="ssShadows" role="switch"></button>
-</div>
-<div class="win-only toggle-row sslight-only" data-tip="The cars' sun shadows ray traced against their real shapes: on the road, on other cars and on themselves (spoilers, mirrors, wheel arches). A car casts one while it is on screen. Needs a ray-tracing graphics card, and Screen-space lighting on.">
-<div><div class="toggle-title">Ray-traced car shadows</div><div class="toggle-sub">Real shadows from the sun</div></div>
-<button class="switch" id="rtShadows" role="switch"></button>
-</div>
-<label class="field range-field sslight-only" data-tip="Car paint with a clear coat, as in GT7: faint reflections where you look straight at it, strong ones where it curves away. Off: GT4's own even reflections. Needs Screen-space lighting on.">
-<span>Clear-coat paint <b id="paintCoat-v"></b></span>
-<input type="range" id="paintCoat" min="0" max="1" step="0.1">
-</label>
-</section>
-<section class="panel " data-at="options/graphics/colour" data-title="Colour and HDR" hidden>
+<section class="panel not-mac" data-at="options/graphics/colour" data-title="Colour" hidden>
 <div class="toggle-row" data-tip="Gran Turismo 7's tone mapping as the last step: its contrast curve, and highlights that roll off towards white instead of clipping. On an SDR screen it is a subtle grade.">
 <div><div class="toggle-title">GT7 tone mapping</div><div class="toggle-sub">GT7's contrast and highlight roll-off</div></div>
 <button class="switch" id="tonemap" role="switch"></button>
 </div>
-<div class="win-only toggle-row" data-tip="HDR10 output for an HDR display: GT4's brightest parts (sky, sun, lights, bright paint) are pushed up into real HDR highlights and GT7's tone mapping fits them to your display's peak. Needs Windows' Use HDR on for that display; without it the game uses GT7 tone mapping in SDR.">
-<div><div class="toggle-title">HDR output</div><div class="toggle-sub">HDR10, GT7 tone mapped</div></div>
-<button class="switch" id="hdr" role="switch"></button>
-</div>
-<label class="field range-field colour-only" data-tip="Makes muted colours richer, the way GT7's picture looks: grass, sky, dull paint. Grey stays grey and colours that are already strong are left alone, so nothing goes neon. Needs GT7 tone mapping or HDR output on.">
-<span>Vibrance <b id="vibrance-v"></b></span>
-<input type="range" id="vibrance" min="0" max="1" step="0.05">
-</label>
-<label class="field range-field hdr-only" data-tip="HDR only. Spreads the strongest colours (paint, kerbs, signs, sunsets) out past ordinary sRGB into your display's wider colour range, as GT7 does. Muted colours, skin, tarmac and grey stay as GT4 drew them.">
-<span>Wide colour gamut <b id="wideGamut-v"></b></span>
-<input type="range" id="wideGamut" min="0" max="1" step="0.05">
-</label>
-<div class="toggle-row colour-only" data-tip="Sets Vibrance and Wide colour gamut back to the GT7-like strength (vibrance 30%, wide gamut 60%).">
-<div><div class="toggle-title">GT7 colour look</div><div class="toggle-sub" id="gt7look-v"></div></div>
-<button class="ghost small" id="gt7look">Apply</button>
-</div>
-<label class="field range-field hdr-only" data-tip="How bright the brightest parts of the picture become, in multiples of the picture's white (HDR paper white). Higher: brighter skies and lights; 0: no highlights, the picture as SDR. Kept below what your display's peak can show, so they roll off instead of clipping.">
-<span>HDR highlights <b id="hdrHighlights-v"></b></span>
-<input type="range" id="hdrHighlights" min="0" max="10" step="0.5">
-</label>
-<label class="field range-field hdr-only" data-tip="How bright white is in HDR; everything below the highlights follows it. 250 nits is what GT7 uses, 203 the usual reference. Lower it if the game looks too bright next to your desktop.">
-<span>HDR paper white <b id="hdrPaperWhite-v"></b></span>
-<input type="range" id="hdrPaperWhite" min="100" max="400" step="10">
-</label>
-<label class="field hdr-only" data-tip="Your display's peak brightness. Auto uses what Windows reports for it (Windows HDR Calibration sets that). Set it to your display's real peak if highlights look clipped or dim.">
-<span>HDR peak brightness</span>
-<select id="hdrPeak"></select>
-</label>
 </section>
 <section class="panel " data-at="options/graphics/speed" data-title="Frame rate" hidden>
 <label class="field" data-tip="A cap on pictures a second. The game itself always runs at 60 steps a second, so this changes only how smooth it looks.">
@@ -277,6 +236,10 @@ Digital.</p>
 <div class="toggle-row" data-tip="Draws races between the game's 60 steps a second as well, for smoother motion on a fast display. Costs GPU time. Not used with physics above 60 Hz: races run uncapped then.">
 <div><div class="toggle-title">High frame rate races</div><div class="toggle-sub" id="hfr-sub">Pictures between the game's steps</div></div>
 <button class="switch" id="frameInterpolation" role="switch"></button>
+</div>
+<div class="toggle-row mac-only" data-tip="Frames a second, frame times and a graph of the last few seconds' frame times, over the top middle of the game. F8 turns it on and off while playing (fn+F8 on most Mac keyboards).">
+<div><div class="toggle-title">FPS counter</div><div class="toggle-sub">Frame rate and frame time graph</div></div>
+<button class="switch" id="perfOverlay" role="switch"></button>
 </div>
 <label class="field" data-tip="How often a race works out its cars. 60 Hz is the PS2's own; 360 Hz, as Forza has, is steadier at high frame rates. Above 60 Hz races run uncapped, and High frame rate races is off. Costs CPU time. Replays keep the rate they were recorded at.">
 <span>Physics rate</span>
@@ -299,7 +262,7 @@ Digital.</p>
 <button class="switch" id="chaseCamera" role="switch"></button>
 </div>
 </section>
-<section class="panel " data-at="options/graphics/textures" data-title="Textures" hidden>
+<section class="panel not-mac" data-at="options/graphics/textures" data-title="Textures" hidden>
 <div class="toggle-row" data-tip="Uses texture packs made for PCSX2 in place of the game's own pictures. Put the pack's folder into the textures folder. PNG, JPG and DDS are read. Large packs need a lot of video memory.">
 <div><div class="toggle-title">Texture packs</div><div class="toggle-sub">PCSX2 packs, from the textures folder</div></div>
 <button class="switch" id="texturePacks" role="switch"></button>
@@ -432,8 +395,8 @@ Digital.</p>
 <div class="status" id="vr-status"></div>
 </div>
 </section>
-<section class="panel " data-at="options/graphics/fixes" data-title="Fixes" hidden>
-<div class="toggle-row" data-tip="Draws races the way version 0.7.3 and earlier did. Turn it on only if races crash, flicker or look wrong. Slower, and without screen-space lighting, ray tracing, clear coat and sharper textures. From the next start.">
+<section class="panel not-mac" data-at="options/graphics/fixes" data-title="Fixes" hidden>
+<div class="toggle-row" data-tip="Draws races the way version 0.7.3 and earlier did. Turn it on only if races crash, flicker or look wrong. Slower, and without sharper textures. From the next start.">
 <div><div class="toggle-title">Older renderer</div><div class="toggle-sub">Only if races have problems</div></div>
 <button class="switch" id="oldRenderer" role="switch"></button>
 </div><p class="hint">If a race flickers, crashes or looks wrong, try this first, then send a report from Options.</p>
@@ -472,7 +435,7 @@ Digital.</p>
 <input type="range" id="stickDeadzoneRight" min="0" max="50" step="1">
 </label><div class="bt"><button class="pill" id="open-sticks" data-tip="Shows both sticks live, with their dead zones round the centre, so that you can see when the game starts to notice them.">Try the sticks</button><button class="pill" id="open-pad" data-tip="Shows a drawing of your controller with what each button does, and the ready-made layouts to choose from.">See the buttons</button></div>
 </section>
-<section class="panel " data-at="options/controls/wheel" data-way="cols2 under" data-title="Steering wheel" hidden>
+<section class="panel not-mac" data-at="options/controls/wheel" data-way="cols2 under" data-title="Steering wheel" hidden>
 <div class="bt"><button class="pill" id="open-wizard" data-tip="A short guide through your wheel: its rotation, its pedals, its shifter and how strong its forces are.">Set up step by step</button></div>
 <label class="field" data-tip="The wheel the game drives with and sends force feedback to. Auto picks the first steering wheel with force feedback. Any wheel with a Windows (or, on Linux, a kernel) driver works: Logitech, Thrustmaster, Fanatec, Simagic, Moza, Simucube and others. The game sees it as a Logitech Driving Force Pro, the wheel GT4 was made for.">
 <span>Wheel</span>
@@ -511,7 +474,7 @@ Digital.</p>
 <p class="hint">Plug the wheel in before you start the game. Some wheels need their maker's software running for
 force feedback (Fanatec, Simagic and Moza, for example).</p>
 </section>
-<section class="panel " data-at="options/controls/bindings" data-title="Wheel buttons" hidden>
+<section class="panel not-mac" data-at="options/controls/bindings" data-title="Wheel buttons" hidden>
 <p class="hint">Press <b>Bind</b>, then the button, pedal, lever or key you want, on any connected wheel, pedals,
 shifter, handbrake or the keyboard. Controls left on their default use the wheel's own. Changes apply the next
 time the game starts.</p>
@@ -529,12 +492,12 @@ time the game starts.</p>
 <div class="wm-hats" id="wm-hats"></div>
 </section>
 <section class="panel " data-at="options/controls/keys" data-way="cols2 noside" data-title="Keyboard" hidden>
-<div class="keylist" id="key-list"></div><p class="hint">These work beside a controller or a wheel. A wheel's jobs can also be put on keys, under Wheel buttons.</p>
+<div class="keylist" id="key-list"></div><p class="hint not-mac">These work beside a controller or a wheel. A wheel's jobs can also be put on keys, under Wheel buttons.</p><p class="hint mac-only">These work beside a controller.</p>
 </section>
 <section class="panel " data-at="saves" data-title="Memory cards" hidden>
 <p class="hint">Pick a card to play it. Each has its own career, garage and settings.</p>
 <div class="mcs" id="card-list"><button class="mc" id="card-new" data-help="New card: An empty one. Play it, and GT4 asks to make a save on it"><span class="p plus">+</span><b>New card</b><small>Start afresh</small></button></div>
-<div class="buttons-row"><button class="ghost small" id="card-import" data-tip="Adds a card from a PCSX2 memory card (.ps2), a PS2 save (.psu), or a zip made with Export or Back up.">Import a file…</button>
+<div class="buttons-row"><button class="ghost small" id="card-import" data-tip="Adds a card from a PCSX2 memory card (.ps2), a PS2 save (.psu), or a zip made with Export or Back up. A Spec II save can be converted for Z-tune afterwards.">Import a file…</button>
 <button class="ghost small" id="card-import-folder" data-tip="Adds a card from a PCSX2 folder memory card, or from one save's folder (BASCUS-97328GAMEDATA).">Import a PCSX2 folder…</button></div>
 <div class="status" id="card-status"></div>
 </section>
@@ -543,6 +506,8 @@ time the game starts.</p>
 </section>
 <section class="panel side" data-side="saves saves/backups" id="card-side" data-title="Card" hidden>
 <div class="kv" id="card-info"></div>
+<div id="card-convert-box" hidden><p class="hint">This is a Spec II save. Converting it makes a new GT4 card for Z-tune with your career in it, and leaves this one as it is.</p>
+<div class="bt"><button class="pill" id="card-convert" data-help="Convert for Z-tune: Your money, cars, licences, results and lap times, on a new card">Convert for Z-tune</button></div></div>
 <div class="bt"><button class="pill" id="card-manage" data-tip="Back up, duplicate, rename, export or delete this card, or copy its save to another.">Manage…</button></div>
 <div class="sub-head">Cheats</div>
 <p class="hint">For this card only, from the next start. Turn one off and your own progress is back.</p>
@@ -584,21 +549,17 @@ time the game starts.</p>
 <div class="hint" id="sp-disc-note"></div>
 <div class="progress" id="sp-progress"><div class="bar"></div></div>
 <div class="status" id="sp-progress-text"></div>
-<div class="toggle-row" data-tip="The game reads Spec II's cars, Valencia, events and engine sounds from the disc image above while it runs. Off: Z-tune without them. Takes effect the next time the game starts.">
+<div class="toggle-row" data-tip="The game reads Spec II's cars, Valencia and events from the disc image above while it runs. Off: Z-tune without them. Takes effect the next time the game starts.">
 <div><div class="toggle-title">Use my Spec II disc image</div><div class="toggle-sub" id="evo-image-sub">Needs a checked Spec II 1.10 disc image</div></div>
 <button class="switch" id="useSpecIIImage" role="switch"></button>
 </div>
 <div id="specii-parts">
-<div class="toggle-row" data-tip="642 of the disc's cars take the engine sound Spec II gives them. Off: the disc's own sounds.">
-<div><div class="toggle-title">Spec II's engine sounds</div><div class="toggle-sub">From your image</div></div>
-<button class="switch" id="specIISounds" role="switch"></button>
-</div>
 <div class="toggle-row" data-tip="208 of GT4's own races take the cars, laps and rules Spec II gave them. Off: GT4's own events, with Spec II's new events beside them.">
 <div><div class="toggle-title">GT4's events as Spec II changed them</div><div class="toggle-sub">From your image</div></div>
 <button class="switch" id="specIIEventChanges" role="switch"></button>
 </div>
 </div>
-<p class="hint">Add Spec II's content to Z-tune: its new cars, Circuit Valencia, its events and its engine sounds. The game reads them from your own Spec II disc image while it runs; nothing is copied or changed. Optional: Z-tune is complete without it.</p>
+<p class="hint">Add Spec II's content to Z-tune: its new cars, Circuit Valencia, and its events. The game reads them from your own Spec II disc image while it runs; nothing is copied or changed. Optional: Z-tune is complete without it.</p>
 <p class="hint">Your own Spec II 1.10 disc image: the GT4 Online Public Beta disc already patched with Spec II 1.10. Nothing from the beta or from Spec II comes with the port, and the launcher doesn't make the image: bring your own.</p>
 </section>
 <section class="panel " data-at="mods/installed" data-title="Your mods" hidden>
@@ -614,8 +575,8 @@ time the game starts.</p>
 <div class="bt"><button class="pill" id="mods-guide" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/blob/main/docs/MODS.md" data-tip="Opens the mod guide on GitHub: installing mods, making one, and packing it for others.">Mod guide</button><button class="pill" id="mods-make" data-url="https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/blob/main/docs/MODS.md#making-a-mod" data-tip="Opens the guide on GitHub at making your own: getting the game's files, changing them, and packing a mod for others.">How to make mods</button></div>
 </section>
 <section class="panel " data-at="ztune/random" data-title="Randomizer" hidden>
-<div class="toggle-row" data-tip="Each GT Mode event gives a car drawn from every car in the game. Win an event and the prize car it used to give goes on sale, if no dealer has it otherwise. Licences and missions keep theirs. In the game, the Options screen (ReGPU, Enhancements, Prize cars) turns it on and off too.">
-<div><div class="toggle-title">Prize cars</div><div class="toggle-sub">Events give any car in the game</div></div>
+<div class="toggle-row" data-tip="Every car the game gives you is drawn from every car in the game: for events, licences, missions and game completion. Once you win one, the prize car it replaced goes on sale, if no dealer has it otherwise. In the game, the Options screen (ReGPU, Enhancements, Prize cars) turns it on and off too.">
+<div><div class="toggle-title">Prize cars</div><div class="toggle-sub">Every reward can be any car in the game</div></div>
 <button class="switch" id="randomPrizes" role="switch"></button>
 </div>
 <div class="toggle-row" data-tip="GT Mode events and championships race on any of the tarmac circuits. The laps change to keep each race about as long, but a short race can become one lap of a long track. Endurance races, special conditions, licences and missions keep their tracks. In the game, the Options screen (ReGPU, Enhancements, Event tracks) turns it on and off too.">
@@ -647,7 +608,7 @@ time the game starts.</p>
 </div>
 <div class="update-state" id="update-state"></div>
 <div class="buttons-col">
-<button class="pill win-only" id="update-apply" data-tip="Downloads the patch from GitHub and installs it over this install. Close the game first.">Download &amp; install</button>
+<button class="pill not-linux" id="update-apply" data-tip="Downloads the patch from GitHub and installs it over this install. Close the game first.">Download &amp; install</button>
 <button class="pill" id="update-check" data-tip="Asks GitHub for the latest release.">Check again</button>
 <button class="pill" id="update-page" data-tip="Opens the release page in your browser.">Release page</button>
 </div>
@@ -742,6 +703,20 @@ time the game starts.</p>
 <button class="ghost danger" id="card-delete" data-tip="Deletes this card. It's backed up first, so you can restore it from the Backups list.">Delete…</button>
 </div>
 <div class="status" id="card-modal-status"></div>
+</div>
+</div><div class="modal" id="convert-box" hidden>
+<div class="dialog convert-dialog">
+<h2 id="convert-title">Save converted</h2>
+<div class="convert-body"><div><div class="kv" id="convert-info"></div>
+<div id="convert-needs" hidden><p class="hint" id="convert-needs-text"></p></div></div>
+<div class="convert-side"><div class="sub-head" id="convert-notes-head">What changed on the way</div>
+<div class="list" id="convert-notes"></div>
+<p class="hint">The whole list is in <b>converted.txt</b>, in the card's folder.</p></div></div>
+<div class="buttons">
+<button class="ghost" id="convert-close" data-help="Close: The new card stays in the list">Close</button>
+<button class="ghost" id="convert-disc" data-help="Spec II disc: Choose your own Spec II 1.10 disc image" hidden>Choose Spec II disc</button>
+<button class="primary" id="convert-play" data-help="Play this card: GT4 plays it from its next start">Play this card</button>
+</div>
 </div>
 </div><div class="modal" id="confirm" hidden>
 <div class="dialog">

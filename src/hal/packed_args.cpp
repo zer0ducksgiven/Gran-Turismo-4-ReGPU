@@ -4,6 +4,7 @@
 // and double): the 32-bit build's native layout. The 64-bit build keeps it: tools/x64_obj.py packs the
 // arguments of every such call into a block and passes its address. This formats from one.
 #include "hal/packed_args.h"
+#include "hal/memory.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -73,7 +74,8 @@ int FormatPacked(char* out, size_t size, const char* fmt, const char* args)
             len = snprintf(text, sizeof text, "%08X", next(uint32_t()));
         else if (c == 's')
         {
-            const char* s = reinterpret_cast<const char*>(uintptr_t(next(uint32_t())));
+            const uint32_t at = next(uint32_t());
+            const char* s = at ? reinterpret_cast<const char*>(hal::Ptr(at)) : nullptr; // (on the Mac Ptr(0) is the window's base)
             if (!s)
                 s = "(null)";
             if (n == 1) // plain %s: any length
@@ -85,7 +87,7 @@ int FormatPacked(char* out, size_t size, const char* fmt, const char* args)
             len = snprintf(text, sizeof text, spec, s);
         }
         else if (c == 'n')
-            *reinterpret_cast<int32_t*>(uintptr_t(next(uint32_t()))) = total;
+            *reinterpret_cast<int32_t*>(hal::Ptr(next(uint32_t()))) = total;
         else
             text[0] = c, len = 1; // %% and what isn't a conversion
         put(text, len < int(sizeof text) ? len : int(sizeof text) - 1);

@@ -29,6 +29,8 @@ const char *gt4_vspec_owned(const char *label);
 const char *gt4_vspec_owned_text(int count);
 /* the event of that code (am_sunday_0000) is won: its championship, or each of its races (src/game/runtime/vspec_car.c) */
 int gt4_vspec_event_won(const char *event);
+/* the save has the prize of that row of PresentData as given */
+int gt4_vspec_prize_given(int row);
 /* the car you are in gets its paint of that number, written as text: "1", or "0" where it has no such paint */
 const char *gt4_vspec_paint(const char *number);
 /* the garage with only some cars in it, for an event (src/hal/vspec_script.cpp, EventGarage): "start" with none, a number: that

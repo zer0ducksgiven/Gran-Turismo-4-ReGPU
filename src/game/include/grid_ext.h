@@ -58,6 +58,17 @@ void gt4_grid_note_stats(int k, int power, int weight, int tire); /* -1: unchang
    gt4_grid_cars() while a championship runs with the grid option on. */
 extern int gt4_champ_slots;
 
+/* The drivers past the sixth of a championship that is left, kept beside the memory card, whose block for it (the
+   game data's +0x38BF8) has room for six: src/hal/champ_grid.cpp. (Host functions: hal/game_abi.h, before this
+   header, says how the game calls them.) */
+#ifndef GT4_GAME_ABI
+#define GT4_GAME_ABI
+#endif
+typedef struct { long long car; int paint, points; } Gt4ChampDriver; /* car: its row in the tables, a 64-bit id */
+void GT4_GAME_ABI gt4_champ_keep(const void *block, const Gt4ChampDriver *driver); /* one more driver; 0: from the start, for this block; no block: none */
+int GT4_GAME_ABI gt4_champ_kept(const void *block, int most);     /* how many there are for this block, at most that many */
+void GT4_GAME_ABI gt4_champ_driver(int i, Gt4ChampDriver *to);    /* one of them */
+
 /* Per-car slot i of a 6-entry array at base + off with the given stride: i < 6 is the game's own,
    i >= 6 the overflow copy of that array (keyed by off, sized GT4_GRID_MAX - 6 entries). */
 void *gt4_grid_slot(void *base, unsigned off, unsigned stride, int i);
@@ -72,6 +83,11 @@ void gt4_grid_show(void *conductor, int count);
 /* The cars' collision planes (5 planes of 16 bytes per car, D_00621D28 holds 6 cars): the game's table
    with the grid off, an N-car copy with it on */
 char *gt4_grid_planes(void);
+/* Whether a car is in a race camera's way: a byte a car behind the camera's +0x164, room for six, then the camera's
+   own fields (its random numbers at +0x180, its course at +0x190). The car's byte, past the sixth car kept here. */
+unsigned char *gt4_grid_in_view(void *camera, int car);
+/* None is (the cars past the sixth; a camera being set up) */
+void gt4_grid_view_clear(void *camera);
 /* Clears the overflow storage (a new race's conductor) */
 void gt4_grid_reset(void);
 

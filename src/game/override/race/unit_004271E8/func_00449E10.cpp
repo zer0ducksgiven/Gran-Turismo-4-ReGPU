@@ -8,6 +8,7 @@ extern "C" s32 func_0057F260(const char *);
 extern "C" int func_005A5A30(char *, unsigned, const char *, ...);
 struct Ent { s64 id; char name[1]; };
 extern Ent D_006235A8;
+extern "C" int gt4_car_missing(void *db, long long id);
 extern char D_006A7AA0[];
 
 /* GT4 port: the file lists the parts a car can have: their count, then 16 bytes for each, the row's id (its table in the top
@@ -57,6 +58,8 @@ static void gt4_add_parts(Obj *self, unsigned car) {
 extern "C" s32 func_00449E10(Obj *self, s64 id) {
     if ((id >> 32) == 0x26) return 0;
     if (id == self->f0) return 1;
+    /* GT4 port: a car that is not in the tables has no parts to offer (two such have a list file on the disc) */
+    if (gt4_car_missing(&D_006235A8, id)) { func_0044A2A8(self); return 0; }
     Tmp t;
     const char *s = (const char *)&D_006235A8;
     s += 8;

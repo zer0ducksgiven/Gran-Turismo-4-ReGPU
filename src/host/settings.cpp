@@ -15,6 +15,11 @@
 
 #include <windows.h>
 
+#include "hal/cockpit_seat.h"
+#include "cockpit_cabin.h"
+#include "cockpit_dash.h"
+#include "cockpit_fit.h"
+#include "cockpit_wheel.h"
 #include "log.h"
 
 namespace
@@ -111,7 +116,7 @@ uint32_t ParseUiUpscale(std::string v)
 uint32_t ParseCarDetail(std::string v)
 {
     std::transform(v.begin(), v.end(), v.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    return v == "original" ? 0 : v == "ultra" ? 2 : 1;
+    return v == "original" ? 0 : v == "ultra" ? 2 : v == "max" ? 3 : v == "auto" ? 4 : 1;
 }
 
 uint32_t ParseRaceGauge(std::string v)
@@ -238,10 +243,13 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "random_tracks") s.randomTracks = ParseBool(value);
         else if (key == "random_seed") s.randomSeed = value;
         else if (key == "start_type") s.startType = value == "rolling" ? 1 : value == "standing" ? 2 : 0;
+        else if (key == "ai_drivers") s.aiDrivers = value == "modern" ? 1 : value == "original" ? 2 : 0;
+        else if (key == "ai_strength") s.aiStrength = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 80u, 110u);
         else if (key == "skip_mission_wait") s.skipMissionWait = ParseBool(value);
         else if (key == "driving_aids") s.drivingAids = value == "tcs" ? 1 : value == "off" ? 2 : 0;
         else if (key == "sharp_ui") s.sharpHud = ParseBool(value);
         else if (key == "debug_panel") s.debugPanel = ParseBool(value);
+        else if (key == "turbo_flutter") s.turboFlutter = value == "soft" ? 1 : value == "deep" ? 2 : value == "pigeon" ? 3 : 0;
         else if (key == "damage_driving") s.damageDriving = ParseBool(value);
         else if (key == "race_gauge") s.raceGauge = ParseRaceGauge(value);
         else if (key == "render_scale") s.renderScale = value == "native" || value == "auto" || std::atof(value.c_str()) <= 0.0 ? 0.0f : std::clamp(float(std::atof(value.c_str())), 0.25f, 8.0f);
@@ -249,6 +257,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "texture_packs") s.texturePacks = ParseBool(value);
         else if (key == "clarity") s.clarity = ParseBool(value);
         else if (key == "deflicker") s.deflicker = ParseBool(value);
+        else if (key == "perf_overlay") s.perfOverlay = ParseBool(value);
         else if (key == "sound_filter") s.clearSound = value == "clear";
         else if (key == "stick_deadzone_left") s.stickDeadzoneLeft = value == "auto" ? -1.0f : ParseFloat(value, 0.0f, 50.0f, -1.0f);
         else if (key == "stick_deadzone_right") s.stickDeadzoneRight = value == "auto" ? -1.0f : ParseFloat(value, 0.0f, 50.0f, -1.0f);
@@ -256,9 +265,25 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "controller_background") s.controllerBackground = ParseBool(value);
         else if (key == "look_camera") s.lookCamera = ParseBool(value);
         else if (key == "showroom_rotate") s.showroomRotate = ParseBool(value);
+        else if (key == "roofs_down") s.roofsDown = ParseBool(value);
+        else if (key == "driver_smooth") s.driverSmooth = ParseBool(value);
+        else if (key == "driver_arms") s.driverArms = ParseBool(value);
+        else if (key == "cockpit_glass") s.cockpitGlass = ParseBool(value);
+        else if (key == "cockpit_sun") s.cockpitSun = ParseBool(value);
+        else if (key == "cockpit_detail") s.cockpitDetail = ParseBool(value);
+        else if (key == "cockpit_mirrors") s.cockpitMirrors = value == "follow" ? 2 : ParseBool(value) ? 1 : 0;
+        else if (key == "cockpit_head") s.cockpitHead = value == "off" ? 0.0f : std::clamp(float(std::atof(value.c_str())), 0.0f, 200.0f);
+        else if (key == "cockpit_look") s.cockpitLook = ParseFloat(value, 0.0f, 100.0f, 0.0f);
+        else if (key == "cockpit_level") s.cockpitLevel = ParseFloat(value, 0.0f, 100.0f, 0.0f);
+        else if (key == "cockpit_speed_fov") s.cockpitSpeedFov = ParseFloat(value, 0.0f, 20.0f, 0.0f);
         else if (key == "ui_upscale") s.uiUpscale = ParseUiUpscale(value);
         else if (key == "ui_font") s.uiFont = value;
-        else if (key == "disc") s.disc = value;
+        else if (key == "disc")
+        {
+            s.disc = value;
+            if (!value.empty() && !s.disc.has_root_path()) // from gt4.ini's folder, wherever the game is started from
+                s.disc = ini.parent_path() / s.disc;
+        }
         else if (key == "old_renderer") {} // read before the renderer starts (old_renderer.cpp)
         else if (key == "game_32bit") {} // the launcher's, up to 0.9.9: which build it started (releases had a 32-bit one too)
         else if (key == "telemetry") s.telemetry = ParseBool(value);
@@ -268,7 +293,6 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "telemetry_format") s.telemetryHorizon = value == "horizon" || value == "fh" || value == "fh4" || value == "fh5";
         else if (key == "memory_card") s.memoryCard = value;
         else if (key == "specii_image") s.specIIImage = value;
-        else if (key == "specii_sounds") s.specIISounds = ParseBool(value);
         else if (key == "specii_event_changes") s.specIIEventChanges = ParseBool(value);
         else if (key == "gt3_camera") s.gt3Camera = ParseBool(value);
         else if (key == "coop_name") s.coopName = value.substr(0, 12);
@@ -289,6 +313,11 @@ void LoadSettings(const std::filesystem::path& ini)
                 if (key == k.name)
                     s.chase.*k.field = ParseFloat(value, k.lo, k.hi, s.chase.*k.field), known = true;
             if (!known)
+                Log("settings: unknown key '%s'", key.c_str());
+        }
+        else if (key.rfind("cockpit_", 0) == 0)
+        {
+            if (!SeatKey(key, value) && !dash::SettingsKey(key, value) && !cabin::SettingsKey(key, value) && !fit::SettingsKey(key, value) && !ownwheel::SettingsKey(key, value))
                 Log("settings: unknown key '%s'", key.c_str());
         }
         else if (key.rfind("hud_", 0) == 0)
@@ -353,6 +382,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "triple_angle_left") s.triple.angleLeft = ParseFloat(value, 0.0f, 89.0f, s.triple.angleLeft);
         else if (key == "triple_angle_right") s.triple.angleRight = ParseFloat(value, 0.0f, 89.0f, s.triple.angleRight);
         else if (key == "triple_resolution" || key == "triple_fullscreen" || key == "vr_resolution" || key == "vr_mode") {} // the launcher's (a Triple screens / VR run's window: GT4_RESOLUTION, GT4_FULLSCREEN)
+        else if (key == "settings_reset" || key == "launcher_notice") {} // the launcher's: its reset of everyone's settings (GameSettings.ResetOnce)
         else if (key == "legacy_specii" || key == "use_specii_image") {} // the launcher's: its Spec II tab (legacy), its Spec II content switch (it writes specii_image)
         else if (key == "aspect")
             s.aspect = value == "16:9" ? AspectMode::Wide : value == "4:3" ? AspectMode::Classic : AspectMode::Native;
@@ -375,6 +405,12 @@ void LoadSettings(const std::filesystem::path& ini)
     if (const char* e = getenv("GT4_FULLSCREEN"); e && *e)
         s.fullscreen = ParseBool(e);
     profile.Migrate(s);
+#if GT4_MACOS
+    // not on the Mac yet (host_stubs.cpp), whatever a gt4.ini from Windows says: left on, some only turn fast paths off
+    s.ssLighting = s.rtShadows = s.texturePacks = s.discordStatus = false;
+#endif
+    if (const char* e = getenv("GT4_LIGHTING_DEV"); (!e || atoi(e) == 0) && LeaveOutUnfinished(s))
+        Log("settings: screen-space lighting, ray-traced shadows, clear-coat paint and HDR are left out of this version: off");
     if (OldRenderer())
     {
         s.nativeLines = s.sharpTextures = s.ssLighting = s.rtShadows = false, s.paintCoat = 0.0f, s.msaa = 0, s.sceneLines = 2.0f;
@@ -581,3 +617,4 @@ extern "C" const ChaseCamSettings* gt4_chase_settings(void)
 {
     return &GetSettings().chase;
 }
+extern "C" int GT4_GAME_ABI gt4_roofs_down() { return GetSettings().roofsDown && Cockpits(); }

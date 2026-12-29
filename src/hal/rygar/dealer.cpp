@@ -143,7 +143,7 @@ const char kOpen[] = R"~(
         back = nil;
     } else {
         rygarTip = main::menu::MUtility::GetFormatString("@rygar", "tip|dealer");
-        if (rygarTip != "") { delayOpenConfirmDialog(context, rygarTip); }
+        if (rygarTip != "") { rygarDelayTip(context, UsedCarRoot, rygarTip); }
     }
     set_last_focus(nil);
     if (back == nil) { back = ""; }
@@ -223,6 +223,12 @@ const char kOpen[] = R"~(
         i = i + 1;
     }
     rygarList(context, "");
+    i = 0;
+    while (i < 6) {
+        face = UsedCarRoot::Cards["Card" + i]["CarFace"];
+        if (face.car_model != nil) { face.car_model.alphaInterpolateSpeed = 24.2; }
+        i = i + 1;
+    }
     rygarCursor(context);
 )~";
 // the list as it is chosen now; but: the menu it was chosen in, which stays as it is

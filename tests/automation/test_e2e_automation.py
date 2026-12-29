@@ -12,21 +12,32 @@ Exercises all autonomous agent capabilities against real compiled gt4pc.exe inst
   6. Free camera override + screenshot + hot race switching (launch_race without restarting exe).
   7. Autonomous closed-loop menu navigation using UI widget-tree introspection + live pad input.
   8. Parallel multi-instance spawn (2 isolated headless instances running simultaneously).
+  9. A GPU too slow for the race costs pictures, not the race's speed or the controls' answer.
+ 10. A GPU that is stuck ends the game with a log that says where, instead of a game that stands still.
 
 Usage:
   python3 tests/automation/test_e2e_automation.py [-v] [TestName...]
 """
 import json
 import math
+import os
+import re
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import gt4_auto  # noqa: E402
+
+
+def lit_screenshot(gt4):
+    """A picture of a race that is past its fade in from black (its first 30 steps)."""
+    gt4.wait_until(lambda: gt4.get_race_state().get("race_step", 0) >= 40, timeout=20.0)
+    return gt4.screenshot()
 
 
 def assert_non_black_png(png_bytes: bytes) -> None:
@@ -52,6 +63,75 @@ def pictures_apart(a: bytes, b: bytes) -> float:
 
     one, two = (Image.open(io.BytesIO(p)).convert("L") for p in (a, b))
     return ImageStat.Stat(ImageChops.difference(one, two)).mean[0]
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestSharpRoad(unittest.TestCase):
+    """No white line down the middle of a far road: the sharp filter's wide samples took it from the picture's other end."""
+
+    def road(self, course, eye, to, up=None, down=0.0, fov=0, ini=(), env=None):
+        """Without `up`, as the player sees it (Rygar Edition leaves the free camera's pictures as GT4 draws them)."""
+        from PIL import Image
+        inst = gt4_auto.GT4Instance.launch(
+            direct_race={"course": course, "car": "ka_01", "grid_cars": 1, "skip_countdown": True},
+            hidden=True, render_scale=3, ini_extra=["sharp_textures = true", "clarity = true", "msaa = 4", "deflicker = false", *ini], extra_env=env)
+        self.addCleanup(inst.close)
+        self.inst = inst
+        g = inst.client
+        g.wait_for_race(timeout=60, min_cars=1)
+        g.pause()
+        g.step(90)  # past the fade from black
+        p = g.sample_course_spline(step_m=5)["points"]
+        a, b = p[eye // 5], p[to // 5]
+        g.teleport_car(car=0, distance=eye if up is None else eye - 10, speed=0)
+        g.step(2)
+        if up is not None:
+            g.set_camera((a["x"], a["y"] + up, a["z"]), (b["x"], b["y"] + down, b["z"]), fov=fov)
+        g.step(60)
+        path = Path(inst.work_dir) / "road.png"
+        g.screenshot(str(path))
+        road = Image.open(path).convert("L")
+        self.assertEqual(road.size, (1920, 1344))
+        return road
+
+    def test_motegi_east(self):
+        """The inside of the bend just past the underpass, seen down the straight: the coordinates are floats."""
+        from PIL import ImageStat
+        road = self.road("motegi_east", 1870, 1915, 1.4, .45, 43)
+        # A patch alongside it must still be filtered (the GS sampler alone gives 2.0).
+        patch = ImageStat.Stat(road.crop((940, 710, 1120, 755)))
+        self.assertGreater(patch.mean[0], 30)
+        self.assertLess(patch.stddev[0], 1.8)
+        ridge = [(1136, 662), (1122, 663), (1110, 664), (1102, 665), (1093, 666), (1087, 667), (1081, 668)]
+
+        def excess(x, y):
+            return road.getpixel((x, y)) - (road.getpixel((x - 6, y)) + road.getpixel((x + 6, y))) / 2
+
+        self.assertLess(abs(sum(excess(x, y) for x, y in ridge) / len(ridge)), 5)  # 12.8 with wrap
+
+    def no_line(self, road, columns, rows):
+        """How far the brightest line across the asphalt stands out from what is above and below it."""
+        asphalt = road.getpixel((columns[0], rows[-1]))
+        self.assertTrue(25 < asphalt < 90, asphalt)  # (not the grass or a wall)
+        line = [max(road.getpixel((x, y)) - max(road.getpixel((x, y - 3)), road.getpixel((x, y + 3))) for y in rows) for x in columns]
+        self.assertLess(sum(line) / len(line), 8)
+
+    def test_suzuka_west(self):
+        """The road coming back from the corner ahead, across the picture: whole numbers, right up to the picture's end."""
+        road = self.road("suzuka_west", 1400, 1470, 1.2, .9, 0, ["vspec = false", "rygar = false"])
+        self.no_line(road, range(1160, 1330), range(671, 680))  # 2.5; 26.8 with the line
+
+    def test_suzuka_west_mods(self):
+        """The same road with Z-tune, Spec II's content where its image is, Rygar Edition and an installed mod."""
+        import gt4_env
+        specii = gt4_env.specii()[0]
+        ini = ["vspec = true", "specii_image = " + (gt4_auto.to_wine_path(specii) if specii else ""), "rygar = true", "rygar_weather_quality = high"]
+        road = self.road("suzuka_west", 1400, 1470, ini=ini, env={
+            "GT4_MODS_DIR": gt4_auto.to_wine_path(ROOT / "docs" / "sample-mod"),
+            "GT4_RYGAR_SEED": "5", "GT4_RYGAR_TIME": "2", "GT4_RYGAR_SKY": "2"})  # (a morning with clouds)
+        self.no_line(road, range(1200, 1430), range(694, 703))  # 2.9; 21 with the line
+        self.assertEqual(self.inst.client.get_race_state()["weather"]["on"], 1)
+        self.assertIn("mods: Longer Sundays: on", self.inst.log_path.read_text(errors="replace"))
 
 
 class TestRaceAutomationE2E(unittest.TestCase):
@@ -130,7 +210,7 @@ class TestRaceAutomationE2E(unittest.TestCase):
         raw_speed = self.gt4.read_mem(car0_addr + 0x640, 4)
         self.assertEqual(len(raw_speed), 4)
 
-        png, w, h = self.gt4.screenshot()
+        png, w, h = lit_screenshot(self.gt4)
         self.assertGreaterEqual(w, 320)
         self.assertGreaterEqual(h, 200)
         assert_non_black_png(png)
@@ -429,7 +509,7 @@ class TestAutonomousMenuNavigationE2E(unittest.TestCase):
             self.assertTrue(entered_race, f"autonomous menu navigation did not reach a live race (saw {sorted(seen_screens)})")
             self.assertIn("TopRoot", seen_screens, f"expected to observe TopRoot (saw {sorted(seen_screens)})")
             self.assertIn("ArcadeRoot", seen_screens, f"expected to observe ArcadeRoot (saw {sorted(seen_screens)})")
-            png, w, h = gt4.screenshot()
+            png, w, h = lit_screenshot(gt4)
             assert_non_black_png(png)
 
 
@@ -460,6 +540,120 @@ class TestParallelInstancesE2E(unittest.TestCase):
                 inst2.close()
         finally:
             inst1.close()
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestCopiedRunsE2E(unittest.TestCase):
+    """Special Stage Route 5 draws each car's reflections over a copy of the course's: that is copied, not drawn with the GS's shader."""
+
+    def last(self, what: str, **env: str) -> str:
+        inst = gt4_auto.GT4Instance.launch(direct_race={"course": "route5", "car": "ka_01", "grid_cars": 3, "skip_countdown": True}, extra_env=env)
+        try:
+            gt4 = inst.client
+            gt4.wait_for_race(timeout=60.0, min_cars=3)
+            return gt4.wait_until(lambda: ([str(line) for line in gt4.get_logs(4000) if re.search(what, str(line))] or [None])[-1], timeout=30.0)
+        finally:
+            inst.close()
+
+    def test_copied(self) -> None:
+        self.assertRegex(self.last(r"copied into FBP \d+, \d"), r"FBP \d+ copied into FBP \d+, \d+x\d+")
+
+    def test_the_next_car_s_only_where_it_was_drawn_over(self) -> None:
+        self.assertRegex(self.last("drawn over"), r"FBP \d+ copied into FBP \d+ again, only where it was drawn over")
+
+    def test_the_copy_is_what_was_drawn(self) -> None:
+        for how, name in (("2", "drawn"), ("3", "copied")):
+            with self.subTest(name):  # (3: whole copies and those of a part in turn, 32 pictures each, one compared in 20)
+                self.assertRegex(self.last(r"copied runs: ([5-9]|\d\d) compared", GT4_COPY_RUNS=how), r"[1-9]\d* compared, [1-9]\d+ bytes \([1-9]\d* not 0\), 0 differ")
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestLampTestsE2E(unittest.TestCase):
+    """Special Stage Route 5's lamps are tested against the depths together (FoldLampTests): which show, and how much, is the same."""
+
+    def last(self, what: str, clarity: str, **env: str) -> str:
+        inst = gt4_auto.GT4Instance.launch(
+            direct_race={"course": "route5", "car": "ka_01", "grid_cars": 2, "skip_countdown": True}, extra_env=env, ini_extra=["clarity = " + clarity]
+        )
+        try:
+            gt4 = inst.client
+            gt4.wait_for_race(timeout=60.0, min_cars=2)
+            gt4.teleport_car(car=0, distance=560.0, speed=0)  # (some twenty in sight, others' cars and walls before them)
+            return gt4.wait_until(lambda: ([str(line) for line in gt4.get_logs(4000) if re.search(what, str(line))] or [None])[-1], timeout=30.0)
+        finally:
+            inst.close()
+
+    def test_together(self) -> None:
+        self.assertRegex(self.last("lamps' tests in", "false"), r"[1-9]\d* lamps' tests in \d+ rounds")
+
+    def test_the_same_either_way(self) -> None:
+        for clarity in ("false", "true"):
+            with self.subTest(clarity=clarity):
+                self.assertRegex(self.last(r"copied runs:.*\([1-9]", clarity, GT4_LAMP_TESTS="3"), r"[1-9]\d* not 0\), 0 differ")
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestStuckGpuE2E(unittest.TestCase):
+    """A GPU that never finishes a picture (it is made to wait, not hung) ends the game, whose log says where it was."""
+
+    def test_a_stuck_gpu_ends_the_game(self) -> None:
+        marker = gt4_auto.find_default_exe().parent / "gt4_gpu_hang"
+        had = marker.exists()
+        with mock.patch.dict(os.environ, GT4_TEST_GPU_GUARD="0"):  # (this is no fault of the driver's)
+            inst = gt4_auto.GT4Instance.launch(
+                direct_race={"course": "tsukuba", "car": "ka_01", "grid_cars": 2, "skip_countdown": True},
+                extra_env={"GT4_TEST_GPU_STUCK": "300", "GT4_GPU_WAIT": "3", "GT4_DRAW_MARKS": "1"},
+            )
+        try:
+            inst.proc.wait(timeout=60)
+            log = inst.log_path.read_text(errors="replace")
+            self.assertIn("the GPU has finished nothing for 3 s", log)
+            self.assertRegex(log, r"the GPU began \d+ of its \d+ draws")
+            self.assertIn("FATAL: the graphics driver stopped responding", log)
+        finally:
+            inst.close()
+            if not had:
+                marker.unlink(missing_ok=True)
+
+
+@unittest.skipIf(os.environ.get("GT4_TEST_HEADLESS") == "1" or os.environ.get("GT4_TEST_CPU") == "1", "about the GPU")
+class TestSlowGpuE2E(unittest.TestCase):
+    """A GPU that needs 25 ms a picture where a step lasts 16.7 (GT4_TEST_GPU_SLOW): the pictures queued, and the controls
+    were answered seconds late (report #113). The race waits for it: fewer pictures, the same speed, an answer at once."""
+
+    def race(self, hz, *ini):
+        inst = gt4_auto.GT4Instance.launch(
+            direct_race={"course": "tsukuba", "car": "ka_01", "grid_cars": 2, "skip_countdown": True},
+            physics_hz=hz, ini_extra=ini, extra_env={"GT4_TEST_GPU_SLOW": "25", "GT4_HFR_STATS": "1"},
+        )
+        with inst as gt4:
+            line = re.compile(r"steps: (\d+) race steps in (\d+) VBLANKs, (\d+) drawn; .* at most (\d+); from a step to its picture (\d+) ms")
+            # (the second: the first has the race's load in it)
+            found = gt4.wait_until(lambda: (line.findall(inst.log_path.read_text(errors="replace")) + [None, None])[1], timeout=90)
+        steps, vblanks, drawn, ahead, late = map(int, found)
+        self.assertLess(drawn, vblanks * 0.8, "the GPU was not slow")
+        self.assertLessEqual(ahead, 6)
+        self.assertLess(late, 160, "ms from a step to its picture")
+        self.assertGreater(steps, vblanks * 0.95, "the race ran slow")
+
+    def test_uncapped(self) -> None:
+        self.race(360)
+
+    def test_triple_screen(self) -> None:
+        self.race(360, "triple = true")
+
+
+class TestSlowGpu60E2E(TestSlowGpuE2E):
+    """The same with the physics at 60 Hz."""
+
+    def test_uncapped(self) -> None:  # (one picture a step)
+        self.race(60)
+
+    def test_triple_screen(self) -> None:
+        self.race(60, "triple = true")
+
+    def test_frame_interpolation(self) -> None:
+        self.race(60, "frame_interpolation = true")
 
 
 if __name__ == "__main__":

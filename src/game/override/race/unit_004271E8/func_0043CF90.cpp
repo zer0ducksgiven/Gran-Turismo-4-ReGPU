@@ -14,6 +14,8 @@ extern "C" int func_0055F048(void *, int);
 extern "C" int func_0055F0A0(void *, int);
 extern "C" void *func_0055F1F0(void *);
 extern "C" void gt4_pad_trigger_use(int l2, int r2) throw(); /* hal/iop_pad.cpp */
+extern "C" int gt4_pad_log_on(void) throw(); /* hal/iop_pad.cpp: GT4_PADLOG */
+extern "C" void gt4_pad_used(int left_x, int pressures) throw();
 extern "C" int gt4_pad_pressure_linear(void) throw(); /* hal/iop_pad.cpp: 0 with GT4_PS2_PRESSURE=1 */
 
 /* port: func_0043BBC0 (no decomp source; R5900 disassembly at 0x43BE90-0x43C064) maps each of a
@@ -25,6 +27,13 @@ extern "C" int gt4_pad_pressure_linear(void) throw(); /* hal/iop_pad.cpp: 0 with
  * over the whole range (255 full, 4096), in the same order (the last channel with pressure wins).
  * Fully pressed buttons (255) read as before. */
 static const unsigned char kPressureChannel[12] = { 5, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 }; /* D_006A64E0 */
+static void log_used(char *words) { /* tests: what this step has of the pad */
+    static const unsigned char kBit[12] = { 5, 7, 4, 6, 12, 13, 14, 15, 10, 11, 8, 9 }; /* the report's bits of values 4-15 */
+    int held = 0;
+    for (int k = 0; k < 12; k++)
+        if (func_0055EF50(words, 4 + k)) held |= 1 << kBit[k];
+    gt4_pad_used(func_0055EF50(words, 2), held);
+}
 static void linear_pressures(char *cfg, void *state, char *words, int mode) {
     gt4_pad_trigger_use(*(signed char *)(cfg + 0x1D + 10), *(signed char *)(cfg + 0x1D + 11)); /* what L2 and R2 do */
     if (!gt4_pad_pressure_linear()) return;
@@ -115,6 +124,7 @@ static inline void *run(char *arg0, void *arg1, char *arg2, s32 arg3, int mode2)
     func_0043A138(arg1);
     int bits = func_0055F048(func_0055F1F0(arg2), 0);
     M2C_FIELD(arg1, s32 *, 0x18) |= bits;
+    if (gt4_pad_log_on()) log_used(temp_s0); /* port */
     M2C_FIELD(arg1, f32 *, 8) = func_0043BAC8(func_0055EF50(temp_s0, 2));
     M2C_FIELD(arg1, f32 *, 0xC) = (f32) -func_0043BAC8(func_0055EF50(temp_s0, 3));
     M2C_FIELD(arg1, f32 *, 0x10) = func_0043BAC8(func_0055EF50(temp_s0, 0));
