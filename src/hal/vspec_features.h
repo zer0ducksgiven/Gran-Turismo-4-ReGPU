@@ -80,7 +80,6 @@ inline constexpr VspecFeatureInfo kVspecFeatures[] = {
     // on track
     { "modern_pad", "On track", "Modern controller layout", "Accelerate with R2 and brake with L2, shift up with Cross and down with Square. Buttons you set up yourself stay as they are." },
     { "solo_starts", "On track", "Rolling or standing time trials", "Time trials and solo practice ask how you want to start: rolling, or standing on the grid." },
-    { "cockpits", "On track", "Cockpit view", "Drive from the driver's seat: change view goes there after the bonnet. The 3D interiors download by themselves. Convertibles race with their roofs down. By braaap-stututu." },
     { "backfires", "On track", "New exhaust flames", "Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs." },
     { "backfire_sounds", "On track", "New backfire sounds", "A bang for every flash of the new exhaust flames, and a different one for each kind of car." },
     { "car_damage", "On track", "Car damage", "Crashes dent the bodywork, scrapes scratch the paint, hard hits break lamps and glass and tear parts off, on every car. The driving stays GT4's own. By Aiden-Piercee." },
