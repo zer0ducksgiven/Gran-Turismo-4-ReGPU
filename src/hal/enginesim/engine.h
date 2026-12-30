@@ -61,7 +61,7 @@ struct Blueprint
 // What is the same for all of them, and was found by comparing with recordings (tools/engine-sim)
 struct Nature
 {
-    double wall = 0.8, packing = 1.71, turbulence = 0.7, jet = 1.28, differ = 2.5, block = 1, intake = 1, lean = 1, chamberWall = 2.56, cat = 0.938, turbine = 0.592, room = 0.4, rush = 0.637, rushHz = 500, climb = 0.8, shake = 0.3, rushLow = 84.4, lose = 0.542, unlike = 5.07, leak = 2.5, merge = 0.302, mergeHz = 2500, shell = 20, raced = 1.89, apart = 0.6, uneven = 3, coast = 1.3, fuel = 0.6, modal = 0.675, local = 0.54, higher = 0.1, walls = 0.6, paths = 150, burn = 0.8, ring = 0.181;
+    double wall = 0.8, packing = 3, turbulence = 0.7, jet = 2, differ = 2.5, block = 1, intake = 1, lean = 1.2, chamberWall = 3, cat = 3, turbine = 0.592, room = 1.3, rush = 0.844, rushHz = 500, climb = 0.8, shake = 0.117, rushLow = 84.4, lose = 0.6, unlike = 4.53, leak = 2.26, merge = 0.302, mergeHz = 2500, shell = 20, raced = 1.18, apart = 0.6, uneven = 2, coast = 2.2, fuel = 0.6, modal = 0.675, local = 0.8, higher = 0.0754, walls = 0.6, paths = 150, burn = 0.8, ring = 0.24;
 };
 
 class Engine
@@ -99,7 +99,7 @@ class Engine
     struct Mode { double a1 = 0, a2 = 0, g = 0, z1 = 0, z2 = 0; std::array<double, 16> shape{}; } modes[9];
     double tick = 0;
     Low jetLow[8], jetLower[8], jetHigh[8], beam[8], beam2[8], tornLow, tearing[8];
-    double coasting = 0, eddies = 0;
+    double coasting = 0, eddies = 0, hurry = 1;
     struct Pocket { int in = -1; double at = 0, lasts = 0, bar = 0; } pockets[6];
     bool still = false;
     Low mergeLow[4];
@@ -535,6 +535,8 @@ class Engine
 
 public:
     double Rpm() const { return omega * 30 / kPi; }
+    double Top() const { return b.top; }
+    double Coasting() const { return coasting; } // 0 to 1: off the throttle, over its idle
     const Blueprint& Plan() const { return b; }
     double Boost() const { return spin; }
     double Draws() const { return mouths.back().flow / (meanFull * 0.33); } // the air through its inlet, about 1 at the most
@@ -657,6 +659,9 @@ public:
             omega = omegaTo, gas = gasTo;
     }
 
+    // Its heat and its boost settle this many times as fast (to learn what it sounds like without waiting for them)
+    void Hurry(double times) { hurry = times; }
+
     Out Step()
     {
         at++;
@@ -671,12 +676,12 @@ public:
         const double over = std::clamp((Rpm() / b.idle - 1.3) / 0.6, 0.0, 1.0); // (well over its idle)
         coasting += (std::clamp((0.07 - gas) / 0.05, 0.0, 1.0) * over - coasting) * kStep * 25;
         // how hot it runs, and how fast the turbo turns
-        heatIn += (std::clamp(0.15 + 0.85 * std::pow(gas, 0.7) * (0.35 + 0.65 * revs), 0.0, 1.0) - heatIn) * kStep * 1.2;
+        heatIn += (std::clamp(0.15 + 0.85 * std::pow(gas, 0.7) * (0.35 + 0.65 * revs), 0.0, 1.0) - heatIn) * kStep * 1.2 * hurry;
         if (b.turbo || b.blower)
         {
             const double there = std::clamp((revs - 0.6 * b.spools) / (0.55 * b.spools + 0.05), 0.0, 1.0);
             const double to = gas * there * there * (3 - 2 * there);
-            spin += (to - spin) * kStep * (b.blower ? 25 : to > spin ? 3.2 : 4.5);
+            spin += (to - spin) * kStep * (b.blower ? 25 : hurry * (to > spin ? 3.2 : 4.5));
         }
         if (warmed % 480 == 0)
             Tear();

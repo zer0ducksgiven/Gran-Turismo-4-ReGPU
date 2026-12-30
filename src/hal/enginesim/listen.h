@@ -14,10 +14,10 @@ struct Heard48 { double left = 0, right = 0, front = 0, wind = 0, intake = 0; };
 // with four exhausts each, and the same for every car
 struct Hearing
 {
-    std::array<double, 8> exhaust{ 0.8, 5.6, 2.6, -4.5, -4.9, -3.6, -4.6, -6.7 };
-    std::array<double, 8> intake{ -12.9, -8.9, -5.6, -2.9, 3.1, 6.2, 5.8, 4.3 };
-    std::array<double, 8> block{ 7.3, 7.2, 4.2, -4.1, -0.7, 3.3, 6.0, 8.3 };
-    std::array<double, 8> manifold{ 1.0, -1.9, -7.3, -11.7, -5.4, 0.3, 0.8, 0.6 };
+    std::array<double, 8> exhaust{ 0.5, 5.5, 4.2, -3.7, -4.9, -3.0, -4.1, -7.4 };
+    std::array<double, 8> intake{ -7.9, -4.2, -2.8, -3.4, 0.6, 3.7, 4.8, 5.4 };
+    std::array<double, 8> block{ 10.9, 12.5, 8.6, -1.6, 2.6, 8.9, 12.7, 15.1 };
+    std::array<double, 8> manifold{ -1.4, -4.9, -11.2, -16.4, -10.5, -4.0, -3.9, -6.3 };
 };
 
 struct Bell // a peak or a dip an octave wide
@@ -62,6 +62,14 @@ class Listener
     uint32_t at = 0;
     Bell bells[5][8]; // exhaust left, right, intake, engine, and its manifold
     double loud[5]{};
+    static constexpr size_t kRevs = 11;
+    static constexpr double kLowest = 0.3, kApart = 0.07, kSwing = 4, kFalls = 4; // (of its top revs; dB)
+    std::array<double, kRevs> level{}, shut{}; // what the exhaust is brought up or down by along its revs, and more so off the throttle, dB
+    std::pair<size_t, double> Place(double revs) const // (which of those it is between, and how far on)
+    {
+        const double way = std::clamp((revs - kLowest) / kApart, 0.0, double(kRevs) - 1.001);
+        return { size_t(way), way - double(size_t(way)) };
+    }
     // the turbo or the blower
     Noise noise;
     double wander = 0, turn = 0, lobes = 0, rushes = 0, tone = 0, size = 1, flow = 0, beat = 0;
@@ -119,31 +127,64 @@ public:
         low1.Set(900, 48000), low2.Set(900, 48000), high1.Set(3400, 48000), high2.Set(3400, 48000), beats.Set(60, 48000);
     }
     // A recording has the exhaust, the intake and the engine as loud to each other as they are to be heard, however much quieter one of them is: under
-    // power, the intake is as many dB over the engine as such an intake is (intakeOver), and the exhaust over both (exhaustOver)
+    // power, the intake is as many dB over the engine as such an intake is (intakeOver), and the exhaust over both (exhaustOver). And it keeps them so
+    // as the revs rise: the longest pipes ring 15 dB over the rest of their range where their note meets the firing, and no recording lets that by
     void Balance(const Blueprint& b)
     {
         Engine e(b); // (another like it: this leaves it hot, and under boost)
-        double heard[3][3]{}; // the exhaust, the intake and the engine, at each of three revs
+        e.Hurry(12);
+        std::array<std::array<double, 3>, kRevs> heard{}; // the exhaust, the intake and the engine, all the way up
         Ear ears[4];
-        for (int k = 0; k < 3; k++)
+        level.fill(0), shut.fill(0);
+        constexpr int kBefore = 7200, kSweep = 43200, kLift = 9600, kDown = 16800;
+        for (int i = 0; i < kBefore + kSweep; i++)
         {
-            e.Hold((0.6 + 0.17 * k) * b.top, 1, 0);
-            for (int i = 0; i < 9600; i++)
-            {
-                const Heard48 h = Next(e);
-                const double left = ears[0].Run(h.left), right = ears[1].Run(h.right), intake = ears[2].Run(h.intake), rest = ears[3].Run(h.front - h.intake);
-                if (i >= 4800)
-                    heard[k][0] += 0.5 * (left * left + right * right), heard[k][1] += intake * intake, heard[k][2] += rest * rest;
-            }
+            const double way = std::max(0.0, double(i - kBefore) / kSweep) * (kRevs - 1);
+            if (i % 240 == 0)
+                e.Hold((kLowest + way * kApart) * b.top, 1, i ? 0.005 : 0);
+            const Heard48 h = Next(e);
+            const double left = ears[0].Run(h.left), right = ears[1].Run(h.right), intake = ears[2].Run(h.intake), rest = ears[3].Run(h.front - h.intake);
+            if (i < kBefore)
+                continue;
+            const size_t k = std::min(size_t(way), kRevs - 2);
+            const double t = way - double(k), is[3] = { 0.5 * (left * left + right * right), intake * intake, rest * rest };
+            for (size_t q = 0; q < 3; q++)
+                heard[k][q] += (1 - t) * is[q], heard[k + 1][q] += t * is[q];
         }
-        double gets = 0;
-        for (const auto& x : heard)
-            gets += (b.intakeOver - 10 * std::log10((x[1] + 1e-20) / (x[2] + 1e-20))) / 3;
+        constexpr size_t kFrom = 4; // (from 58% of its revs up)
+        double gets = 0, over = 0;
+        for (size_t k = kFrom; k < kRevs; k++)
+            gets += (b.intakeOver - 10 * std::log10((heard[k][1] + 1e-20) / (heard[k][2] + 1e-20))) / double(kRevs - kFrom);
         gets = std::pow(10, std::clamp(gets, -60.0, 60.0) / 10), loud[2] *= std::sqrt(gets);
-        double over = 0;
-        for (const auto& x : heard)
-            over += 10 * std::log10((x[0] + 1e-20) / (x[1] * gets + x[2] + 1e-20)) / 3;
-        gets = std::pow(10, std::clamp(b.exhaustOver - over, -40.0, 40.0) / 20), loud[0] *= gets, loud[1] *= gets;
+        std::array<double, kRevs> has;
+        for (size_t k = 0; k < kRevs; k++)
+            has[k] = 10 * std::log10((heard[k][0] + 1e-20) / (heard[k][1] * gets + heard[k][2] + 1e-20));
+        for (size_t k = kFrom; k < kRevs; k++)
+            over += has[k] / double(kRevs - kFrom);
+        double all = 0;
+        for (size_t k = 0; k < kRevs; k++)
+            level[k] = kSwing * std::tanh((has[k] - over) / kSwing) - (has[k] - over), all += k < kFrom ? 0 : (has[k] + level[k]) / double(kRevs - kFrom);
+        // Off the throttle, some open race engines pull harder at their pipes than they push under power. Recorded ones fall, each of them
+        std::array<double, kRevs> pulls{}, weight{};
+        for (int i = 0; i < kLift + kDown; i++)
+        {
+            const double revs = 1 - std::max(0.0, double(i - kLift) / kDown) * (1 - kLowest);
+            if (i % 240 == 0)
+                e.Hold(revs * b.top, 0, 0.005);
+            const Heard48 h = Next(e);
+            const double left = ears[0].Run(h.left), right = ears[1].Run(h.right);
+            if (i < kLift)
+                continue;
+            const auto [k, t] = Place(revs);
+            pulls[k] += (1 - t) * 0.5 * (left * left + right * right), pulls[k + 1] += t * 0.5 * (left * left + right * right), weight[k] += 1 - t, weight[k + 1] += t;
+        }
+        for (size_t k = 0; k < kRevs; k++)
+        {
+            const double pushes = heard[k][0] / (k == 0 || k == kRevs - 1 ? 0.5 : 1.0) / (double(kSweep) / (kRevs - 1));
+            const double falls = 10 * std::log10((pushes + 1e-20) / (pulls[k] / std::max(1.0, weight[k]) + 1e-20));
+            shut[k] = -std::clamp(kFalls - falls, 0.0, 15.0);
+        }
+        gets = std::pow(10, std::clamp(b.exhaustOver - all, -40.0, 40.0) / 20), loud[0] *= gets, loud[1] *= gets;
     }
     Heard48 Next(Engine& e)
     {
@@ -154,6 +195,8 @@ public:
             line[at++ & 63] = { o.left, o.right, o.intake, o.block, o.manifold };
             air += 0.5 * e.Draws();
         }
+        const auto [step, on] = Place(e.Rpm() / e.Top());
+        const double evened = std::pow(10, (level[step] + (level[step + 1] - level[step]) * on + e.Coasting() * (shut[step] + (shut[step + 1] - shut[step]) * on)) / 20);
         double y[5]{};
         for (int i = 0; i < kTaps; i++)
         {
@@ -163,7 +206,7 @@ public:
         }
         for (int k = 0; k < 5; k++)
         {
-            y[k] *= loud[k];
+            y[k] *= k < 2 ? loud[k] * evened : loud[k];
             for (Bell& b : bells[k])
                 y[k] = b.Run(y[k]);
         }

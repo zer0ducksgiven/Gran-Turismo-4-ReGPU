@@ -130,24 +130,28 @@ static Heard Listen(const Blueprint& b)
     Listener ears(b);
     ears.Balance(b);
     Heard h;
-    std::vector<double> mono, difference;
+    std::vector<double> exhaust, front; // (heard from different places: their powers add, not their waves)
     const auto run = [&](double rpm, double gas, double seconds) {
         e.Hold(rpm, gas, 0.04);
         for (int i = 0; i < int(seconds * 48000); i++)
         {
             const Heard48 x = ears.Next(e);
             h.finite = h.finite && std::isfinite(x.left + x.right + x.front + x.wind);
-            mono.push_back((x.left + x.right) / 2 + x.front), difference.push_back(x.left - x.right);
+            exhaust.push_back((x.left + x.right) / 2), front.push_back(x.front);
         }
     };
     const auto level = [&](double from, double to) { // (as the ear has it: without what is under 100 Hz)
-        double s = 0, under = 0, under2 = 0;
-        for (size_t i = size_t(std::max(0.0, from - 0.05) * 48000); i < size_t(to * 48000); i++)
+        double s = 0;
+        for (const auto* part : { &exhaust, &front })
         {
-            double x = mono[i];
-            under += 0.013 * (x - under), x -= under, under2 += 0.013 * (x - under2), x -= under2;
-            if (i >= size_t(from * 48000))
-                s += x * x;
+            double under = 0, under2 = 0;
+            for (size_t i = size_t(std::max(0.0, from - 0.05) * 48000); i < size_t(to * 48000); i++)
+            {
+                double x = (*part)[i];
+                under += 0.013 * (x - under), x -= under, under2 += 0.013 * (x - under2), x -= under2;
+                if (i >= size_t(from * 48000))
+                    s += x * x;
+            }
         }
         return 10 * std::log10(s / ((to - from) * 48000) + 1e-20);
     };
@@ -159,7 +163,7 @@ static Heard Listen(const Blueprint& b)
     struct { double x1 = 0, x2 = 0, y1 = 0, y2 = 0; } z[4];
     for (size_t i = 67200; i < 96000; i++)
     {
-        double x = mono[i];
+        double x = exhaust[i] + front[i];
         all += i >= 72000 ? x * x : 0;
         for (int k = 0; k < 4; k++)
         {
@@ -175,7 +179,7 @@ static Heard Listen(const Blueprint& b)
     double most = 0, mine = 0;
     for (double f = turn; f < std::max(1000.0, 1.2 * fire); f += turn)
     {
-        const double a = At(mono, 72000, 24000, f);
+        const double a = std::hypot(At(exhaust, 72000, 24000, f), At(front, 72000, 24000, f));
         most = std::max(most, a);
         if (std::abs(f - fire) < turn / 2 || std::abs(f - fire / 2) < turn / 2 || std::abs(f - 1.5 * fire) < turn / 2 || std::abs(f - 2 * fire) < turn / 2)
             mine = std::max(mine, a);
@@ -263,6 +267,43 @@ static void Pipes()
     const double ratio = std::abs(second) / std::abs(first);
     CHECK(ratio > 0.23 && ratio < 0.32, "the second harmonic is %.3f of the first, not 0.275", ratio);
 }
+// The exhaust stays about as loud next to the engine all the way up: long open pipes ring where the firing meets their note, and one that is not held
+// is 20 dB over the engine there and under it at the top
+static void Evenly()
+{
+    const char* cars[] = { "stream_z_04", "hpa_golf_r32_04", "amuse_carbonr_04", "au_supra_01", "impreza_wrx_sti5_98", "supra_rz_97" };
+    std::vector<double> swings(std::size(cars));
+    Each(std::size(cars), [&](size_t i) {
+        for (const CarFacts& c : kCarFacts)
+        {
+            if (std::string_view(c.label) != cars[i])
+                continue;
+            const Blueprint b = Draw(*Facts(c.engine), &c, Tell(c), {});
+            Engine e(b);
+            Listener ears(b);
+            ears.Balance(b);
+            double most = -99, least = 99;
+            for (double r = 0.4; r < 1.01; r += 0.1)
+            {
+                e.Hold(r * b.top, 1, 0.05);
+                double exhaust = 0, front = 0;
+                Ear a, f;
+                for (int k = 0; k < 19200; k++)
+                {
+                    const Heard48 h = ears.Next(e);
+                    const double x = a.Run(h.left), y = f.Run(h.front);
+                    if (k >= 7200)
+                        exhaust += x * x, front += y * y;
+                }
+                const double over = 10 * std::log10(exhaust / front);
+                most = std::max(most, over), least = std::min(least, over);
+            }
+            swings[i] = most - least;
+        }
+    });
+    for (size_t i = 0; i < std::size(cars); i++)
+        CHECK(swings[i] > 0 && swings[i] < 13, "%s: its exhaust over its engine goes %.1f dB up and down with the revs", cars[i], swings[i]);
+}
 static Blueprint Four(double boost)
 {
     Blueprint b;
@@ -329,7 +370,7 @@ static void Cycles()
 
 int main()
 {
-    Tables(), Parts_(), Pipes(), Breathing(), Cycles(), Sounds();
+    Tables(), Parts_(), Pipes(), Evenly(), Breathing(), Cycles(), Sounds();
     std::printf("engine simulator: %d checks, %d failed\n", int(g_done), int(g_bad));
     return g_bad != 0;
 }
