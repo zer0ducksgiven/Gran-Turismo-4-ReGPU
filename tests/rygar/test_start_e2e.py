@@ -116,6 +116,73 @@ class TestTwoFiles360(TestTwoFiles):
     more = {"hz": 360}
 
 
+def road(g):
+    """The points of the racing line that have road, where a field runs up: GT4 finds none under a crest that is far above the line's own height."""
+    s = g.sample_course_spline(step_m=max(4.0, g.get_race_state()["course_length"] / 4000))  # (it gives 4096 points at most)
+    return [p for p in s["points"] if p["point_id"] != -1 and (p["d"] < 700 or p["d"] > s["course_length"] - 1100)]
+
+
+def off_the_road(cars, points, by=2.0):
+    """The cars that aren't on it, above or below: (car, metres above it)."""
+    off = []
+    for i, c in enumerate(cars):
+        x, y, z = c["pos"]
+        p = min(points, key=lambda p: (p["x"] - x) ** 2 + (p["z"] - z) ** 2)
+        if abs(y - p["y"]) > by:
+            off.append((i, round(y - p["y"], 1)))
+    return off
+
+
+def run_up_on_the_road(test, g, over=8):
+    """From where the cars are put to so many quarters of a second after the first has crossed the line: all on the road. Leaves the race
+    paused, and says how far before the line they were put."""
+    g.pause()
+    points, st, left = road(g), g.get_race_state(), over
+    length = st["course_length"]
+    at = [round(c["course_v"] - (length if c["course_v"] > length / 2 else 0)) for c in st["cars"]]
+    print(f"{type(test).__name__}: put at {at} m, {[round(c['pos'][1], 1) for c in st['cars']]} m high", flush=True)
+    for moment in range(240):
+        test.assertEqual(off_the_road(st["cars"], points), [], f"{moment / 4} s after the race began")
+        if any(c["lap"] for c in st["cars"]):
+            left -= 1
+            if not left:
+                return at
+        st = g.step(15, include_state=True).get("state") or g.get_race_state()
+    test.fail("nobody reached the line")
+
+
+class TestCrest(unittest.TestCase):
+    """Reverse Deep Forest runs up to its line over a crest that is further above the racing line's own height than GT4 looks for the
+    road: three of the six cars were put under the hill."""
+    ini, race, cars = ("rygar = true",), "jp_subaru_4wd_0504", 6  # (Stars of Pleiades, the fourth race)
+    files = True
+
+    def test_on_the_road(self):
+        inst = race(course="r_deepforest", race=self.race, car="impreza_wg_sti_00", cars=self.cars, skip_countdown=False, autodrive=True, ini=self.ini, speed=2)
+        self.addCleanup(inst.close)
+        g = inst.client
+        g.wait_for_race(timeout=60, min_cars=self.cars)
+        at = run_up_on_the_road(self, g)
+        self.assertEqual(bool(logged(g, "rolling start in two files")), self.files)
+        if self.files:  # (else this shows nothing)
+            self.assertTrue([d for d in at if -164 <= d <= -136], at)
+            self.assertTrue(logged(g, "the line has no road at"))
+
+
+class TestCrestArcade(TestCrest):
+    """A single race in Arcade Mode."""
+    race = "sample_entry_6"
+
+
+class TestCrestBigGrid(TestCrest):
+    ini, cars = ("rygar = true", "grid_cars = 24"), 24
+
+
+class TestCrestNoMods(TestCrest):
+    """GT4's own file, which is put down before the crest and drives over it."""
+    ini, files = ("rygar = false", "vspec = false"), False
+
+
 class TestNoWheelspinAidsOff(unittest.TestCase):
     """Rolling start release keeps autopilot TCS active even when player driving aids are off, and never forces throttle past autopilot braking."""
     def test_autopilot_tcs_and_no_throttle_slam(self):
@@ -291,9 +358,10 @@ class TestEveryCourse(unittest.TestCase):
         self.assertIn(f"two files: {cars} cars", said[-1])
         self.assertTrue(logged(g, "road measured"), "the road was not measured")
         walls = len(logged(g, "beside the line"))
-        slow, over = [], None
+        slow, over, points = [], None, road(g)
         for moment in range(200):
             if over is None:
+                self.assertEqual(off_the_road(st["cars"], points), [], f"not on the road, {moment / 4} s after the race began")
                 slow += [(moment, i, round(metres(c)), round(c["speed"] * 3.6)) for i, c in enumerate(st["cars"]) if c["auto_mode"] == 1 and c["speed"] * 3.6 < 20]
                 if any(c["lap"] for c in st["cars"]):
                     over = moment
