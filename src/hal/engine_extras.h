@@ -100,12 +100,13 @@ private:
         if (!live)
             return Play(big ? bangs.big[rng() % 6] : bangs.small[rng() % 8], loud, step);
         float in = 0;
+        loud *= 0.8f; // (they burn for a ms or two: shorter, as they were, they snapped, dry and by themselves)
         if (big)
-            lit.push_back({ in, { loud, Rnd(0.0003f, 0.0007f) } });
+            lit.push_back({ in, { loud, Rnd(0.0009f, 0.0022f) } });
         for (int k = big ? 4 + int(rng() % 5) : 1 + int(rng() % 3), n = 0; n < k; n++)
         {
-            in += big || n ? Rnd(0.002f, 0.014f) : 0;
-            lit.push_back({ in, { loud * Rnd(0.35f, 0.95f) * (big ? 1 - 0.6f * float(n) / float(k) : 1), Rnd(0.00012f, 0.0005f) } });
+            in += big || n ? Rnd(0.002f, 0.020f) : 0;
+            lit.push_back({ in, { loud * Rnd(0.35f, 0.95f) * (big ? 1 - 0.6f * float(n) / float(k) : 1), Rnd(0.0004f, 0.0016f) } });
         }
     }
     int kind = 0, gear = 0, last = 0;

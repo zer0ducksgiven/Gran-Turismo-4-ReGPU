@@ -328,7 +328,7 @@ public:
     void Run(float* out, int frames, bool recorded = false)
     {
         constexpr float kSide = 0.25f; // (the sides' power to the middle's)
-        const float ofNotes = recorded ? 0.12f : 0.2f, ofHiss = recorded ? 0.44f : 0.32f, most = recorded ? 1.0f : 1.3f;
+        const float ofNotes = recorded ? 0.12f : 0.2f, ofHiss = recorded ? 0.6f : 0.32f, most = recorded ? 1.0f : 1.3f, from = recorded ? 0.34f : 0.17f;
         for (int i = 0; i < frames; i++, at = (at + 1) & (kSize - 1))
         {
             const auto of = [this](const float* line, int ago) { return line[(at - ago) & (kSize - 1)]; };
@@ -341,7 +341,7 @@ public:
             const float mid = of(mids, kMid), turn = of(turned, kMid);
             const float notes = of(thin, kFar - kNear) + of(thin, kFar + kNear) - of(thin, 0) - of(thin, 2 * kFar);
             const float hiss = of(mids, kMid - kNear) + of(mids, kMid + kNear) - of(mids, kStep) - of(mids, kMid + kFar);
-            low += 0.17f * (notes - low), high += 0.17f * (hiss - high); // (from 1.4 kHz on it is the level that places a sound, not the time)
+            low += 0.17f * (notes - low), high += from * (hiss - high); // (from 1.4 kHz on it is the level that places a sound, not the time)
             float side = of(owns, kMid) + ofNotes * low + ofHiss * (hiss - high);
             midPow += (mid * mid - midPow) * 0.0001f, level += (mid * side - level) * 0.0001f, time += (turn * side - time) * 0.0001f;
             side -= mid * std::clamp(level / (midPow + 1e-12f), -0.8f, 0.8f) + turn * std::clamp(time / (midPow + 1e-12f), -0.8f, 0.8f);

@@ -15,17 +15,17 @@ struct Heard48 { double left = 0, right = 0, front = 0, wind = 0, intake = 0, bl
 // with four exhausts each, and the same for every car
 struct Hearing
 {
-    std::array<double, 8> exhaust{ 1.8, 3.0, 4.2, -4.8, -5.0, -5.3, -6.7, -8.8 };
-    std::array<double, 8> intake{ -6.1, -5.1, -1.9, -4.7, -1.6, 0.0, 0.0, 2.1 };
-    std::array<double, 8> block{ 12.7, 11.6, 9.5, -2.9, 0.4, 5.1, 7.9, 11.8 };
-    std::array<double, 8> manifold{ 0.4, -5.8, -10.3, -17.7, -12.7, -7.7, -8.7, -9.6 };
+    std::array<double, 8> exhaust{ 1.8, 1.5, 3.9, -4.8, -5.0, -5.3, -6.7, -8.8 };
+    std::array<double, 8> intake{ -6.1, -6.6, -2.2, -4.7, -1.6, 0.0, 0.0, 2.1 };
+    std::array<double, 8> block{ 12.7, 10.1, 9.2, -2.9, 0.4, 5.1, 7.9, 11.8 };
+    std::array<double, 8> manifold{ 0.4, -7.3, -10.6, -17.7, -12.7, -7.7, -8.7, -9.6 };
 };
 
 // How far it is smeared, and what swells and fades of it (Smear, Ways): found the same way
 struct Air
 {
     double lasts = 26, keeps = 0.75, another = 0.389;
-    double ways = 0.28, moves = 0.275, hz = 1.527, longer = 1.919, dull = 0.101;
+    double ways = 0.4, moves = 0.275, hz = 1.527, longer = 1.919, dull = 0.06;
 };
 
 struct Bell // a peak or a dip an octave wide

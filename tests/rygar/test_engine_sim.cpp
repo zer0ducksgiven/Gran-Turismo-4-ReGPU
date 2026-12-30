@@ -288,7 +288,7 @@ static void Evenly()
                 e.Hold(r * b.top, 1, 0.05);
                 double exhaust = 0, front = 0;
                 Ear a, f;
-                for (int k = 0; k < 19200; k++)
+                for (int k = 0; k < 67200; k++) // (more than a second: it swells and fades some dB, each part by itself)
                 {
                     const Heard48 h = ears.Next(e);
                     const double x = a.Run(h.left), y = f.Run(h.front);
@@ -468,7 +468,7 @@ static void Spreads()
         if (k)
             most = std::max(most, part), least = std::min(least, part), sum += part / 39;
     }
-    CHECK(most > 1.05 * least && most < 4 * least && sum > 0.4 && sum < 1.6, "a tone swells from %.2f to %.2f, %.2f in the middle", least, most, sum);
+    CHECK(most > 1.05 * least && most < 6 * least && sum > 0.4 && sum < 1.6, "a tone swells from %.2f to %.2f, %.2f in the middle", least, most, sum);
     const char* cars[] = { "supra_rz_97", "lancer_evo8_mr_gsr_04", "civic_sir2_95", "camaro_z28_302_69", "rx7_spiritr_a_02", "zonda_c12s_gmv_02" };
     std::vector<double> peaks(std::size(cars), 0.0);
     Each(std::size(cars), [&](size_t i) {
