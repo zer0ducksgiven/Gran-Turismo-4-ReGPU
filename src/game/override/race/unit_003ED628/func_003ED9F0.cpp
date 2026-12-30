@@ -2,6 +2,7 @@
    An open car's driver is seen, and drivers need units of their own (two drivers to one): a full grid with one open car
    in it found the pool empty, and reading the next free unit crashed (GT4's own pre-race scripts keep open cars out of
    full grids). With none free, another unit from the game's heap, freed with the pool (func_003ED998). */
+#include "grid_ext.h"
 extern "C" char D_00621F58[];
 extern "C" int D_00621F68; /* units in use */
 extern "C" void *func_004638D8(void *, int);
@@ -10,7 +11,7 @@ extern "C" char D_008744D0[];
 extern "C" void free(int);
 extern "C" int gt4_car_room(int menu);
 
-#define EXTRA_MAX 64
+#define EXTRA_MAX GT4_GRID_MAX
 static int g_extra[EXTRA_MAX];
 static int g_extraCount;
 

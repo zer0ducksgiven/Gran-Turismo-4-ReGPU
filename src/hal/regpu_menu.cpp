@@ -203,7 +203,7 @@ const std::vector<Page>& Pages()
                 { { "6 (PS2)", 6, "6" }, { "7", 7, "7" }, { "8", 8, "8" }, { "9", 9, "9" }, { "10", 10, "10" }, { "11", 11, "11" }, { "12", 12, "12" },
                   { "13", 13, "13" }, { "14", 14, "14" }, { "15", 15, "15" }, { "16", 16, "16" }, { "18", 18, "18" },
                   { "20", 20, "20" }, { "24", 24, "24" }, { "28", 28, "28" }, { "32", 32, "32" },
-                  { "40", 40, "40" }, { "48", 48, "48" }, { "56", 56, "56" }, { "64", 64, "64" } } },
+                  { "40", 40, "40" }, { "48", 48, "48" }, { "56", 56, "56" }, { "64", 64, "64" }, { "80", 80, "80" }, { "96", 96, "96" }, { "112", 112, "112" }, { "128", 128, "128" } } },
               { "Convertibles", "Roofs down in races. Original does so with two cars at most.", "roofs_down", [] { return double(S().roofsDown); }, [](double v) { S().roofsDown = v != 0; },
                 { { "Original", 0, "false" }, { "Roof down", 1, "true" } } },
               { "Smooth drivers", "The drivers' arms and hands drawn rounder.", "driver_smooth", [] { return double(S().driverSmooth); }, [](double v) { S().driverSmooth = v != 0; },

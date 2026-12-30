@@ -1980,8 +1980,8 @@ const GsTexture* hal::HudArt(const GsTexture& tx, uint64_t clamp, float& room, i
     // Small direct-mapped fast path (single-threaded renderer): avoids kKnown scan and unordered_map lookup on repeats.
     const uint64_t fastKey = (tx.hash ^ clamp * 0x9E3779B97F4A7C15ull) ^ (uint64_t(tx.w) << 48) ^ (uint64_t(tx.h) << 32);
     struct FastSlot { uint64_t key = 0; size_t ready = 0; const GsTexture* tex = nullptr; float room = 0; int some = 0; bool valid = false; };
-    static FastSlot fast[64];
-    FastSlot& slot = fast[(fastKey ^ (fastKey >> 17) ^ (fastKey >> 37)) & 63];
+    static FastSlot fast[4096]; // (64 did for six cars; the textures of 128 pushed each other out at every draw)
+    FastSlot& slot = fast[(fastKey ^ (fastKey >> 17) ^ (fastKey >> 37)) & (std::size(fast) - 1)];
     if (slot.valid && slot.key == fastKey && slot.ready == ready)
     {
         if (slot.tex)

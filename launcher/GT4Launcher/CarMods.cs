@@ -3,15 +3,15 @@ using System.Text;
 namespace GT4Launcher;
 
 /// <summary>
-/// Mods in the form GT3 and GT4 Revisited use, which add cars, makers and rims (docs/MODS.md, "New cars"; the game
-/// reads them in src/hal/mod_cars.cpp): a folder with cars, makers or wheels in it, each of them .ini files that name
+/// Mods in the form GT3 and GT4 Revisited use, which add cars, makers, rims and tracks (docs/MODS.md, "New cars" and
+/// "New tracks"; the game reads them in src/hal/mod_cars.cpp): a folder with cars, makers, wheels or courses in it, each of them .ini files that name
 /// the models and pictures beside them. Their files go in as they are; here is only what the launcher has to know.
 /// </summary>
 public static class CarMods
 {
-    static readonly string[] Ours = ["cars", "makers", "wheels"];
+    static readonly string[] Ours = ["cars", "makers", "wheels", "courses"];
     static readonly string[] Others = ["events", "liveries", "textures", "replacements"]; // theirs too, and not used here (events only through a mod's switches: ModSwitches.cs)
-    static readonly HashSet<string> Kept = new(StringComparer.OrdinalIgnoreCase) { ".ini", ".glb", ".png", ".txt", ".md" };
+    static readonly HashSet<string> Kept = new(StringComparer.OrdinalIgnoreCase) { ".ini", ".glb", ".png", ".txt", ".md", ".course", ".ad" };
 
     /// <summary>The folder a path's car mod starts at ("" the top, ending in / otherwise), or null.</summary>
     static string? RootOf(string path)
@@ -47,7 +47,7 @@ public static class CarMods
         {
             var parts = path.Split('/');
             if (parts.Length != 2 || !parts[1].EndsWith(".ini", StringComparison.OrdinalIgnoreCase)) continue;
-            var kind = parts[0].ToLowerInvariant() switch { "cars" => "car", "makers" => "maker", "wheels" => "rim", _ => "" };
+            var kind = parts[0].ToLowerInvariant() switch { "cars" => "car", "makers" => "maker", "wheels" => "rim", "courses" => "course", _ => "" };
             if (kind == "") continue;
             string text;
             using (var r = new StreamReader(open(), Encoding.UTF8)) text = r.ReadToEnd();
@@ -57,6 +57,10 @@ public static class CarMods
             var label = Get(head + "label") is { Length: > 0 } l ? l : Path.GetFileNameWithoutExtension(parts[1]).ToLowerInvariant();
             adds.Add(new Item(kind, label, Get(head + "name") is { Length: > 0 } n ? n : label));
             if (kind == "car" && Get("car.records").Length > 0) odd.Add($"{path}: a car exported with its own records ([car] records) isn't supported yet: it won't be in the game.");
+            if (kind == "course")
+                foreach (var file in v.Where(p => p.Key.StartsWith("parts.", StringComparison.OrdinalIgnoreCase) || p.Key.Equals("course.base", StringComparison.OrdinalIgnoreCase)).Select(p => p.Value.Replace('\\', '/')).Where(Path.HasExtension).Distinct(StringComparer.OrdinalIgnoreCase))
+                    if (file.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)) odd.Add($"{path}: a track made from a .glb ({file}) isn't supported yet: it won't be in the game.");
+                    else if (!files.Keys.Any(f => f.Equals(file, StringComparison.OrdinalIgnoreCase))) odd.Add($"{path} names {file}, which isn't in the mod.");
             if (kind == "car" && Get("model.wheel") is { Length: > 0 } rim) rims.Add((path, rim));
             foreach (var key in new[] { "model.file", "wheel.model", "wheel.menu", "wheel.race", "wheel.picture", "dealer.picture", "dealer.thumb", "dealer.logo", "maker.icon", "maker.logo" })
                 if (Get(key) is { Length: > 0 } file && Path.HasExtension(file) && !files.Keys.Any(f => f.Equals(file.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase)))

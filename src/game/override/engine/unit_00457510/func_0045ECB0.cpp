@@ -70,7 +70,12 @@ static inline Obj *gt4_item(Obj *base, int i)
 extern "C" float func_0057D2B8(float) throw();
 extern "C" float func_0057D1F0(float);
 
-extern "C" int func_0045ECB0(Obj *self, int index)
+/* port: the car's own turn, the same against every other car: worked out at the first that needs it (func_0045BB60's pass) */
+extern "C" int gt4_sift_sweep(const void *self, const void *other, int i, int j) throw(); /* src/hal/car_pool.cpp */
+extern "C" int gt4_sift_check(void) throw();
+extern "C" void gt4_sift_told(int which, int wrong) throw();
+struct OwnTurn { int known; float s0, c0, s1, c1; int self; };
+extern "C" int gt4_item_sweep(Obj *self, int index, OwnTurn *own)
 {
     if (!self->active) return 0;
     Obj *other = gt4_item(self->objects, index);
@@ -96,14 +101,22 @@ extern "C" int func_0045ECB0(Obj *self, int index)
     float rsq = gt4_grid_on() ? *(float *)gt4_grid_pair((void *)self->objects, 0xDA6C + 0x4C4, 4, *(int *)((char *)self + 0x4AC), index) : self->radius[index];
     if (rsq < c.x * c.x + c.y * c.y) return 0;
 
+    /* port: nearly every pair this near does not touch: a quick look says so for certain, or leaves it to what follows */
+    const bool no = own->known >= 0 && !gt4_sift_sweep(self, other, own->self, index);
+    if (no && !gt4_sift_check()) return 0;
+
     d.x = other->npos.x - self->npos.x;
     d.y = other->npos.y - self->npos.y;
     float angle = other->angle - self->angle;
     float nangle = other->nangle - self->nangle;
-    float s0 = func_0057D2B8(-self->angle);
-    float c0 = func_0057D1F0(-self->angle);
-    float s1 = func_0057D2B8(-self->nangle);
-    float c1 = func_0057D1F0(-self->nangle);
+    if (own->known <= 0) {
+        own->s0 = func_0057D2B8(-self->angle);
+        own->c0 = func_0057D1F0(-self->angle);
+        own->s1 = func_0057D2B8(-self->nangle);
+        own->c1 = func_0057D1F0(-self->nangle);
+        own->known = 1;
+    }
+    const float s0 = own->s0, c0 = own->c0, s1 = own->s1, c1 = own->c1;
     e.x = c0 * a.x - s0 * a.y;
     f.x = c1 * d.x - s1 * d.y;
     e.y = s0 * a.x + c0 * a.y;
@@ -149,6 +162,7 @@ extern "C" int func_0045ECB0(Obj *self, int index)
             }
         }
     } while (++i < 8);
+    if (no) gt4_sift_told(0, vertex >= 0);
     if (vertex < 0) return 0;
     if ((self->hit || self->hit2) && self->time < best) return 0;
     self->edge = edge;
@@ -164,4 +178,11 @@ extern "C" int func_0045ECB0(Obj *self, int index)
     if (self->vertex < 4) other->front = 1;
     else other->back = 1;
     return 1;
+}
+
+extern "C" int func_0045ECB0(Obj *self, int index)
+{
+    OwnTurn own;
+    own.known = -1; /* (no outlines taken: all of it) */
+    return gt4_item_sweep(self, index, &own);
 }

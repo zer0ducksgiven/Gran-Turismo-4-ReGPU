@@ -16,7 +16,7 @@ extern "C" void RaceLicenseDisplay__update_rank(char *arg0, char *arg1, float fp
     }
     s32 temp_s1 = var_s1 & 0xFF;
 
-    RaceRankDisplay__setRank(s2, *(signed char *)(d + 0x5B3), 1);
+    RaceRankDisplay__setRank(s2, *(unsigned char *)(d + 0x5B3), 1);
 
     s32 *w = (s32 *)s2;
     *w = (*w & ~0xFF) | temp_s1;

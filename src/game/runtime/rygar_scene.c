@@ -3,6 +3,7 @@
  * the renderer has them with the very picture they belong to. */
 #include "../include/rygar.h"
 #include "../include/spr.h"
+#include "../include/grid_ext.h"
 
 typedef unsigned long long u64;
 #define I(p, o) (*(int *)((char *)(p) + (o)))
@@ -58,7 +59,7 @@ float gt4_rygar_scene_lamps(void) { return g_lamps; }
  * is around them is a lamp's: GT4's own patch of it on the road is painted under the night */
 extern void func_00452AC8(void *model, void *emitter, int ground, void *flame, float t);
 extern char *func_00450FB0(void *model); /* what the model's file says of its exhausts: +0x38 how many, +0x3C place and way of each */
-static struct { void *model, *emitter, *flame; float t; } g_later[72];
+static struct { void *model, *emitter, *flame; float t; } g_later[GT4_GRID_MAX + 8];
 static int g_laters, g_open;
 int gt4_rygar_scene_later(void *model, void *emitter, void *flame, float t)
 {

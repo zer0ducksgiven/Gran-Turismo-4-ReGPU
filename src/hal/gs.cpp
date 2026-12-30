@@ -142,8 +142,24 @@ struct TexEntry
     int index = -1;
     uint64_t checked = 0;                // g_uploadCount + 1 when its pages were last found unchanged
     uint64_t pagesFor = ~0ull;           // the TEX0 fields `pages` was made for (they decide it alone)
+    uint64_t key = 0;                    // TEX0, TEXA and the palette, hashed
 };
-std::unordered_map<uint64_t, TexEntry> g_texCache;
+// A table of a fixed size, two places a key, the one drawn with longest ago given up. (It was a map of 2048 at most, swept when
+// full and emptied if that wasn't enough: 128 cars filled it every picture, so each one was found and set up again.)
+constexpr size_t kTexSets = sizeof(void*) == 8 ? 8192 : 1024;
+TexEntry* g_texCache = new TexEntry[kTexSets * 2];
+TexEntry& TexEntryFor(uint64_t key)
+{
+    TexEntry* set = g_texCache + ((key * 0x9E3779B97F4A7C15ull) >> 40) % kTexSets * 2;
+    if (set[0].key == key)
+        return set[0];
+    if (set[1].key == key)
+        return set[1];
+    TexEntry& e = set[set[1].frame + 1 < set[0].frame + 1]; // (~0, never drawn with: 0)
+    e = {};
+    e.key = key;
+    return e;
+}
 hal::GsClut g_clut; // the CLUT buffer
 uint64_t g_pageStamp[512]; // g_uploadCount of the last upload into each page
 // decoded textures by a hash of TEX0, TEXA and the bytes of every page they were read from
@@ -151,7 +167,8 @@ uint64_t g_pageStamp[512]; // g_uploadCount of the last upload into each page
 // of the frame that last looked it up)
 struct ContentEntry { std::shared_ptr<hal::GsTexture> first; bool second = false; uint64_t used = 0; };
 std::unordered_map<uint64_t, ContentEntry> g_texByContent;
-size_t g_texByContentBytes = 0; // their pixels (a 32-bit process: kept under 96 MB)
+size_t g_texByContentBytes = 0; // their pixels (kept under 256 MB; 96 in a 32-bit process)
+unsigned g_texDecoded = 0; // textures decoded so far
 // 16 lanes of 32-bit multiply-xorshift over the 8 KB page, folded to 64 bits: 64-bit multiplies
 // are library calls in a 32-bit build, and this ran on every texture whose pages were rewritten
 uint64_t PageHash(uint64_t h, const uint8_t* page)
@@ -190,6 +207,36 @@ uint64_t PageHash(uint64_t h, const uint8_t* page)
     }
     return x;
 }
+// An indexed texture's own blocks (256 bytes each, in the picture's order) into h, wherever they lie
+uint64_t BlocksHash(uint64_t h, const uint8_t* mem, uint64_t tex0)
+{
+    const bool four = ((tex0 >> 20) & 0x3F) == 0x14;
+    const uint32_t tbp = uint32_t(tex0 & 0x3FFF), tbw = uint32_t((tex0 >> 14) & 0x3F), tw = 1u << ((tex0 >> 26) & 0xF), th = 1u << ((tex0 >> 30) & 0xF);
+    const __m128i p1 = _mm_set1_epi32(int(0x9E3779B1u)), p2 = _mm_set1_epi32(int(0x85EBCA77u));
+    __m128i a = _mm_set_epi64x(int64_t(h), int64_t(h ^ 0xC2B2AE3D27D4EB4Full)), b = _mm_xor_si128(a, p1), c = _mm_xor_si128(a, p2), d = _mm_xor_si128(b, p2);
+    for (uint32_t y = 0; y < th; y += 16)
+        for (uint32_t x = 0; x < tw; x += four ? 32 : 16)
+        {
+            const uint32_t at = four ? hal::gsmem::Nib4(tbp, tbw, x, y) >> 1 : hal::gsmem::Addr8(tbp, tbw, x, y);
+            const __m128i* q = reinterpret_cast<const __m128i*>(mem + (at & 0x3FFF00));
+            for (int i = 0; i < 16; i += 4)
+            {
+                a = _mm_mullo_epi32(_mm_xor_si128(a, _mm_load_si128(q + i)), p1), b = _mm_mullo_epi32(_mm_xor_si128(b, _mm_load_si128(q + i + 1)), p2);
+                c = _mm_mullo_epi32(_mm_xor_si128(c, _mm_load_si128(q + i + 2)), p1), d = _mm_mullo_epi32(_mm_xor_si128(d, _mm_load_si128(q + i + 3)), p2);
+                a = _mm_xor_si128(a, _mm_srli_epi32(a, 15)), b = _mm_xor_si128(b, _mm_srli_epi32(b, 13));
+                c = _mm_xor_si128(c, _mm_srli_epi32(c, 16)), d = _mm_xor_si128(d, _mm_srli_epi32(d, 14));
+            }
+        }
+    alignas(16) uint64_t lanes[8];
+    _mm_store_si128(reinterpret_cast<__m128i*>(lanes), a), _mm_store_si128(reinterpret_cast<__m128i*>(lanes + 2), b);
+    _mm_store_si128(reinterpret_cast<__m128i*>(lanes + 4), c), _mm_store_si128(reinterpret_cast<__m128i*>(lanes + 6), d);
+    for (const uint64_t l : lanes)
+        h = (h ^ l) * 0x9E3779B97F4A7C15ull, h ^= h >> 29;
+    return h;
+}
+// What the key of a small texture's pages came to by its own blocks (BlocksHash)
+struct ByBlocks { uint64_t pages, blocks; };
+ByBlocks g_byBlocks[1u << 16];
 // g_uploadCount + 1 at the last draw into the frame buffer that starts at each page: a texture read
 // there after that, with no upload in between, reads what was drawn (the renderer's target), not
 // local memory, which drawing does not fill
@@ -213,7 +260,7 @@ alignas(64) uint8_t g_mem[4u << 20];
 // pages again and again: what a page holds is then known by a hash of the data as it came (g_pageId), and the textures
 // in it are found by that. The words wait as they came (g_lazyMem) and go into their GS places only when something
 // reads the page itself: a texture decoded for the first time, a CLUT, another kind of upload (Settle).
-uint64_t g_pageId[512], g_pageIdAt[512]; // a page's content, and its g_pageStamp + 1 then (0: not known)
+uint64_t g_pageId[512], g_pageIdAt[512]; // a page's content, wherever it lies, and its g_pageStamp + 1 then (0: not known)
 uint8_t g_lazy[512]; // 1: in g_lazyMem, 2: in the store below, at g_lazySlot
 alignas(64) uint8_t g_lazyMem[4u << 20];
 // The pages sent before, by what they hold. A race streams some thousands of them a picture, nearly always the same ones:
@@ -225,11 +272,6 @@ struct StoredPage { uint64_t id; uint32_t slot, pad; };
 uint8_t* g_store = nullptr;
 uint32_t g_lazySlot[512];
 const uint64_t kPageSeed = 0x5851F42D4C957F2Dull;
-inline uint64_t PageAt(uint64_t content, uint32_t pg) // (a page's content at that page)
-{
-    const uint64_t h = (content ^ (uint64_t(pg) + 1) * 0x9E3779B97F4A7C15ull) * 0xFF51AFD7ED558CCDull;
-    return h ^ h >> 32;
-}
 void SettlePage(uint32_t pg)
 {
     const uint8_t* from = g_lazy[pg] == 2 ? g_store + size_t(g_lazySlot[pg]) * 8192 : g_lazyMem + size_t(pg) * 8192;
@@ -1058,7 +1100,7 @@ void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
             }
         }
         const uint64_t key = (p.tex0 & 0x1FFFFFFFFFFFFFFFull) ^ (p.texa * 0x9E3779B97F4A7C15ull) ^ (palHash * 0xC2B2AE3D27D4EB4Full);
-        TexEntry& e = g_texCache[key];
+        TexEntry& e = TexEntryFor(key);
         bool valid = e.stamp != 0;
         // no upload since the last check: still valid (most primitives in a row share a texture)
         for (uint32_t w = 0; valid && e.checked != g_uploadCount + 1 && w < 8; w++)
@@ -1096,16 +1138,41 @@ void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
             // before from the same bytes (pages read, TEX0, TEXA) is reused, not decoded again.
             // (the marked pages in ascending order, found a 32-bit half at a time: testing all 512
             // bits with 64-bit shifts was most of this in races)
-            uint64_t h = key * 0x9E3779B97F4A7C15ull;
-            for (uint32_t w = 0; w < 8; w++)
-                for (uint64_t m = e.pages[w]; m; m &= m - 1)
+            // Wherever it lies: a big race streams its cars' textures through whichever pages are free that picture, and with
+            // the address in this key 128 cars had 8 MB of the same textures decoded again every picture. So TEX0 without
+            // its page (and the CLUT's address, its colours being in the key), and the pages in order from its first one.
+            // (a CLUT read from local memory: by address, as before)
+            static const bool byAddress = getenv("GT4_TEXCONTENT_AT") != nullptr; // (A/B)
+            const bool anywhere = !byAddress && (npal || !hal::PsmIndexed(uint32_t((p.tex0 >> 20) & 0x3F)));
+            const uint32_t first = anywhere ? uint32_t(p.tex0 >> 5) & 511 : 0;
+            uint64_t h = (anywhere ? key ^ (p.tex0 & ((0x1FFull << 5) | (0x3FFFull << 37))) : key ^ 0x517CC1B727220A95ull) * 0x9E3779B97F4A7C15ull;
+            for (uint32_t n = 0; n < 9; n++) // (the first page's word twice: the pages from it on, and those before it at the end)
+                for (uint64_t m = e.pages[(first / 64 + n) & 7] & (n == 0 ? ~0ull << (first & 63) : n == 8 ? ~(~0ull << (first & 63)) : ~0ull); m; m &= m - 1)
                 {
-                    const uint32_t pg = w * 64 + uint32_t(std::countr_zero(m));
+                    const uint32_t pg = ((first / 64 + n) & 7) * 64 + uint32_t(std::countr_zero(m));
                     // (each page's own hash, kept until an upload changes it: several textures lie in one page)
                     if (g_pageIdAt[pg] != g_pageStamp[pg] + 1)
-                        Settle(pg), g_pageIdAt[pg] = g_pageStamp[pg] + 1, g_pageId[pg] = PageHash(uint64_t(pg), g_mem + size_t(pg) * 8192);
+                        Settle(pg), g_pageIdAt[pg] = g_pageStamp[pg] + 1, g_pageId[pg] = PageHash(kPageSeed, g_mem + size_t(pg) * 8192) | 1;
                     h = (h ^ g_pageId[pg]) * 0x9E3779B97F4A7C15ull, h ^= h >> 31;
                 }
+            // It shares its last page with others (a small one, its only page), and in a big race those are another car's each time: the page was new, the
+            // texture not (128 cars: 25,000 a second decoded, all but a few of them seen before). So by its own blocks then.
+            static const bool byPages = getenv("GT4_TEXCONTENT_PAGES") != nullptr; // (A/B)
+            const uint32_t ipsm = uint32_t((p.tex0 >> 20) & 0x3F), wide = uint32_t((p.tex0 >> 26) & 0xF), high = uint32_t((p.tex0 >> 30) & 0xF);
+            if (anywhere && npal && !byPages && (ipsm == 0x14 || ipsm == 0x13) && wide >= 4 && high >= 4 && wide <= 10 && high <= 10
+                && wide + high <= (ipsm == 0x14 ? 17u : 16u)) // (at most 64 KB)
+            {
+                ByBlocks& known = g_byBlocks[h & (std::size(g_byBlocks) - 1)];
+                if (known.pages != h)
+                {
+                    for (uint32_t w = 0; w < 8; w++)
+                        for (uint64_t m = e.pages[w]; m; m &= m - 1)
+                            Settle(w * 64 + uint32_t(std::countr_zero(m)));
+                    known.blocks = BlocksHash((key ^ (p.tex0 & (0xFFFFFull | (0x3FFFull << 37)))) * 0x9E3779B97F4A7C15ull ^ 0xA0761D6478BD642Full, g_mem, p.tex0);
+                    known.pages = h;
+                }
+                h = known.blocks;
+            }
             // GT4_NO_TEXCONTENT: decode every time (to rule the content cache out)
             static const bool noContent = getenv("GT4_NO_TEXCONTENT") != nullptr;
             static ContentEntry fresh;
@@ -1113,6 +1180,22 @@ void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
                 fresh = {};
             auto& known = noContent ? fresh : g_texByContent[h];
             known.used = g_buildSerial;
+            // GT4_TEXCONTENT_CHECK=1: each one found is decoded all the same, and must be what was found
+            static const bool check = getenv("GT4_TEXCONTENT_CHECK") != nullptr;
+            if (check && known.second)
+            {
+                static unsigned checked = 0, wrong = 0;
+                for (uint32_t w = 0; w < 8; w++)
+                    for (uint64_t m = e.pages[w]; m; m &= m - 1)
+                        Settle(w * 64 + uint32_t(std::countr_zero(m)));
+                hal::GsTexture now;
+                const bool ok = hal::DecodeTexture(g_mem, p.tex0, p.texa, now, npal ? pal : nullptr);
+                if (ok != (known.first != nullptr) || (ok && (now.w != known.first->w || now.h != known.first->h || now.pixels != known.first->pixels)))
+                    if (++wrong <= 20)
+                        Log("gs: texture found by its content is another one: TEX0 %016llX TEXA %016llX", (unsigned long long)p.tex0, (unsigned long long)p.texa);
+                if (++checked % 200000 == 0)
+                    Log("gs: %u textures found by their content checked, %u wrong", checked, wrong);
+            }
             if (!known.second)
             {
                 auto t = std::make_shared<hal::GsTexture>();
@@ -1120,11 +1203,11 @@ void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
                     for (uint64_t m = e.pages[w]; m; m &= m - 1)
                         Settle(w * 64 + uint32_t(std::countr_zero(m)));
                 // (a texture pack's name is looked up by the content hash at once: decoded here)
-                if (!noContent && !hal::PackOn() && g_decode.Hand(g_mem, e.pages, p.tex0, p.texa, npal ? pal : nullptr, hal::PsmIndexed(uint32_t((p.tex0 >> 20) & 0x3F)), t))
+                if (!noContent && !check && !hal::PackOn() && g_decode.Hand(g_mem, e.pages, p.tex0, p.texa, npal ? pal : nullptr, hal::PsmIndexed(uint32_t((p.tex0 >> 20) & 0x3F)), t))
                     known.first = std::move(t);
                 else
                     known.first = hal::DecodeTexture(g_mem, p.tex0, p.texa, *t, npal ? pal : nullptr) ? std::move(t) : nullptr;
-                known.second = true;
+                known.second = true, g_texDecoded++;
                 // GT4_TEX_DUMP=tbp: each texture decoded from that base, raw RGBA, to texdump_<tbp>_<n>_<w>x<h>.rgba (to compare builds)
                 if (static const int dumpTbp = getenv("GT4_TEX_DUMP") ? atoi(getenv("GT4_TEX_DUMP")) : -1; dumpTbp >= 0 && known.first && int(p.tex0 & 0x3FFF) == dumpTbp)
                 {
@@ -1242,7 +1325,7 @@ void Upload(const uint8_t* data, uint32_t qwc, uint64_t bitbltbuf, uint64_t trxp
         {
             const uint32_t pg = (dbp / 32 + firstRow / 32 + k) & 511;
             const uint8_t* from = data + size_t(k) * 8192;
-            const uint64_t id = PageAt(stored ? stored[k].id : PageHash(kPageSeed, from), pg);
+            const uint64_t id = stored ? stored[k].id : PageHash(kPageSeed, from) | 1;
             if (g_pageIdAt[pg] == g_pageStamp[pg] + 1 && g_pageId[pg] == id)
                 continue;
             if (stored)
@@ -2891,34 +2974,39 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     // them made the next frame decode and hash every texture in use again. In a race some ~2 MB
     // textures come new every frame (drawn into, then read), which filled the content cache every
     // 50 frames or so, and each clear made a late frame.
-    if (g_texCache.size() > 2048)
-    {
-        for (auto it = g_texCache.begin(); it != g_texCache.end();)
-            if (it->second.frame == ~0ull || it->second.frame + 120 < g_buildSerial)
-                it = g_texCache.erase(it);
-            else
-                ++it;
-        if (g_texCache.size() > 1536) // (all in recent use: as before)
-            g_texCache.clear();
-    }
-    static const size_t contentMb = getenv("GT4_TEXCONTENT_MB") ? size_t(atoi(getenv("GT4_TEXCONTENT_MB"))) : 96; // (tests)
-    if (g_texByContentBytes > (contentMb << 20))
+    static const size_t contentMb = getenv("GT4_TEXCONTENT_MB") ? size_t(atoi(getenv("GT4_TEXCONTENT_MB"))) : sizeof(void*) == 8 ? 256 : 96; // (tests)
+    static std::vector<std::pair<uint64_t, uint64_t>> order; // (used, content hash)
+    static size_t next = 0; // (the ones before it are done with)
+    if (g_texByContentBytes > (contentMb << 20) || next < order.size())
     {
         const auto trimFrom = std::chrono::steady_clock::now();
         static const bool freeApart = !(getenv("GT4_TRIM_APART") && atoi(getenv("GT4_TRIM_APART")) == 0);
         std::vector<std::shared_ptr<hal::GsTexture>> gone;
-        // held by nothing else (no key entry, no frame), oldest first, down to 64 MB; then the
-        // oldest of the rest if that was not enough
-        static std::vector<std::pair<uint64_t, uint64_t>> order; // (used, content hash)
-        order.clear();
-        for (const auto& [h, c] : g_texByContent)
-            order.push_back({ c.used + (c.first && c.first.use_count() > 1 ? (1ull << 40) : 0), h });
-        std::sort(order.begin(), order.end());
-        for (const auto& [used, h] : order)
+        // held by nothing else (no key in use, no frame), the oldest first, down to two thirds; then the rest. In portions, one a picture (all at once was 2-3 ms of one picture), and none
+        // that has been used meanwhile
+        constexpr uint64_t kHeld = 1ull << 40;
+        const bool starts = next >= order.size();
+        if (starts)
+        {
+            for (TexEntry* e = g_texCache; e != g_texCache + kTexSets * 2; e++) // (nor kept by a key gone out of use)
+                if (e->tex && e->frame + 8 < g_buildSerial)
+                    e->tex = nullptr, e->stamp = 0;
+            order.clear(), next = 0;
+            for (const auto& [h, c] : g_texByContent)
+                order.push_back({ c.used + (c.first && c.first.use_count() > 1 ? kHeld : 0), h });
+            std::sort(order.begin(), order.end());
+        }
+        for (size_t n = 0; next < order.size() && (n < 256 || g_texByContentBytes > (contentMb << 20) / 8 * 9); next++)
         {
             if (g_texByContentBytes <= (contentMb << 20) / 3 * 2)
+            {
+                next = order.size();
                 break;
-            auto it = g_texByContent.find(h);
+            }
+            auto it = g_texByContent.find(order[next].second);
+            if (it == g_texByContent.end() || it->second.used != (order[next].first & (kHeld - 1)))
+                continue;
+            n++;
             if (it->second.first)
             {
                 g_texByContentBytes -= it->second.first->pixels.size() * 4;
@@ -2934,8 +3022,8 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
             FreeTexturesLater(std::move(gone));
         static unsigned n = 0;
         static const bool hitch = getenv("GT4_HITCH") != nullptr;
-        if (++n <= 20 || (hitch && n % 50 == 0))
-            Log("gs: texture content cache trimmed to %zu MB (%zu kept; %u trims, %.2f ms this one)", g_texByContentBytes >> 20, g_texByContent.size(), n,
+        if (starts && (++n <= 20 || (hitch && n % 50 == 0)))
+            Log("gs: texture content cache trimmed to %zu MB (%zu kept, %u decoded so far; %u trims, %.2f ms for the first portion)", g_texByContentBytes >> 20, g_texByContent.size(), g_texDecoded, n,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - trimFrom).count());
     }
 }
@@ -3596,6 +3684,10 @@ extern "C" float GT4_GAME_ABI gt4_race_free_t(void)
 // 3 ms: with none the GPU stopped for 90-115 ms once in each of three New York races, why is not known,
 // and in none of seven with some; 10 added 2 ms more lag and no pictures.)
 // GT4_FREE_LATE=ms: at most (0: none).
+// What is kept free of a step for what cannot be foreseen: so many ms, and so many times the usual deviation of a picture's and
+// a step's cost (GT4_FREE_SPARE, GT4_FREE_SIGMA). (1 and 1; with 2 and 2 a crowded race left out pictures it had time for:
+// the 95th of 100 pictures took 15 to 16 ms on an FX-8350, not 12 to 13)
+static const double kFreeSpare = (getenv("GT4_FREE_SPARE") ? atof(getenv("GT4_FREE_SPARE")) : 1.0) * 1e6, kFreeSigma = getenv("GT4_FREE_SIGMA") ? atof(getenv("GT4_FREE_SIGMA")) : 1.0;
 static const int64_t kFreeLateMax = int64_t((getenv("GT4_FREE_LATE") ? atof(getenv("GT4_FREE_LATE")) : 3.0) * 1e6);
 // pictures queued ahead of a new one in the VIF/VU1/GS pipeline: two keep VU1 busy while the EE builds
 // the next; more only add latency (a race held seven, 15 ms; 16 cars 5 ms more at three) and pictures the
@@ -3668,8 +3760,8 @@ extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
         }
     }
     const auto next = hal::LastVblankTime() + std::chrono::nanoseconds(16683350);
-    const auto cost = std::chrono::nanoseconds(int64_t(g_freeCost + 2.0 * g_freeDev));
-    const auto late = std::chrono::nanoseconds(std::clamp(int64_t(16683350.0 - 2e6 - g_freeStep - 2.0 * g_freeStepDev), int64_t(0), kFreeLateMax));
+    const auto cost = std::chrono::nanoseconds(int64_t(g_freeCost + kFreeSigma * g_freeDev));
+    const auto late = std::chrono::nanoseconds(std::clamp(int64_t(16683350.0 - kFreeSpare - g_freeStep - kFreeSigma * g_freeStepDev), int64_t(0), kFreeLateMax));
     struct Left { int64_t& at; ~Left() { at = SteadyNs(); } } left{ g_freeStepAt };
     for (;;)
     {
@@ -3704,7 +3796,10 @@ extern "C" int GT4_GAME_ABI gt4_race_free_wait(unsigned vs)
                 g_eeStats.vblankNs += SteadyNs() - waitFrom, g_eeStats.calls++, g_eeStats.Report();
             return 0;
         }
-        const int why = gt4_hfr_render_behind() ? 0 : kFreeAheadMax > 0 && FreeAhead() >= kFreeAheadMax ? 1 : !FreePipeRoom() || !StepRoom() ? 2 : 3;
+        // GT4_FREE_BEHIND=n: the next picture may begin though the renderer has not taken the last yet, while fewer than n are
+        // on their way to it (0: never; 1: +3% with 24 cars on an FX-8350, where both threads are full)
+        static const int behindMost = getenv("GT4_FREE_BEHIND") ? atoi(getenv("GT4_FREE_BEHIND")) : 1;
+        const int why = gt4_hfr_render_behind() && (FreeAhead() >= behindMost || g_doneBehind.load(std::memory_order_relaxed) > 1) ? 0 : kFreeAheadMax > 0 && FreeAhead() >= kFreeAheadMax ? 1 : !FreePipeRoom() || !StepRoom() ? 2 : 3;
         static const bool prof = getenv("GT4_PROF") != nullptr;
         if (prof) // where the EE's time between pictures goes, every 5 s
         {

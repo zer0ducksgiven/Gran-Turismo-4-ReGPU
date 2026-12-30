@@ -155,143 +155,6 @@ bool PowerLimit(std::string& d)
     });
 }
 
-// The turbo's sound chosen per car (engine_flutter.cpp): a wrench on the settings page's Turbine Kit row, as the nitrous has, there
-// while the car's turbo is one with a choice, opens a page of its own. That page is the nitrous' with a list in its slider's
-// place and a button more, and its pictures are that page's and the settings page's (VspecVolume)
-const char kNosPack[] = "projects/setting/US/NosRoot.gpb", kSettingPack[] = "projects/setting/US/SettingRoot.gpb", kTurboPack[] = "projects/setting/US/TurboRoot.gpb";
-bool g_turboPack = false;
-// where a node with that name is, from its kind to its last bracket; from: where to look from
-bool NodeAt(const std::string& t, const std::string& kind, const std::string& name, size_t from, size_t& at, size_t& end)
-{
-    const size_t n = t.find("name string {\"" + name + "\"}", from);
-    if (n == std::string::npos || (at = t.rfind(kind + " {", n)) == std::string::npos || at < from)
-        return false;
-    int depth = 0;
-    for (end = t.find('{', at); end < t.size(); end++)
-        if (depth += (t[end] == '{') - (t[end] == '}'); !depth)
-            return end++, true;
-    return false;
-}
-bool Swap(std::string& t, const std::string& was, const std::string& now)
-{
-    const size_t at = t.find(was);
-    if (at == std::string::npos)
-        return false;
-    t.replace(at, was.size(), now);
-    return true;
-}
-bool TurboWrenchLayout(std::string& t)
-{
-    if (!g_turboPack)
-        return false;
-    std::string now = t;
-    size_t at, end, nos, nosEnd, row, rowEnd;
-    if (!NodeAt(now, "Composite", "NOS", 0, nos, nosEnd) || !NodeAt(now, "Composite", "TURBINEKIT", nosEnd, row, rowEnd) || !NodeAt(now, "Composite", "Wrench", nos, at, end) || end > nosEnd)
-        return false;
-    std::string wrench = now.substr(at, end - at);
-    if (!NodeAt(now, "OptionMenu", "OptionMenu", nos, at, end) || end > nosEnd)
-        return false;
-    std::string menu = now.substr(at, end - at), items, page;
-    if (!NodeAt(now, "Composite", "hidden", rowEnd, at, end))
-        return false;
-    items = now.substr(at, end - at);
-    if (!Swap(items, "geometry rectangle {0 0 640 480}", "visible digit {0}\ngeometry rectangle {0 0 640 480}") ||
-        !NodeAt(now, "RootWindow", "NosRoot", end, at, end))
-        return false;
-    page = now.substr(at, end - at);
-    const size_t pageAt = at;
-    // the page: its row
-    if (!Swap(menu, "tooltip_key string {\"NOS\"}", "tooltip_key string {\"The sound the turbo makes when you lift off the throttle. Automatic goes by the size of the turbine kit.\"}") ||
-        !Swap(menu, "geometry rectangle {58 20 180 24}", "geometry rectangle {284 4 180 24}") || !Swap(menu, "navigate_target region {-56 0 180 24}", "navigate_target region {-108 0 180 24}") ||
-        !NodeAt(page, "HBox", "NOS", 0, at, end))
-        return false;
-    page.replace(at, end - at, Node("Composite", Box("Turbo", "0 24 480 32", Children({ Node("ColorFace", Box("bg", "0 0 480 32", "color [1] {\nRGBA {154 154 161 178}\n}\n")),
-        Node("TextFace", Box("label", "16 0 262 32", "text_color RGBA {0 0 0 255}\nalign digit {3}\ntext string {\"Blow-off / Flutter\"}\n")), menu }))));
-    // its title, and the buttons, Preview last: the way down from the list goes there
-    if (!Swap(page, "name string {\"NosRoot\"}", "name string {\"TurboRoot\"}") || !Swap(page, "key string {\"NOS TITLE\"}", "text string {\"Turbo Sound\"}") || !NodeAt(page, "Composite", "Cancel", 0, at, end))
-        return false;
-    const std::string button = page.substr(at, end - at);
-    const auto named = [&](const char* name, const char* x) {
-        std::string b = button;
-        const bool ok = Swap(b, "name string {\"Cancel\"}", std::string("name string {\"") + name + "\"}") && Swap(b, "key string {\"Cancel\"}", std::string("text string {\"") + name + "\"}") &&
-            Swap(b, "geometry rectangle {96 1 140 32}", std::string("geometry rectangle {") + x + " 1 140 32}");
-        return ok ? b : std::string();
-    };
-    const std::string cancel = named("Cancel", "22"), ok = named("OK", "170"), preview = named("Preview", "318");
-    if (preview.empty() || cancel.empty() || ok.empty())
-        return false;
-    page.replace(at, end - at, cancel);
-    if (!NodeAt(page, "Composite", "OK", 0, at, end))
-        return false;
-    page.replace(at, end - at, ok);
-    if (!AddChild(page, { "Buttons" }, preview) || !AddChild(page, { "TurboRoot" }, items))
-        return false;
-    // the page goes before the nitrous', in the project's list
-    const size_t count = now.find("children [") + 10;
-    now.insert(pageAt, page + "\n");
-    now.replace(count, now.find(']', count) - count, std::to_string(atoi(&now[count]) + 1));
-    // the row's wrench, and the way to it
-    if (!Swap(wrench, "tooltip_key string {\"ADJUST_NOS\"}", "tooltip_key string {\"Turbo Sound: chooses the sound the turbo makes when you lift off the throttle.\"}") || !AddChild(now, { "TURBINEKIT" }, wrench) ||
-        (at = now.find("navigate_target region {0 0 224 24}", row)) == std::string::npos)
-        return false;
-    now.replace(at, 35, "navigate_target region {-56 0 180 24}");
-    t.swap(now);
-    return true;
-}
-bool TurboWrench(std::string& d)
-{
-    if (!g_turboPack)
-        return false;
-    const auto shut = [](const char* first) { return FunctionText("onActivate", { "context" }, (std::string(first) + " start_page(context, SettingRoot); return 2;").c_str()); };
-    const Lines page{
-        FunctionText("vspecFill", { "context" }, R"(
-            om = Pane::Turbo::OptionMenu;
-            vbox = om["popup"]["vbox"];
-            vbox.clearWindow(context);
-            cur = main::menu::MUtility::GetFormatString("@synth", "fl:get|" + current_car.getCarLabel());
-            index = 0;
-            i = 0;
-            t = main::menu::MUtility::GetFormatString("@synth", "fl:name|0");
-            while (t != "") {
-                item = hidden::Item.doCopy();
-                item["label"].text = t;
-                item["label"].adjustScale();
-                item["labeli"].text = t;
-                item["labeli"].adjustScale();
-                vbox.appendChild(context, item);
-                if (i.toString() == cur) { index = i; }
-                i = i + 1;
-                t = main::menu::MUtility::GetFormatString("@synth", "fl:name|" + i.toString());
-            }
-            om.applyAppend(context);
-            om.setIndex(context, index);
-        )"),
-        FunctionText("vspecTell", { "what" }, R"(
-            main::menu::MUtility::GetFormatString("@synth", "fl:" + what + "|" + current_car.getCarLabel() + "|" + Pane::Turbo::OptionMenu.index.toString() + "|" + current_car.getEquipedParts(14).toString() + "|" + current_car.getEquipedParts(20).toString());
-        )"),
-        FunctionText("onInitialize", { "context" }, R"(
-            vspecFill(context);
-            TurboRoot.setFocus(Pane::Turbo::OptionMenu);
-        )"),
-        FunctionText("onFinalize", { "context" }, "Pane::Turbo::OptionMenu[\"popup\"][\"vbox\"].clearWindow(context);"),
-        FunctionText("onCancel", { "context" }, R"(main::sound.play("cancel"); start_page(context, SettingRoot); return 2;)")
-    };
-    std::string now = d;
-    if (!InsertText(now, "reflect_info", "buildEngineCurveData", 0, {}, R"(
-            ScrollWindow::clip::space::VBox1::TURBINEKIT::Wrench.visible =
-                main::menu::MUtility::GetFormatString("@synth", "fl:can|" + current_car.getCarLabel() + "|" + current_car.getEquipedParts(14).toString() + "|" + current_car.getEquipedParts(20).toString()) == "1";)") ||
-        !AddFunctions(now, { "SettingProject", "SettingRoot", "ScrollWindow", "clip", "space", "VBox1", "TURBINEKIT", "Wrench" },
-            { FunctionText("onActivate", { "context" }, R"(main::sound.play("ok"); start_page(context, TurboRoot); return 2;)") }, true,
-            { "SettingProject", "SettingRoot", "ScrollWindow", "clip", "space", "VBox1", "TURBINEKIT", "Dummy" }) ||
-        !AddFunctions(now, { "SettingProject", "TurboRoot" }, page, true, { "SettingProject", "NosRoot" }) ||
-        !AddFunctions(now, { "SettingProject", "TurboRoot", "Pane", "Buttons", "Cancel" }, { shut(R"(main::sound.play("ok");)") }, true, { "SettingProject", "NosRoot" }) ||
-        !AddFunctions(now, { "SettingProject", "TurboRoot", "Pane", "Buttons", "Preview" }, { FunctionText("onActivate", { "context" }, R"(vspecTell("play"); return 2;)") }, true, { "SettingProject", "NosRoot" }) ||
-        !AddFunctions(now, { "SettingProject", "TurboRoot", "Pane", "Buttons", "OK" }, { shut(R"(main::sound.play("ok"); vspecTell("set");)") }, true, { "SettingProject", "NosRoot" }))
-        return false;
-    d.swap(now);
-    return true;
-}
-
 // Course Registration (hidden on a PC until Vspec's Arcade Limits needs it, src/game/runtime/regpu_options.c) ticks the
 // saved courses in its list, where one that is not open yet has no row: GT4 stops there.
 //   SelectBox[code].active = true;  ->  if (SelectBox[code] != nil) ...
@@ -1130,6 +993,65 @@ bool BuilderRules(std::string& d)
                 return 0;
             }
         })");
+}
+
+// Rolling or standing (src/hal/solo_start.cpp): asked with GT4's own dialogue as a run alone starts (GT Mode's Practice, which
+// the scripts call freerun, and Arcade's Time Trial), before it is paid for. Back leaves the box and stays on the page. A Track
+// Meet (the scripts' practice) is not asked about: it keeps its start from the pits
+size_t BeforeSound(const std::string& d, const Function& f, const std::string& what, Op op, size_t back)
+{
+    for (size_t i = back; i < f.list.size(); i++)
+        if (f.list[i].op == op && !d.compare(f.list[i].operands, what.size(), what))
+            return i - back;
+    return 0;
+}
+std::string SoloQuestion(const char* race, const char* course)
+{
+    return std::string("vspecBox = main::menu::MUtility::GetFormatString(\"@synth\", \"solo:ask|\" + ") + race + " + \"|\" + " + course + R"();
+        if (vspecBox != "") {
+            main::sound.play("ok");
+            vspecStart = openConfirmDialog(context, vspecBox.toInt(), "Rolling or standing start?", "Start", "Rolling", "Standing");
+            if (vspecStart == 2) { return 2; }
+            main::menu::MUtility::GetFormatString("@synth", "solo:" + vspecStart.toString());
+        })";
+}
+bool SoloStart(std::string& d)
+{
+    Function f;
+    const char* known = "freerun_info|sureEnoughMoney";
+    if (!Find(d, "onActivate", known, f))
+        return false;
+    const size_t at = BeforeSound(d, f, Text("next"), kStringConst, 4);
+    return at && InsertText(d, "onActivate", known, at, { { "context", 0 } },
+        ("if (page_title != \"PowerAndSpeed\") {" + SoloQuestion("freerun_info.race_code", "main::game.course_code") + "}").c_str());
+}
+bool SoloStartArcade(std::string& d)
+{
+    Function f;
+    const char* known = "fadeOutMusic|unset_col_select";
+    if (!Find(d, "onActivate", known, f))
+        return false;
+    const size_t at = BeforeSound(d, f, Text("fadeOutMusic"), kAttributePush, 2);
+    return at && InsertText(d, "onActivate", known, at, { { "context", 0 } },
+        ("if (GameRoot::current_game == \"TimeTrial\") {" + SoloQuestion("\"\"", "CourseRoot::getCurrentCourse()") + "}").c_str());
+}
+// GT4's dialogue: Back does nothing in a box with button names of its own; in ours it leaves (the answer 2)
+bool SoloStartBox(std::string& d)
+{
+    Function f;
+    if (!Find(d, "open", "yes_text", f) && !Find(d, "open", "cancel_disable|open_motion", f))
+        return false;
+    const size_t at = BeforeSound(d, f, Path({ "open_motion" }, 29), kVariablePush, 0);
+    return at && InsertText(d, "open", "cancel_disable|open_motion", at, {}, R"(
+            if (main::menu::MUtility::GetFormatString("@synth", "solo:back") == "1") { global cancel_disable = 2; }
+        )") && InsertText(d, "onCancel", "cancel_disable", 0, { { "context", 0 } }, R"(
+            if (cancel_disable == 2) {
+                main::sound.play("cancel");
+                global result = 2;
+                close(context);
+                return 2;
+            }
+        )");
 }
 
 // An event whose races you have all won takes any car: its entry rules are dropped, all but the tires its road needs.
@@ -5481,6 +5403,9 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "L2 and R2 on the world map", MapShortcuts, "map_shortcuts" },
     { "projects/gtmode/gtmode.adc", "The paint's name on the prize car page", PrizePaint, "prize_paint" },
     { "projects/gtmode/gtmode.adc", "Best A-spec points on event pages", BestPoints, "best_points" },
+    { "projects/gtmode/gtmode.adc", "Rolling or standing time trials and practice", SoloStart, "solo_starts" },
+    { "projects/arcade/arcade.adc", "Rolling or standing time trials", SoloStartArcade, "solo_starts" },
+    { "projects/cursor/cursor.adc", "Rolling or standing time trials, the box", SoloStartBox, "solo_starts" },
     { "projects/gtmode/gtmode.adc", "Any car in events already won", WonAnyCar, "any_car_won" },
     { "projects/gtmode/gtmode.adc", "The prize car on event pages", PrizeCar, "prize_car" },
     { "projects/gtmode/gtmode.adc", "Opponents on event pages", Opponents, "opponents" },
@@ -5542,8 +5467,6 @@ constexpr Patch kPatches[] = {
     { "projects/quick-championship/quick-championship.mproject", "Driver XP on a round's Result page, its card", XpResultLayout, "champ" },
     { "projects/quick-championship/quick-championship.adc", "Driver XP on a round's Result page", XpResultChamp, "champ" },
     { "projects/setting/setting.adc", "Power limits as shown", PowerLimit, "power_limits" },
-    { "projects/setting/setting.mproject", "The turbo's sound: its wrench and page", TurboWrenchLayout, "engine_sounds" },
-    { "projects/setting/setting.adc", "The turbo's sound", TurboWrench, "engine_sounds" },
     { "projects/option/option.adc", "Course Registration with courses not open yet", SavedCourses, "saved_courses" },
     { "projects/option/option.adc", "The modern controller layout on the Default button", ModernPadDefault, "modern_pad" },
     { "projects/arcade/US_carlist.adc", "The plain Ford GT in Arcade", ArcadePlainFordGT, "plain_ford_gt" },
@@ -5566,16 +5489,6 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
     if (!VspecOn())
         return {};
     std::vector<VspecVolumeFile> files;
-    if (VspecFeature("engine_sounds"))
-    {
-        std::vector<Picture> page = Unpack(read(kNosPack));
-        size_t drawn = 0;
-        for (const Picture& p : Unpack(read(kSettingPack)))
-            if (!page.empty() && (p.name == "image/arcade/common/popup_item_button.png" || p.name == "image/arcade/common/popup_item_button_o.png"))
-                Put(page, p), drawn++;
-        if (g_turboPack = drawn == 2; g_turboPack)
-            files.push_back({ kTurboPack, Pack(page) });
-    }
     if (VspecFeature("champ"))
         for (const CoursePhoto& p : CoursePhotos())
             files.push_back({ p.path.c_str(), p.bytes });

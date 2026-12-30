@@ -1,0 +1,13 @@
+#include "types.h"
+#include "grid_ext.h"
+
+struct Obj {
+    s32 unk0;
+    char pad4[4];
+    s32 unk8;
+};
+
+extern "C" void RaceDisplayInformationEvent__decode(Obj *arg0, u32 arg1) {
+    arg0->unk0 = (s32)((arg1 & 0xF) | (gt4_grid_on() ? ((arg1 >> 8) & 7) << 4 : 0));
+    arg0->unk8 = (s32)((arg1 >> 4) & 0xF);
+}

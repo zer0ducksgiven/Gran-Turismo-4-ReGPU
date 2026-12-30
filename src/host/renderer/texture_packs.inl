@@ -81,6 +81,7 @@ void PackLoop()
             g_r.device->GetCopyableFootprints(&rd, 0, r.levels, 0, r.at.data(), nullptr, nullptr, &size);
             r.bytes = g_r.device->GetResourceAllocationInfo(0, 1, &rd).SizeInBytes;
             ok = SUCCEEDED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&r.tex)));
+            PresenterName(r.tex, L"a texture pack's picture");
             uint8_t* p = nullptr;
             if (ok)
                 r.from = Buffer(size, D3D12_HEAP_TYPE_UPLOAD);

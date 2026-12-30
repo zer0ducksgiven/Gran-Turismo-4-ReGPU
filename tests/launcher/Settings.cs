@@ -90,6 +90,12 @@ static class Tests
 
     static int Main(string[] args)
     {
+        if (args is ["running"]) // Windows only (RunningTests.cs)
+        {
+            RunningTests.Run(Same);
+            Console.WriteLine(_bad == 0 ? "running: all right" : $"running: {_bad} wrong");
+            return _bad == 0 ? 0 : 1;
+        }
         if (OperatingSystem.IsLinux()) PageVariables(); // (first of all: before .NET has its copy of the variables)
         ModTests.Run(args[0], Same); // (first: it says where the game's folder is)
         var file = Path.GetTempFileName();

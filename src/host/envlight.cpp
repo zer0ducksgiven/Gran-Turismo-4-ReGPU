@@ -460,7 +460,7 @@ extern "C" float GT4_GAME_ABI gt4_rygar_env_car_sun(const void* car, const float
         float at[3]{}, seen = 1, now = 1;
     };
     static std::map<const void*, Known> known;
-    if (known.size() > 64)
+    if (known.size() > 256) // (twice GT4_GRID_MAX)
         known.clear();
     Known& k = known[car];
     if (k.picture != g_now->id || k.ground != ground.serial)
@@ -577,7 +577,7 @@ struct Constants // the shader's C
     Vec fallFlake; float flakeSpeed;
     Vec flakeAt; float nearMost;
     float blown[2], castWide[2];
-    uint32_t roofOpen; float dayPaint, pad[2];
+    uint32_t roofOpen; float dayPaint, normals, pad;
 };
 static_assert(sizeof(Constants) == 55 * 16);
 
@@ -617,13 +617,13 @@ struct Pass
 Pass g;
 constexpr int kField = 128; // the rain's map: places a side
 constexpr int kShowers = 64; // since way 5: showers have no sharp edges
-constexpr UINT kHeld = 1024; // lamps
+constexpr UINT kHeld = 2048; // lamps
 std::atomic<uint32_t> g_lit{ 0 }, g_unlit{ 0 }, g_cars{ 0 }; // (Counted)
-constexpr UINT kViews = 22, kRing = 256 * kViews; // descriptors, so many a pass, two passes a world
+constexpr UINT kViews = 23, kRing = 256 * kViews; // descriptors, so many a pass, two passes a world
 
 // GT4_GPU_SECTIONS: what the GPU does from here on is counted as `line 90NN` (0 the sky's copy, 1 the course's shadows, 2 the road's
 // mask, 3 the rain, 4 the lamps' masts, 5 the lamps at half size, 6 the first light pass, 7 the second, 8 the depths' copy they read,
-// 9 the rest of the picture, 10 the picture's copy they read, 11 the ground they light, drawn again)
+// 9 the rest of the picture, 10 the picture's copy they read, 11 the ground they light, drawn again, 12 which way the cars' surfaces face)
 void Mark(uint32_t step) { PresenterGpuMark((9000 + step) << 16); }
 void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to)
 {
@@ -655,6 +655,7 @@ ComPtr<ID3D12Resource> Buffer(ID3D12Device* device, UINT64 size, D3D12_HEAP_TYPE
     rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     ComPtr<ID3D12Resource> r;
     device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, nullptr, IID_PPV_ARGS(&r));
+    PresenterName(r, L"a buffer of the night and weather");
     return r;
 }
 
@@ -704,7 +705,8 @@ bool Make(ID3D12Device* device)
     // hang), t8 the depths of the mask, t9 the drops, t10 the sky alone,
     // t11 which lamps hang on something, t12 the rain's map, t13 random numbers,
     // t14..t16 the lamps and the mist at half the width and height (AirPS), t17 the sun's shadows (castshadow.h), t18 how much the road mirrors, t19 how much
-    // shade the eye is used to, t20 the glass of the lamps beside the track, t21 what lies on the stretches of the lap
+    // shade the eye is used to, t20 the glass of the lamps beside the track, t21 what lies on the stretches of the lap,
+    // t22 which way the cars' surfaces face
     const D3D12_DESCRIPTOR_RANGE range{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kViews, 0, 0, 0 };
     D3D12_ROOT_PARAMETER params[2]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
@@ -842,6 +844,7 @@ bool MaskFor(ID3D12Device* device, UINT w, UINT h)
         clear.Format = rd.Format = made == std::addressof(g.mask) || made == std::addressof(g.sky) ? DXGI_FORMAT_R8G8B8A8_UNORM : made == std::addressof(g.maskDepth) ? DXGI_FORMAT_R32G32_FLOAT : made == std::addressof(g.falling) ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8_UNORM;
         if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(made->ReleaseAndGetAddressOf()))))
             return made->Reset(), false;
+        PresenterName(*made, L"a mask of the night and weather");
         host::list_thread::Drain(), device->CreateRenderTargetView(made->Get(), nullptr, rtv);
         rtv.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     }
@@ -869,6 +872,7 @@ bool AirFor(ID3D12Device* device, UINT w, UINT h)
             PresenterRetire(g.air[k].Detach());
         if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(g.air[k].ReleaseAndGetAddressOf()))))
             return g.air[k].Reset(), false;
+        PresenterName(g.air[k], L"the lit air");
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
         rtv.ptr += (5 + k) * step;
         host::list_thread::Drain(), device->CreateRenderTargetView(g.air[k].Get(), nullptr, rtv);
@@ -894,6 +898,7 @@ bool MarksFor(ID3D12Device* device, ID3D12Resource* scene)
     clear.Format = rd.Format, clear.DepthStencil.Depth = 1;
     if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, IID_PPV_ARGS(g.marks.ReleaseAndGetAddressOf()))))
         return g.marks.Reset(), false;
+    PresenterName(g.marks, L"the lamps' marks");
     host::list_thread::Drain(), device->CreateDepthStencilView(g.marks.Get(), nullptr, g.marksAt->GetCPUDescriptorHandleForHeapStart());
     return true;
 }
@@ -1411,7 +1416,7 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     c.skyDay = Times(Mix({ .045f, .080f, .140f }, { .105f, .112f, .125f }, grey), daylight(grey));
     static const float debug = getenv("GT4_ENV_DEBUG") ? float(atof(getenv("GT4_ENV_DEBUG"))) : 0;
     c.aside = { p.axes[0].x, p.axes[1].x, p.axes[2].x }, c.onward = { p.axes[0].z, p.axes[1].z, p.axes[2].z };
-    c.debug = debug, c.flash = p.flash * (.10f + .30f * n), c.own = p.own, c.dayPaint = p.painted;
+    c.debug = debug, c.flash = p.flash * (.10f + .30f * n), c.own = p.own, c.dayPaint = p.painted, c.normals = t.normals ? 1.0f : 0.0f;
 }
 
 // What falls through the player's beams is lit by them: the shader takes the length for how strong they are
@@ -1650,6 +1655,7 @@ bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight:
     }
     picture(g.shine.Get(), DXGI_FORMAT_R8_UNORM), picture(g.eyes.Get(), DXGI_FORMAT_R32_FLOAT);
     rows(glass.memory, glass.at, inGlass, sizeof(GlassCorner)), rows(lap.memory, lap.at, lap.memory ? RW_CELLS * 2 : 0, 16);
+    picture(t.normals, DXGI_FORMAT_R10G10B10A2_UNORM);
 
     ID3D12DescriptorHeap* heaps[] = { g.srvs.Get() };
     list->SetDescriptorHeaps(1, heaps);
@@ -1816,6 +1822,19 @@ std::shared_ptr<const Picture> Of(uint32_t picture)
 }
 
 void envlight::Warm(ID3D12Device* device) { Ready(device); }
+float envlight::Normals(uint32_t picture)
+{
+    const auto p = Of(picture);
+    if (!p || g.state != 2)
+        return 0;
+    const int minute = int(p->shown.plan.now.minute) % 1440;
+    // (by day only the lamps of a tunnel burn)
+    const bool lit = p->shown.plan.lamps || NightOf(p->shown.plan) > 0 || !p->flames.empty() ||
+        (p->ground && std::any_of(p->ground->lights.lights.begin(), p->ground->lights.lights.end(), [&](const hal::rygar::CourseLight& l) {
+            return Burns(l.light, minute) && (Vec{ l.light.x, l.light.y, l.light.z } - p->eye).Length() < 150 + l.light.reach;
+        }));
+    return lit ? 150 * std::max(1.0f, std::fabs(p->camera[0]) / kPlainLens) : 0;
+}
 bool envlight::HasGround(uint32_t picture)
 {
     const auto p = Of(picture);

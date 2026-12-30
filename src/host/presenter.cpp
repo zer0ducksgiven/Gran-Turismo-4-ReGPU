@@ -31,6 +31,8 @@
 #include "automation.h"
 #include "perf_overlay.h"
 #include "events.h"
+#include "gpu_fault.h"
+#include "gpu_lifetime.h"
 #include "log.h"
 #include "png.h"
 #include "precise_sleep.h"
@@ -293,6 +295,10 @@ void LogDred()
         for (auto* n = pf.pHeadRecentFreedAllocationNode; n; n = n->pNext)
             freed++;
         Log("presenter: GPU page fault at %016llX (%d live and %d recently freed allocations there)", (unsigned long long)pf.PageFaultVA, live, freed);
+        if (live)
+            Log("presenter:   there now: %s", AllocationsText(pf.pHeadExistingAllocationNode).c_str());
+        if (freed)
+            Log("presenter:   freed there: %s", AllocationsText(pf.pHeadRecentFreedAllocationNode).c_str());
     }
     D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 bc{};
     if (SUCCEEDED(dred->GetAutoBreadcrumbsOutput1(&bc)))
@@ -910,6 +916,7 @@ bool PresenterInit()
         Log("presenter: D3D12 device at feature level 11_0");
     }
     LogAdapter();
+    GpuLifetimeDevice(g_p.device.Get());
     {
         ComPtr<IDXGIAdapter1> adapter;
         DXGI_ADAPTER_DESC1 ad{};
@@ -1688,6 +1695,7 @@ static void UseList(UINT at, ID3D12CommandAllocator* a)
         g_p.list = host::list_thread::Begin(g_p.lists[at].Get(), a);
     else
         g_p.list = g_p.lists[at];
+    GpuLifetimeList(g_p.list.Get(), g_p.lists[at].Get(), a);
     if (g_drawAt) // (the draw notes go into the list being written)
         g_drawAtList.Reset(), g_p.list.As(&g_drawAtList);
 }
@@ -1769,6 +1777,7 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
         return nullptr;
     }
     LetGoRetired();
+    GpuLifetimeTell();
     // (while the last present runs the chain still says its buffer: the next one is the one after)
     const UINT index = PresentRunning() ? (g_frameIndex + (g_lastHeld ? 0 : 1)) % kBuffers : g_p.swapChain->GetCurrentBackBufferIndex();
     g_frameIndex = index;
@@ -2135,6 +2144,7 @@ void PresenterEndFrame()
 
 void PresenterWaitIdle() { WaitIdle(); }
 uint64_t PresenterLastFence() { return g_p.nextFence - 1; }
+uint64_t PresenterDoneFence() { return g_p.fence ? g_p.fence->GetCompletedValue() : 0; }
 bool PresenterFenceDone(uint64_t value) { return g_p.fence && g_p.fence->GetCompletedValue() >= value; }
 void PresenterWaitFence(uint64_t value)
 {

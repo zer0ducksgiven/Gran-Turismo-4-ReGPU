@@ -390,6 +390,11 @@ smallest spacing does not fit, the grid starts further back or the race stands, 
   (`survey` in [rygar_start.c](../src/game/runtime/rygar_start.c)): both files move over where one side has none, draw in for a tight
   bend, and drive one behind the other where the road is too narrow for two. A barrier the mesh doesn't have is still learned by
   driving against it, on a straight. A replay says which way its files went; one from before the measuring plays by the old way.
+- **Every car is put on the road.** GT4 looks for the road from 6 m above the racing line, whose height goes straight from one of its
+  points to the next. Under the crest before Reverse Deep Forest's start the road is higher than that, so GT4 finds none and says
+  height 0: cars 138 to 162 m before the line were put under the hill (its own six start further back). `gt4_road_above` in
+  func_00363B10.cpp looks further up. Of the disc's other courses only Trial Mountain reversed has such a place, 2 km from its line.
+  A replay from up to 0.11.5 starts as its race did (`GT4_ROLL_SURVEYED`).
 - While anybody is in a file the cars take turns on one core, since a driver looks at the others; after that they run on several again.
 - `test_start_e2e.py TestTwoFiles` checks the whole start in ten seconds, `TestEveryCourse` and `TestEveryCourseAsked` the run-up on
   every course, `TestOnAnyCore` that the race is the same however many cores drive it.
@@ -637,6 +642,13 @@ takes light away: the car's own dirt as GT4 counts it (`gt4_rygar_weather_dirt`,
 Auto's car wash takes it off) is all of the light when clean and 30 % from .6 on (`ThroughDirt` in
 [head_lamps.h](../src/hal/rygar/head_lamps.h), `TestBeams`, `TestOwnDirt`). Each car goes by its own, opponents too; Arcade's cars are
 always clean, for GT4 lets them get no dirt.
+
+**The cars in that light** are as round as their meshes know them to be. The light works on the finished picture, whose depths know a car's flat
+triangles alone: in the beams of the car behind each was lit by itself, bright patches with straight edges and a row of dashes where the light
+ends. The cars' solid shapes are therefore drawn once more just before it, with the directions in the corners of their meshes, into a picture
+that the lamps' and the moon's light read (`DrawCarNormals` in [car_normals.inl](../src/host/renderer/car_normals.inl), `Round` in
+the shader; `TestACarIsRoundInABeam`). Only while lamps burn or it is night, and to 150 m, further through a long lens. The course has no such
+directions and stays as it was, and so do our own meshes and the cockpit.
 
 **The night** is as dark as GT4's own night courses, so that what lights it are lamps. A beam is a narrow core and a weak wide light, less
 with the distance: a pool on the road, on the walls and on the cars (`Beam`, `TestSeattleAtNight`). Clouds are heaps with
