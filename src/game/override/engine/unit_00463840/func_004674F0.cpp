@@ -1,5 +1,6 @@
 /* How fast a computer driver takes a piece of its line. GT4 port: on the ground there is in the race's weather (gt4_ai_ground) */
 #include "ai_race.h"
+#include "rygar_tyres.h"
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 typedef float f32;
 
@@ -84,6 +85,7 @@ extern "C" f32 func_004674F0(char *self, int index) {
     Record *rec = func_00469FC8(&view, index);
     f32 left; /* GT4 port: of the tyres' grip */
     int kind = gt4_ai_ground(self, index, rec->kind, &left);
+    left *= rygar_tyre_plan(gt4_rygar_tyres_left(F(self, void *, 0xE8), kind)); /* GT4 port: a snow tyre's, there */
     f32 grade = rec->grade;
     f32 front = func_00463BB8(self)->front;
     Grip *g0 = func_00360F80(body, F(axles, unsigned char, 0xC), kind);

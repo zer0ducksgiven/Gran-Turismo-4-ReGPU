@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import career  # noqa: E402
 import test_career_e2e as menus  # noqa: E402
 from common import ROOT, Track, logged, race, ready, run, still  # noqa: E402
+import gt4_env  # noqa: E402
 from gt4_auto import to_wine_path  # noqa: E402
 
 DAWN, MORNING, NOON, DUSK, NIGHT = range(1, 6)  # GT4_RYGAR_TIME and _SKY (src/game/include/rygar_weather.h)
@@ -228,6 +229,125 @@ class TestWetHands(TestDryHands):
         self.assertLess(slips[2], 19)  # (the finger can hold it anywhere: lighter than a dry road's 19)
 
 
+class TestDrizzle(Race):
+    """A light rain wets the road and floods nothing: easier to drive in than the one wet road there was, on GT4's own wet tyres."""
+    env = sky(seed=58, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="7", GT4_RYGAR_DAY="5")  # (dry at the start, then a front)
+
+    LEAST, MOST = .55, .85
+
+    def grip(self):
+        """What the road has left of a dry one's grip, the mean of a few places on both sides of it."""
+        seen = []
+        for d in (100, 400, 700, 1000, 1300, 1600):
+            for off in (-2, 2):
+                self.track.put(d, off, 25)
+                self.g.step(2)
+                w = self.weather()
+                self.assertLessEqual(abs(w["here_off"]), 4)  # (the tyre's place on the lap is the game's own, to some metres)
+                seen.append(w["here_grip"] / 1000)
+        return sum(seen) / len(seen), max(seen) - min(seen)
+
+    def test_the_road_gets_wet_little_by_little(self):
+        self.lap()
+        first, _ = self.grip()
+        self.assertGreater(first, .99)
+        story, apart = [(first, 0)], []
+        while self.weather()["ms"] < 300000:
+            self.wait(20)
+            grip, places = self.grip()
+            story.append((grip, self.weather()["film"]))
+            apart.append(places)
+        grips = [grip for grip, _ in story]
+        self.assertLess(min(grips), self.MOST, story)  # (it does fall)
+        self.assertGreater(min(grips), self.LEAST, story)
+        between = [grip for grip in grips if .75 < grip < .97]
+        self.assertGreaterEqual(len(between), 4, story)  # (it was dry or wet, with a few seconds between the two)
+        for a, b in zip(grips, grips[1:]):
+            self.assertLess(abs(a - b), .20, story)  # (20 seconds apart)
+        self.assertGreater(max(apart), .05)  # (nor is it the same all over)
+
+
+class TestFallingSnow(TestDrizzle):
+    """A winter's front: the road whitens little by little, the ground beside it first."""
+    env = sky(seed=142, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="1", GT4_RYGAR_DAY="5")
+    LEAST, MOST = .28, .82
+
+
+class TestSleet(Race):
+    """Around one degree both fall at once."""
+    env = sky(seed=100, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="1", GT4_RYGAR_DAY="5")
+
+    def test_both(self):
+        self.lap()
+        both = 0
+        for _ in range(12):
+            self.wait(20)
+            w = self.weather()
+            both += w["rain"] > 20 and w["snow"] > 20
+        self.assertGreaterEqual(both, 3)
+        self.assertTrue(-10 <= self.weather()["degrees"] <= 40)  # (tenths)
+        self.assertGreater(self.weather()["film"], 50)  # (it melts on the road, which gets wet)
+
+
+class TestDryLine(Race):
+    """After the rain the cars drive their line dry."""
+    env, cars = sky(seed=40, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="7", GT4_RYGAR_DAY="5"), 6
+
+    def test_the_line_dries_first(self):
+        self.lap()
+        drier, wet = [], 0
+        while self.weather()["ms"] < 420000 and len(drier) < 6:
+            self.wait(20)
+            if self.weather()["rain"] or not self.weather()["film"]:
+                continue
+            wet += 1
+            on, off = [], []
+            for d in range(100, int(self.track.length) - 100, 250):
+                self.track.put(d, 0, 20)
+                self.g.step(1)
+                aside = self.weather()["here_line"] / 100
+                sign = -1 if aside > 0 else 1
+                for to, films in ((-aside, on), (sign * 4, off)):  # (4 m further from the line than here)
+                    self.track.put(d, to, 20)
+                    self.g.step(1)
+                    w = self.weather()
+                    if abs(w["here_line"]) < 150 or abs(w["here_line"]) > 300:
+                        films.append((abs(w["here_line"]) / 100, w["here_film"]))
+            line, beside = [f for a, f in on + off if a < 1.5], [f for a, f in on + off if a > 3]
+            self.assertTrue(line and beside, (on, off))
+            drier.append((sum(line) / len(line)) / max(1, sum(beside) / len(beside)))
+        self.assertTrue(drier, "it never stopped raining")
+        self.assertLess(min(drier), .8, drier)
+
+
+class TestTheWetRoadSeen(Race):
+    """The picture has the water where the tyres have it: a shower over a part of the lap, its film drawn as red (GT4_ENV_DEBUG=1)."""
+    env, cars = sky(seed=320, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="7", GT4_RYGAR_DAY="5", GT4_ENV_DEBUG="1"), 1
+
+    def test_the_same_water(self):
+        from PIL import Image
+        self.shaders()
+        self.lap()
+        while self.weather()["film"] < 200 and self.weather()["ms"] < 600000:  # (the mean of the lap; until the shower is there)
+            self.wait(10)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        felt, seen = [], []
+        for k in range(24):
+            self.track.put(self.track.length * k / 24, 0, 5)
+            self.g.step(3)
+            felt.append(self.weather()["here_film"] / 1000)
+            self.g.screenshot(str(SHOTS / "mask.png"))
+            im = Image.open(SHOTS / "mask.png").convert("RGB").resize((160, 112)).crop((50, 84, 110, 110))
+            road = [r for r, _, b in im.getdata() if b > 200]
+            seen.append(sum(road) / len(road) / 255 if road else None)
+        pairs = [(a, b) for a, b in zip(felt, seen) if b is not None]
+        self.assertGreater(len(pairs), 12)
+        dry, wet = [b for a, b in pairs if a < .01], [b for a, b in pairs if a > .3]
+        self.assertTrue(dry and wet, pairs)  # (nothing is so all round the lap)
+        self.assertLess(max(dry), .15, pairs)
+        self.assertGreater(min(wet), .25, pairs)
+
+
 class TestSnowyHands(TestDryHands):
     env, waits = sky(MORNING, SNOW, GT4_PSPAD_LOG="1"), 180
 
@@ -421,6 +541,100 @@ def mean(path, *boxes):
     return out
 
 
+class TestBeams(Race):
+    """A clean car's headlights light the road well ahead at night. The dirtier the car, the weaker they are, down to a third of it and no
+    further; each car's by its own dirt."""
+    settings, env, cars, D = {"course": "grandvalley"}, sky(NIGHT, CLEAR), 2, 2200
+    DIRT = 0x6DC + 0xC  # of an entrant: its wear, and there the dirt, 0 to .8
+
+    def beam(self, name, own, other=0.0):
+        """The light on the road left and right of the car, once the cars are that dirty."""
+        cars = self.g.get_race_state()["cars"]
+        for car, dirt in zip(cars, (own, other)):
+            self.g.write_mem(car["addr"] + self.DIRT, struct.pack("<f", dirt))
+        self.track.put(self.D + 25, 2, 10, car=1)
+        self.track.put(self.D, 0, 10)
+        self.g.step(12)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        self.g.screenshot(str(SHOTS / f"beam_{name}.png"))
+        return sum(mean(SHOTS / f"beam_{name}.png", (130, 250, 225, 290), (420, 250, 520, 290))) / 2
+
+    def test_dirt(self):
+        self.shaders()
+        self.lap()
+        self.g.step(240)  # (the screen has faded in)
+        clean, some, worse, worst, other = (self.beam(*of) for of in (("clean", 0), ("some", .3), ("worse", .6), ("worst", .8), ("other", 0, .8)))
+        seen = dict(clean=clean, some=some, worse=worse, worst=worst, other=other)
+        self.assertGreater(clean, 55, seen)  # (67; 34 before)
+        self.assertLess(some, clean * .92, seen)  # (57)
+        self.assertLess(worse, some * .9, seen)  # (42)
+        self.assertGreater(worst, 32, seen)  # (42: no weaker than all were)
+        self.assertLess(abs(worst - worse), 2, seen)
+        self.assertGreater(other, clean * .93, seen)  # (the one ahead is dirty, not this)
+
+
+class TestACarIsRoundInABeam(Race):
+    """A car in the headlights of the one behind it is lit as the round body it is (report 149: "very blocky"). Each flat triangle of its mesh
+    was lit by itself: bright patches with straight edges, and where the light ends a row of dashes."""
+    NSX = "takata_dome_nsx_03"
+    settings, env, cars = {"course": "new_fisco", "car": NSX, "opponents": [NSX], "scale": 2.0}, sky(NIGHT, CLEAR), 2
+    TOLD = "the cars' own directions"
+
+    def quarter(self, name):
+        """Its rear corner, where the light ends, at 1280 x 896: how many points differ from the next but one by more than the light of a
+        round body does, and how bright it is there and on the tail."""
+        from PIL import Image
+        self.track.put(400, 2, 10, car=1)
+        self.track.put(409, 0, 10)
+        self.g.step(6)
+        (x, y, z), a, b = self.g.get_race_state()["cars"][0]["pos"], self.track.at(400), self.track.at(420)
+        long_ = math.hypot(b[0] - a[0], b[2] - a[2])
+        dx, dz = (b[0] - a[0]) / long_, (b[2] - a[2]) / long_
+        self.g.set_camera((x - dx * 5 - dz * 2.2, y + 1.6, z - dz * 5 + dx * 2.2), (x, y + .4, z), fov=30)
+        self.g.step(3)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        path = SHOTS / f"{type(self).__name__}_{name}.png"
+        self.g.screenshot(str(path))
+        self.g.clear_camera()
+        im = Image.open(path).convert("L")
+        self.assertEqual(im.size, (1280, 896))
+        part = im.crop((690, 560, 780, 660))
+        p, (w, h) = part.load(), part.size
+        return sum(abs(p[i + 2, k] - p[i, k]) > 12 for k in range(h) for i in range(w - 2)), part.getextrema()[1], mean(path, (100, 250, 280, 300))[0]
+
+    def test_1_its_rear_corner(self):
+        self.shaders()
+        self.g.step(300)
+        steps, most, tail = seen = self.quarter("beam")
+        self.assertGreater(tail, 60, seen)  # (the lamps behind do shine on it)
+        self.assertGreater(most, 12, seen)  # (25: and round its corner)
+        self.assertLess(steps, 15, seen)  # (0; it was 148)
+        self.assertTrue(logged(self.g, self.TOLD))
+        self.assertFalse(logged(self.g, "envlight: error"))
+
+
+class TestACarIsRoundInABeamWithMods(TestACarIsRoundInABeam):
+    """The same with all else that there is: Z-tune, Spec II where its image is, and an installed mod."""
+    SPECII = gt4_env.specii()[0]
+    settings = {**TestACarIsRoundInABeam.settings, "ini": ("rygar = true", "vspec = true", "rygar_off = penalties,disqualification", *([f"specii_image = {to_wine_path(SPECII)}"] if SPECII else []))}
+    env = {**TestACarIsRoundInABeam.env, "GT4_MODS_DIR": to_wine_path(ROOT / "docs" / "sample-mod")}
+
+    def test_0_they_are_there(self):
+        for what in ("mods: longer sundays: on", *(("specii",) if self.SPECII else ())):
+            self.assertTrue([l for l in self.g.get_logs(3000) if what in str(l).lower()], what)
+
+
+class TestACarInABeamOfGT4(TestACarIsRoundInABeam):
+    """Without Rygar Edition there is no such light, and nothing is drawn for it."""
+    settings = {**TestACarIsRoundInABeam.settings, "ini": ("rygar = false", "vspec = false")}
+
+    def test_1_its_rear_corner(self):
+        self.g.step(300)
+        self.assertGreater(self.quarter("gt4")[2], 60)  # (102: it is day there)
+        self.assertFalse(logged(self.g, self.TOLD))
+        self.assertFalse(logged(self.g, "envlight"))
+
+
 class TestFarTrees(Race):
     """GT4 draws far trees over the sky without a depth: the sky must not show through them."""
     settings, env, cars = {"course": "tsukuba"}, sky(NOON, CLOUDS), 1
@@ -545,8 +759,8 @@ class TestSeattleAtNight(Race):
         self.picture("night_viaduct", 3500)
         path = SHOTS / "night_viaduct.png"
         far, near, side = mean(path, (130, 240, 190, 252), (200, 240, 300, 250), (560, 285, 630, 300))
-        self.assertLess(far, 35)  # (18; it was 57, as light as in the middle)
-        self.assertGreater(near, 1.25 * far)  # (1.7; it was 1.15)
+        self.assertLess(far, 47)  # (40; 18 with weaker beams, and once 57, as light as in the middle)
+        self.assertGreater(near, 1.35 * far)  # (1.6; it was 1.15)
         self.assertGreater(near, 5 * side)
         above, shadow, below = mean(path, (140, 268, 160, 273), (140, 282, 160, 287), (140, 298, 160, 303))
         self.assertGreater(shadow, (above + below) / 2)  # (a stripe of the viaduct's shadow lay there)
@@ -581,6 +795,188 @@ class TestShadowsOfTheSun(Race):
             sides[h] = left / right
         self.assertLess(sides[9], 0.85, sides)  # (0.75; painted ones 1.4 at any hour)
         self.assertGreater(sides[12], 1.0, sides)  # (1.1)
+
+
+class SunOf(Race):
+    """A course with the hour of its picture set as the test wants it."""
+    cars, COURSE, START = 1, "", 720
+    ini, more, SPECII = ("rygar = true", "rygar_off = penalties,disqualification"), {}, gt4_env.specii()[0]
+
+    @classmethod
+    def setUpClass(cls):
+        if not cls.COURSE:
+            raise unittest.SkipTest("for others")
+        cls.settings = {"course": cls.COURSE, "ini": cls.ini}
+        cls.WHEN = ROOT / "build" / "rygar" / "weather" / f"minute_{cls.__name__}.txt"
+        cls.env = {**sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(cls.WHEN)), **cls.more}
+        cls.minute(cls.START)
+        super().setUpClass()
+
+    @classmethod
+    def minute(cls, m):
+        cls.WHEN.parent.mkdir(parents=True, exist_ok=True)
+        cls.WHEN.write_text(f"{m} 0 0 0 0")
+
+    def setUp(self):
+        self.shaders()
+        self.g.step(120)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+
+    def road(self, name, d, m, high=2.5, ahead=25):
+        """The course from over its road, its car far away."""
+        self.minute(m)
+        self.track.put(d + 400)
+        self.g.step(4)
+        (x, y, z, _), to = self.track.at(d), self.track.at(d + ahead)
+        self.track.put(d - 8)
+        self.g.set_camera((x, y + high, z), (to[0], to[1] + .5, to[2]), fov=65)
+        self.g.step(6)
+        path = SHOTS / f"{type(self).__name__}_{name}.png"
+        self.g.screenshot(str(path))
+        return path
+
+
+class TestTheSunIsBehindTheHills(SunOf):
+    """Mid-Field's hills are painted on its sky: a low sun shone in front of them, disc and rays (the player's: through the mountains)."""
+    COURSE, START = "midfield", 386
+
+    def at_the_sun(self, m):
+        def word(at):
+            return int.from_bytes(self.g.read_mem(at, 4), "little")
+        self.minute(m)
+        self.track.put(self.track.length * .5)
+        self.g.step(4)
+        up, round_ = (math.radians(a) for a in struct.unpack("<2f", self.g.read_mem(word(word(word(0x6D6060) + 4) + 0x80) + 0x9DC, 8)))
+        x, y, z = self.g.get_race_state()["cars"][0]["pos"]
+        eye = x, y + 60, z
+        self.g.set_camera(eye, (x - math.sin(round_) * math.cos(up) * 100, eye[1] + math.sin(up) * 100, z + math.cos(round_) * math.cos(up) * 100), fov=30)
+        self.g.set_speed(1)  # (as in TestSunByDay)
+        self.g.resume()
+        time.sleep(.7)
+        path = SHOTS / f"hills_{m}.png"
+        self.g.screenshot(str(path))
+        self.g.pause()
+        return mean(path, (308, 212, 332, 236))[0]
+
+    def test_no_sun_before_them(self):
+        seen = {m: self.at_the_sun(m) for m in (386, 1088, 430)}
+        self.assertLess(max(seen[386], seen[1088]), 130, seen)  # (58 and 67; 250 through them)
+        self.assertGreater(seen[430], 220, seen)  # (over them it is there)
+
+
+class TestTheMountainsKeepTheSunAway(SunOf):
+    """El Capitan's valley lies in the shade of its mountains, which stand beyond the course, until the sun is over them: at 07:25 it was as
+    light, with long shadows of its trees."""
+    COURSE, START = "yosemite", 445
+
+    def test_the_valley(self):
+        early, late = (mean(self.road(m, 2000, m), (60, 330, 580, 400))[0] for m in (445, 720))
+        self.assertLess(early / late, .9, (early, late))  # (.80; 1.04 in a sun that shone through them)
+
+
+class TestACarIsInTheSunItself(SunOf):
+    """A car's light and its shadow go by the sun that is in the sky, not by the shade that GT4 has painted on the road for its own: at
+    Seattle at noon it was dark in the sun and bright in the shade."""
+    COURSE = "seattle"
+
+    def shadow(self, d):
+        """How strong its shadow is: .5 in the shade, 1.5 in the sun there."""
+        self.g.clear_camera()
+        self.track.put(d)
+        self.g.step(30)
+        return struct.unpack("<f", self.g.read_mem(0x8465C0, 4))[0]
+
+    def test_1_its_shadow(self):
+        seen = {d: self.shadow(d) for d in (900, 3300, 3440, 3500)}
+        self.assertGreater(min(seen[900], seen[3300]), 1.3, seen)  # (900 was .5)
+        self.assertLess(max(seen[3440], seen[3500]), .7, seen)  # (3440 was 1.28)
+
+    def light(self, name, d, m):
+        """How light its tail is."""
+        self.minute(m)
+        self.g.clear_camera()
+        self.track.put(d)
+        self.g.step(30)
+        self.g.screenshot(str(SHOTS / f"{name}.png"))
+        return mean(SHOTS / f"{name}.png", (270, 345, 370, 365))[0]
+
+    def test_2_its_light(self):
+        """In the sun, and under a bridge by night, where no sun is that it could be in the shade of."""
+        self.assertGreater(self.light("car_in_the_sun", 900, 720), 39)  # (43; 35)
+        self.assertGreater(self.light("car_by_night", 640, 1380), 2.5)  # (4.6; .7)
+
+
+class TestACarIsInTheSunItselfWithMods(TestACarIsInTheSunItself):
+    """The same with all else that there is: Z-tune, Spec II where its image is, and an installed mod."""
+    @classmethod
+    def setUpClass(cls):
+        cls.ini = ("rygar = true", "vspec = true", "rygar_off = penalties,disqualification", *([f"specii_image = {to_wine_path(cls.SPECII)}"] if cls.SPECII else []))
+        cls.more = {"GT4_MODS_DIR": to_wine_path(ROOT / "docs" / "sample-mod")}
+        super().setUpClass()
+
+    def test_0_they_are_there(self):
+        for what in ("mods: longer sundays: on", *(("specii",) if self.SPECII else ())):
+            self.assertTrue([l for l in self.g.get_logs(3000) if what in str(l).lower()], what)
+
+
+class TestACarOfGT4(SunOf):
+    """Without Rygar Edition the shade that GT4 has painted on the road is a car's, as ever."""
+    COURSE, ini = "seattle", ("rygar = false",)
+    shadow, setUp = TestACarIsInTheSunItself.shadow, lambda self: self.g.step(120)
+
+    def test_its_shadow(self):
+        for d, was in ((900, .5), (3300, 1.5), (3440, 1.28)):
+            self.assertAlmostEqual(self.shadow(d), was, delta=.03, msg=d)
+        self.assertFalse(logged(self.g, "envlight"))
+
+
+class TestATunnelIsAsPainted(SunOf):
+    """GT4 has painted Trial Mountain's tunnels dark, with their lamps' light on road and walls: no shade of the sun's comes on top of
+    that (the road had less than half its light left)."""
+    COURSE = "trialmt"
+
+    def test_the_road(self):
+        seen = {d: mean(self.road(f"tunnel_{d}", d, 720), (120, 330, 520, 400))[0] for d in (1700, 1438)}
+        self.assertGreater(seen[1700], 27, seen)  # (38; it was 16)
+        self.assertGreater(seen[1438], 14, seen)  # (20; it was 7)
+
+
+class TestTunnelsAtNight(Race):
+    """Grand Valley Speedway's tunnels at night: their lamps burn and light the walls as they do by day, and the car's own beams light the road.
+    The night darkened what GT4 has painted there, the lamps with it, and the black road threw no beam back. Outside it stays dark."""
+    settings, env, cars = {"course": "grandvalley"}, sky(NIGHT, CLEAR), 2
+
+    def at(self, d):
+        self.picture(f"night_tunnel_{d}", d)
+        from PIL import Image
+        path = SHOTS / f"night_tunnel_{d}.png"
+        lamp = Image.open(path).convert("L").resize((640, 448)).crop((500, 20, 550, 60)).getextrema()[1]
+        return lamp, *mean(path, (440, 150, 600, 330), (130, 250, 225, 290))
+
+    def test_1_inside(self):
+        lamp, wall, road = self.at(2450)
+        self.assertGreater(lamp, 230)  # (255; it was 13)
+        self.assertGreater(wall, 22)  # (34; 1.7)
+        self.assertGreater(road, 28)  # (40; 12)
+
+    def test_2_the_gallery(self):
+        _, wall, road = self.at(3450)  # (open on one side)
+        self.assertGreater(wall, 22)  # (33; 1.6)
+        self.assertGreater(road, 27)  # (36; 18)
+
+    def test_3_outside(self):
+        self.at(2300)
+        rock, = mean(SHOTS / "night_tunnel_2300.png", (330, 122, 520, 150))  # (above what the car's beams light, however strong)
+        self.assertLess(rock, 16)  # (12, as it was)
+
+
+class TestTheWoodsAtNight(Race):
+    """The leaves over Trial Mountain's road keep the sky out as a tunnel does, but have no lamps: they are as dark as the night."""
+    settings, env, cars = {"course": "trialmt"}, sky(NIGHT, CLEAR), 1
+
+    def test_they_are_dark(self):
+        self.picture("night_woods", 2631)
+        self.assertLess(max(mean(SHOTS / "night_woods.png", (180, 60, 420, 120), (60, 330, 200, 400))), 16)
 
 
 class TestShadowsKeepTheirLight(Race):
@@ -726,7 +1122,7 @@ class TestACloudBeforeTheSun(Race):
     """As many clouds both times: the grandstand's shadow is there when the sun looks between them, and not when one is before it."""
     settings, cars = {"course": "seattle"}, 1
     NOW = ROOT / "build" / "rygar" / "weather" / "cloud.txt"  # (hour, clouds, fog, rain, wet, 0, how far the wind has carried the clouds)
-    env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(NOW))
+    env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(NOW), GT4_RYGAR_WAY="4")  # (the wind these two were looked up with)
 
     @classmethod
     def setUpClass(cls):
@@ -826,6 +1222,101 @@ class TestDayOverANightCourse(Race):
         red, _, blue = ImageStat.Stat(Image.open(SHOTS / "route5_day.png").convert("RGB").resize((640, 448)).crop((440, 140, 520, 170))).mean
         self.assertLess(red, 200)
         self.assertGreater(blue, red * 1.1)
+
+
+class NightCourse(Race):
+    """A course painted as a night, at an hour of the picture's own."""
+    cars, minute = 1, 720
+
+    @classmethod
+    def setUpClass(cls):
+        cls.when = ROOT / "build" / "rygar" / "weather" / f"{cls.__name__}.txt"  # (the picture's hour alone)
+        cls.env = sky(NOON, CLEAR, GT4_ENV_LIVE=to_wine_path(cls.when))
+        cls.hour(cls.minute)
+        super().setUpClass()
+
+    @classmethod
+    def hour(cls, minute):
+        cls.when.parent.mkdir(parents=True, exist_ok=True)
+        cls.when.write_text(f"{minute} 0 0 0 0 0 1000")
+
+    def look(self, part, minute=720, settle=12):
+        """The picture so far round the lap: its parts' mean colours, and how bright the brightest is there."""
+        from PIL import Image, ImageStat
+        self.hour(minute)
+        time.sleep(0.3)
+        name = f"{type(self).__name__}_{part}_{minute}"
+        self.picture(name, part * self.track.length)
+        if settle > 12:  # (GT4's flares come up by and by: some time after the hour, and up to 30 frames after the car is put there)
+            self.g.step(settle - 12)
+            self.track.put(part * self.track.length - 3, 0, 10)
+            self.g.step(30)
+            self.g.screenshot(str(SHOTS / f"{name}.png"))
+        im = Image.open(SHOTS / f"{name}.png").convert("RGB").resize((640, 448))
+        return lambda *box: (ImageStat.Stat(im.crop(box)).mean, im.crop(box).convert("L").getextrema()[1])
+
+
+class TestNightCourseByDay(NightCourse):
+    """Clubman Stage Route 5 by day has a day's colours, its street lamps and its houses' windows are dark; its tunnel is lit as ever, and by
+    night all of it is as it was. It was a grey veil over the night's picture, with every lamp on."""
+    settings = {"course": "route5_club", "car": "nsx_95"}
+
+    def test_1_its_colours(self):
+        (red, _, blue), _ = self.look(.7)(430, 325, 500, 350)  # (the orange and grey beside the road)
+        self.assertGreater(red, blue * 1.25, (red, blue))  # (1.5; it was 1.0)
+
+    def test_2_its_lamps(self):
+        for minute, lit in ((720, False), (1380, True)):
+            see = self.look(.7, minute, 150)
+            _, star = see(400, 40, 430, 80)
+            house, _ = see(10, 180, 80, 215)
+            with self.subTest(minute=minute):
+                self.assertEqual(star > 185, lit, star)
+                self.assertEqual(sum(house) / 3 < 60, lit, house)  # (black walls with lit windows, or concrete)
+
+    def test_3_its_tunnel(self):
+        (red, _, blue), _ = self.look(.2)(330, 230, 560, 300)
+        self.assertGreater(red, blue * 1.3, (red, blue))  # (its lamps are yellow)
+        self.assertLess(red, 90)
+
+    def test_4_a_white_car(self):
+        from PIL import Image
+        self.look(.05)
+        im = Image.open(SHOTS / f"{type(self).__name__}_0.05_720.png").convert("L").resize((640, 448)).crop((215, 330, 425, 420))
+        n = sum(im.histogram()[245:]) / (im.width * im.height)
+        self.assertLess(n, .15, n)  # (.11; it was .19)
+
+
+class TestNightInParisByDay(NightCourse):
+    """George V: the lamps of the avenue and the lights in its trees are out by day."""
+    settings = {"course": "paris_rally"}
+
+    def test_its_lamps(self):
+        for minute, lit in ((720, False), (1380, True)):
+            see = self.look(.1, minute, 150)
+            (lamp, _, sky_), _ = see(140, 5, 170, 40)  # (it is orange, and so is the air round it)
+            (red, green, _), _ = see(50, 40, 120, 130)  # (a tree)
+            with self.subTest(minute=minute):
+                self.assertGreater(lamp / sky_, 1.2) if lit else self.assertLess(lamp / sky_, .8)  # (by day .7; it was .93)
+                self.assertEqual(red > green, lit, (red, green))
+
+
+class TestNightCourseOfGT4(NightCourse):
+    """Without the weather Route 5 is GT4's own night, whatever the hour: its lamps shine and its houses are dark."""
+    settings = {"course": "route5_club", "ini": ("rygar = true", "rygar_off = weather,penalties,disqualification")}
+
+    def shaders(self):
+        pass
+
+    def test_it_is_a_night(self):
+        see = self.look(.7, 720, 150)
+        self.assertGreater(see(400, 40, 430, 80)[1], 185)
+        self.assertLess(sum(see(10, 180, 80, 215)[0]) / 3, 60)
+        self.assertFalse(logged(self.g, "corners of a night"))
+
+
+class TestNightCourseWithoutRygar(TestNightCourseOfGT4):
+    settings = {"course": "route5_club", "ini": ("rygar = false", "vspec = false")}
 
 
 class TestGlowBehindACar(Race):
@@ -1016,8 +1507,9 @@ class TestLampsOfATower(Race):
 
 class TestShowerFromAfar(Race):
     """A shower over a part of the lap is seen before one drives into it, and it does not rain on the camera yet."""
+    # (with the weather there was before, which a replay from then still has)
     settings, cars, SEED = {"course": "tsukuba", "race": "pr_clubman_0001"}, 1, 5815  # (from 620 m to 1700 m)
-    env = sky(seed=SEED)
+    env = sky(seed=SEED, GT4_RYGAR_WAY="4")
 
     def contrast(self, name):
         from PIL import Image, ImageStat
@@ -1266,7 +1758,7 @@ class TestNothingMadeWhileDrawnSharp(TestNothingMadeWhileDrawn):
 class TestNoPuddlesWithoutRain(Race):
     """A localized rain shower (RW_ALL with partial shower span) wets only the stretch where it rains, not the dry part of the lap."""
     settings, cars = {"course": "tsukuba", "race": "pr_clubman_0001"}, 1
-    env = sky(seed=72, GT4_RYGAR_MONTH="5", GT4_RYGAR_DAY="1")  # shower [0.252..0.754]
+    env = sky(seed=72, GT4_RYGAR_MONTH="5", GT4_RYGAR_DAY="1", GT4_RYGAR_WAY="4")  # shower [0.252..0.754]
 
     def test_dry_outside_shower(self):
         self.picture("localized_rain", self.track.length * .02)
@@ -1281,7 +1773,7 @@ class TestNoPuddlesWithoutRain(Race):
 class TestLocalizedSnow(Race):
     """A localized snow shower puts snow on the road only where it snows, keeping the rest of the lap dry."""
     settings, cars = {"course": "tsukuba", "race": "pr_clubman_0001"}, 1
-    env = sky(seed=22, GT4_RYGAR_MONTH="1", GT4_RYGAR_DAY="15")  # shower [0.138..0.729]
+    env = sky(seed=22, GT4_RYGAR_MONTH="1", GT4_RYGAR_DAY="15", GT4_RYGAR_WAY="4")  # shower [0.138..0.729]
 
     def test_dry_outside_snow_shower(self):
         self.picture("localized_snow", self.track.length * .93)
@@ -1325,9 +1817,124 @@ class TestWeatherGone(menus.Game):
         s.leave_session()
 
 
-class TestReplayOfAStorm(menus.TestReplay):
-    """Every car where it was, on the same wet road."""
-    env = {"GT4_RYGAR_START": "1", **sky(DUSK, STORM)}
+class TestReplayOfAStorm(menus.TestReplayOfABigGrid):
+    """Every car where it was, on the same flooded road: twelve of them, their first minute."""
+    variant, ini = "ztune", ("rygar = true", "rygar_off = qualifying,penalties,disqualification,start_types", "grid_cars = 12", "start_type = standing")
+    weather = sky(DUSK, STORM)
+    SEEN = 65000
+
+    @property
+    def env(self):
+        return {**menus.TestReplayOfABigGrid.env, **self.weather}
+
+    def watch(self, mode, until=10 ** 9):
+        seen = super().watch(mode, until)
+        w = self.s.c.get_race_state()["weather"]
+        self.assertGreater(w["film"], 100, (mode, w))  # (it did rain, and in the replay too)
+        return seen
+
+
+class TestReplayOfAFront(TestReplayOfAStorm):
+    """The rain that begins as they drive, on the dry ground it finds: worked out again from the seed."""
+    weather = sky(NOON, seed=503, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="7", GT4_RYGAR_DAY="5")
+
+
+class TestReplayFromBefore(menus.TestReplayAfterDemoAndSave):
+    """A replay on the card from a race with the weather before version 5: read back without being told, it has that weather and that ground."""
+    env = {**menus.TestReplayAfterDemoAndSave.env, "GT4_RYGAR_WAY": "4"}
+
+    def watch(self, mode, until=10 ** 9):
+        seen = super().watch(mode, until)
+        if self.s.logged("rygar: weather of "):  # (with the mods gone there is none)
+            self.assertRegex(self.s.logged("rygar: weather of ")[-1], r", \d+ rows; ")
+        return seen
+
+
+class TestFrontWithMods(unittest.TestCase):
+    """The weather beside everything else that can be on (Z-tune with Spec II's content, an installed mod), then on that same card with all of it
+    gone: the mod's event is lost, the money stays, and the road is GT4's own dry one."""
+    env = sky(NOON, seed=503, GT4_RYGAR_KIND="3", GT4_RYGAR_MINUTES="14", GT4_RYGAR_MONTH="7", GT4_RYGAR_DAY="5")
+
+    def race(self, s):
+        s.enter_sunday_cup()
+        s.press("cross", settle=0.5)
+        return s.c.wait_for_race(timeout=60, min_cars=2)
+
+    def test_with_and_without(self):
+        import shutil
+        import tempfile
+        from test_mods_e2e import SAMPLE, Game as Mods
+        mods = Path(tempfile.mkdtemp(prefix="gt4_rygar_front."))
+        self.addCleanup(shutil.rmtree, mods, True)
+        shutil.copytree(SAMPLE, mods / "mods" / "Longer Sundays")
+        (mods / "options.ini").write_text("")
+        env = {**self.env, "GT4_MODS_DIR": to_wine_path(mods / "mods"), "GT4_MODS_OPTIONS": to_wine_path(mods / "options.ini"), "GT4_PATCHES_LOG": "1"}
+        variant = "ztune_specii" if career.gtmode.specii_image() else "ztune"
+        self.s = s = career.Career.start("TestFrontWithMods", variant, ini=("rygar = true", "rygar_off = qualifying,penalties,disqualification"), env=env)
+        self.addCleanup(lambda: self.s.close(career.gone_wrong(self)))
+        s.boot_to_map()
+        self.assertIn("Sunday Sprint", Mods.hall(self))
+        had = s.credits()
+        card = s.save_card(s.artifacts / "card")
+        self.assertEqual(self.race(s)["weather"]["on"], 1)
+        s.c.set_speed(16)
+        end = time.monotonic() + 60
+        while (w := s.c.get_race_state()["weather"])["ms"] < 90000 and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertGreater(w["film"], 200, w)
+        s.close(False)
+
+        self.s = s = career.Career.start("TestFrontWithoutMods", "original", ini=("rygar = false",), card=card, env=self.env)
+        s.boot_to_map()
+        self.assertEqual(s.credits(), had)
+        self.assertNotIn("Sunday Sprint", Mods.hall(self))  # (what the mod brought is gone)
+        self.race(s)
+        s.look(5.0)
+        w = s.c.get_race_state()["weather"]
+        self.assertFalse(any(w.values()), w)
+
+
+class TestNightWithModsGone(unittest.TestCase):
+    """A card from a night's race with Z-tune, Spec II's content and an installed mod. On it with all of that gone the mod's event is lost and
+    the money stays, and the cars are round in the beams with Rygar Edition alone; without it there is no such light."""
+    env, OFF = sky(NIGHT, CLEAR), "rygar_off = qualifying,penalties,disqualification"
+
+    def night(self, s, on):
+        s.enter_sunday_cup()
+        s.press("cross", settle=0.5)
+        s.c.wait_for_race(timeout=60, min_cars=2)
+        end = time.monotonic() + 45
+        while on and not s.logged(TestACarIsRoundInABeam.TOLD) and time.monotonic() < end:
+            time.sleep(0.2)
+        s.look(3.0)
+        self.assertEqual(s.c.get_race_state()["weather"]["on"], int(on))
+        self.assertEqual(bool(s.logged(TestACarIsRoundInABeam.TOLD)), on)
+
+    def test_with_and_without(self):
+        import shutil
+        import tempfile
+        from test_mods_e2e import SAMPLE, Game as Mods
+        mods = Path(tempfile.mkdtemp(prefix="gt4_rygar_night."))
+        self.addCleanup(shutil.rmtree, mods, True)
+        shutil.copytree(SAMPLE, mods / "mods" / "Longer Sundays")
+        (mods / "options.ini").write_text("")
+        env = {**self.env, "GT4_MODS_DIR": to_wine_path(mods / "mods"), "GT4_MODS_OPTIONS": to_wine_path(mods / "options.ini"), "GT4_PATCHES_LOG": "1"}
+        variant = "ztune_specii" if career.gtmode.specii_image() else "ztune"
+        self.s = s = career.Career.start("TestNightWithMods", variant, ini=("rygar = true", self.OFF), env=env)
+        self.addCleanup(lambda: self.s.close(career.gone_wrong(self)))
+        s.boot_to_map()
+        self.assertIn("Sunday Sprint", Mods.hall(self))
+        had = s.credits()
+        card = s.save_card(s.artifacts / "card")
+        self.night(s, True)
+        s.close(False)
+        for name, on, ini in (("TestNightRygarAlone", True, ("rygar = true", self.OFF)), ("TestNightNoMods", False, ("rygar = false",))):
+            self.s = s = career.Career.start(name, "original", ini=ini, card=card, env=self.env)
+            s.boot_to_map()
+            self.assertEqual(s.credits(), had)
+            self.assertNotIn("Sunday Sprint", Mods.hall(self))  # (what the mod brought is gone)
+            self.night(s, on)
+            s.close(False)
 
 
 class TestQualifyingIsDry(menus.Game):

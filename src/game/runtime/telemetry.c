@@ -3,6 +3,7 @@
    reads (RaceDisplay::update and the Automobile getters) and the physics' (checked on a recorded race: the
    velocities against the position's differences, the rates against the angles'). */
 #include "../include/telemetry.h"
+#include "../include/grid_ext.h"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -21,12 +22,12 @@ extern int gt4_livery_wanted(void);
 extern void gt4_livery_places(const float (*places)[3], int count, int player);
 void gt4_livery_step(char *conductor)
 {
-    static float at[32][3];
+    static float at[GT4_GRID_MAX][3]; /* (livery::kMaxCars) */
     int i, k, count, player = -1;
     if (!conductor || !gt4_livery_wanted() || (count = I(conductor, 0xF8A0)) <= 0)
         return;
-    if (count > 32)
-        count = 32;
+    if (count > GT4_GRID_MAX)
+        count = GT4_GRID_MAX;
     for (i = 0; i < count; i++) {
         const u8 *c = (const u8 *)gt4_grid_slot(conductor, 0x6698, 0x10A0, i);
         if (c[0x56A] == 0 && player < 0)
@@ -80,9 +81,10 @@ static int boost_kit(char *race, int player)
     return kit;
 }
 
+int gt4_gearbox_state(int car, float out[16]); /* gearbox.c */
 void gt4_dash_step(char *conductor, char *race)
 {
-    float v[15];
+    float v[16], real[16];
     int kit;
     const u8 *c;
     int i, count, miles = 0, speedTop = 0, redFrom = 0, revsTop = 0;
@@ -109,6 +111,12 @@ void gt4_dash_step(char *conductor, char *race)
     /* the driver's feet: the throttle as the engine has it (closed over a shift, blipped for one down), the brake; and whether the
        car is between two gears (+0x626 3; +0x624 is the new one from its first step on) */
     v[12] = F(c, 0x598), v[13] = F(c, 0x590), v[14] = (float)(c[0x626] == 3);
+    v[15] = -1;
+    if (gt4_gearbox_state(c[0x544], real)) { /* Rygar Edition's real gearboxes: out of gear, and the driver's own clutch */
+        if (real[0] < 0)
+            v[2] = -1;
+        v[15] = real[11];
+    }
     gt4_dash_values(v);
     {
         const float head[6] = { F(c, 0x654), F(c, 0x658), F(c, 0xA28 + 4), -F(c, 0x680), F(c, 0x640), v[3] };
@@ -142,7 +150,12 @@ void gt4_telemetry_step(char *conductor, unsigned step, int runMode)
         t.engine = (t.engine ^ data[i]) * 16777619u;
     for (i = 0x200; i < 0x204; i++)
         t.engine = (t.engine ^ data[i]) * 16777619u;
-    t.gear = car[0x624];
+    t.gear = car[0x624], t.clutch = 0;
+    {
+        float real[16];
+        if (gt4_gearbox_state(car[0x544], real))
+            t.gear = real[0] < 0 ? 11 : t.gear, t.clutch = real[11];
+    }
     t.throttle = F(car, 0x58C);
     t.brake = F(car, 0x590);
     t.handbrake = F(car, 0x594);
@@ -158,7 +171,7 @@ void gt4_telemetry_step(char *conductor, unsigned step, int runMode)
     t.boost = F(data, 0x10D8) > 0.0f ? F(car, 0x5E4) : 0.0f;
     layout = data[0x234]; /* (as func_003F9D00 takes it) */
     t.drivetrain = layout == 1 ? 0 : layout == 0 || (layout >= 5 && layout <= 7) ? 1 : 2;
-    t.rank = (signed char)car[0x5B3];
+    t.rank = car[0x5B3];
     t.cars = count;
     t.lap = *(const short *)(car + 0x5B0);
     t.clock = (unsigned)I(conductor, 0xF898) / 3u;
@@ -215,7 +228,7 @@ void gt4_presence_step(char *conductor, char *race, unsigned step, int runMode)
         const u8 *c = (const u8 *)gt4_grid_slot(conductor, 0x6698, 0x10A0, i);
         if (c[0x56A] == 0) { /* the player's (as gt4_telemetry_step) */
             player = i;
-            rank = (signed char)c[0x5B3];
+            rank = c[0x5B3];
             lap = *(const short *)(c + 0x5B0);
             break;
         }

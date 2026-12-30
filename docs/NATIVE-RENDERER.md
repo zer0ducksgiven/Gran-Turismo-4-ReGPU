@@ -243,7 +243,8 @@ Tried, no gain: the depths of an alpha-only fill as a clear.
 So the samples a GS line (`Target::sy`, `Depth::sy`) are fractions now: `NativeLines()` / 448 for the scene, / 224 for
 full-width targets (and smaller ones drawn against depths). Scene -> display buffer -> window is sample for sample.
 - Targets are made in steps of 112 GS lines (`ExtentH`), which hold whole rows at any of these scales.
-- A target read by GS addressing goes back to `ScaleY()` for 600 pictures (`wholeAt`). `RescaleTarget` / `GrowDepth(.., sy)`
+- A target read by GS addressing goes back to `ScaleY()` for 600 pictures (`wholeAt`), in a race for 60
+  (`renderer/whole_grid.h`: its scene has up to 2.5 times the pixels for as long). `RescaleTarget` / `GrowDepth(.., sy)`
   carry the contents over.
 - `zcopyps` takes the depths' own samples a GS pixel in m10.xy. Taking them from the depth texture's size was wrong (its
   height need not be the colour target's): the wet tracks' spray lost its depths and headlights shone through everything.
@@ -274,8 +275,8 @@ No multiple of the PS2's picture: every screen, or eye, is drawn with the pixels
 follows the window when it changes (`NativeSize`; `GT4_RENDER_SCALE=0`). The log says so: "the picture 3440x1440 drawn,
 3440x1440 shown (native)". Samples a GS pixel are a pair now (`Grid`; `Target::sx, sy`), across and down. A number still works:
 640 times it across.
-- Whole numbers stay for small targets and those read by GS addressing (`BaseScale()`, the nearest): for about 600 pictures
-  after a camera cut's crossfade the display buffers too.
+- Whole numbers stay for small targets and those read by GS addressing (`BaseScale()`, the nearest): for a while
+  after a camera cut's crossfade the scene and the display buffers too: 60 pictures in a race, 600 in the menus.
 - `ExtentW` / `ExtentH` pick steps that hold whole samples for the window's size, so **they change with the window**. Never round
   an existing buffer's size again: `MakeDepth` did, a copy came out smaller than its source, and `CopyResource` took the driver
   down (a page fault, VR start). Sizes are taken as given now, and `CopyWhole` leaves out a copy between sizes that differ.
@@ -299,13 +300,23 @@ player's driver resets. Found and put right on 23 December, none of it seen to h
   no draw, not a draw with the last one.
 - **Rays.** No ray with a NaN or an infinite number in it, no triangle either: `normalize(0)` on a picture's edge made one a picture.
 - **Clears** of a target and a Z buffer of different sizes: with neither bound.
+- **Copies of a record.** A `Target`'s state and its MSAA copy are in the record: a barrier or a resolve told to a copy of it leaves
+  the real one behind. `RescaleTarget` did, so changing the scene's lines in a race (F5) resolved the picture twice, the second time
+  into a texture in another state (found on 29 December with the check below).
 - **Wine's own Direct3D 12** breaks Vulkan's rules with this renderer (framebuffers larger than their images). The game does not
   start with it: Proton's vkd3d-proton, or one installed into the prefix. (`GT4_WINE_D3D12=1`: all the same, only with the CPU's Vulkan.)
+
+`GT4_GPU_LIFETIME=1` (`src/host/gpu_lifetime.cpp`, test runs) looks for the first of these: it follows every texture, buffer, view,
+pipeline and allocator with the fence of the last picture that uses it, on any GPU and driver, and says in the log, with `gpu lifetime:`,
+what goes, is written over or is in another state while a picture in flight uses it. The validation layers do not see what is read
+through a descriptor table; this does. `GT4_TEST_FREE_EARLY=1` with it shows that it tells. `tests/rygar/test_gpu_memory_e2e.py` plays
+races with it.
 
 To look for more: `GT4_D3D12_DEBUG=1` or `2` on Windows, with `GT4_WARP=1` where the GPU is not to be risked; on Linux the Khronos
 validation layers on lavapipe (`VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`, `tools/dev test --cpu`'s driver). When it does
 happen: `gt4_gpu_hang` beside the exe (made by the first hang, or `GT4_DRAW_MARKS=1`) has the GPU note its draws, and the log names
-those it was at. `GT4_TEST_GPU_LOSS=n` (Windows) and `GT4_TEST_GPU_STUCK=n` play a loss at the nth picture, without hanging anything;
+those it was at. A page fault's lines name what is at the address, or was freed there: give what is made a name with `PresenterName`.
+`GT4_TEST_GPU_LOSS=n` (Windows) and `GT4_TEST_GPU_STUCK=n` play a loss at the nth picture, without hanging anything;
 `GT4_GPU_WAIT=seconds` ends a game whose GPU finishes nothing for that long (test games: 20).
 
 ## Speed, the night of 14 December (triple 7680x1440, `render_scale = native`)

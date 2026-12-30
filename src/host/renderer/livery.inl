@@ -3,6 +3,16 @@ constexpr uint32_t kDashAt = native::kMeshRing + uint32_t(livery::kBytes); // wh
 constexpr uint8_t kOursMark = 1; // ShapeDraw::pad: one of those, not GT4's
 constexpr uint8_t kBackMark = 2; // the inner side of a piece of the car's (CockpitPicture); 1 more: of one with the car turned half round, 4 more: its picture has much cut out
 static bool Gt4Shape(const hal::GsFrame& f, const hal::GsPrim& p) { return p.type == native::kPrimShape && f.shapes[p.shapeIndex].pad == 0; }
+// Those of a picture, by GsFrame::prims' index, for the passes that look only at them: each going through all of a picture's
+// primitives (3 MB with 24 cars) cost 0.2 to 0.3 ms on an FX-8350. Good until a primitive is added or moved.
+static std::vector<uint32_t> g_shapesAt;
+static void ListShapes(const hal::GsFrame& f)
+{
+    g_shapesAt.clear();
+    for (size_t k = 0; k < f.prims.size(); k++)
+        if (Gt4Shape(f, f.prims[k]))
+            g_shapesAt.push_back(uint32_t(k));
+}
 // The livery (livery.h): which of the picture's shapes are a car body's paint, and that body's box. A car's body is a
 // run of shapes with one matrix, lit, with GT4's reflection layer among them, car-shaped; its wheels and the course
 // have matrices of their own. A body gets the livery made for its size (one car model). GT4_LIVERY_CAR=n: only the
@@ -243,6 +253,7 @@ static bool Invert4(const float (*m)[4], double out[4][4])
 // most: 3 m at 80 km/h): of the last steps, the one whose cars' places fit all the picture's bodies best is its own, and
 // the body at the player's place then is the player's. -1: it is not in the picture (or no race runs). off: each body's
 // distance from the player's place, if it is that car (a wet road's reflection of the car is as near as the car)
+// (ListShapes first)
 static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<size_t, std::array<float, 3>>>& bodies, const std::vector<livery::Places>& places, float& error, std::vector<float>& off, std::vector<int>& who)
 {
     error = 1e30f;
@@ -252,8 +263,8 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
     std::unordered_map<uint64_t, std::pair<int, size_t>> counts; // (by a hash of the matrix; most shapes have the one before's)
     std::pair<int, size_t>* same = nullptr;
     const float(*last)[4] = nullptr;
-    for (size_t k = 0; k < f.prims.size(); k++)
-        if (Gt4Shape(f, f.prims[k]) && f.shapes[f.prims[k].shapeIndex].light == 0)
+    for (const size_t k : g_shapesAt)
+        if (f.shapes[f.prims[k].shapeIndex].light == 0)
         {
             const float(*m)[4] = f.shapes[f.prims[k].shapeIndex].k;
             if (!same || memcmp(m, last, 64) != 0)
@@ -278,6 +289,12 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
     float age = 0, fit = 1e30f;
     float kScales[] = { lastScale, 500.0f, 1.0f, 1000.0f, 250.0f, 100.0f };
     std::vector<std::array<double, 3>> found(bodies.size());
+    // (past 32 cars the 12 bodies nearest the eye decide which places fit: every body against every car at each age, scale and
+    // matrix took milliseconds a picture)
+    std::vector<size_t> judge(bodies.size());
+    for (size_t b = 0; b < judge.size(); b++)
+        judge[b] = b;
+    std::vector<double> ahead(bodies.size());
     bool matched = false;
     for (size_t i = 0; i < top.size() && i < 4; i++)
     {
@@ -318,9 +335,18 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
             double clip[4], wp[4];
             for (int c = 0; c < 4; c++)
                 clip[c] = bs.k[0][c] * mid[0] + bs.k[1][c] * mid[1] + bs.k[2][c] * mid[2] + bs.k[3][c];
+            ahead[b] = clip[3] > 0 ? clip[3] : 1e30;
             for (int c = 0; c < 4; c++)
                 wp[c] = clip[0] * inv[0][c] + clip[1] * inv[1][c] + clip[2] * inv[2][c] + clip[3] * inv[3][c];
             found[b] = { std::fabs(wp[3]) > 1e-12 ? wp[0] / wp[3] : 1e30, std::fabs(wp[3]) > 1e-12 ? wp[1] / wp[3] : 1e30, std::fabs(wp[3]) > 1e-12 ? wp[2] / wp[3] : 1e30 };
+        }
+        if (cars > 32 && bodies.size() > 12)
+        {
+            judge.resize(bodies.size());
+            for (size_t b = 0; b < judge.size(); b++)
+                judge[b] = b;
+            std::partial_sort(judge.begin(), judge.begin() + 12, judge.end(), [&](size_t a, size_t b) { return ahead[a] != ahead[b] ? ahead[a] < ahead[b] : a < b; });
+            judge.resize(12);
         }
         // (the most used matrix and the usual scale first; the bodies' mean distance from the nearest car, across the ground,
         // 2 m at most each (a car may be missing, a reflection is a little below))
@@ -332,9 +358,10 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
                 const float t = float(k % 4) * 0.25f;
                 double sum = 0;
                 const float late = 0.06f * std::fabs(float(k) * 0.25f - lastAge);
-                const double enough = (double(fit) - late) * double(bodies.size()); // (no better than the best so far from here on)
-                for (size_t b = 0; b < bodies.size() && sum <= enough; b++)
+                const double enough = (double(fit) - late) * double(judge.size()); // (no better than the best so far from here on)
+                for (size_t n = 0; n < judge.size() && sum <= enough; n++)
                 {
+                    const size_t b = judge[n];
                     double near2 = 4.0;
                     for (int c = 0; c < cars; c++)
                     {
@@ -349,9 +376,9 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
                 // (a rival behind comes by where the player was: the age about the last picture's, all else alike)
                 if (sum > enough)
                     continue;
-                const float score = float(sum / double(bodies.size())) + late;
+                const float score = float(sum / double(judge.size())) + late;
                 if (score < fit)
-                    fit = score, age = float(k) * 0.25f, error = float(sum / double(bodies.size()));
+                    fit = score, age = float(k) * 0.25f, error = float(sum / double(judge.size()));
             }
             if (error < 1.0f)
             {
@@ -792,8 +819,8 @@ void InsideCar(const hal::GsFrame& f)
     struct Place { double eye[3]; size_t first, n; };
     static std::vector<Place> places;
     places.clear();
-    for (size_t k = 0; k < f.prims.size(); k++)
-        if (Gt4Shape(f, f.prims[k]))
+    ListShapes(f);
+    for (const size_t k : g_shapesAt)
         {
             const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
             double eye[3];
@@ -1418,7 +1445,7 @@ static void InsideOverLivery(const hal::GsFrame& f)
     }
 }
 
-void LiveryBodies(const hal::GsFrame& f)
+void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has just been called for it)
 {
     g_liveryBody.assign(f.shapes.size(), -1);
     g_liveryClass.assign(f.shapes.size(), 0), g_liveryPaint.assign(f.shapes.size(), 0.0f);
@@ -1426,6 +1453,8 @@ void LiveryBodies(const hal::GsFrame& f)
     const bool scratched = scratches::Any(), painted = livery::On();
     if (!g_meshMirror || !(scratched || painted))
         return;
+    if (!listed)
+        ListShapes(f);
     // Knows a body again, and what its shapes are (Sorted): by its shapes' sizes, textures and lighting. Not by their
     // places: one or two of a car's fifty move in nearly every picture, and what a shape is stays the same
     const auto kindOf = [&](const std::vector<size_t>& of) {
@@ -1518,11 +1547,9 @@ void LiveryBodies(const hal::GsFrame& f)
         }
         run.clear();
     };
-    for (size_t k = 0; k < f.prims.size(); k++)
+    for (const size_t k : g_shapesAt)
     {
         const hal::GsPrim& p = f.prims[k];
-        if (!Gt4Shape(f, p))
-            continue;
         if (!run.empty() && memcmp(f.shapes[f.prims[run.back()].shapeIndex].k, f.shapes[p.shapeIndex].k, 64) != 0)
             close();
         run.push_back(k);

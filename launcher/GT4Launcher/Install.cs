@@ -195,6 +195,8 @@ public sealed class GameSettings
     /// src/hal/rygar/features.h). An option at its normal value has no line.</summary>
     public bool Rygar { get; set; }
     public string RygarOff { get; set; } = "";
+    /// <summary>Its features that are off as shipped and turned on (rygar_on).</summary>
+    public string RygarOn { get; set; } = "";
     public Dictionary<string, string> RygarValues { get; set; } = [];
     /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
     public bool UseSpecIIImage { get; set; }
@@ -422,6 +424,7 @@ public sealed class GameSettings
                 case "evo_on": s.EvoOn = EvoOffOf(v); break;
                 case "rygar": s.Rygar = Bool(v); break;
                 case "rygar_off": s.RygarOff = EvoOffOf(v); break;
+                case "rygar_on": s.RygarOn = EvoOffOf(v); break;
                 case var o when o.StartsWith("rygar_") && ModuleValue(o, v): s.RygarValues[o["rygar_".Length..]] = v; break;
                 case "use_specii_image": s.UseSpecIIImage = Bool(v); break;
                 case "specii_sounds": s.SpecIISounds = Bool(v); break;
@@ -553,6 +556,7 @@ public sealed class GameSettings
             ("evo_on", EvoOffOf(EvoOn)),
             ("rygar", B(Rygar)),
             ("rygar_off", EvoOffOf(RygarOff)),
+            ("rygar_on", EvoOffOf(RygarOn)),
             ("use_specii_image", B(UseSpecIIImage)),
             ("specii_sounds", B(SpecIISounds)),
             ("specii_event_changes", B(SpecIIEventChanges)),
@@ -632,7 +636,7 @@ public sealed class GameSettings
         .Where(k => k.Length is > 0 and <= 40 && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')).Distinct());
 
     /// <summary>A built-in mod's option as the game reads it: a number or a word.</summary>
-    static bool ModuleValue(string k, string v) => k.Length <= 40 && k != "rygar_off" && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')
+    static bool ModuleValue(string k, string v) => k.Length <= 40 && k is not ("rygar_off" or "rygar_on") && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')
         && v.Length is > 0 and <= 20 && v.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-');
 
     /// <summary>A telemetry target as IPv4:port (a port alone: this PC), or null when it isn't one.</summary>
@@ -713,9 +717,9 @@ public static partial class Options
     /// <summary>Race physics rates offered: the game steps the cars a whole number of times each 60 Hz frame.</summary>
     public static readonly int[] PhysicsHz = [60, 120, 180, 240, 360];
     public static readonly int[] MenuFps = [60, 120, 180, 240];
-    /// <summary>Race grid sizes offered (Extended Grid): 6 is GT4's own; 16 the most for now.</summary>
-    public const int GridCarsMax = 64;
-    public static readonly int[] GridCars = Enumerable.Range(6, GridCarsMax - 5).ToArray();
+    /// <summary>Race grid sizes offered (Extended Grid): 6 is GT4's own.</summary>
+    public const int GridCarsMax = 128;
+    public static readonly int[] GridCars = [.. Enumerable.Range(6, 59), 72, 80, 88, 96, 104, 112, 120, GridCarsMax];
     /// <summary>Career lap multipliers offered (Extended Grid): 1 is GT4's own lap counts.</summary>
     public const double LapMultiplierMax = 10;
     public static readonly double[] LapMultipliers = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, LapMultiplierMax];
@@ -958,7 +962,15 @@ public static class Wheels
 public static class Game
 {
     /// <summary>The retail game or Spec II (SpecII.cs) runs from this install: one at a time, and no update meanwhile.</summary>
-    public static bool Running => RunningIn(Paths.GameDir, SpecII.Dir);
+    public static bool Running => RunningIn(Paths.GameDir, SpecII.Dir) is not null;
+
+    /// <summary>No second game: says so, and in launcher.log which process it is (a player may see none).</summary>
+    public static void OnlyOne()
+    {
+        if (RunningIn(Paths.GameDir, SpecII.Dir) is not { } what) return;
+        LauncherLog.Note($"launch: not started, a game is running already: {what}");
+        throw new InvalidOperationException("The game is already running.");
+    }
 
     /// <summary>A Windows program or DLL built for x64 (its PE header's machine), not x86.</summary>
     public static bool Is64(string file)
@@ -979,28 +991,92 @@ public static class Game
     public static bool VrBuilt => !Platform.Linux && Is64(Path.Combine(Paths.GameDir, "openxr_loader.dll")); // (Linux: no OpenXR runtime under Wine)
 
     /// <summary>A game runs from one of these folders (Misplaced.cs).</summary>
-    public static bool RunningAt(params string[] dirs) => RunningIn(dirs);
+    public static bool RunningAt(params string[] dirs) => RunningIn(dirs) is not null;
 
-    static bool RunningIn(params string[] dirs) => Platform.Linux ? WineGames().Any(g => !g.Helper && dirs.Any(d => SameDir(g.Dir, d))) : Process.GetProcesses().Any(p =>
+    // The game that runs from one of these folders, in a few words; null: none.
+    static string? RunningIn(params string[] dirs)
     {
-        try
-        {
-            if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) return false;
-            if (p.Id == WheelWatch.Pid) return false; // the wheel's live inputs, not a game
-            var dir = Path.GetDirectoryName(p.MainModule?.FileName);
-            if (!dirs.Any(d => string.Equals(dir, d, StringComparison.OrdinalIgnoreCase))) return false;
-            var line = CommandLine(p);
-            return line.Length == 0 ? !Ending(p) : !IsHelper(line);
-        }
-        catch { return !Ending(p); } // can't look inside: assume it is ours
-        finally { p.Dispose(); }
-    });
+        if (Platform.Linux) return WineGames().Where(g => !g.Helper && dirs.Any(d => SameDir(g.Dir, d))).Select(g => $"pid {g.Pid}").FirstOrDefault();
+        string? found = null;
+        foreach (var p in Process.GetProcesses())
+            using (p)
+                if (found is null && IsPort(p)
+                    && p.Id != WheelWatch.Pid // the wheel's live inputs, not a game
+                    && IsGame(p, dirs) is { } why)
+                    found = $"{p.ProcessName}, pid {p.Id}{why}";
+        return found;
+    }
+
+    static bool IsPort(Process p)
+    {
+        try { return p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase); } catch { return false; } // (gone)
+    }
+
+    static string? IsGame(Process p, string[] dirs)
+    {
+        if (HasEnded(p.Id)) { Ending(p); return null; } // (a moment for it to let go of its files)
+        var (files, line) = Look(p);
+        if (files.Count > 0 && !files.Any(f => dirs.Any(d => SameDir(Path.GetDirectoryName(f) ?? "", d)))) return null;
+        if (line.Length > 0 && IsHelper(line)) return null;
+        // nothing to be read: it is ending, or not ours to look into. Then it is taken for the game
+        return files.Count > 0 && line.Length > 0 ? "" : Ending(p) ? null : ", which can't be looked into";
+    }
+
+    /// <summary>Windows and the Mac: the exe a process runs, by each name it is known by (none: can't be read), and its command
+    /// line. MainModule asks the process itself, by its list of modules, and one that was started suspended and never went
+    /// on has none: the game's second process (src/hal/memory.cpp), if the first is ended meanwhile. It was taken for the
+    /// player's game, and stayed until Windows was restarted. Windows knows its file, and its command line is there.</summary>
+    static (List<string> Files, string Line) Look(Process p)
+    {
+        var files = new List<string>();
+        var line = CommandLine(p);
+        try { if (p.MainModule?.FileName is { Length: > 0 } file) files.Add(file); } catch { }
+        if (files.Count > 0 || Platform.Mac) return (files, line);
+        // (the second is the path it was started by, as MainModule's: Windows' own has a linked folder's real place)
+        if (ImageFile(p.Id) is { } image) files.Add(image);
+        if (files.Count > 0 && line.StartsWith('"') && line.IndexOf('"', 1) is > 1 and var end) files.Add(line[1..end]);
+        return (files, line);
+    }
 
     // A process can't be looked into while it ends either: the garage's own run closing was taken for the player's game.
     static bool Ending(Process p)
     {
-        try { return p.WaitForExit(1000); } catch { return false; }
+        try { return p.WaitForExit(1000) || HasEnded(p.Id); } catch { return HasEnded(p.Id); }
     }
+
+    static T? Ask<T>(int pid, Func<IntPtr, T?> ask)
+    {
+        if (!OperatingSystem.IsWindows()) return default;
+        var h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION: a game run as administrator gives this too */, false, pid);
+        if (h == IntPtr.Zero) return default;
+        try { return ask(h); } finally { CloseHandle(h); }
+    }
+
+    static string? ImageFile(int pid) => Ask(pid, h =>
+    {
+        var name = new char[32768];
+        int n = name.Length;
+        return QueryFullProcessImageNameW(h, 0, name, ref n) && n > 0 ? new string(name, 0, n) : null;
+    });
+
+    /// <summary>Windows: this process was ended, whether or not it is gone (PROCESS_EXTENDED_BASIC_INFORMATION's IsProcessDeleting):
+    /// one with a thread still inside a graphics driver that hangs stays, and is no game any more.</summary>
+    static bool HasEnded(int pid) => Ask(pid, h =>
+    {
+        int size = IntPtr.Size * 8, flags = IntPtr.Size * 7; // its own size, PROCESS_BASIC_INFORMATION, the flags
+        var info = Marshal.AllocHGlobal(size);
+        try
+        {
+            for (int i = 0; i < size; i++) Marshal.WriteByte(info, i, 0);
+            Marshal.WriteIntPtr(info, size);
+            return NtQueryInformationProcess(h, 0 /* ProcessBasicInformation */, info, size, out _) == 0 && (Marshal.ReadInt32(info, flags) & 4) != 0;
+        }
+        finally { Marshal.FreeHGlobal(info); }
+    });
+
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(IntPtr process, uint flags, char[] name, ref int size);
 
     static bool SameDir(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
@@ -1041,18 +1117,25 @@ public static class Game
                 try { using var p = Process.GetProcessById(g.Pid); p.Kill(); } catch { }
             return;
         }
-        foreach (var p in Process.GetProcesses())
-            using (p)
-                try
-                {
-                    if (!p.ProcessName.StartsWith("gt4pc", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!string.Equals(Path.GetDirectoryName(p.MainModule?.FileName), folder, StringComparison.OrdinalIgnoreCase)) continue;
-                    var line = CommandLine(p);
-                    if (!IsHelper(line)) continue;
-                    p.Kill();
-                    LauncherLog.Note("ended a helper left running: " + HelperArgs.First(a => line.Contains(" " + a, StringComparison.Ordinal)));
-                }
-                catch { } // gone already, or not ours to look into
+        // a helper is two processes, and the first may start the second just as they are looked for: until there are none
+        var done = new HashSet<int>();
+        for (int before = -1; done.Count > before;)
+        {
+            before = done.Count;
+            foreach (var p in Process.GetProcesses())
+                using (p)
+                    try
+                    {
+                        if (!IsPort(p) || done.Contains(p.Id) || HasEnded(p.Id)) continue;
+                        var (files, line) = Look(p);
+                        if (!IsHelper(line) || !files.Any(f => SameDir(Path.GetDirectoryName(f) ?? "", folder))) continue;
+                        p.Kill();
+                        done.Add(p.Id);
+                        LauncherLog.Note("ended a helper left running: " + HelperArgs.First(a => line.Contains(" " + a, StringComparison.Ordinal)));
+                        p.WaitForExit(1000);
+                    }
+                    catch { } // gone already, or not ours to look into
+        }
     }
 
     /// <summary>Windows and the Mac: a process's command line ("" when it can't be read).</summary>
@@ -1066,14 +1149,16 @@ public static class Game
                 return ps.StandardOutput.ReadToEnd();
             }
             catch { return ""; }
-        var buffer = Marshal.AllocHGlobal(0x10010); // a UNICODE_STRING and the longest text one holds
-        try
+        return Ask(p.Id, h =>
         {
-            if (NtQueryInformationProcess(p.Handle, 60 /* ProcessCommandLineInformation */, buffer, 0x10010, out _) != 0) return "";
-            return Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, IntPtr.Size), (ushort)Marshal.ReadInt16(buffer) / 2) ?? "";
-        }
-        catch { return ""; }
-        finally { Marshal.FreeHGlobal(buffer); }
+            var buffer = Marshal.AllocHGlobal(0x10010); // a UNICODE_STRING and the longest text one holds
+            try
+            {
+                if (NtQueryInformationProcess(h, 60 /* ProcessCommandLineInformation */, buffer, 0x10010, out _) != 0) return "";
+                return Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, IntPtr.Size), (ushort)Marshal.ReadInt16(buffer) / 2);
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }) ?? "";
     }
     [DllImport("ntdll.dll")]
     static extern int NtQueryInformationProcess(IntPtr process, int what, IntPtr buffer, int size, out int needed);
@@ -1221,7 +1306,7 @@ public static class Game
         if (!File.Exists(Paths.Exe)) throw new InvalidOperationException(Platform.Mac
             ? "The game isn't beside the launcher. Keep GT4 ReGPU inside the GT4-ReGPU-Mac folder, with gt4pc and the rest."
             : $"gt4pc.exe isn't at {Paths.Exe}. If your antivirus quarantined it, restore it and allow it.");
-        if (Running) throw new InvalidOperationException("The game is already running.");
+        OnlyOne();
         var disc = GameSettings.Load().Disc;
         if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Options, Disc).");
         // mode: the garage's normal run, or a Triple screens or VR run (that mode and its window for this run only)

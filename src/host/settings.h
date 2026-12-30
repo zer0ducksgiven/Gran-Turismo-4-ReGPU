@@ -112,7 +112,7 @@ struct Settings
     // and demos recorded at 60 Hz drift apart at other rates. GT4_PHYS_DIV (ticks) overrides it. Above 60,
     // races also run uncapped (gt4_race_free, src/hal/gs.cpp) and frame_interpolation is not used.
     uint32_t physicsHz = 360;
-    // grid_cars = 6..32: the most cars a race holds (the launcher's Fun stuff option; GT4_GRID_CARS overrides it).
+    // grid_cars = 6..128: the most cars a race holds (the launcher's Fun stuff option; GT4_GRID_CARS overrides it).
     // 6 is GT4's own grid; more needs the port's grid extension (src/game/include/grid_ext.h).
     uint32_t gridCars = 6;
     // lap_multiplier = 1..10 (Extended Grid): GT Mode events and championships run this many times their laps, to the
@@ -142,7 +142,7 @@ struct Settings
     // rygar: Rygar Edition (src/hal/rygar/features.h); rygar_off: its features turned off, comma-separated keys; any other
     // rygar_<option>: one of its numbers, in moduleValues by its whole key ("rygar_penalty_s")
     bool rygar = false;
-    std::string rygarOff;
+    std::string rygarOff, rygarOn; // (rygar_on: those that are off as shipped, switched on)
     std::map<std::string, std::string> moduleValues;
     // random_prizes, random_tracks (with vspec): the events' prize cars and tracks dealt out again, by random_seed: any
     // text, large and small letters alike. The same seed always gives the same cars and tracks (hal::VspecSeed)

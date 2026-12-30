@@ -1,5 +1,6 @@
 /* port: each element can be hidden (Options, Race HUD) */
 #include "hud_show.h"
+extern "C" float gt4_gearbox_pedal(void) throw(); /* runtime/gearbox.c: the clutch, below 0 without a real gearbox */
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 struct Obj { unsigned char enabled,b1,b2,b3; short x,y,w,h; float alpha; void *tex; };
 struct Self { char b[12]; float alpha; char p10[9]; unsigned char show,boost,b1b,offset; char p1d[31]; short boostx; };
@@ -69,6 +70,9 @@ extern "C" void RaceOnboardPanel__render_main(Self *o,int frame) {
   RaceBoostmeter__virtual_05(boost,frame);
   RaceRoundMeterBase__virtual_15(boost);
  }
+ /* port: with the clutch's frame left of them, what is between the pedals' arcs is in their middle again (func_003A8968) */
+ const int aside=gt4_hud_show(HUD_PEDALS) && gt4_gearbox_pedal()>=0.0f ? 5 : 0;
+ gear->x+=aside, suggest->x+=aside, speed->x+=aside, last->x+=aside;
  if (gt4_hud_show(HUD_GEAR)) RaceShiftPositionDisplay__render_main(gear);
  if (suggest->enabled && gt4_hud_show(HUD_GEAR)) RaceSuggestedGearDisplay__render_main(suggest);
  if (gt4_hud_show(HUD_SPEED)) RaceDigitalSpeedmeter__render_main(speed);
@@ -81,6 +85,7 @@ extern "C" void RaceOnboardPanel__render_main(Self *o,int frame) {
   }
  }
  if (gt4_hud_show(HUD_SPEED)) RaceTexturePanel__render_main(last); /* (the speed's unit) */
+ gear->x-=aside, suggest->x-=aside, speed->x-=aside, last->x-=aside;
  if (gravity->enabled && gt4_hud_show(HUD_G_METER)) RaceSideGravityMeter__render_main(gravity);
  func_003A8968(o);
 }

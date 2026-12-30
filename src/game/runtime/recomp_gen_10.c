@@ -4241,20 +4241,18 @@ L_0057D008:;
     v0 = 0x401A0000;
     v1 = v1 | 5069;
     v0 = v0 | 33402;
-    f5 = FI(FDIV(FL(f7), FL(f4)));
     f8 = a0;
     f3 = FI(FL(f7) - FL(f4));
     f2 = v0;
     f1 = FI(FL(f7) + FL(f4));
     f0 = v1;
     fcc = FL(f2) < FL(f4);
-    f9 = FI(FDIV(FL(f3), FL(f1)));
     { int c_ = !fcc; fcc = FL(f0) < FL(f4); if (c_) goto L_0057D060; }
-    f4 = f5;
+    f4 = FI(FDIV(FL(f7), FL(f4)));
     { int c_ = 0 == 0; a0 = a0 | 1; if (c_) goto L_0057D070; }
 L_0057D060:;
     { int c_ = !fcc;  if (c_) goto L_0057D070; }
-    f4 = f9;
+    f4 = FI(FDIV(FL(f3), FL(f1)));
     a0 = 0xFFFF0000;
 L_0057D070:;
     f6 = FI(FL(f4) * FL(f4));

@@ -184,7 +184,7 @@ def compile_one(src, force, bc):
     if force != "frontend" and pre.exists() and pre.stat().st_mtime >= max(smt, FRONT_MTIME):
         return run_pass(rel, pre, gbc, obj)
     lang = pb.CXX_FLAGS if src.suffix == ".cpp" else pb.C_FLAGS
-    ee = rel.startswith(pb.EE_FLOAT_DIRS)
+    ee = rel.startswith(pb.EE_FLOAT_DIRS) and rel not in pb.EE_FLOAT_HOST
     try:
         if ee:
             tsrc = obj.with_name(obj.stem + ".ee" + src.suffix)

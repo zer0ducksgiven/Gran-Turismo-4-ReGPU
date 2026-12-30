@@ -26,6 +26,7 @@ void (*g_music)(int16_t*, uint32_t);
 bool (*g_ambience)(int16_t* out, uint32_t frames) = nullptr;
 void (*g_movieAudio)(int16_t*, uint32_t);
 void (*g_shotsPull)(int16_t*, uint32_t);
+bool (*g_gearboxPull)(int16_t*, uint32_t);
 void (*g_engineSwap)(int32_t*, int32_t*, uint32_t) = nullptr;
 uint32_t g_engineVoices[2]{};
 int32_t g_engineFor = 0; // frames still
@@ -890,9 +891,12 @@ void Mix(int16_t* out, uint32_t frames)
     static uint32_t logAt = 0;
     if (logVoices && (logAt += frames) >= 96000)
         logAt = 0, LogVoices();
-    static std::vector<int16_t> music, movie, ambience, shots, page;
+    static std::vector<int16_t> music, movie, ambience, shots, gearbox, page;
     if (g_shotsPull)
         shots.resize(size_t(frames) * 2), g_shotsPull(shots.data(), frames);
+    if (g_gearboxPull)
+        gearbox.resize(size_t(frames) * 2);
+    const bool teeth = g_gearboxPull && g_gearboxPull(gearbox.data(), frames);
     if (g_pagePulls[0])
         page.resize(size_t(frames) * 2), g_pagePulls[0](page.data(), frames);
     for (size_t i = 1; i < std::size(g_pagePulls) && g_pagePulls[i]; i++)
@@ -950,10 +954,10 @@ void Mix(int16_t* out, uint32_t frames)
                     wetL[1][f] += engine.l[f], wetR[1][f] += engine.r[f];
             }
         }
-        if (g_shotsPull)
-            for (uint32_t f = 0; f < n; f++)
+        for (const std::vector<int16_t>* own : { g_shotsPull ? &shots : nullptr, teeth ? &gearbox : nullptr })
+            for (uint32_t f = 0; own && f < n; f++)
             {
-                const int32_t l = shots[(base + f) * 2], r = shots[(base + f) * 2 + 1];
+                const int32_t l = (*own)[(base + f) * 2], r = (*own)[(base + f) * 2 + 1];
                 dryL[1][f] += l, dryR[1][f] += r, wetL[1][f] += l / 2, wetR[1][f] += r / 2;
             }
         if (g_pagePulls[0]) // (with their own room in them)
@@ -1034,6 +1038,11 @@ void hal::spu2::SetShots(void (*pull)(int16_t* out, uint32_t frames))
 {
     std::lock_guard lock(g_mutex);
     g_shotsPull = pull;
+}
+void hal::spu2::SetGearbox(bool (*pull)(int16_t* out, uint32_t frames))
+{
+    std::lock_guard lock(g_mutex);
+    g_gearboxPull = pull;
 }
 void hal::spu2::SetEngine(void (*swap)(int32_t*, int32_t*, uint32_t))
 {

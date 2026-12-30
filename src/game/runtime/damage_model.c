@@ -3,6 +3,7 @@
    GT4_DAMAGE_DUMP=1 logs what was found; GT4_DAMAGE_TEST=1|2 dents the first car's +|- length-axis end for 600 frames,
    restores it for 600, and repeats. */
 #include "../include/damage.h"
+#include "../include/grid_ext.h"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -22,9 +23,9 @@ extern float func_0057D2B8(float); /* cos */
 #define RAM_LO 0x00600000u
 #define RAM_HI 0x02000000u
 #define MDLS_MAGIC 0x534C444Du /* 'MDLS' */
-#define MAXCAR 64 /* GT4_GRID_MAX: every car of a 32-car race gets its own copy */
+#define MAXCAR GT4_GRID_MAX /* every car gets its own copy */
 #define MAXBLK 3000
-#define POOL_BYTES (24 << 20)
+#define POOL_BYTES (GT4_GRID_MAX * (384 << 10))
 #define MAXSEEN 64
 #define PHASE_FRAMES 600
 

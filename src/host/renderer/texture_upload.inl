@@ -71,6 +71,7 @@ void ArtUpload(const hal::GsTexture& tx, ArtJob& job)
             FAILED(d->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&from))) ||
             FAILED(from->Map(0, nullptr, reinterpret_cast<void**>(&p))))
             return false;
+        PresenterName(job.tex, L"a sheet of lettering"), PresenterName(from, L"a sheet of lettering on its way");
         for (uint32_t y = 0; y < tx.h; y++)
             memcpy(p + size_t(y) * pitch, &tx.pixels[size_t(y) * tx.w], tx.w * 4);
         // (opened only now: left open by a return above, the next sheets' resets would all fail)

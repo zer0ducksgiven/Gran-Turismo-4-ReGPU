@@ -170,6 +170,8 @@ def scan_variadic():
 # runtime/ too: its vector helpers (func_005F5268 subtracts two, for the car code) ran on the same FPU.
 # A ".ee" file beside the object marks it, so changing the list rebuilds just what moved.
 EE_FLOAT_DIRS = tuple(x for x in os.environ.get("GT4_EE_FLOAT_DIRS", "race/,engine/,libstream/unit_0057A128/,runtime/").split(",") if x)
+# Sources under them that nothing of a race depends on, left to the host's own floats: what a car is heard at
+EE_FLOAT_HOST = {"race/unit_00391970/func_00391AF0.cpp"}
 # no LLVM passes before the rewrite: -O2 would reorder fmul operands (constants to the right), and
 # the EE multiplier is not commutative (the Booth tree recodes ft); the IR is optimised after it
 # -frounding-math: clang folds constant float expressions (180.0f * (1.0f / 3.6f)) with IEEE rounding,
@@ -374,13 +376,62 @@ def LITERALS(src, text):
     return ee_float.checked_literals(text, ee_float.source_addrs(src.stem, text))[0]
 
 
+INCLUDE_RE = re.compile(rb'^[ \t]*#[ \t]*include[ \t]*["<]([^">]+)[">]', re.M)
+HEADER_TIME = {}  # sources whose newest header is younger than their object: that header's time
+
+
+def included(path):
+    return {n.decode("latin-1").rsplit("/", 1)[-1].lower() for n in INCLUDE_RE.findall(path.read_bytes())}
+
+
+def stale_by_header(jobs):
+    """The sources with an object older than a header they include, directly or through another (HEADER_TIME).
+
+    A fix made in a header alone was in no object but those whose own source changed too: a car's corner on a
+    wall crashed a race days after its fix (damage_wall.hpp). Headers go by name: two of one name count as both.
+    The 30000 sources are read (some 10 s) only when a header changed since the last build that ran to its end.
+    Returns the sources and what to keep in build/game/headers_seen.txt once they are compiled."""
+    headers = {}
+    for path in INC.rglob("*"):
+        if path.is_file():
+            headers.setdefault(path.name.lower(), []).append(path)
+    times = {n: max(h.stat().st_mtime for h in hs) for n, hs in headers.items()}
+    seen = "\n".join(sorted(f"{h.relative_to(INC).as_posix()} {h.stat().st_mtime_ns}" for hs in headers.values() for h in hs))
+    seen_path = GAME / "headers_seen.txt"
+    if not ARGS.force and seen_path.exists() and seen_path.read_text() == seen:
+        return [], seen
+    inner = {n: {x for h in hs for x in included(h)} & headers.keys() for n, hs in headers.items()}
+
+    @functools.cache
+    def newest(names):
+        todo, done = list(names), set()
+        while todo:
+            n = todo.pop()
+            if n not in done:
+                done.add(n)
+                todo += inner[n]
+        return max((times[n] for n in done), default=0.0)
+
+    def check(src):
+        obj = OBJ / src.relative_to(SRC).with_suffix(".o")
+        if not obj.exists():
+            return None
+        t = newest(frozenset((included(src) | {"gt4port_prelude.h"}) & headers.keys()))
+        return (src, t) if t > obj.stat().st_mtime else None
+    with ThreadPoolExecutor(jobs) as pool:
+        for hit in pool.map(check, [s for s in SRC.rglob("*") if s.suffix in (".c", ".cpp")]):
+            if hit:
+                HEADER_TIME[hit[0]] = hit[1]
+    return list(HEADER_TIME), seen
+
+
 def compile_one(src):
     rel = src.relative_to(SRC).as_posix()
     obj = OBJ / (rel.rsplit(".", 1)[0] + ".o")
-    ee = rel.startswith(EE_FLOAT_DIRS)
+    ee = rel.startswith(EE_FLOAT_DIRS) and rel not in EE_FLOAT_HOST
     mark = obj.with_suffix(".ee")
     # (an EE-exact object is also out of date when the inlined operations changed)
-    newer = max(src.stat().st_mtime, EE_INLINE_TIME) if ee else src.stat().st_mtime
+    newer = max(src.stat().st_mtime, HEADER_TIME.get(src, 0.0), EE_INLINE_TIME if ee else 0.0)
     if obj.exists() and obj.stat().st_mtime >= newer and not ARGS.force and mark.exists() == ee:
         return rel, None
     obj.parent.mkdir(parents=True, exist_ok=True)
@@ -453,9 +504,11 @@ def main():
     triage_path = GAME / "triage.json"
     previous = json.loads(triage_path.read_text()) if triage_path.exists() and not ARGS.only else {}
     pending_path = GAME / "pending.txt"
+    by_header, headers_seen = stale_by_header(ARGS.jobs)
     if ARGS.pending and previous.get("total"):
         rels = set(pending_path.read_text().split()) if pending_path.exists() else set()
         rels |= set(previous.get("failures", {}))
+        rels |= {s.relative_to(SRC).as_posix() for s in by_header}
         sources = [SRC / x for x in sorted(rels) if (SRC / x).is_file()]
         failures = dict(previous.get("failures", {}))
         start = time.time()
@@ -469,7 +522,8 @@ def main():
         previous["categories"] = Counter(f["category"] for f in failures.values())
         triage_path.write_text(json.dumps(previous, indent=1, sort_keys=True))
         pending_path.write_text("")
-        print(f"{len(sources)} pending sources compiled in {time.time() - start:.0f} s; {len(failures)} failing")
+        (GAME / "headers_seen.txt").write_text(headers_seen)
+        print(f"{len(sources)} pending sources compiled in {time.time() - start:.0f} s ({len(by_header)} for a header); {len(failures)} failing")
         return
     sources = [s for s in sorted(SRC.rglob("*")) if s.suffix in (".c", ".cpp") and ARGS.only in s.as_posix()]
     failures = {k: v for k, v in previous.get("failures", {}).items()}
@@ -505,6 +559,7 @@ def main():
           ", ".join(f"{c} {n}" for c, n in cats.most_common()))
     if not ARGS.only:
         pending_path.write_text("")
+        (GAME / "headers_seen.txt").write_text(headers_seen)
 
 
 if __name__ == "__main__":

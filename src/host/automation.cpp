@@ -40,6 +40,7 @@
 #pragma comment(lib, "ws2_32.lib")
 
 extern "C" int GT4_GAME_ABI gt4_rygar_state(int what); // src/game/runtime/rygar_race.c
+extern "C" const char* GT4_GAME_ABI gt4_gearbox_says(int* gear); // src/game/runtime/gearbox.c
 extern "C" int GT4_GAME_ABI gt4_ai_state(int what); // src/game/runtime/ai_driver.c
 extern "C" int GT4_GAME_ABI gt4_ai_contact_state(int i, int what);
 extern "C" int GT4_GAME_ABI gt4_ai_line_state(int i, int what);
@@ -111,6 +112,10 @@ struct WheelState
     int gear = -1; // -1 = neutral/none
     uint32_t buttons = 0;
     uint8_t hat = 0xFF;
+    // a clutch pedal and an H-shifter (gt4_wheel_rig)
+    bool rig = false;
+    float clutch = 0.0f;
+    int lever = 0; // 0 out of gear, 1.., -1 reverse
 };
 WheelState g_wheel;
 
@@ -494,6 +499,15 @@ Value CarStateToJson(const Gt4AutoCarState& c, const CarAutoSlot* slot, bool com
     o.Set("auto_mode", Value::Int(c.auto_mode));
     o.Set("car_countdown", Value::Int(c.car_countdown));
     o.Set("shift_state", Value::Int(c.shift_state));
+    if (c.gearbox)
+    {
+        static constexpr const char* kNames[] = { "gear", "rpm", "shaft", "bite", "torque", "heat", "stalled", "grind", "clutch_wear", "engine_wear", "locked", "pedal", "parts", "bites_to", "bites_from", "side" };
+        Value g = Value::Object();
+        g.Set("kind", Value::Int(c.gearbox));
+        for (int i = 0; i < 16; i++)
+            g.Set(kNames[i], Value::Num(c.real[i]));
+        o.Set("gearbox", std::move(g));
+    }
     o.Set("tcs_state", Value::Int(c.tcs_state));
     Value pos = Value::Array(); pos.Push(Value::Num(c.pos[0])); pos.Push(Value::Num(c.pos[1])); pos.Push(Value::Num(c.pos[2]));
     o.Set("pos", std::move(pos));
@@ -621,9 +635,12 @@ Value BuildRaceStateJson()
         Value r = Value::Object(); // Rygar Edition's race (src/game/runtime/rygar_race.c)
         for (int i = 0; i < 8; i++)
             r.Set(names[i], Value::Int(gt4_rygar_state(i)));
+        int gear = 0;
+        r.Set("gearbox_says", Value::Str(gt4_gearbox_says(&gear)));
+        r.Set("gear_shown", Value::Str(std::string(1, char(gear))));
         res.Set("rygar", r);
-        static const char* const weather[] = { "on", "kind", "seed", "ms", "minute", "rain", "wet", "snow", "white", "fog", "clouds", "grip_wet", "grip_snow", "road_triangles", "lamps", "where", "splash", "wet_noise", "on_snow", "snow_noise" };
-        Value w = Value::Object(); // its weather (src/game/runtime/rygar_weather.c), in thousandths, the grip in ten thousandths
+        static const char* const weather[] = { "on", "kind", "seed", "ms", "minute", "rain", "wet", "snow", "white", "fog", "clouds", "grip_wet", "grip_snow", "road_triangles", "lamps", "where", "splash", "wet_noise", "on_snow", "snow_noise", "film", "pool", "lying", "degrees", "fronts", "here_film", "here_pool", "here_white", "here_grip", "here_line", "here_off" };
+        Value w = Value::Object(); // its weather (src/game/runtime/rygar_weather.c), in thousandths, the grip in ten thousandths; here_: under the player's wheels
         for (int i = 0; i < int(std::size(weather)); i++)
             w.Set(weather[i], Value::Int(gt4_rygar_weather_state(i)));
         const envlight::Count seen = envlight::Counted(); // the pictures that got it, those that didn't, the cars with their lamps in the last
@@ -903,6 +920,9 @@ Value HandleCommand(const Value& req)
         if (req.Has("gear")) g_wheel.gear = int(req.GetInt("gear", -1));
         if (req.Has("buttons")) g_wheel.buttons = uint32_t(req.GetInt("buttons", 0));
         if (req.Has("hat")) g_wheel.hat = uint8_t(req.GetInt("hat", 0xFF));
+        if (req.Has("rig")) g_wheel.rig = req.GetBool("rig", false);
+        if (req.Has("clutch")) g_wheel.clutch = std::clamp(float(req.GetNum("clutch", 0.0)), 0.0f, 1.0f);
+        if (req.Has("lever")) g_wheel.lever = int(req.GetInt("lever", 0));
         return Ok();
     }
 
@@ -922,6 +942,7 @@ Value HandleCommand(const Value& req)
             std::lock_guard lk(g_wheel.m);
             g_wheel.active = false; g_wheel.steer = g_wheel.throttle = g_wheel.brake = g_wheel.handbrake = 0.0f;
             g_wheel.gear = -1; g_wheel.buttons = 0; g_wheel.hat = 0xFF;
+            g_wheel.clutch = 0.0f, g_wheel.lever = 0;
         }
         {
             std::lock_guard lk(g_carCtl.m);
@@ -1653,6 +1674,11 @@ Value HandleCommand(const Value& req)
         r.Set("phys_step_max_us", Value::Num(physMax));
         r.Set("phys_step_samples", Value::Int(int64_t(physSamples)));
         r.Set("avail_virtual_mb", Value::Int(int64_t(mem.ullAvailVirtual >> 20)));
+#if defined(_M_X64) && !GT4_MACOS
+        const hal::LowRoom low = hal::LowMemoryRoom();
+        r.Set("low_free_mb", Value::Int(int64_t(low.free >> 20)));       // below 2 GB, where the game's threads have their stacks
+        r.Set("low_largest_mb", Value::Int(int64_t(low.largest >> 20)));
+#endif
         r.Set("avail_phys_mb", Value::Int(int64_t(mem.ullAvailPhys >> 20)));
         r.Set("game_seconds", Value::Num(hal::GameSeconds()));
         r.Set("frame_seconds", Value::Num(hal::FrameSeconds()));
@@ -2092,6 +2118,15 @@ bool AutomationWheelOverride(float& steer, float& throttle, float& brake, float&
     gear = g_wheel.gear;
     buttons = g_wheel.buttons;
     hat = g_wheel.hat;
+    return true;
+}
+
+bool AutomationWheelRig(bool& rig, float& clutch, int& lever)
+{
+    if (!AutomationActive()) return false;
+    std::lock_guard lk(g_wheel.m);
+    if (!g_wheel.active) return false;
+    rig = g_wheel.rig, clutch = g_wheel.clutch, lever = g_wheel.lever;
     return true;
 }
 

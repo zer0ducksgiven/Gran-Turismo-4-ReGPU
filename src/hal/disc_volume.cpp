@@ -32,6 +32,7 @@
 #include "hal/game_abi.h"
 #include "hal/iop.h"
 #include "hal/mod_cars.h"
+#include "hal/mod_courses.h"
 #include "hal/texpack.h"
 #include "host/log.h"
 
@@ -484,6 +485,13 @@ void hal::DiscModsStart()
         return;
     for (const auto& [path, bytes] : made)
         AddFile(*volume, path, { 0, bytes, nullptr, bytes.size() });
+    for (const auto& [path, file] : mods::CourseFiles()) // (read from where they are kept: they are big)
+    {
+        const HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        LARGE_INTEGER size = {};
+        if (h != INVALID_HANDLE_VALUE && GetFileSizeEx(h, &size))
+            AddFile(*volume, path, { 0, {}, h, uint64_t(size.QuadPart) });
+    }
     DiscSetOverlay(Overlay);
 #endif
 }

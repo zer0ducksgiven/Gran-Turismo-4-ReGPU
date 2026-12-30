@@ -18,11 +18,13 @@ extern "C" unsigned int func_004149D8(Self *self, int a, int *out) { u8 gt4_narr
     int n = self->base->count;
     ret = 0;
     j = 0;
+    const u8 *const flag = (const u8 *)gt4_grid_pair(self->base, 0xCDC8, 1, 0, 0); /* (looked up once) */
+    const int side = gt4_grid_on() ? GT4_GRID_MAX : GT4_GRID_GAME;
     if (n > 0) {
         do {
             if (j != a) {
-                u8 x = *(u8 *)gt4_grid_pair(self->base, 0xCDC8, 1, a, j);
-                u8 y = *(u8 *)gt4_grid_pair(self->base, 0xCDC8, 1, j, a);
+                u8 x = flag[a * side + j];
+                u8 y = flag[j * side + a];
                 if (x >= 2 || y >= 2) {
                     int r = func_00366018(self->base, a, j, &f);
                     int sc = 0;

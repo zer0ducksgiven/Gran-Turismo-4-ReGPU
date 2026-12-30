@@ -10820,7 +10820,7 @@ int gr_00340950_493(int a0, int a1, int a2, int a3, int t0, int f12_in, int t1, 
     if (gt4_recomp_tracing) gt4_recomp_enter("RacePS2Base__render_cars");
     int f0 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f16 = 0, f17 = 0, f18 = 0, f19 = 0, f20 = 0;
     f12 = f12_in;
-    char fr[1600] __attribute__((aligned(16)));
+    char fr[2112] __attribute__((aligned(16)));
 L_00340950:;
     sp = (int)fr;
     *(int *)(sp + 984) = s3;
@@ -10874,9 +10874,9 @@ L_00340950:;
     v1 = *(int *)(v0 + 4);
     a0 = s2 + a0;
     { int ia_[8] = {a0, a1, a2, a3, t0, t1, t2, t3}; int fa_[8] = {f12, f13, f14, f15, f16, f17, f18, f19}; v0 = gt4_fcall(v1, ia_, fa_, 1, &f0); }
-    *(int *)(sp + 1568) = 0;
-    *(int *)(sp + 1572) = sp;
-    *(int *)(sp + 1576) = f20;
+    *(int *)(sp + 2080) = 0;
+    *(int *)(sp + 2084) = sp;
+    *(int *)(sp + 2088) = f20;
     v0 = *(int *)(s1 + 0);
     { int c_ = v0 == 0; v0 = sp + 1056; if (c_) goto L_00340AA4; }
     v1 = *(int *)(s3 + 100);
@@ -10951,7 +10951,7 @@ L_00340B40:;
     a0 = v1;
     a1 = v0;
     v0 = cf_00105930(a0, a1, a2, a3, t0, t1, t2, t3);
-    v0 = *(int *)(sp + 1568);
+    v0 = *(int *)(sp + 2080);
     v1 = sp + 1056;
     a0 = v1;
     s0 = sp + 192;
@@ -11247,7 +11247,7 @@ L_00340FE0:;
     v0 = cf_004A5FE0(a0, a1, a2, a3, t0, t1, t2, t3);
     v1 = sp + 192;
 L_00340FEC:;
-    v0 = *(int *)(sp + 1568);
+    v0 = *(int *)(sp + 2080);
     s0 = v1;
     v1 = *(int *)(sp + 192);
     v0 = (int)((unsigned)v0 << 3);
@@ -12020,6 +12020,7 @@ L_0034A0A0:;
 L_0034A0B8:;
     *(char *)(sp + 35) = v0;
 L_0034A0BC:;
+    { extern int gt4_gearbox_controls(char *, unsigned char *, int); *(char *)(sp + 35) = gt4_gearbox_controls((char *)s2, (unsigned char *)(sp + 48), *(unsigned char *)(sp + 35)); }
     a3 = *(int *)(s2 + 12);
     a2 = s3;
     a1 = sp;
@@ -12029,6 +12030,7 @@ L_0034A0BC:;
     v1 = *(int *)(v0 + 4);
     a0 = a3 + a0;
     v0 = ((int (*)(int, int, int, int, int, int, int, int))v1)(a0, a1, a2, a3, t0, t1, t2, t3); gt4_x87_drop();
+    { extern void gt4_gearbox_packet(char *, unsigned char *); gt4_gearbox_packet((char *)s2, (unsigned char *)sp); }
     v0 = *(unsigned char *)(sp + 16);
     { int c_ = v0 == 0; a0 = s2; if (c_) goto L_0034A0F4; }
     a1 = sp + 16;
@@ -12658,6 +12660,7 @@ int gr_00359238_520(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int 
     if (gt4_recomp_tracing) gt4_recomp_enter("DynamicsConductor__ReportTimeDifference_Race");
     char fr[112] __attribute__((aligned(16)));
 L_00359238:;
+    { extern int gt4_grid_cars(void); extern void gt4_grid_report_time_diff(void *); if (gt4_grid_cars() > 6) { gt4_grid_report_time_diff((void *)a0); return 0; } }
     sp = (int)fr;
     v0 = 0 | 52704;
     *(int *)(sp + 56) = s3;
@@ -12720,7 +12723,7 @@ L_00359320:;
     s6 = *(int *)(s6 + -12832);
     a1 = s0;
     v0 = cf_0034C190(a0, a1, a2, a3, t0, t1, t2, t3);
-    v1 = *(signed char *)(v0 + 1459);
+    v1 = *(unsigned char *)(v0 + 1459);
     s7 = s2 + 1;
     v1 = s7 < v1;
     { int c_ = v1 != 0; v0 = s4 + s1; if (c_) goto L_00359370; }
@@ -12760,7 +12763,7 @@ L_003593CC:;
     a1 = s0;
     v0 = cf_0034C190(a0, a1, a2, a3, t0, t1, t2, t3);
     a0 = 2;
-    v1 = *(signed char *)(v0 + 1459);
+    v1 = *(unsigned char *)(v0 + 1459);
     { int c_ = v1 != a0; v0 = *(int *)(sp + 4); if (c_) goto L_0035941C; }
     v1 = *(int *)(sp + 16);
     v0 = fp + s2;

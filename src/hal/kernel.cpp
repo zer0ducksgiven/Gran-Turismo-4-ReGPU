@@ -312,13 +312,18 @@ void Reschedule(int self)
         if (waitLog > 0)
             if (const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count(); ms >= waitLog)
             {
-                // (return addresses up the stack, stale ones among them)
-                char by[260] = "";
-                const uint32_t* sp = reinterpret_cast<const uint32_t*>(_AddressOfReturnAddress());
-                const uint32_t* const top = reinterpret_cast<const uint32_t*>(reinterpret_cast<const NT_TIB*>(NtCurrentTeb())->StackBase);
-                for (int i = 0, o = 0, n = 0; i < 400 && sp + i < top && n < 24; i++)
-                    if (!GT4_MACOS && sp[i] > 0x60001008 && sp[i] < 0x60790000 && reinterpret_cast<const uint8_t*>(uintptr_t(sp[i]))[-5] == 0xE8)
-                        o += snprintf(by + o, sizeof by - size_t(o), " %x", sp[i]), n++;
+                // Who asked. The game's own functions carry no unwind data, so: every return address of a direct call up the
+                // stack, stale ones among them, as address:function it calls (hex); the true chain is the one that links up.
+                char by[700] = "";
+                const uint64_t* sp = reinterpret_cast<const uint64_t*>(uintptr_t(_AddressOfReturnAddress()) & ~uintptr_t(7));
+                const uint64_t* const top = reinterpret_cast<const uint64_t*>(reinterpret_cast<const NT_TIB*>(NtCurrentTeb())->StackBase);
+                for (int i = 0, o = 0; !GT4_MACOS && i < 400 && sp + i < top && o < int(sizeof by) - 24; i++)
+                    if (sp[i] > 0x60001008 && sp[i] < 0x62000000 && reinterpret_cast<const uint8_t*>(uintptr_t(sp[i]))[-5] == 0xE8)
+                    {
+                        int rel;
+                        memcpy(&rel, reinterpret_cast<const void*>(uintptr_t(sp[i] - 4)), 4);
+                        o += snprintf(by + o, sizeof by - size_t(o), " %x:%x", unsigned(sp[i]), unsigned(sp[i]) + rel);
+                    }
                 Log("eewait: thread %d %.2f ms, type %d id %d, woke with %d, by%s", self, ms, waitType, waitId, next, by);
             }
         if (schedLog) Log("sched: thread %d woke (current %d)", self, g_current);
@@ -712,7 +717,7 @@ int StartThreadK(int id, uint32_t arg)
     if (t.host)
         CloseHandle(t.host);
     // host stack: generous, the native code's frames are larger than the EE's
-    t.host = CreateGameThread(std::max<SIZE_T>(1u << 20, SIZE_T(t.stackSize) * 8), ThreadMain, (void*)uintptr_t(id));
+    t.host = NeedGameThread(std::max<SIZE_T>(1u << 20, SIZE_T(t.stackSize) * 8), ThreadMain, (void*)uintptr_t(id), "the game's own");
     t.hostTid = GetThreadId(t.host);
     MakeReady(t);
     return 0;
@@ -1512,6 +1517,16 @@ void KernelPoll()
     }
 }
 
+// Another game thread waits for its turn (func_001016E8). GT4_RACE_NAP=1: always yes, the PS2's way.
+extern "C" int GT4_GAME_ABI gt4_thread_waits(void)
+{
+    static const bool always = getenv("GT4_RACE_NAP") != nullptr;
+    if (always)
+        return 1;
+    KLock lock;
+    return PickReady() != 0;
+}
+
 void RaiseIntc(int cause)
 {
     KLock lock;
@@ -1743,7 +1758,7 @@ void KernelInit()
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &t.host, 0, FALSE, DUPLICATE_SAME_ACCESS);
     g_threads[t.id] = t;
     g_current = t.id;
-    CloseHandle(hal::CreateGameThread(1u << 20, TimerThread, nullptr));
+    CloseHandle(hal::NeedGameThread(1u << 20, TimerThread, nullptr, "timers"));
     DmacStart();
 }
 

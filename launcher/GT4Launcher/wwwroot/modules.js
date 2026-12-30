@@ -30,8 +30,12 @@ function moduleSet(m, o, v) {
 function builtIn(def) {
   const set = state.settings, id = def.id
   const said = ((state.moduleStatus || {})[id] || {}).notApplied || {}
+  // (a feature that is off as shipped is kept in rygar_on when it is on; the others in rygar_off when they are off)
+  const keys = (k) => (set[id + k] || "").split(",").filter(Boolean)
+  const normalOff = new Set(def.features.filter((f) => f.normal === false).map((f) => f.key))
   return {
-    ...def, tips: true, presets: { rules: { name: "Rules only", groups: ["Race weekend", "Rules", "Economy"] } }, on: set[id], off: new Set((set[id + "Off"] || "").split(",").filter(Boolean)), values: set[id + "Values"] || {},
+    ...def, tips: true, presets: { rules: { name: "Rules only", groups: ["Race weekend", "Rules", "Economy"] } }, on: set[id], normalOff,
+    off: new Set([...keys("Off"), ...[...normalOff].filter((k) => !keys("On").includes(k))]), values: set[id + "Values"] || {},
     note: (f) => {
       if (said[f.key]) return ["Not applied the last time: " + said[f.key], true]
       if (f.key === "start_types" && set.startType === "rolling") return ["Every race rolls, in two files: the start type is set to rolling (Enhancements)", false]
@@ -40,7 +44,7 @@ function builtIn(def) {
       return null
     },
     change: (c) => change({
-      ...(c.on === undefined ? {} : { [id]: c.on }), ...(c.off ? { [id + "Off"]: [...c.off].join(",") } : {}), ...(c.values ? { [id + "Values"]: c.values } : {}),
+      ...(c.on === undefined ? {} : { [id]: c.on }), ...(c.off ? { [id + "Off"]: [...c.off].filter((k) => !normalOff.has(k)).join(","), [id + "On"]: [...normalOff].filter((k) => !c.off.has(k)).join(",") } : {}), ...(c.values ? { [id + "Values"]: c.values } : {}),
     }),
   }
 }

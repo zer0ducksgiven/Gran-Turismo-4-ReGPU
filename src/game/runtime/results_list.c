@@ -152,7 +152,7 @@ int gt4_res_number(void *shape, char *ctx)
     g_rl_font_begin(g_rl_font, g_rl_font_name);
     g_rl_font_color(g_rl_font, (a << 24) | (n == I(g.self, 0x4F0) + 1 ? 0x28B0E8 : 0xE0E0E0));
     I(g_rl_font, 4) = 15; /* (centred) */
-    *(float *)(g_rl_font_manager + 0x24) = 0.8f;
+    *(float *)(g_rl_font_manager + 0x24) = n >= 100 ? 0.58f : 0.8f; /* (three digits as wide as two) */
     *(float *)(g_rl_font_manager + 0x28) = 0.8f;
     g_rl_font_pos(g_rl_font, n >= 10 ? 2.0f : 0.0f, 0.0f, 0.0f); /* (two digits: clear of the table's edge) */
     /* the font cuts its place to whole pixels, and the movie's own place is on one give or take the

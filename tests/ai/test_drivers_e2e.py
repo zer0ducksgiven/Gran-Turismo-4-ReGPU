@@ -6,6 +6,7 @@ leave GT4's own as they were where those are asked for.
 """
 import math
 import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -16,6 +17,8 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / "rygar")]
 from common import Track, launch, ready, run, still  # noqa: E402
 from race_report import SPORT, report, show  # noqa: E402
+import gt4_auto  # noqa: E402
+import gt4_env  # noqa: E402
 
 
 def spec(cars, course="autumn", **more):
@@ -233,6 +236,136 @@ class TestInsideTurn(unittest.TestCase):
             self.assertEqual(st["rygar"]["penalties"], 0)
 
 
+class TestStaysOnTheRoad(unittest.TestCase):
+    """Side by side with the player into the turns of Autumn Ring, on either side of them: it leaves them room, but it doesn't leave the road for it.
+    The drivers of 0.10.12 were over the edge for 6 % of the time, by up to 4 m."""
+    ini = ("rygar = true", "rygar_off = weather,disqualification")
+
+    def env(self):
+        return {}
+
+    def test_beside_the_player(self):
+        with game(2, "autumn", opponents=["nsx_r_02"], laps=99, ini=self.ini, env=self.env()) as g:
+            still(g, 2)
+            g.step(60 * 5)
+            pts = points(g)
+            length = g.get_race_state()["course_length"]
+            step = length / len(pts)
+            spline = g.sample_course_spline(lane=6, step_m=5.0)["points"]
+            looks, over, worst = 0, 0, (0.0,)
+            for turn in (240, 601, 653, 1354, 2255, 2547):  # (where each begins)
+                start = int((turn - 70) / step)
+                room = pts[start - 1:start + 4]
+                left, right = max(-p["minus"] for p in room) + 1.2, min(p["plus"] for p in room) - 1.2
+                # as fast as both can still slow down for what comes
+                speed = min(45.0, *(math.sqrt(9 * min(1 / max(abs(pts[start + n]["curve"]), 1e-4), 900) + 12 * n * step) for n in range(60)))
+                for side in (-1, 1):  # the player's, of it
+                    middle = min(max(.1 * side, left + 1.45), right - 1.45)
+                    put_lane6(g, spline, pts, length, start * step, middle + side * 1.45, speed, car=0)
+                    put_lane6(g, spline, pts, length, start * step, middle - side * 1.45, speed, car=1)
+                    g.step(1)
+                    g.set_spline(g.offset_spline(spline, side * .8), car=0, max_speed=60, max_lat_accel=8.8, max_brake_decel=8.0)
+                    for look in range(100):
+                        g.step(4)
+                        if look < 15:
+                            continue  # (it has just been put there)
+                        me = g.get_race_state()["ai"]["cars"][1]
+                        at = pts[int(me["s"] / step) % len(pts)]
+                        out = max(-at["minus"] - (me["d"] - .9), me["d"] + .9 - at["plus"])
+                        looks, over, worst = looks + 1, over + (out > .3), max(worst, (round(out, 2), turn, side))
+                    g.clear_spline(0)
+            print(f"over the edge in {over} of {looks} looks, at most by {worst[0]} m (the turn at {worst[1:]})")
+            self.assertLess(over, looks * .02)
+            self.assertLess(worst[0], 1.2)
+
+
+class TestStaysOnTheRoadNoMods(TestStaysOnTheRoad):
+    """The same with no mod but these drivers: the track's limits, which Rygar Edition judges by, are there for them all the same."""
+    ini = ("rygar = false", "vspec = false", "ai_drivers = modern")
+
+
+class WithMods:
+    """With all of them: Rygar Edition, Z-tune with Spec II's content, and an installed mod."""
+
+    def setUp(self):
+        image = gt4_env.specii()[0]
+        if image is None:
+            self.skipTest("no Spec II 1.10 image")
+        self.mods = Path(tempfile.mkdtemp(prefix="gt4_ai_mods."))
+        self.addCleanup(shutil.rmtree, self.mods, True)
+        for path, text in {"mod.ini": "name = Grid Cup\nformat = 2\n[feature:cup]\nname = A cup\nevents = events\n",
+                           "events/gridcup.ini": "[event]\ntitle = Grid Cup\nleague = beginner\n[race1]\ncourse = tsukuba\nlaps = 1\n"}.items():
+            file = self.mods / "Grid Cup" / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text)
+        self.ini = ("rygar = true", "rygar_off = weather,disqualification", "vspec = true", f"specii_image = {gt4_auto.to_wine_path(image)}")
+
+    def env(self):
+        return {"GT4_MODS_DIR": gt4_auto.to_wine_path(self.mods)}
+
+
+class TestStaysOnTheRoadMods(WithMods, TestStaysOnTheRoad):
+    """And with every mod."""
+
+
+class TestOvertakes(unittest.TestCase):
+    """Four faster cars behind a player who holds the racing line of Suzuka at 85 % of a good pace, from five places of the course: within a minute
+    most of them are by, without running into the player. Of 0.10.12's drivers 4 of the 20 were."""
+    ini = ("rygar = true", "rygar_off = weather,disqualification")
+
+    def env(self):
+        return {}
+
+    def test_a_slower_player(self):
+        with game(5, "suzuka", laps=99, ini=self.ini, env=self.env()) as g:
+            still(g, 5)
+            g.step(60 * 5)
+            length = g.get_race_state()["course_length"]
+            spline = g.sample_course_spline(lane=6, step_m=5.0)["points"]
+            past, hits = [], 0
+            for start in range(5):
+                g.clear_spline(0)
+                for i in range(5):
+                    put_lane6(g, spline, spline, length, 300 + start * length / 5 - 16 * i, 0, 22, car=i)
+                g.set_spline(spline, car=0, max_speed=75 * .85, max_lat_accel=8.5 * .85, max_brake_decel=7 * .85)
+                g.step(1)
+                state = g.get_race_state()
+                touches = state["ai"]["contact_count"]
+                where = [car["course_v"] for car in state["cars"]]
+                ahead = [(v - where[0] + length / 2) % length - length / 2 for v in where]  # of the player, in metres
+                for _ in range(60):
+                    g.step(60)
+                    state = g.get_race_state()
+                    now = [car["course_v"] for car in state["cars"]]
+                    went = [(a - b + length / 2) % length - length / 2 for a, b in zip(now, where)]
+                    ahead, where = [a + w - went[0] for a, w in zip(ahead, went)], now
+                past.append(sum(a > 0 for a in ahead[1:]))
+                new = state["ai"]["contact_count"] - touches
+                hits += sum(0 in (c["a"], c["b"]) for c in state["ai"]["contacts"][-new:]) if new else 0
+            print(f"by after a minute: {past} of 4 each, {hits} touches with the player")
+            self.assertGreaterEqual(sum(past), 8)
+            self.assertLessEqual(hits, 4)
+
+
+class TestOvertakesNoMods(TestOvertakes):
+    """The same with no mod but these drivers."""
+    ini = ("rygar = false", "vspec = false", "ai_drivers = modern")
+
+
+class TestOvertakesMods(WithMods, TestOvertakes):
+    """And with every mod."""
+
+
+class TestOldReplays(unittest.TestCase):
+    """Races with each of the drivers there have been: a replay from then has to find them (GT4_AI_VERSION)."""
+
+    def test_each_has_its_own(self):
+        with tempfile.TemporaryDirectory() as folder:
+            raced = [trace(Path(folder) / f"v{v}", frames=900, cars=4, env={"GT4_AI_VERSION": str(v)}) for v in (1, 2, 3)]
+        self.assertEqual([(strength, drives) for _, strength, drives in raced], [(100, [0, 1, 1, 1])] * 3)
+        self.assertEqual(len({b"".join(map(b"".join, cars)) for cars, _, _ in raced}), 3, "two of them drove the same race")
+
+
 class TestYieldFaster(unittest.TestCase):
     """A faster player approaching from behind: the slower AI moves smoothly off the racing line."""
 
@@ -269,6 +402,88 @@ class TestYieldFaster(unittest.TestCase):
             self.assertGreaterEqual(max_ai_d, 2.0, f"AI stayed on the racing line (max |d| {max_ai_d:.2f} m)")
             self.assertEqual(hits, [], f"contact while yielding: {hits}")
             self.assertEqual(st["rygar"]["penalties"], 0)
+
+
+class TestPitEntry(unittest.TestCase):
+    """A computer car coming in for a pit stop on Motegi Super Speedway lines up on the pit-entry side instead of yielding or
+    swinging wide away from it, so it makes the pit entrance cleanly even with the player right behind."""
+    ini = ("rygar = true", "rygar_off = weather,disqualification")
+
+    def env(self):
+        return {}
+
+    def test_oval_pit_entry(self):
+        BODY, PILOT = 0x104, 0x14
+        with game(2, "oval", car="minolta_toyota_88cv_89", race="pr_gtworld_1002", opponents=["_787b_91"], laps=99,
+                  ini=self.ini, env=self.env()) as g:
+            still(g, 2)
+            g.step(60 * 3)
+            st = g.get_race_state()
+            length = st["course_length"]
+            pts = points(g)
+            spline = g.sample_course_spline(lane=6, step_m=5.0)["points"]
+            ai_addr = st["cars"][1]["addr"]
+            p0_addr = st["cars"][0]["addr"]
+
+            cases = [
+                ("alone", 1300.0, 0.0, 80.0, None, 4.0),
+                ("player_behind_s1675", 1675.0, 0.0, 72.0, (1659.0, -2.0, 82.0), 5.0),
+                ("player_behind_s1750", 1750.0, 0.0, 72.0, (1738.0, -2.0, 80.0), 5.0),
+                ("player_behind_s1850", 1850.0, 0.0, 72.0, (1838.0, -2.0, 80.0), None),
+                ("wide_approach", 1700.0, 12.0, 70.0, None, 3.0),
+                ("slow_player_ahead", 1650.0, 0.0, 75.0, (1680.0, -1.5, 50.0), 3.0),
+            ]
+            for name, s1, d1, v1, p0, max_gate_d in cases:
+                with self.subTest(name):
+                    g.clear_spline(0)
+                    put_lane6(g, spline, pts, length, s1, d1, v1, car=1)
+                    if p0 is None:
+                        put_lane6(g, spline, pts, length, 100.0, 0.0, 0.0, car=0)
+                        g.set_car_control(car=0, brake=1.0)
+                    else:
+                        ps, pd, pv = p0
+                        put_lane6(g, spline, pts, length, ps, pd, pv, car=0)
+                        g.write_mem(p0_addr + BODY + 0x4AC, struct.pack("<h", 2))
+                        g.set_spline(g.offset_spline(spline, pd), car=0, max_speed=pv + 15.0, max_lat_accel=16.0, max_brake_decel=14.0)
+                    g.write_mem(ai_addr + BODY + 0x467, bytes([0]))
+                    g.write_mem(ai_addr + PILOT + 0x1C, bytes([6]))
+                    g.write_mem(ai_addr + PILOT + 0x21, bytes([6]))
+                    g.write_mem(ai_addr + PILOT + 0x2C, struct.pack("<f", 0.0))
+                    g.write_mem(ai_addr + BODY + 0x4AC, struct.pack("<h", 1))
+                    g.write_mem(ai_addr + BODY + 0x4B1, bytes([0x0C]))
+                    before = g.get_race_state()["ai"]["contact_count"]
+                    prev_ph, gate_d, entered, aborted = 0, None, False, False
+                    for k in range(500):
+                        g.step(2)
+                        st = g.get_race_state()
+                        ph = g.read_mem(ai_addr + BODY + 0x467, 1)[0]
+                        fl = g.read_mem(ai_addr + BODY + 0x4B1, 1)[0]
+                        if prev_ph == 0 and ph == 2:
+                            gate_d = st["ai"]["cars"][1]["d"]
+                        if prev_ph == 2 and ph == 0:
+                            aborted = True
+                            break
+                        if ph == 3 or (ph == 2 and (fl & 0x10) and k > 15):
+                            entered = True
+                            break
+                        prev_ph = ph
+                    hits = [h for h in st["ai"]["contacts"][before:] if 0 in (h["a"], h["b"])]
+                    self.assertFalse(aborted, f"{name}: aborted pit entry (gate_d={gate_d})")
+                    self.assertTrue(entered, f"{name}: did not reach pit lane (gate_d={gate_d})")
+                    self.assertEqual(hits, [], f"{name}: contact with player: {hits}")
+                    if max_gate_d is not None:
+                        self.assertIsNotNone(gate_d)
+                        self.assertLess(gate_d, max_gate_d, f"{name}: too wide at pit gate (d={gate_d:.2f} m)")
+            g.clear_spline(0)
+
+
+class TestPitEntryNoMods(TestPitEntry):
+    """The same with no mod but these drivers."""
+    ini = ("rygar = false", "vspec = false", "ai_drivers = modern")
+
+
+class TestPitEntryMods(WithMods, TestPitEntry):
+    """And with every mod."""
 
 
 class TestWho(unittest.TestCase):

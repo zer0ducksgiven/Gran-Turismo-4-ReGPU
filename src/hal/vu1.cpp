@@ -17,6 +17,7 @@
 #include "hal/gif.h"
 #include "hal/kernel.h"
 #include "hal/vu1_rt.h"
+#include "hal/dma_decode.h"
 #include "host/log.h"
 #include "native/shape.h"
 
@@ -468,21 +469,14 @@ void UnpackRows(uint8_t* const data, Vif1Regs& r, const uint8_t* src, uint32_t a
     bool anyKeep = false;
     for (uint32_t ri = 0; ri < rows; ri++)
     {
-        alignas(16) uint32_t d[4], w[4], c[4], k[4];
-        const uint32_t rm = r.mask >> (ri * 8);
-        for (uint32_t j = 0; j < 4; j++)
-        {
-            const uint32_t m = (rm >> (j * 2)) & 3;
-            d[j] = m == 0 ? ~0u : 0;
-            w[j] = m == 1 ? ~0u : 0;
-            c[j] = m == 2 ? r.col[ri] : 0;
-            k[j] = m == 3 ? ~0u : 0;
-            anyKeep = anyKeep || m == 3;
-        }
-        takeData[ri] = _mm_load_si128(reinterpret_cast<const __m128i*>(d));
-        takeRow[ri] = _mm_load_si128(reinterpret_cast<const __m128i*>(w));
-        takeCol[ri] = _mm_load_si128(reinterpret_cast<const __m128i*>(c)); // COL[ri] itself in its lanes
-        keep[ri] = _mm_load_si128(reinterpret_cast<const __m128i*>(k));
+        // (each lane's two bits left where they are and compared there: written lane by lane to memory and
+        // read back whole, every one of these waited for its four stores)
+        const __m128i m = _mm_and_si128(_mm_set1_epi32(int(r.mask >> (ri * 8))), _mm_set_epi32(0xC0, 0x30, 0x0C, 0x03));
+        takeData[ri] = _mm_cmpeq_epi32(m, _mm_setzero_si128());
+        takeRow[ri] = _mm_cmpeq_epi32(m, _mm_set_epi32(0x40, 0x10, 0x04, 0x01));
+        takeCol[ri] = _mm_and_si128(_mm_cmpeq_epi32(m, _mm_set_epi32(0x80, 0x20, 0x08, 0x02)), _mm_set1_epi32(int(r.col[ri]))); // COL[ri] itself in its lanes
+        keep[ri] = _mm_cmpeq_epi32(m, _mm_set_epi32(0xC0, 0x30, 0x0C, 0x03));
+        anyKeep = anyKeep || _mm_movemask_epi8(keep[ri]) != 0;
     }
     const uint32_t skip = cl - wl;
     if (rows == 1 && mode == 0 && !anyKeep)
@@ -725,6 +719,32 @@ bool Vu1Handles(uint32_t code)
     return (cmd >= 0x01 && cmd <= 0x05) || cmd == 0x14 || cmd == 0x15 || cmd == 0x17 || cmd == 0x20 || cmd == 0x30 || cmd == 0x31 || cmd == 0x4A || cmd >= 0x60;
 }
 
+// MPG: microcode into the micro memory (rare: apart, so that the commands below need no frame for it)
+__declspec(noinline) static void MicroUpload(VuCtx& vc, uint32_t code, const uint32_t* p)
+{
+    const uint32_t imm = code & 0xFFFF;
+    if (vc.worker)
+        return; // (the dispatcher's shadow keeps the micro memory)
+    const uint32_t num = code >> 16 & 0xFF ? code >> 16 & 0xFF : 256;
+    // the translated code is the boot image's (vu1_gen.cpp): an upload that changes it is logged
+    static std::set<uint64_t> told;
+    bool changed = false;
+    for (uint32_t k = 0; k < num; k++)
+    {
+        uint8_t* d = g_micro + ((imm + k) & 0x7FF) * 8;
+        changed |= memcmp(d, p + k * 2, 8) != 0;
+        memcpy(d, p + k * 2, 8);
+    }
+    if (changed)
+    {
+        uint64_t h = 0xCBF29CE484222325ull;
+        for (uint32_t k = 0; k < num * 2; k++)
+            h = (h ^ p[k]) * 0x100000001B3ull;
+        if (told.insert(h ^ imm).second)
+            Log("vu1: MPG at %04X, %u instructions, changes micro memory (hash %016llX)", imm * 8, num, (unsigned long long)h);
+    }
+}
+
 bool Vu1Command(uint32_t code, const uint32_t* p, uint32_t)
 {
     VuCtx& vc = *t_vc;
@@ -747,32 +767,40 @@ bool Vu1Command(uint32_t code, const uint32_t* p, uint32_t)
     case 0x20: r.mask = p[0]; return true;
     case 0x30: memcpy(r.row, p, 16); return true;
     case 0x31: memcpy(r.col, p, 16); return true;
-    case 0x4A:
-    {
-        if (vc.worker)
-            return true; // (the dispatcher's shadow keeps the micro memory)
-        const uint32_t num = code >> 16 & 0xFF ? code >> 16 & 0xFF : 256;
-        // the translated code is the boot image's (vu1_gen.cpp): an upload that changes it is logged
-        static std::set<uint64_t> told;
-        bool changed = false;
-        for (uint32_t k = 0; k < num; k++)
-        {
-            uint8_t* d = g_micro + ((imm + k) & 0x7FF) * 8;
-            changed |= memcmp(d, p + k * 2, 8) != 0;
-            memcpy(d, p + k * 2, 8);
-        }
-        if (changed)
-        {
-            uint64_t h = 0xCBF29CE484222325ull;
-            for (uint32_t k = 0; k < num * 2; k++)
-                h = (h ^ p[k]) * 0x100000001B3ull;
-            if (told.insert(h ^ imm).second)
-                Log("vu1: MPG at %04X, %u instructions, changes micro memory (hash %016llX)", imm * 8, num, (unsigned long long)h);
-        }
-        return true;
-    }
+    case 0x4A: MicroUpload(vc, code, p); return true;
     default:
         return false;
+    }
+}
+void Vu1Commands(const uint32_t* w, uint32_t words)
+{
+    VuCtx& vc = *t_vc;
+    Vif1Regs& r = vc.r;
+    for (const uint32_t* const end = w + words; w < end;)
+    {
+        const uint32_t code = *w++, cmd = code >> 24 & 0x7F, imm = code & 0xFFFF;
+        if (cmd >= 0x60)
+        {
+            const uint32_t* const data = w;
+            w += UnpackPlan::Words(cmd & 15, code >> 16 & 0xFF, r.cl, r.wl);
+            Unpack(vc, code, data);
+            continue;
+        }
+        switch (cmd) // (as Vu1Command)
+        {
+        case 0x01: r.cl = imm & 0xFF; r.wl = imm >> 8 & 0xFF; break;
+        case 0x02: r.ofst = imm & 0x3FF; r.dbf = 0; r.tops = r.base; break;
+        case 0x03: r.base = imm & 0x3FF; break;
+        case 0x04: r.itops = imm & 0x3FF; break;
+        case 0x05: r.mode = imm & 3; break;
+        case 0x14: case 0x15: hal::Vif1BatchStart(imm); MsCal(vc, imm); break;
+        case 0x17: MsCal(vc, 0xFFFFFFFF); break;
+        case 0x20: r.mask = *w++; break;
+        case 0x30: memcpy(r.row, w, 16), w += 4; break;
+        case 0x31: memcpy(r.col, w, 16), w += 4; break;
+        case 0x4A: MicroUpload(vc, code, w), w += (code >> 16 & 0xFF ? code >> 16 & 0xFF : 256) * 2; break;
+        default: break; // NOP and the flushes
+        }
     }
 }
 }

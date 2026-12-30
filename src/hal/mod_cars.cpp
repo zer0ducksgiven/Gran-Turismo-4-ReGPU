@@ -26,6 +26,7 @@
 #include "hal/low_memory.h"
 #include "hal/memory.h"
 #include "hal/mod_car4.h"
+#include "hal/mod_courses.h"
 #include "hal/mod_mesh.h"
 #include "hal/mod_script.h"
 #include "host/log.h"
@@ -66,6 +67,7 @@ std::map<int, std::string> Names(uint32_t table)
 
 // the mods' makers, for the game's lists and texts (below)
 std::vector<gt4r::db::ModMakerDef> g_makers;
+std::map<std::string, std::string> g_donors; // by the new car's label
 std::vector<Entry> g_lists[2]; // makers, tuners
 
 // What the game is given has to be where its 4-byte pointers reach (docs/X64.md): in the 64-bit build a copy that stays.
@@ -405,6 +407,9 @@ void AddToPack(Bytes& pack, std::map<std::string, Bytes> add)
     pack = std::move(out);
 }
 
+std::set<uint32_t> g_courseIds; // their rows
+std::set<std::string> g_courseStands; // those whose races start from the grid
+std::map<std::string, std::pair<std::string, std::string>> g_courses; // the mods' tracks: { name, the menus' line }
 int g_room[2] = { 0x96000, 0xB4000 }; // gt4_car_room
 
 // ---- one start's work
@@ -452,6 +457,7 @@ public:
             for (const std::string& w : s.warnings) Log("mods: car %s: %s", s.label.c_str(), w.c_str());
         }
         labels = cars.labels();
+        for (const std::string& label : labels) g_donors[label] = cars.def(label)->donor;
         const gt4r::db::Labels* wheelLabels = db.labels("WHEEL");
         for (const TextFile& f : files)
             if (f.kind == "wheels")
@@ -474,6 +480,7 @@ public:
         std::map<std::string, Bytes> buttons, tiles;
         for (const auto& m : newMakers.makers()) Maker(db, m, buttons);
         for (const auto& [label, r] : rims) RimShop(r, tiles);
+        Courses(db, files);
         for (const auto& [path, s] : scripts)
             if (s->good && s->changed) out[path] = s->Write();
         for (const char* path : { "projects/gtmode/US/NationRoot.gpb", "projects/arcade/US/MakerRoot.gpb", "projects/arcade/US/CarRoot.gpb" }) Pack(path, buttons);
@@ -490,7 +497,7 @@ public:
         std::vector<std::string> rimLabels;
         for (const auto& [label, r] : rims) rimLabels.push_back(label);
         const auto made = [&](const char* kind, const std::vector<std::string>& all) { return size_t(std::count_if(all.begin(), all.end(), [&](const std::string& l) { return !standIns.count(kind + l); })); };
-        Log("mods: %zu new car(s), %zu new maker(s), %zu new rim(s)", made("cars/", labels), g_makers.size(), made("wheels/", rimLabels));
+        Log("mods: %zu new car(s), %zu new maker(s), %zu new rim(s), %zu new track(s)", made("cars/", labels), g_makers.size(), made("wheels/", rimLabels), courses);
     }
 
     const std::map<int, std::string> makers = Names(kMakers), tuners = Names(kTuners), countries = Names(kCountries);
@@ -505,6 +512,7 @@ private:
     gt4r::db::ModMakers newMakers;
     gt4r::db::ModCars cars;
     std::map<std::string, Rim> rims; // by label
+    size_t courses = 0;
     std::map<std::string, std::pair<Bytes, std::unique_ptr<Script>>> opened;
     std::map<std::string, Script*> scripts;
 
@@ -818,6 +826,139 @@ private:
         buttons["image/piece/tuner_logo2/" + m.key + ".png"] = out["piece/tuner_logo2/" + m.key + ".img"];
     }
 
+    // ---- new tracks (mod_courses.h)
+    void Courses(SpecDb& db, const std::vector<TextFile>& files)
+    {
+        const gt4r::db::Table* rows = db.table("COURSE");
+        const gt4r::db::Labels* ids = db.labels("COURSE");
+        const gt4r::db::Strings* texts = db.strings("UnistrDB");
+        if (!rows || !ids || !texts) return;
+        std::map<std::string, Course> all; // (the highest priority's is the last of a label, and stays)
+        const auto take = [&](const std::string& path) {
+            std::string error;
+            const std::filesystem::path file(std::u8string(path.begin(), path.end()));
+            auto c = ReadCourse(file, error);
+            if (c && ids->id(c->label)) error = "the disc has a track of that label";
+            else if (c && !ids->id(c->base)) error = "there is no track \"" + c->base + "\" on the disc";
+            if (!error.empty()) Log("mods: track %s is left out: %s", Utf8(file.stem()).c_str(), error.c_str());
+            else all[c->label] = std::move(*c);
+        };
+        for (const TextFile& f : files)
+            if (f.kind == "courses") take(f.path);
+        std::istringstream more(StandIns("courses", [&](const std::string& label) { return all.count(label) != 0; }));
+        for (std::string line; std::getline(more, line);) take(line.substr(line.find('\t') + 1));
+        if (all.empty()) return;
+
+        gt4r::db::Table table = *rows;
+        gt4r::db::Labels list = *ids;
+        gt4r::db::Strings names = *texts;
+        cars.extend("UnistrDB", names);
+        std::set<uint32_t> used;
+        for (const auto& e : ids->entries) used.insert(e.second);
+        std::map<std::string, std::map<std::string, Bytes>> packs;
+        const uint64_t ram = hal::GuestRamSize(), most = ram > (72u << 20) ? ram - (56u << 20) : 0xAC8000; // what the rest of the game needs stays free
+        for (const auto& [label, c] : all)
+        {
+            const bool gone = standIns.count("courses/" + label) != 0;
+            std::string error;
+            const MadeCourse m = MakeCourse(c, read, cache, most, error);
+            if (!error.empty())
+            {
+                Log("mods: track %s is left out: %s", label.c_str(), error.c_str());
+                continue;
+            }
+            const auto like = table.row(*ids->id(c.hasBase ? c.base : "tsukuba"));
+            Bytes row(like.begin(), like.end());
+            if (row.size() < 0x14) return;
+            if (c.surface) row[0x10] = *c.surface;
+            if (c.cars) row[0x11] = uint8_t(c.cars);
+            else if (!c.hasBase) row[0x11] = 6;
+            uint32_t id = gt4r::db::mod_row_id(label, "COURSE", 0);
+            while (!used.insert(id).second) id = 0x40000000u | ((id + 1) & 0x3FFFFFFFu);
+            const uint8_t surface = row[0x10];
+            const uint32_t text = uint32_t(names.strings.size()); // the row starts with its label's place among the texts: its files' name
+            names.strings.push_back(label);
+            memcpy(row.data(), &text, 4);
+            table.add_rows({ { id, std::move(row) } });
+            list.entries.emplace_back(label, id);
+            AddCourseFile("crs/" + label, m.file, m.size);
+            out["crs/" + label + ".ad"] = m.drivers;
+            g_courses[label] = { c.name, c.text };
+            if (SharpRunUp(m.line)) g_courseStands.insert(label), Log("mods: track %s: a sharp turn before the line: races and time trials start from the grid", label.c_str());
+            g_courseIds.insert(gt4r::db::mod_row_id(label, "COURSE", 0));
+            CoursePictures(c, m, surface, packs, gone);
+            if (gone)
+            {
+                Log("mods: track %s: its mod isn't there: a stand-in keeps the saves that have it working", label.c_str());
+                continue;
+            }
+            courses++;
+            Log("mods: new track: %s (%s), %.1f km, %llu MB", c.name.c_str(), label.c_str(), m.lap / 1000, (unsigned long long)(m.size >> 20));
+            const std::string kept = "; kept by the game: saves with this track load without its mod\n[course]\nname = " + c.name + "\nbase = " + c.base + "\n";
+            const std::filesystem::path file = known / "courses" / (label + ".ini");
+            std::error_code ec;
+            if (Text(Utf8(file)) == kept) continue;
+            std::filesystem::create_directories(file.parent_path(), ec);
+            if (!WriteAll(file, { { kept.data(), uint32_t(kept.size()) } })) Log("mods: what saves need of %s could not be kept", label.c_str());
+        }
+        out[SpecDb::kFolder + std::string("UnistrDB.sdb")] = SpecDb::write(names);
+        out[SpecDb::kFolder + std::string("COURSE.dbt")] = SpecDb::write(table);
+        out[SpecDb::kFolder + std::string("COURSE.idi")] = SpecDb::write(std::move(list));
+        for (const auto& [path, pictures] : packs) Pack(path.c_str(), pictures);
+    }
+    void CoursePictures(const Course& c, const MadeCourse& m, uint8_t surface, std::map<std::string, std::map<std::string, Bytes>>& packs, bool gone)
+    {
+        struct Page { const char *kind, *arcade, *mode, *pack; };
+        static const Page kPages[] = { { "world", "real_crslist", "RealCircuitList", "RealCircuit" }, { "city", "city_crslist", "CityCourseList", "CityCourse" },
+            { "dirt", "dirt_crslist", "DirtAndSnowList", "DirtAndSnow" }, { "original", "road_crslist", "RoadTrackList", "RoadTrack" } };
+        const std::string kind = c.category.empty() ? surface >= 2 ? "dirt" : "original" : c.category;
+        const Page* page = std::find_if(std::begin(kPages), std::end(kPages) - 1, [&](const Page& p) { return kind == p.kind; });
+
+        const auto own = [&](const std::string& p) { return p.empty() || p.find("..") != p.npos ? Image{} : Picture(Utf8(c.root) + "/" + p); };
+        const Image logo = own(c.logo), map = own(c.map), photo = own(c.photo), thumb = own(c.thumb);
+        const auto drawn = [&](const Image& mine, uint32_t w, uint32_t h, uint32_t colours) { return MakePicture(mine.empty() ? DrawMap(m.line, w, h) : mine, w, h, colours); };
+        const auto name = [&](uint32_t w, uint32_t h) { return logo.empty() ? Words(c.name, int(w), int(h)) : logo; };
+        // without a photograph: the way round on a dark ground
+        const auto view = [&](const Image& mine, uint32_t w, uint32_t h) {
+            if (!mine.empty()) return mine;
+            Image i = DrawMap(m.line, w, h);
+            for (size_t k = 0; k + 3 < i.rgba.size(); k += 4)
+            {
+                const int a = i.rgba[k + 3], y = int(k / 4 / w);
+                const int ground[3] = { 22 + 14 * y / int(h), 30 + 18 * y / int(h), 44 + 26 * y / int(h) };
+                for (int n = 0; n < 3; n++) i.rgba[k + n] = uint8_t((235 * a + ground[n] * (255 - a)) / 255);
+                i.rgba[k + 3] = 255;
+            }
+            return i;
+        };
+        const std::string& l = c.label;
+        const Bytes small = MakePicture(name(152, 49), 152, 49, 16), mini = MakePicture(view(thumb.empty() ? photo : thumb, 88, 44), 88, 44, 256), way = drawn(map, 184, 180, 16);
+        out["piece/crs_logo/" + l + ".img"] = small, out["piece/crs_mini/" + l + ".img"] = mini, out["piece/crs_map/" + l + ".img"] = way;
+        if (const Bytes b = read("piece/crs_pict/autumn.img"); b.size() > 0x80)
+        {
+            uint32_t at = 0;
+            uint16_t size[2] = {};
+            memcpy(&at, &b[0x1C], 4);
+            if (at + 12 <= b.size()) memcpy(size, &b[at + 8], 4);
+            if (size[0] && size[1] && size[0] <= 1024 && size[1] <= 1024) out["piece/crs_pict/" + l + ".img"] = MakePicture(view(photo, size[0], size[1]), size[0], size[1], 256);
+        }
+        if (gone) return;
+        auto& arcade = packs["projects/arcade/US/CourseRoot.gpb"];
+        arcade["image/piece/crs_logo/" + l + ".png"] = small, arcade["image/piece/crs_mini/" + l + ".png"] = mini, arcade["image/piece/crs_map/" + l + ".png"] = way;
+        auto& mode = packs["projects/gtmode/US/" + std::string(page->pack) + ".gpb"];
+        mode["image/piece/crs_logo/" + l + ".png"] = small, mode["image/piece/crs_map_l/" + l + ".png"] = drawn(map, 400, 300, 16);
+        mode["image/gtmode/course/img_" + l + ".png"] = MakePicture(view(photo, 584, 180), 584, 180, 256);
+
+        const float length = c.length > 0 ? c.length : m.lap, height = c.height > 0 ? c.height : m.climb;
+        for (const char* project : { "projects/arcade/arcade.adc", "projects/gtmode/gtmode.adc" })
+        {
+            Script& s = Open(project);
+            if (s.good && !s.PutCourse("CourseData", page->arcade, "akasaka", l, length, height)) Log("mods: track %s could not be put in the lists of %s", l.c_str(), project);
+        }
+        Script& career = Open("projects/gtmode/gtmode.adc");
+        if (career.good && !career.PutCoursePage("EventData", page->mode, "CourseEvents", "autumn", l)) Log("mods: track %s could not be put on GT Mode's page", l.c_str());
+    }
+
     // a rim on its maker's page of GT Auto's rim shop
     void RimShop(const Rim& r, std::map<std::string, Bytes>& tiles)
     {
@@ -881,6 +1022,12 @@ ModInfo mods::ReadModInfo(const std::filesystem::path& folder)
     return info;
 }
 
+std::string mods::DonorOf(const std::string& label)
+{
+    const auto it = g_donors.find(label);
+    return it == g_donors.end() ? "" : it->second;
+}
+
 std::vector<std::filesystem::path> mods::PictureDirs()
 {
     std::lock_guard g(g_pictureLock);
@@ -894,7 +1041,7 @@ std::map<std::string, Bytes> mods::BuildCars(const std::filesystem::path& dir, c
     for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
     {
         const std::string kind = gt3r::to_lower(Utf8(it->path().parent_path().filename()));
-        if (!it->is_regular_file(ec) || gt3r::to_lower(Utf8(it->path().extension())) != ".ini" || (kind != "cars" && kind != "makers" && kind != "wheels")) continue;
+        if (!it->is_regular_file(ec) || gt3r::to_lower(Utf8(it->path().extension())) != ".ini" || (kind != "cars" && kind != "makers" && kind != "wheels" && kind != "courses")) continue;
         const std::filesystem::path root = it->path().parent_path().parent_path();
         const ModInfo info = ReadModInfo(root);
         const std::string mod = gt3r::to_lower(Utf8(root.lexically_relative(dir)));
@@ -974,6 +1121,18 @@ extern "C" const char* GT4_GAME_ABI gt4_mod_text(const char* table, const char* 
     if (doc || !strcmp(table, "TunerName"))
         for (const auto& m : g_makers)
             if (m.key == key) return ForGame(doc && !m.description.empty() ? m.description : m.name);
+    if (!g_courses.empty())
+    {
+        const bool info = !strncmp(key, "CRSINFO|", 8);
+        if (info || !strncmp(table, "CourseName", 10))
+            if (const auto it = g_courses.find(info ? key + 8 : key); it != g_courses.end()) return ForGame(info ? it->second.second : it->second.first);
+    }
     return nullptr;
 }
 #endif
+
+// a mod's track, by either half of its key in the game's list of what a save has opened (func_0042EA80)
+extern "C" int GT4_GAME_ABI gt4_mod_course(unsigned low, unsigned high) { return g_courseIds.count(low) || g_courseIds.count(high); }
+bool mods::CourseStands(const char* label) { return label && g_courseStands.count(label); }
+// a mod's track, by its label: it has no film for Arcade's page of tracks
+extern "C" int GT4_GAME_ABI gt4_mod_course_label(const char* label, int length) { return length > 0 && g_courses.count(std::string(label, size_t(length))); }

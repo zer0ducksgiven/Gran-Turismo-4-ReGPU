@@ -118,7 +118,7 @@ extern "C" void GT4_GAME_ABI gt4_phys_trace(const void* conductor, unsigned fram
             {
                 kickScale = (float)atof(a + 1);
                 if (const char* b = strchr(a + 1, ','))
-                    kickCar = atoi(b + 1) & 63;
+                    kickCar = atoi(b + 1) & 127;
             }
         }
     }
@@ -134,7 +134,7 @@ extern "C" void GT4_GAME_ABI gt4_phys_trace(const void* conductor, unsigned fram
     const uint8_t* c = (const uint8_t*)conductor;
     int32_t count;
     memcpy(&count, c + kCountOff, 4);
-    if (count < 0 || count > 64) // (GT4_GRID_MAX)
+    if (count < 0 || count > 128) // (GT4_GRID_MAX)
         count = 0;
     const uint32_t head[4] = {0x52544850u /* PHTR */, frame, (uint32_t)count, kEntrantSize};
     const size_t rec = sizeof head + kClockSize + (size_t)count * kEntrantSize;

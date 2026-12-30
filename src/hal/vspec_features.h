@@ -79,6 +79,7 @@ inline constexpr VspecFeatureInfo kVspecFeatures[] = {
     { "champ", "New races", "Championship Builder", "Make your own championships." },
     // on track
     { "modern_pad", "On track", "Modern controller layout", "Accelerate with R2 and brake with L2, shift up with Cross and down with Square. Buttons you set up yourself stay as they are." },
+    { "solo_starts", "On track", "Rolling or standing time trials", "Time trials and solo practice ask how you want to start: rolling, or standing on the grid." },
     { "cockpits", "On track", "Cockpit view", "Drive from the driver's seat: change view goes there after the bonnet. The 3D interiors download by themselves. Convertibles race with their roofs down. By braaap-stututu." },
     { "engine_sounds", "On track", "Simulated engine sounds", "Your car's engine and tuning parts are simulated as you drive, not played from recordings.", true },
     { "backfires", "On track", "New exhaust flames", "Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs." },

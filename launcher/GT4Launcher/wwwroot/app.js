@@ -579,6 +579,7 @@ function renderEvo(set) {
   $("evo-image-sub").textContent = !set.vspec ? "Turn Z-tune on first" : image ? `Reads ${spec.discName}` : "Choose your Spec II 1.10 disc image first"
 }
 $("evo-all").onclick = () => evoAll(EVO_FEATURES)
+$("evo-story-count").textContent = EVO_FEATURES.length
 $("evo-story-open").onclick = () => openLayer($("evo-story"))
 $("evo-story-close").onclick = () => closeLayer()
 
@@ -766,7 +767,7 @@ function renderMods() {
     const facts = [m.author && "by " + m.author, m.version && "version " + m.version, (m.files || !(m.adds.length || m.switches)) && `${m.files} file${m.files === 1 ? "" : "s"}`, size(m.bytes)].filter(Boolean).join(" · ")
     main.append(title, el("div", "meta", facts))
     if (m.about) main.append(el("div", "meta", m.about))
-    if (m.adds.length) main.append(el("div", "meta", "Adds " + m.adds.map((a) => ({ car: "the car ", maker: "the maker ", rim: "the rim " })[a.kind] + a.name).join(", ") + "."))
+    if (m.adds.length) main.append(el("div", "meta", "Adds " + m.adds.map((a) => ({ car: "the car ", maker: "the maker ", rim: "the rim ", course: "the track " })[a.kind] + a.name).join(", ") + "."))
     if (m.beaten) main.append(el("div", "meta", `${m.beaten === m.files ? "Not used" : `${m.beaten} of its files not used`}: ${m.by} changes the same ${m.beaten === 1 ? "file" : "files"}.`))
     if (m.on && m.clashes && m.clashes.length) main.append(el("div", "meta bad", `Can't be used together with ${m.clashes.map((c) => c.title).join(", ")}: switch one of them off.`))
     const options = el("button", "ghost small", "Options")
