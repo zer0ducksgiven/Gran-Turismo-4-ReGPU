@@ -23,7 +23,8 @@ void func_0045DB78(void *,float);
 void func_0045DF80(void *);
 void func_0045E028(void *);
 void func_0045E570(void *);
-void func_0045ECB0(void *,int);
+struct OwnTurn { int known; float v[4]; int self; };
+int gt4_item_sweep(void *,int,OwnTurn *); /* func_0045ECB0.cpp */
 void func_0045F340(void *);
 int func_0045FAD0(void *,int); /* (port: 1 when it moved the two) */
 int gt4_items_overlap(void *,int) throw();
@@ -40,17 +41,38 @@ static inline Item *gt4_item(Obj *p, int i)
 }
 void gt4_cars_run(int first,int n,void (*body)(void *,int),void *arg) throw(); /* src/hal/car_pool.cpp */
 int gt4_item_near(Item **items,const float *near,int i,int j,int n,int swept) throw();
+void gt4_near_take(Item **items,int n,int swept) throw(); /* car_pool.cpp: where they are now, for */
+void gt4_near_moved(Item **items,int j) throw(); /* item j is somewhere else since */
+void gt4_near_mask(const float *near,int i,unsigned long long *out,int words) throw(); /* all that gt4_item_near would give */
+void gt4_sift_outline(const void *item,int i) throw(); /* car_pool.cpp: for gt4_sift_sweep, in gt4_item_sweep */
 }
 /* GT4 port: the passes in which an item reads and writes only its own data (and the course) go to several cores (car_pool.cpp):
    everything but pushing overlapping cars apart, the kept contacts and the one impulse solved, which stay in the game's order. A test
    for contact also sets the other car's three contact flags (+0x434/+0x438/+0x440), always to 1, and nothing in that pass
    reads them. */
+/* a bit an item */
+struct Items {
+ unsigned long long w[(GT4_GRID_MAX+63)/64];
+ void clear() { for(unsigned k=0;k<sizeof w/sizeof *w;k++) w[k]=0; }
+ bool any() const { unsigned long long m=0; for(unsigned k=0;k<sizeof w/sizeof *w;k++) m|=w[k]; return m!=0; }
+ bool has(int i) const { return w[i>>6]>>(i&63)&1; }
+ void add(int i) { w[i>>6]|=1ull<<(i&63); }
+ /* the first from i on, in this or in b (n: none) */
+ int next(const Items &b,int i,int n) const {
+  while(i<n) {
+   const unsigned long long m=(w[i>>6]|b.w[i>>6])>>(i&63);
+   if(m) { i+=__builtin_ctzll(m); return i<n?i:n; }
+   i=(i|63)+1;
+  }
+  return n;
+ }
+};
 struct Pass {
  Obj *p; int count; float time;
  Item *item[GT4_GRID_MAX];
  const float *near[GT4_GRID_MAX]; /* item i's squared reach to each other item (func_0045C438) */
  float wall[GT4_GRID_MAX]; /* the time item i meets a wall, 2: none */
- unsigned long long over[GT4_GRID_MAX]; /* the items that item i overlaps, a bit each */
+ Items over[GT4_GRID_MAX]; /* the items that item i overlaps */
 };
 static void pass_begin(void *a,int i) {
  Pass *s=(Pass *)a;
@@ -64,28 +86,45 @@ static void pass_begin(void *a,int i) {
 }
 static void pass_over(void *a,int i) {
  Pass *s=(Pass *)a;
- unsigned long long m=0;
- for(int j=-1;(j=gt4_item_near(s->item,s->near[i],i,j+1,s->count,0))<s->count;) if(gt4_items_overlap(s->item[i],j)) m|=1ull<<j;
+ Items m; m.clear();
+ Items close; gt4_near_mask(s->near[i],i,close.w,sizeof close.w/sizeof *close.w);
+ for(int j=-1;(j=close.next(close,j+1,s->count))<s->count;) if(gt4_items_overlap(s->item[i],j)) m.add(j);
  s->over[i]=m;
 }
 /* every pair that overlaps is pushed apart, in the game's order. What pass_over found holds until one of the two has moved */
 static void push_apart(Pass *s) {
- typedef char fits[GT4_GRID_MAX<=64?1:-1];
- unsigned long long moved=0;
+ Items moved; moved.clear(); bool any=false;
+ gt4_near_take(s->item,s->count,0);
  gt4_cars_run(0,s->count,pass_over,s);
  for(int i=0;i<s->count;i++) {
-  if(!moved && !s->over[i]) continue;
-  for(int j=-1;(j=gt4_item_near(s->item,s->near[i],i,j+1,s->count,0))<s->count;)
-   if(((moved>>i|moved>>j|s->over[i]>>j)&1) && func_0045FAD0(s->item[i],j)) moved|=1ull<<i|1ull<<j;
+  if(!any && !s->over[i].any()) continue;
+  Items close; bool known=false; /* (those near it as things stand now) */
+  for(int j=0;j<s->count;j++) {
+   /* (a car not moved yet can only touch those it overlapped and those moved since) */
+   if(!moved.has(i)) {
+    j=s->over[i].next(moved,j,s->count);
+    if(j>=s->count) break;
+    if(gt4_item_near(s->item,s->near[i],i,j,j+1,0)!=j) continue;
+   } else {
+    if(!known) { gt4_near_mask(s->near[i],i,close.w,sizeof close.w/sizeof *close.w); known=true; }
+    if((j=close.next(close,j,s->count))>=s->count) break;
+   }
+   if(func_0045FAD0(s->item[i],j)) {
+    moved.add(i),moved.add(j),any=true;
+    gt4_near_moved(s->item,i); gt4_near_moved(s->item,j); known=false;
+   }
+  }
  }
 }
-static void pass_ahead(void *a,int i) { func_0045C5A8(((Pass *)a)->item[i]); }
+static void pass_ahead(void *a,int i) { func_0045C5A8(((Pass *)a)->item[i]); gt4_sift_outline(((Pass *)a)->item[i],i); }
 static void pass_test(void *a,int i) {
  Pass *s=(Pass *)a;
  Item *it=s->item[i];
  func_0045C648(it);
  s->wall[i]=func_0045D8E0(it)?it->time:2.0f;
- for(int j=-1;(j=gt4_item_near(s->item,s->near[i],i,j+1,s->count,1))<s->count;) func_0045ECB0(it,j);
+ OwnTurn own; own.known=0; own.self=i;
+ Items close; gt4_near_mask(s->near[i],i,close.w,sizeof close.w/sizeof *close.w);
+ for(int j=-1;(j=close.next(close,j+1,s->count))<s->count;) gt4_item_sweep(it,j,&own);
 }
 static void pass_move(void *a,int i) { func_0045C668(((Pass *)a)->item[i],((Pass *)a)->time); }
 static void pass_end(void *a,int i) {
@@ -113,6 +152,7 @@ void func_0045BB60(Obj *p) {
   push_apart(&s);
   for(i=0;i<count;i++) func_0045C578(gt4_item(p,i));
   gt4_cars_run(0,count,pass_ahead,&s);
+  gt4_near_take(s.item,count,1);
   gt4_cars_run(0,count,pass_test,&s);
   int selected=-1; float time=2.0f;
   for(i=0;i<count;i++) {

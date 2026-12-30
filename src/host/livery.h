@@ -114,7 +114,7 @@ void NotePage(const char* page);
 // Where the race's cars are in GT4's world (metres, y up: src/game/runtime/telemetry.c), each step of a race or a replay,
 // and which is the player's. The last of them, newest first (a picture is some steps old by the time it is drawn); none
 // outside a race: they stay while it is paused, and go when a menu page opens
-constexpr int kMaxCars = 32;
+constexpr int kMaxCars = 128; // (GT4_GRID_MAX)
 constexpr size_t kPlaces = 20;
 struct Places { float at[kMaxCars][3]; int count = 0, player = 0; };
 void SetPlaces(const float (*at)[3], int count, int player);

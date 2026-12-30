@@ -573,6 +573,68 @@ class TestBeams(Race):
         self.assertGreater(other, clean * .93, seen)  # (the one ahead is dirty, not this)
 
 
+class TestACarIsRoundInABeam(Race):
+    """A car in the headlights of the one behind it is lit as the round body it is (report 149: "very blocky"). Each flat triangle of its mesh
+    was lit by itself: bright patches with straight edges, and where the light ends a row of dashes."""
+    NSX = "takata_dome_nsx_03"
+    settings, env, cars = {"course": "new_fisco", "car": NSX, "opponents": [NSX], "scale": 2.0}, sky(NIGHT, CLEAR), 2
+    TOLD = "the cars' own directions"
+
+    def quarter(self, name):
+        """Its rear corner, where the light ends, at 1280 x 896: how many points differ from the next but one by more than the light of a
+        round body does, and how bright it is there and on the tail."""
+        from PIL import Image
+        self.track.put(400, 2, 10, car=1)
+        self.track.put(409, 0, 10)
+        self.g.step(6)
+        (x, y, z), a, b = self.g.get_race_state()["cars"][0]["pos"], self.track.at(400), self.track.at(420)
+        long_ = math.hypot(b[0] - a[0], b[2] - a[2])
+        dx, dz = (b[0] - a[0]) / long_, (b[2] - a[2]) / long_
+        self.g.set_camera((x - dx * 5 - dz * 2.2, y + 1.6, z - dz * 5 + dx * 2.2), (x, y + .4, z), fov=30)
+        self.g.step(3)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        path = SHOTS / f"{type(self).__name__}_{name}.png"
+        self.g.screenshot(str(path))
+        self.g.clear_camera()
+        im = Image.open(path).convert("L")
+        self.assertEqual(im.size, (1280, 896))
+        part = im.crop((690, 560, 780, 660))
+        p, (w, h) = part.load(), part.size
+        return sum(abs(p[i + 2, k] - p[i, k]) > 12 for k in range(h) for i in range(w - 2)), part.getextrema()[1], mean(path, (100, 250, 280, 300))[0]
+
+    def test_1_its_rear_corner(self):
+        self.shaders()
+        self.g.step(300)
+        steps, most, tail = seen = self.quarter("beam")
+        self.assertGreater(tail, 60, seen)  # (the lamps behind do shine on it)
+        self.assertGreater(most, 12, seen)  # (25: and round its corner)
+        self.assertLess(steps, 15, seen)  # (0; it was 148)
+        self.assertTrue(logged(self.g, self.TOLD))
+        self.assertFalse(logged(self.g, "envlight: error"))
+
+
+class TestACarIsRoundInABeamWithMods(TestACarIsRoundInABeam):
+    """The same with all else that there is: Z-tune, Spec II where its image is, and an installed mod."""
+    SPECII = gt4_env.specii()[0]
+    settings = {**TestACarIsRoundInABeam.settings, "ini": ("rygar = true", "vspec = true", "rygar_off = penalties,disqualification", *([f"specii_image = {to_wine_path(SPECII)}"] if SPECII else []))}
+    env = {**TestACarIsRoundInABeam.env, "GT4_MODS_DIR": to_wine_path(ROOT / "docs" / "sample-mod")}
+
+    def test_0_they_are_there(self):
+        for what in ("mods: longer sundays: on", *(("specii",) if self.SPECII else ())):
+            self.assertTrue([l for l in self.g.get_logs(3000) if what in str(l).lower()], what)
+
+
+class TestACarInABeamOfGT4(TestACarIsRoundInABeam):
+    """Without Rygar Edition there is no such light, and nothing is drawn for it."""
+    settings = {**TestACarIsRoundInABeam.settings, "ini": ("rygar = false", "vspec = false")}
+
+    def test_1_its_rear_corner(self):
+        self.g.step(300)
+        self.assertGreater(self.quarter("gt4")[2], 60)  # (102: it is day there)
+        self.assertFalse(logged(self.g, self.TOLD))
+        self.assertFalse(logged(self.g, "envlight"))
+
+
 class TestFarTrees(Race):
     """GT4 draws far trees over the sky without a depth: the sky must not show through them."""
     settings, env, cars = {"course": "tsukuba"}, sky(NOON, CLOUDS), 1
@@ -1830,6 +1892,49 @@ class TestFrontWithMods(unittest.TestCase):
         s.look(5.0)
         w = s.c.get_race_state()["weather"]
         self.assertFalse(any(w.values()), w)
+
+
+class TestNightWithModsGone(unittest.TestCase):
+    """A card from a night's race with Z-tune, Spec II's content and an installed mod. On it with all of that gone the mod's event is lost and
+    the money stays, and the cars are round in the beams with Rygar Edition alone; without it there is no such light."""
+    env, OFF = sky(NIGHT, CLEAR), "rygar_off = qualifying,penalties,disqualification"
+
+    def night(self, s, on):
+        s.enter_sunday_cup()
+        s.press("cross", settle=0.5)
+        s.c.wait_for_race(timeout=60, min_cars=2)
+        end = time.monotonic() + 45
+        while on and not s.logged(TestACarIsRoundInABeam.TOLD) and time.monotonic() < end:
+            time.sleep(0.2)
+        s.look(3.0)
+        self.assertEqual(s.c.get_race_state()["weather"]["on"], int(on))
+        self.assertEqual(bool(s.logged(TestACarIsRoundInABeam.TOLD)), on)
+
+    def test_with_and_without(self):
+        import shutil
+        import tempfile
+        from test_mods_e2e import SAMPLE, Game as Mods
+        mods = Path(tempfile.mkdtemp(prefix="gt4_rygar_night."))
+        self.addCleanup(shutil.rmtree, mods, True)
+        shutil.copytree(SAMPLE, mods / "mods" / "Longer Sundays")
+        (mods / "options.ini").write_text("")
+        env = {**self.env, "GT4_MODS_DIR": to_wine_path(mods / "mods"), "GT4_MODS_OPTIONS": to_wine_path(mods / "options.ini"), "GT4_PATCHES_LOG": "1"}
+        variant = "ztune_specii" if career.gtmode.specii_image() else "ztune"
+        self.s = s = career.Career.start("TestNightWithMods", variant, ini=("rygar = true", self.OFF), env=env)
+        self.addCleanup(lambda: self.s.close(career.gone_wrong(self)))
+        s.boot_to_map()
+        self.assertIn("Sunday Sprint", Mods.hall(self))
+        had = s.credits()
+        card = s.save_card(s.artifacts / "card")
+        self.night(s, True)
+        s.close(False)
+        for name, on, ini in (("TestNightRygarAlone", True, ("rygar = true", self.OFF)), ("TestNightNoMods", False, ("rygar = false",))):
+            self.s = s = career.Career.start(name, "original", ini=ini, card=card, env=self.env)
+            s.boot_to_map()
+            self.assertEqual(s.credits(), had)
+            self.assertNotIn("Sunday Sprint", Mods.hall(self))  # (what the mod brought is gone)
+            self.night(s, on)
+            s.close(False)
 
 
 class TestQualifyingIsDry(menus.Game):

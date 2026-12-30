@@ -289,6 +289,12 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
     float age = 0, fit = 1e30f;
     float kScales[] = { lastScale, 500.0f, 1.0f, 1000.0f, 250.0f, 100.0f };
     std::vector<std::array<double, 3>> found(bodies.size());
+    // (past 32 cars the 12 bodies nearest the eye decide which places fit: every body against every car at each age, scale and
+    // matrix took milliseconds a picture)
+    std::vector<size_t> judge(bodies.size());
+    for (size_t b = 0; b < judge.size(); b++)
+        judge[b] = b;
+    std::vector<double> ahead(bodies.size());
     bool matched = false;
     for (size_t i = 0; i < top.size() && i < 4; i++)
     {
@@ -329,9 +335,18 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
             double clip[4], wp[4];
             for (int c = 0; c < 4; c++)
                 clip[c] = bs.k[0][c] * mid[0] + bs.k[1][c] * mid[1] + bs.k[2][c] * mid[2] + bs.k[3][c];
+            ahead[b] = clip[3] > 0 ? clip[3] : 1e30;
             for (int c = 0; c < 4; c++)
                 wp[c] = clip[0] * inv[0][c] + clip[1] * inv[1][c] + clip[2] * inv[2][c] + clip[3] * inv[3][c];
             found[b] = { std::fabs(wp[3]) > 1e-12 ? wp[0] / wp[3] : 1e30, std::fabs(wp[3]) > 1e-12 ? wp[1] / wp[3] : 1e30, std::fabs(wp[3]) > 1e-12 ? wp[2] / wp[3] : 1e30 };
+        }
+        if (cars > 32 && bodies.size() > 12)
+        {
+            judge.resize(bodies.size());
+            for (size_t b = 0; b < judge.size(); b++)
+                judge[b] = b;
+            std::partial_sort(judge.begin(), judge.begin() + 12, judge.end(), [&](size_t a, size_t b) { return ahead[a] != ahead[b] ? ahead[a] < ahead[b] : a < b; });
+            judge.resize(12);
         }
         // (the most used matrix and the usual scale first; the bodies' mean distance from the nearest car, across the ground,
         // 2 m at most each (a car may be missing, a reflection is a little below))
@@ -343,9 +358,10 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
                 const float t = float(k % 4) * 0.25f;
                 double sum = 0;
                 const float late = 0.06f * std::fabs(float(k) * 0.25f - lastAge);
-                const double enough = (double(fit) - late) * double(bodies.size()); // (no better than the best so far from here on)
-                for (size_t b = 0; b < bodies.size() && sum <= enough; b++)
+                const double enough = (double(fit) - late) * double(judge.size()); // (no better than the best so far from here on)
+                for (size_t n = 0; n < judge.size() && sum <= enough; n++)
                 {
+                    const size_t b = judge[n];
                     double near2 = 4.0;
                     for (int c = 0; c < cars; c++)
                     {
@@ -360,9 +376,9 @@ static int LiveryPlayerBody(const hal::GsFrame& f, const std::vector<std::pair<s
                 // (a rival behind comes by where the player was: the age about the last picture's, all else alike)
                 if (sum > enough)
                     continue;
-                const float score = float(sum / double(bodies.size())) + late;
+                const float score = float(sum / double(judge.size())) + late;
                 if (score < fit)
-                    fit = score, age = float(k) * 0.25f, error = float(sum / double(bodies.size()));
+                    fit = score, age = float(k) * 0.25f, error = float(sum / double(judge.size()));
             }
             if (error < 1.0f)
             {

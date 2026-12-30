@@ -194,10 +194,11 @@ static int gt4_wrap(Con *con, int d) {
    rolling start uses. The real slots' own sideways offsets carried back from a straight onto a bend left the
    road or stood on the pit entry. Where the lane has no road (or is the pit), the other lane, then the course
    line. */
-struct BackGrid { int dc[2], lanes; float t[2], gap[2]; };
+struct BackGrid { int dc[2], lanes, tight; float t[2], gap[2]; };
 static void gt4_back_grid(Con *con, Race *race, BackGrid *g) {
     const int length = (int)DynamicsConductor__GetCourseLength(con) - 21;
     g->lanes = 1;
+    g->tight = 0;
     for (int c = 0; c < 2; c++) {
         I128 a = func_003952C0(race->m80, c + 2), b = func_003952C0(race->m80, c + 4);
         const float ax = vx(a), ay = -vx(vhi(a)), bx = vx(b), by = -vx(vhi(b));
@@ -215,6 +216,14 @@ static void gt4_back_grid(Con *con, Race *race, BackGrid *g) {
         const float fx = x2 - x1, fy = y2 - y1, n = fx * fx + fy * fy;
         if (n > 0.01f) g->t[c] = ((bx - x1) * fx + (by - y1) * fy) / n;
     }
+    /* A field past 64 cars is a kilometre long at its own spacing: more than half a short lap, where the back of it would come
+       out ahead of the line (gt4_wrap). The rows close up to fit, off the painted boxes. */
+    const int rows = (*(int *)((char *)con + 0xF8A0) + 1) / 2;
+    if (rows > 32)
+        for (int c = 0; c < 2; c++) {
+            const float most = (float)(length / 2 - 30 + g->dc[c]) / (float)(rows - 3);
+            if (g->dc[c] < 0 && g->gap[c] > most) g->gap[c] = most, g->tight = 1;
+        }
 }
 /* The course whose painted boxes follow a bend behind the six: metres to the grid's right, times the row behind them
    squared (measured on its boxes: 0.5 m in the second row, 5.6 m in the eighth) */
@@ -232,7 +241,7 @@ static float gt4_grid_bend(Race *race) {
 static int gt4_box_spot(Con *con, Race *race, char *owner, const BackGrid *g, int slot, int lane, int *id, float *x, float *y,
                         float *z, float *ang, int *dist) {
     const int l = slot & 1;
-    if (!gt4port_grid_boxes || !owner || !g->lanes) return 0;
+    if (!gt4port_grid_boxes || !owner || !g->lanes || g->tight) return 0;
     const I128 a = func_003952C0(race->m80, l), b = func_003952C0(race->m80, l + 4);
     const float bx = vx(b), by = -vx(vhi(b));
     const float dx = (bx - vx(a)) * 0.5f, dy = (by + vx(vhi(a))) * 0.5f, row = __builtin_sqrtf(dx * dx + dy * dy);
@@ -342,6 +351,15 @@ static int gt4_roll_distance(Con *con, Race *race, int slot, int distance) {
         if (sl == 0) { d0 = d; have |= 1; } else { d1 = d; have |= 2; }
     }
     if (have != 3 || d0 - d1 <= 0) return distance;
+    if (n > 64) {
+        /* The file reaches a set way back, so its lead car starts the further on the more cars there are: 2140 m on with 128,
+           which on a short lap was the lap after. The last car stays where a field of 64 has it, and the cars ahead of it
+           close up where the lap has no room for their spacing. */
+        const int last = d0 - (n - 1) * (d0 - d1) + 63 * ((d0 - d1) / 2);
+        const float room = (float)((int)DynamicsConductor__GetCourseLength(con) - 150 - last) / (float)(n - 1);
+        const float step = (float)((d0 - d1) / 2);
+        return last + (int)((float)(n - 1 - slot) * (room < step ? room : step));
+    }
     return d0 - slot * (d0 - d1) / 2;
 }
 

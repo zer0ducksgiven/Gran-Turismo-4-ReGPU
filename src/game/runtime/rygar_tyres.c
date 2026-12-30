@@ -44,7 +44,7 @@ extern u8 D_0069F6C0[];
 extern void gt4_dbg(const char *, ...);
 extern int gt4_envint(const char *name);
 
-enum { CARS = 64, SAMPLE = 10 /* frames */ };
+enum { CARS = GT4_GRID_MAX, SAMPLE = 10 /* frames */ };
 #define STOP_S 32.0f /* what a stop costs: 12 s of work, and the lane */
 
 typedef struct Driver

@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define AI_CARS 64 /* the most cars of a race (GT4_GRID_MAX) */
+#define AI_CARS 128 /* the most cars of a race (GT4_GRID_MAX) */
 
 /* A point of the racing line, AiLine.step metres after the one before it */
 typedef struct AiStation

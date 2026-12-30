@@ -8,9 +8,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.11.5 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.5-beta)**
-(29 December 2026), which is faster in crowded races and adds changing weather, snow tyres and real gearboxes to Rygar Edition.
-The cockpit view described below isn't finished and isn't in 0.11.5.
+**Latest release: [0.11.6 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.6-beta)**
+(30 December 2026), which adds track mods, makes saved photos work, and lets you choose a rolling or standing start for time trials.
+The cockpit view described below isn't finished and isn't in 0.11.6. Its Extended Grid goes up to 64 cars; 128 comes in the next release.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -72,7 +72,7 @@ your own GT4 disc and your existing GT4 save.
 ![The title screen with Z-tune on](docs/screenshots/ztune-title.jpg)
 
 **To turn it on,** choose **Z-Tune** when the launcher first starts (it is the recommended choice), or use the switch on the
-launcher's **Z-tune** page or under ReGPU, Enhancements on the game's own Options screen. Each of its 65 features has its own switch on that page, so you can keep
+launcher's **Z-tune** page or under ReGPU, Enhancements on the game's own Options screen. Each of its 66 features has its own switch on that page, so you can keep
 the ones you like and leave the rest.
 
 ### On the track
@@ -151,7 +151,7 @@ the ones you like and leave the rest.
 ### Every feature
 
 <details>
-<summary><b>All 65 features, as they are on the launcher's Z-tune page</b></summary>
+<summary><b>All 66 features, as they are on the launcher's Z-tune page</b></summary>
 
 **GT Mode rules**
 
@@ -243,6 +243,7 @@ the ones you like and leave the rest.
 | Feature | What it does |
 |---|---|
 | Modern controller layout | Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself stays as it is. |
+| Rolling or standing time trials | Time trials and solo practice ask how you want to start: rolling, or standing on the grid. See [docs/SOLO-STARTS.md](docs/SOLO-STARTS.md). |
 | Cockpit view | Drive from the driver's seat: change view goes there after the bonnet. Convertibles race with their roofs down. By braaap-stututu. |
 | New exhaust flames | Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs. |
 | New backfire sounds | A bang for every flash of the new exhaust flames, and a different one for each kind of car. |
@@ -355,10 +356,11 @@ their order. Use the launcher to replace the preset's values together in a fully
 
 - **360 Hz car physics** by default; the launcher can set it back to the PS2's 60 Hz. Replays play at the rate
   they were recorded at. See [docs/PHYSICS-360HZ.md](docs/PHYSICS-360HZ.md).
-- **Extended Grid:** 6 (GT4's own) to 64 cars in Arcade races, GT Mode events and championships. The difficulty
+- **Extended Grid:** 6 (GT4's own) to 128 cars in Arcade races, GT Mode events and championships. The difficulty
   isn't rebalanced: you still start last, so every extra car is one more to pass. A GT Mode event with fewer
   rivals on its list than the grid needs uses some of them twice. Every car adds work for the CPU: past about
-  48 cars even a fast PC can't always keep the race at full speed.
+  48 cars even a fast PC can't always keep the race at full speed, and the largest grids are there for the
+  spectacle. With large mod cars installed the grid may stop short of 128, at what fits in the game's memory.
 - **Career lap multiplier** (part of Extended Grid): GT Mode events and championships can run 1.25x to 10x their laps,
   for more time to work up from the back. Endurance races, licences and missions keep their length, and prize money
   doesn't change. Set it in the launcher or on the game's own Options screen.
@@ -668,7 +670,7 @@ The main game settings (the launcher's Options write them):
 | `ultrawide` | `true`, `false` | races fill a screen wider than 16:9 |
 | `race_gauge` | `original`, `arc`, `sweep`, `heritage`, `ring` | the chase view's revs, gear and speed: GT4's digital readout or one of four gauges |
 | `hud_map`, `hud_position`, `hud_lap`, `hud_clock`, `hud_lap_times`, `hud_speed`, `hud_revs`, `hud_gear`, `hud_g_meter`, `hud_tyres`, `hud_fuel`, `hud_aids`, `hud_pedals` | `true`, `false` | each part of the race HUD, shown or hidden |
-| `grid_cars` | 6 to 64 (default 6) | Extended Grid: cars in every race |
+| `grid_cars` | 6 to 128 (default 6) | Extended Grid: cars in every race |
 | `lap_multiplier` | 1 to 10 (default 1) | Extended Grid: GT Mode events and championships run this many times their laps, to the nearest lap |
 | `start_type` | `original` (default), `rolling`, `standing` | how Arcade races, GT Mode events and championships start; licences, missions and drag strips keep theirs |
 | `skip_mission_wait` | `true`, `false` (default) | runs through the waits in missions 25 to 34 |

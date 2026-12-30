@@ -108,6 +108,66 @@ static void ToScreen(float out[4], const u8 *p)
         out[j] = gt4_vu0_vf[24][j] * x + gt4_vu0_vf[25][j] * y + gt4_vu0_vf[26][j] * z + gt4_vu0_vf[27][j];
 }
 
+/* 0x0049B330: is no part of the box a..b on the screen's wrong side of all planes alike (1: it may be seen). The recompiled
+ * func_0049B2C8 takes a corner at a time by the EE's sums, thousands of times a picture for a field of cars. Host floats here, and
+ * that one where they could judge otherwise: a corner within a hundred-thousandth of a plane, or numbers too large for them.
+ * (vf1 and the accumulator, its scratch, are not kept; the clip flags are.) */
+typedef float V4 __attribute__((vector_size(16)));
+extern u32 gt4_vu0_clip;
+int game_49B2C8(int x, int xh, int y, int yh, int z, int zh, int, int, int, int, int) __asm__("_func_0049B2C8"); /* (three 64-bit words) */
+extern int gt4_sift_check(void); /* src/hal/car_pool.cpp: GT4_SIFT_CHECK=1, both and compared */
+extern void gt4_sift_told(int which, int wrong);
+int model_49B330(const u8 *a, const u8 *b) __asm__("_func_0049B330");
+int model_49B330(const u8 *a, const u8 *b)
+{
+    static const u8 corner[8] = { 0, 7, 4, 3, 2, 5, 6, 1 }; /* x, y, z from b: bits 0, 1, 2 */
+    V4 m[4], x[2], y[2], z[2];
+    float near_[4];
+    u32 bits = 63, clip = gt4_vu0_clip;
+    int i, j, close = 0;
+    model_49E3E0();
+    __builtin_memcpy(m, gt4_vu0_vf[24], sizeof m);
+    x[0] = m[0] * RdF(a), x[1] = m[0] * RdF(b);
+    y[0] = m[1] * RdF(a + 4), y[1] = m[1] * RdF(b + 4);
+    z[0] = m[2] * RdF(a + 8), z[1] = m[2] * RdF(b + 8);
+    for (j = 0; j < 4; j++)
+        near_[j] = 1e-5f * (__builtin_fabsf(x[0][j]) + __builtin_fabsf(x[1][j]) + __builtin_fabsf(y[0][j]) + __builtin_fabsf(y[1][j]) +
+                            __builtin_fabsf(z[0][j]) + __builtin_fabsf(z[1][j]) + __builtin_fabsf(m[3][j]));
+    for (j = 0; j < 4; j++)
+        close |= !(near_[j] < 1e25f); /* (or no number) */
+    for (i = 0; i < 8 && bits && !close; i++)
+    {
+        const int c = corner[i];
+        const V4 at = x[c & 1] + y[c >> 1 & 1] + z[c >> 2] + m[3];
+        const float w = __builtin_fabsf(at[3]);
+        u32 f = 0;
+        close |= !(w > near_[3]); /* (its sign counts) */
+        for (j = 0; j < 3; j++)
+        {
+            f |= (u32)(at[j] > w) << 2 * j | (u32)(at[j] < -w) << (2 * j + 1);
+            close |= !(__builtin_fabsf(__builtin_fabsf(at[j]) - w) > near_[j] + near_[3]);
+        }
+        clip = (clip << 6 | f) & 0xFFFFFF;
+        bits &= at[3] > 0.0f ? clip : (clip >> 1 | 42) ^ (clip << 1 | 21);
+    }
+    if (!close && !gt4_sift_check())
+    {
+        gt4_vu0_clip = clip;
+        return bits == 0;
+    }
+    {
+        const int quick = bits == 0;
+        for (i = 0, bits = 63; i < 8 && bits; i++)
+        {
+            const int c = corner[i];
+            bits &= (u32)game_49B2C8((int)RdU32(c & 1 ? b : a), 0, (int)RdU32((c & 2 ? b : a) + 4), 0, (int)RdU32((c & 4 ? b : a) + 8), 0, 0, 0, 0, 0, 0);
+        }
+        if (!close)
+            gt4_sift_told(3, quick != (bits == 0) || clip != gt4_vu0_clip);
+    }
+    return bits == 0;
+}
+
 /* 0x00454F40: w of the point on screen, at least 0.0001 */
 float model_454F40(const u8 *p) __asm__("_func_00454F40");
 float model_454F40(const u8 *p)

@@ -27,6 +27,7 @@ static void big_lists(void) {
     done = 1;
     if (gt4_guest_ram_top() <= 0x02000000u) return;
     if (gt4_guest_ram_top() > 0x04000000u) kBigList = 0x500000;
+    if (gt4_guest_ram_top() > 0x0A000000u) kBigList = 0x900000; /* past 64 cars, up to 128 */
     int both = func_00575E60(0x40, 2 * kBigList);
     if (both == 0) both = func_00575E60(0x40, 2 * (kBigList = 0x180000));
     if (both == 0) return;

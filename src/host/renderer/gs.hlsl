@@ -763,8 +763,21 @@ NV vsn(uint vid : SV_VertexID) {
         if (dot(sk[29].xyz, 1.0) <= 0.0) o.v.sm.w = 0.0; // (no sun: no map either)
     }
 #endif
+#ifdef NORMALS
+    // (car_normals.inl) which way its surface faces as the camera sees it: right, up and ahead are the ways x and y grow over the picture,
+    // straight across the way w does (a side screen's or a mirror's picture is slanted in its projection)
+    {
+        const float3 n = pre == SH_PRE_INT_NORMAL ? float3(asint(c.xyz)) / 127.0 : asfloat(c.xyz);
+        const float3 ahead = normalize(float3(sk[0].w, sk[1].w, sk[2].w)), x = float3(sk[0].x, sk[1].x, sk[2].x) * sk[23].x, y = float3(sk[0].y, sk[1].y, sk[2].y) * -sk[23].y;
+        o.v.t = float4(dot(n, normalize(x - ahead * dot(x, ahead))), dot(n, normalize(y - ahead * dot(y, ahead))), dot(n, ahead), 1.0);
+        o.v.p.z *= scale.x;
+    }
+#endif
     return o;
 }
+#ifdef NORMALS
+float4 normalps(P i) : SV_Target { return float4(normalize(i.t.xyz + 1e-9) * 0.5 + 0.5, 1.0); }
+#endif
 #ifdef SUNNY
 // How much of the sun gets to a place in its map (cabin_sun.inl): 5 x 5 points of it, soft at the edges
 float SunIn(float3 s, uint at) {

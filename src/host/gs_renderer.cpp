@@ -47,6 +47,7 @@
 
 #include "hal/gs.h"
 #include "hal/gs_mem.h"
+#include "gpu_lifetime.h"
 #include "log.h"
 #include "boot_screen.h"
 #include "hal/chase_camera.h"
@@ -84,11 +85,11 @@ bool RaceRunning();               // (hal/iop_pad.cpp)
 
 namespace
 {
-constexpr UINT kRtvs = 1024, kDsvs = 256; // render target and Z buffer views (two RTVs a target)
+constexpr UINT kRtvs = 2048, kDsvs = 256; // render target and Z buffer views (two RTVs a target)
 constexpr UINT kTargetW = 1024, kTargetH = 1024; // GS pixels covered by a frame buffer target
 constexpr UINT kMaxVertices = 1 << 20;
 constexpr UINT kFrames = 5; // (pictures recorded and on the GPU at once: three were one triple screen set)
-constexpr UINT kSrvs = 8192; // normal descriptor budget for targets and cached textures
+constexpr UINT kSrvs = 16384; // normal descriptor budget for targets and cached textures
 constexpr UINT kSrvCapacity = kSrvs * 2; // burst space for frames whose views cannot retire yet
 constexpr UINT kConsts = 52; // the shader's cbuffer C, in 32-bit values
 constexpr UINT kUpRtvs = 16;  // UpscaledFor's render target views
@@ -502,6 +503,7 @@ ComPtr<ID3D12Resource> Buffer(UINT64 size, D3D12_HEAP_TYPE heap)
     rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     ComPtr<ID3D12Resource> r;
     g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&r));
+    PresenterName(r, L"a buffer");
     return r;
 }
 
@@ -526,6 +528,7 @@ ComPtr<ID3D12Resource> Texture2D(UINT w, UINT h, D3D12_RESOURCE_FLAGS flags, D3D
         snprintf(what, sizeof what, "making a %ux%u texture", w, h);
         PresenterGpuFailure(what, hr);
     }
+    PresenterName(r, flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET ? L"a target" : L"a texture");
     return r;
 }
 
@@ -678,6 +681,7 @@ ComPtr<ID3D12Heap> MakeTexHeap(D3D12_HEAP_FLAGS flags = D3D12_HEAP_FLAG_ALLOW_ON
     ComPtr<ID3D12Heap> heap;
     if (FAILED(g_r.device->CreateHeap(&hd, IID_PPV_ARGS(&heap))))
         return nullptr;
+    PresenterName(heap, flags == D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES ? L"the textures' heap" : L"the small targets' heap");
     return heap;
 }
 
@@ -719,6 +723,7 @@ ComPtr<ID3D12Resource> BigTarget(D3D12_RESOURCE_DESC rd, UINT64 bytes, D3D12_RES
                 return nullptr;
             plain = true;
         }
+        PresenterName(heap, L"a target's own heap");
         if (const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); ms > 4)
             Log("gs renderer: %.1f ms for a heap of %u MB", ms, unsigned(size >> 20));
         std::lock_guard lock(g_bigHeaps.m);
@@ -726,6 +731,7 @@ ComPtr<ID3D12Resource> BigTarget(D3D12_RESOURCE_DESC rd, UINT64 bytes, D3D12_RES
     }
     ComPtr<ID3D12Resource> r;
     const HRESULT hr = g_r.device->CreatePlacedResource(heap.Get(), 0, &rd, state, clear, IID_PPV_ARGS(&r));
+    PresenterName(r, L"a target in its own heap");
     HeapReturn* ret = new HeapReturn(std::move(heap), got);
     if (SUCCEEDED(hr))
         r->SetPrivateDataInterface(kBlockReturnGuid, ret); // (the resource holds it now)
@@ -1334,6 +1340,7 @@ UINT Scale();
 void PrecompilePsos();
 std::set<uint32_t> PsoKeysWanted();
 bool MsReady();
+bool CarNormalsReady();
 UINT MsaaSamples();
 UINT ScaleY();
 struct Grid { float x = 0, y = 0; bool operator==(const Grid&) const = default; }; // samples a GS pixel
@@ -1623,8 +1630,9 @@ bool Init()
     PrecompilePsos();
     // the passes with pipelines of their own, those the settings have on: they were made, and their shaders compiled, by
     // the first picture that wanted them, each time the game ran
-    std::atomic<unsigned> passes{ 3 };
-    std::thread passThreads[] = { std::thread([&] { if (MsaaSamples() > 1) MsReady(); passes--; }), std::thread([&] { SsLightPrepare(g_r.device); passes--; }), std::thread([&] { TonemapPrepare(g_r.device); passes--; }) };
+    std::atomic<unsigned> passes{ 4 };
+    std::thread passThreads[] = { std::thread([&] { if (MsaaSamples() > 1) MsReady(); passes--; }), std::thread([&] { SsLightPrepare(g_r.device); passes--; }), std::thread([&] { TonemapPrepare(g_r.device); passes--; }),
+                                  std::thread([&] { if (envlight::On()) CarNormalsReady(); passes--; }) };
     // With the screen up (or able to come up) the pipelines are all made before the game draws:
     // from the cache that is a few ms; made new, ~1 s the screen covers. GT4_BOOT_SCREEN=0 leaves
     // them to the worker threads while the game starts (the shader compile panel shows them).
@@ -2190,8 +2198,11 @@ void RescaleTarget(ID3D12GraphicsCommandList* list, Target& t, Grid g)
     static int told = 0;
     if (++told < 100 || told % 100 == 0) // (the hundredth: with the count)
         Log("gs renderer: %d: a target of %ux%u: %.3f x %.3f samples a GS pixel from here on (%.3f x %.3f before)", told, t.w, t.h, g.x, g.y, t.sx, t.sy);
+    // (t itself, then the copy: its MSAA copy is resolved here, and ResizeTarget has to know. Told to the copy alone, it resolved
+    // once more, into a texture in another state than it said, and left that in RESOLVE_DEST while the draw below reads it)
+    MsResolve(list, t);
+    TransitionBoth(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     Target old = t; // (its resources live on until the frame retires: ResizeTarget)
-    TransitionBoth(list, old, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     t.sx = g.x, t.sy = g.y, ResizeTarget(list, t, t.w, t.h, false);
     const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), Rtv(t.abRtv) };
     list->OMSetRenderTargets(2, rtvs, FALSE, nullptr);
@@ -2364,6 +2375,7 @@ Depth MakeDepth(ID3D12GraphicsCommandList* list, UINT w, UINT h, UINT dsv, Grid 
     D3D12_CLEAR_VALUE cv{};
     cv.Format = DXGI_FORMAT_D32_FLOAT;
     const HRESULT hr = g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &cv, IID_PPV_ARGS(&d.tex));
+    PresenterName(d.tex, L"a Z buffer");
     if (FAILED(hr))
     {
         char what[64];
@@ -3459,6 +3471,7 @@ ComPtr<ID3D12Resource> MsTexture(const D3D12_RESOURCE_DESC& like, DXGI_FORMAT fo
     ComPtr<ID3D12Resource> r;
     if (FAILED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, &cv, IID_PPV_ARGS(&r))))
         return nullptr;
+    PresenterName(r, flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL ? L"an MSAA Z buffer" : L"an MSAA target");
     return r;
 }
 // t's multisampled copy, made (again) the size of tex
@@ -4276,15 +4289,15 @@ void PartOf(size_t n, unsigned part, size_t& lo, size_t& hi) { lo = n * part / k
 // across the worker threads (device calls are free-threaded) and their pixels copied into the ring
 // there, then the copies recorded here. A frame bringing in 50-75 textures took 20-35 ms, made one
 // by one where each was first drawn.
-// The textures kept are held to a sixteenth of the video memory, 192 to 384 MB (a race of 32 cars wants more than 192: at a
+// The textures kept are held to a sixteenth of the video memory, 192 to 768 MB (a race of 32 cars wants more than 192: at a
 // cut it made 500 anew in one picture), and to three quarters of the descriptors. Over that the longest unused go, a third
 // of them, 64 a picture (900 at once were a late picture); none a frame in flight can still read. They went only when the
-// 4096 descriptors ran out: the intro movie's 1 MB frames (one a frame) piled up to gigabytes of video memory.
+// descriptors ran out: the intro movie's 1 MB frames (one a frame) piled up to gigabytes of video memory.
 void TrimTextures()
 {
     // (upscaled UI textures are 9-16 times the size: more room with them on)
     static const uint64_t mb = getenv("GT4_TEX_MB") ? uint64_t(atoi(getenv("GT4_TEX_MB"))) : 0; // (tests: the most kept, MB)
-    static const uint64_t room = std::clamp<uint64_t>(uint64_t(PresenterVideoMemoryBudget()) / 16, 192ull << 20, 384ull << 20);
+    static const uint64_t room = std::clamp<uint64_t>(uint64_t(PresenterVideoMemoryBudget()) / 16, 192ull << 20, 768ull << 20);
     const uint64_t kMax = mb ? mb << 20 : UiUpscale() > 1 ? 576ull << 20 : room, kKeep = kMax / 3 * 2;
     constexpr size_t kMost = kSrvs * 3 / 4, kLeft = kSrvs / 2;
     static std::vector<std::pair<uint64_t, uint64_t>> order; // lastUse, key
@@ -4971,6 +4984,7 @@ struct VertexJob { uint32_t prim, at, run; }; // (at: kShapeJob for a native sha
 constexpr uint32_t kShapeJob = 0xFFFFFFFFu;
 
 #include "renderer/native_geometry.inl"
+#include "renderer/car_normals.inl"
 
 void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& r, Vertex* vb)
 {
@@ -5346,6 +5360,9 @@ std::vector<LampSent> g_lampSent; // tests on the GPU, the oldest first
 void SlotSent()
 {
     g_slotFence[g_r.frame] = PresenterLastFence();
+    if (static const bool early = GpuLifetimeOn() && getenv("GT4_TEST_FREE_EARLY"); early) // (what this picture let go, as if it went now: the check has to tell)
+        for (const auto& r : g_r.uploads[g_r.frame])
+            GpuLifetimeGone(r.Get());
     if (!g_lampEarly || MultiviewCount() > 1) // (triple screen, VR: the newest may be another screen's test; those keep their slot's turn)
         return;
     std::lock_guard lock(g_lampMutex);
@@ -6086,6 +6103,8 @@ struct EnvWorld
     uint32_t fbp = 0, zbp = 0;   // what it is drawn into: where most of its drawing goes
     UINT w = 0, h = 0;
     std::vector<SsLightGround> ground;
+    bool course = false;         // it has its course: what comes now stands on it
+    std::vector<CarShapes> cars; // and that, as far as it is solid
 };
 std::vector<EnvWorld> g_envWorlds;
 void PlanEnvWorlds(const hal::GsFrame& f)
@@ -6112,7 +6131,7 @@ void PlanEnvWorlds(const hal::GsFrame& f)
                     from = kNone;
                 const auto most = std::max_element(counts.begin(), counts.end(), [](const Count& a, const Count& b) { return a.n < b.n; });
                 if (from != kNone && most != counts.end() && envlight::Has(p.MarkId()))
-                    g_envWorlds.push_back({ p.MarkId(), from, uint32_t(most->key & 0x1FF) * 32, uint32_t(most->key >> 32), most->w, most->h, {} });
+                    g_envWorlds.push_back({ p.MarkId(), from, uint32_t(most->key & 0x1FF) * 32, uint32_t(most->key >> 32), most->w, most->h, {}, false, {} });
                 from = kNone;
             }
             continue;
@@ -6718,18 +6737,26 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 MsResolve(list, t), MsDepthResolve(list, *zb);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 const bool copy = (sslCopied && ssl.zbp == env->zbp) || groundDepths(t, zb, env->ground, env->zbp);
+                ID3D12Resource* normals = nullptr;
+                if (const float reach = env->cars.empty() || !shapeMem ? 0.0f : envlight::Normals(picture); reach > 0)
+                {
+                    PresenterGpuMark(9012u << 16);
+                    const bool ours = g_oursDrawn || LiveryAny() || !g_insideRun.empty(); // (as the shapes' own draws)
+                    normals = DrawCarNormals(list, f, env->cars, t, Dsv(zb->dsv), shapeGpu, shapeIndirect, native::FoldedCull() && !ours, reach);
+                    g_bound.Forget();
+                }
                 PresenterGpuMark(9010u << 16);
                 Target& scene = SelfCopy(t, list);
                 Transition(list, scene, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-                envlight::Target to{ scene.tex.Get(), copy ? SsLightDepthCopyTexture() : zb->tex.Get(), Rtv(t.rtv), g_drawView, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }), t.sx, t.sy, UINT(g_r.frame), g_r.number };
+                envlight::Target to{ scene.tex.Get(), copy ? SsLightDepthCopyTexture() : zb->tex.Get(), Rtv(t.rtv), g_drawView, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }), t.sx, t.sy, UINT(g_r.frame), g_r.number, normals };
                 drawn = envlight::Draw(g_r.device, list, picture, to);
                 passDone();
                 g_cnt.draws += 2;
             }
             envlight::Note(picture, drawn);
             sslCopied = false;
-            g_sslGround.clear(), env->ground.clear();
+            g_sslGround.clear(), env->ground.clear(), env->cars.clear(), env->course = false;
         };
         // its sky, before anything comes before it
         const auto envSky = [&](uint32_t picture) {
@@ -6821,7 +6848,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 else if (p0.Mark() == hal::GsPrim::kMarkCourseDrawn)
                 {
                     if (env)
-                        envGround(p0.MarkId());
+                        envGround(p0.MarkId()), env->course = true;
                 }
                 else if (!env && !envDone && p0.Mark() == hal::GsPrim::kMarkWorldDrawn)
                     envlight::Note(p0.MarkId(), false);
@@ -8063,6 +8090,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         if (envHere)
                             env->ground.push_back(gr);
                     }
+                    if (envHere && env->course && shapes && !failing && zw && zte && ztst >= 2 && uint32_t(p0.zbuf & 0x1FF) == env->zbp)
+                        env->cars.push_back({ i, j, rect });
                     if (zcopy && !failing)
                     {
                         Depth& zd = DepthFor(uint32_t(p0.frame & 0x1FF), list, needW, needH);

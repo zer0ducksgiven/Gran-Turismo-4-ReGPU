@@ -176,7 +176,7 @@ const std::filesystem::path& SettingsPath() { return g_iniPath; }
 static bool MemorySetting(Settings& s, const std::string& key, const std::string& value)
 {
     if (key == "grid_cars")
-        s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 64u);
+        s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 128u); // (GT4_GRID_MAX)
     else if (key == "vspec")
         s.vspec = ParseBool(value);
     else if (key == "rygar")

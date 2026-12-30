@@ -1422,7 +1422,7 @@ void FoldLampTests(hal::GsFrame& f)
 // picture's number for what draws into it, fbTex's bits 16 and up for what reads it.
 // A picture is made as large as its car needs (two texels a pixel of it on the screen), GT4's own size at most.
 // GT4_OWN_REFLECT=0: as they come; GT4_OWN_SIZES=0: all of them of the full size.
-constexpr size_t kMaxOwn = 100;
+constexpr size_t kMaxOwn = 125;
 bool OwnReflectOn()
 {
     static const bool on = !getenv("GT4_OWN_REFLECT") || atoi(getenv("GT4_OWN_REFLECT")) != 0;

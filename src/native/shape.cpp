@@ -36,7 +36,8 @@ struct Mesh
     bool used = false;
 };
 static_assert(sizeof(Mesh) == 64);
-constexpr uint32_t kSets = 1u << 12, kWays = 4; // 16384 slots (1 MB, L2-resident; >3x live meshes in 16 MB ring)
+constexpr uint32_t kSets = 1u << 14, kWays = 4; // 65536 slots: some 25,000 meshes are live in the ring in a race of 128 different cars
+// (with 16384 a quarter of its look-ups found theirs pushed out, and 5 MB of meshes went up again every picture)
 Mesh* g_mesh = new Mesh[size_t(kSets) * kWays];
 // the first half of each one's hash beside its set's others': a lookup that finds its mesh reads one line of these and
 // that mesh's, not the whole set's
