@@ -309,8 +309,10 @@ u32 gt4_ee_sqrt(u32 x)
     IRQ_POLL();
     if (!(x & 0x7F800000u))
         return 0;
-    if (gt4_ee_plain) /* (a 48-bit number's root, whole part: a double's root has it exactly) */
-        return ((u32)__builtin_elementwise_sqrt((double)((u64)MANT(x) << (x & 0x800000u ? 23 : 24))) & 0x7FFFFFu) | ((EXP(x) + 127) >> 1) << 23;
+    if (gt4_ee_plain) /* (a 48-bit number's root, whole part: a double's root has it exactly.
+                         __builtin_sqrt, not __builtin_elementwise_sqrt: the unit tests build this file with
+                         GCC too (Windows CI has no clang++), and on x86-64 both are one sqrtsd, the same bits.) */
+        return ((u32)__builtin_sqrt((double)((u64)MANT(x) << (x & 0x800000u ? 23 : 24))) & 0x7FFFFFu) | ((EXP(x) + 127) >> 1) << 23;
     u32 cs = MANT(x) << 1, cc = 0, q = 0, mp = ~0u, mn = 0;
     if (!(x & 0x800000u))
         cs <<= 1;
