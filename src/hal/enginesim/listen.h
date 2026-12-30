@@ -15,18 +15,18 @@ struct Heard48 { double left = 0, right = 0, front = 0, wind = 0, intake = 0, bl
 // with four exhausts each, and the same for every car
 struct Hearing
 {
-    std::array<double, 8> exhaust{ 3.8, 3.5, 4.9, -4.8, -5.0, -6.3, -8.4, -10.8 };
-    std::array<double, 8> intake{ -4.1, -4.6, -1.2, -4.7, -1.6, -1.0, -1.7, 0.1 };
-    std::array<double, 8> block{ 14.7, 12.1, 10.2, -2.9, 0.4, 4.1, 6.2, 9.8 };
-    std::array<double, 8> manifold{ 2.4, -5.3, -9.6, -17.7, -12.7, -8.7, -10.4, -11.6 };
+    std::array<double, 8> exhaust{ 1.8, 1.5, 3.9, -4.8, -5.0, -5.3, -6.7, -8.8 };
+    std::array<double, 8> intake{ -6.1, -6.6, -2.2, -4.7, -1.6, 0.0, 0.0, 2.1 };
+    std::array<double, 8> block{ 12.7, 10.1, 9.2, -2.9, 0.4, 5.1, 7.9, 11.8 };
+    std::array<double, 8> manifold{ 0.4, -7.3, -10.6, -17.7, -12.7, -7.7, -8.7, -9.6 };
 };
 
 // How far it is smeared, and what swells and fades of it (Smear, Ways): found the same way
 struct Air
 {
-    double lasts = 15, keeps = 0.75, another = 0.389;
-    double ways = 0.625, moves = 0.27, hz = 7, longer = 1.919, dull = 0.08;
-    double cut = 58, drive = 0.8;
+    double lasts = 26, keeps = 0.75, another = 0.389;
+    double ways = 0.48, moves = 0.3, hz = 1.527, longer = 1.919, dull = 0.06;
+    double cut = 20;
 };
 
 struct Bell // a peak or a dip an octave wide
@@ -81,22 +81,6 @@ struct Cut // a recording has next to nothing under its hz
         const double y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2, z2 = b0 * x - a2 * y;
         return y;
-    }
-};
-
-// Something loud, recorded, is not as sharp as it was: its peaks are rounded, on both sides alike, and what is in it at the same time roughens
-// each other. It is as loud as before, and goes by how loud it was in the last seconds: with the throttle shut it is quieter, and sharper
-struct Round
-{
-    double power = 0, was = 0;
-    double Run(double x, double drive)
-    {
-        if (drive <= 0)
-            return x;
-        power += (x * x - power) * (power < x * x ? 1 / 2400.0 : 1 / 96000.0);
-        const double is = std::sqrt(power) + 1e-9, y = is * (std::tanh(drive * x / is)) / drive;
-        was += (y - was) * 0.002; // (what the one side has more of is no sound)
-        return (y - was) * std::sqrt(1 + 0.9 * drive * drive);
     }
 };
 
@@ -158,13 +142,9 @@ template <int kSounds> class Ways
     struct Way { double to = 0, is = 0, now = 0, step = 0; } ways[kMany];
     uint32_t at = 0;
     double loud, moves, slow, longer, dull;
-    uint32_t back = 0;
 
 public:
     Ways(double loud_, double moves_, double hz, double longer_, double dull_) : loud(loud_), moves(moves_), slow(2 * kPi * hz / 1000), longer(longer_), dull(dull_) {}
-    // A return along the underside travels with the car. Unlike the road's,
-    // its delay stays put as each firing harmonic sweeps through its cancellations.
-    void Under(double metres) { back = uint32_t(std::clamp(std::round(metres * 48000 / 343), 1.0, double(kSize - 1))); }
     void Run(double (&x)[kSounds], Noise& noise)
     {
         static constexpr double kLong[kMany] = { 26, 71, 163 }, kHow[kMany] = { 1, -0.7, 0.6 };
@@ -189,9 +169,8 @@ public:
                 x[k] += kHow[w] * loud * low[k][w];
             }
         }
-        const double fixed = back ? 0.36 : 0;
         for (int k = 0; k < kSounds; k++)
-            x[k] = (x[k] + fixed * line[k][(at - back) & (kSize - 1)]) / std::sqrt(1 + 1.5 * loud * loud + fixed * fixed);
+            x[k] /= std::sqrt(1 + 1.5 * loud * loud);
         at++;
     }
 };
@@ -205,7 +184,7 @@ class Listener
     Bell bells[5][8]; // exhaust left, right, intake, engine, and its manifold
     double loud[5]{};
     static constexpr size_t kRevs = 11;
-    static constexpr double kLowest = 0.3, kApart = 0.07, kSwing = 3, kFalls = 4, kHigh = 1500, kOpens = 900; // (of its top revs; dB; Hz)
+    static constexpr double kLowest = 0.3, kApart = 0.07, kSwing = 2.5, kFalls = 4, kHigh = 1500, kOpens = 900; // (of its top revs; dB; Hz)
     std::array<double, kRevs> level{}, shut{}; // what the exhaust is brought up or down by along its revs, and more so off the throttle, dB
     std::pair<size_t, double> Place(double revs) const // (which of those it is between, and how far on)
     {
@@ -214,9 +193,8 @@ class Listener
     }
     Cut cuts[5];
     Shelf open[5]; // what a freer exhaust than it was sold with lets out at the top
-    Round rounds[3];
     Bell shuts[3]; // with the throttle shut
-    double drive, bright = 0; // (how much of it is high, under power)
+    double bright = 0; // (how much of it is high, under power)
     Smear smears[2]; // the exhaust, and the engine with its intake
     Ways<2> behind;
     Ways<1> ahead;
@@ -225,11 +203,10 @@ class Listener
     Noise noise;
     double wander = 0, turn = 0, lobeTurn = 0, lobeBeat = 0, lobeDrift = 0, lobes = 0, rushes = 0, tone = 0, size = 1, flow = 0, beat = 0;
     Low high1, high2, low1, low2, beats;
-    Bell edge[2];
 
 public:
     explicit Listener(const Blueprint& b, const Hearing& h = {}, const Air& a = {})
-        : cuts{ Cut(a.cut), Cut(a.cut), Cut(a.cut), Cut(a.cut), Cut(a.cut) }, drive(a.drive), smears{ Smear(a.lasts, a.keeps, a.another, 1), Smear(a.lasts, a.keeps, a.another, 2) }, behind(a.ways, a.moves, a.hz, a.longer, a.dull), ahead(a.ways, a.moves, a.hz, a.longer, a.dull)
+        : cuts{ Cut(a.cut), Cut(a.cut), Cut(a.cut), Cut(a.cut), Cut(a.cut) }, smears{ Smear(a.lasts, a.keeps, a.another, 1), Smear(a.lasts, a.keeps, a.another, 2) }, behind(a.ways, a.moves, a.hz, a.longer, a.dull), ahead(a.ways, a.moves, a.hz, a.longer, a.dull)
     {
         double sum = 0;
         for (int i = 0; i < kTaps; i++)
@@ -265,9 +242,6 @@ public:
                 }
             }
         }
-        // Estimate the exposed length from the join to the end of the car.
-        const double under = b.middle + b.last.length + b.tail;
-        behind.Under(under), ahead.Under(under);
         noise.s ^= uint32_t(b.seed) * 40503u;
         if (b.turbo)
         {
@@ -280,8 +254,6 @@ public:
             rushes = 0.04, lobes = 0.16;
         if (b.both)
             lobes = 0.08;
-        for (auto& filter : edge)
-            filter.Set(std::clamp(2900 * b.rings, 2350.0, 3400.0), 6, 1.3);
         for (Bell& s : shuts)
             s.Set(1000, 3.5, 0.6);
         low1.Set(900, 48000), low2.Set(900, 48000), high1.Set(3400, 48000), high2.Set(3400, 48000), beats.Set(60, 48000);
@@ -417,15 +389,7 @@ public:
             return { y[0], y[1], y[2] + y[3] + y[4], 0, y[2], y[3] + y[4] };
         const double mid = smears[0].Run(0.5 * (y[0] + y[1])), side = 0.5 * (y[0] - y[1]);
         double tail[2] = { mid + side, mid - side }, front[1] = { smears[1].Run(y[2] + y[3] + y[4]) };
-        // The direct vibration follows the pressure in the manifold and the block,
-        // before the long returns. Limit the travel of the panels on hard blows.
-        double bite = y[3] + y[4];
-        for (auto& filter : edge)
-            bite = filter.Run(bite) - bite;
-        const double hit = 2.4 * e.Strike() * bite;
-        front[0] += hit / (1 + std::abs(hit) * 0.25);
         behind.Run(tail, noise), ahead.Run(front, noise);
-        tail[0] = rounds[0].Run(tail[0], drive), tail[1] = rounds[1].Run(tail[1], drive), front[0] = rounds[2].Run(front[0], drive);
         // Recorded cars' notes from 500 to 2,000 Hz fall less than the rest as they lift, and what is under them more
         for (int k = 0; k < 3; k++)
         {

@@ -482,7 +482,7 @@ void Work()
         if (sim)
         {
             finite(out), finite(front);
-            wide.Run(out, int(kBlock), true, front.data()), wide.Same(front.data(), int(kBlock));
+            wide.Run(out, int(kBlock), true), wide.Same(front.data(), int(kBlock));
         }
         else
         {

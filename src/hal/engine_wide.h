@@ -26,10 +26,10 @@ class Wide
             return in;
         }
     } middle{ { 0.479400865f, 0.876218494f, 0.976597590f, 0.997499256f } }, quarter{ { 0.161758498f, 0.733028932f, 0.945349700f, 0.990599156f } },
-        sides{ { 0.479400865f, 0.876218494f, 0.976597590f, 0.997499256f } }, others{ { 0.479400865f, 0.876218494f, 0.976597590f, 0.997499256f } }, whole{ { 0.479400865f, 0.876218494f, 0.976597590f, 0.997499256f } };
+        sides{ { 0.479400865f, 0.876218494f, 0.976597590f, 0.997499256f } }, others{ { 0.479400865f, 0.876218494f, 0.976597590f, 0.997499256f } };
     float rest[kSize]{};
     int restAt = 0;
-    float mids[kSize]{}, alls[kSize]{}, owns[kSize]{}, turned[kSize]{}, thin[kSize]{};
+    float mids[kSize]{}, owns[kSize]{}, turned[kSize]{}, thin[kSize]{};
     int at = 0;
     float low = 0, high = 0, midPow = 0, sidePow = 0, level = 0, time = 0, gain = 1;
 
@@ -43,25 +43,23 @@ public:
         }
     }
     // recorded: as wide as a recorded engine is, whose notes are all but in the middle and whose hiss is about one (the simulated engine's: its two
-    // sides are its own pipes' already). What it leaves of the sides is not brought up. part: what else is heard in the middle, whose sides are made too
-    void Run(float* out, int frames, bool recorded = false, const float* part = nullptr)
+    // sides are its own pipes' already). What it leaves of the sides is not brought up.
+    void Run(float* out, int frames, bool recorded = false)
     {
         constexpr float kSide = 0.25f; // (the sides' power to the middle's)
-        const float ofNotes = recorded ? 0.06f : 0.2f, ofHiss = recorded ? 0.3f : 0.32f, most = recorded ? 1.0f : 1.3f, from = recorded ? 0.34f : 0.17f;
+        const float ofNotes = recorded ? 0.12f : 0.2f, ofHiss = recorded ? 0.6f : 0.32f, most = recorded ? 1.0f : 1.3f, from = recorded ? 0.34f : 0.17f;
         for (int i = 0; i < frames; i++, at = (at + 1) & (kSize - 1))
         {
             const auto of = [this](const float* line, int ago) { return line[(at - ago) & (kSize - 1)]; };
             const float in = 0.5f * (out[i * 2] + out[i * 2 + 1]);
             mids[(at + 1) & (kSize - 1)] = middle.Run(in); // (that all-pass is a sample ahead of the other)
             owns[(at + 1) & (kSize - 1)] = sides.Run(0.5f * (out[i * 2] - out[i * 2 + 1]));
-            const float all = in + (part ? part[i] : 0);
-            alls[(at + 1) & (kSize - 1)] = part ? whole.Run(all) : mids[(at + 1) & (kSize - 1)];
-            turned[at] = quarter.Run(all);
+            turned[at] = quarter.Run(in);
             thin[at] = 0.5f * of(turned, kStep) - 0.25f * (of(turned, 0) + of(turned, 2 * kStep)); // (without the bass, and kStep later)
             constexpr int kMid = kFar + kStep;
-            const float mid = of(alls, kMid), turn = of(turned, kMid), own = of(mids, kMid);
+            const float mid = of(mids, kMid), turn = of(turned, kMid);
             const float notes = of(thin, kFar - kNear) + of(thin, kFar + kNear) - of(thin, 0) - of(thin, 2 * kFar);
-            const float hiss = of(alls, kMid - kNear) + of(alls, kMid + kNear) - of(alls, kStep) - of(alls, kMid + kFar);
+            const float hiss = of(mids, kMid - kNear) + of(mids, kMid + kNear) - of(mids, kStep) - of(mids, kMid + kFar);
             low += 0.17f * (notes - low), high += from * (hiss - high); // (from 1.4 kHz on it is the level that places a sound, not the time)
             float side = of(owns, kMid) + ofNotes * low + ofHiss * (hiss - high);
             midPow += (mid * mid - midPow) * 0.0001f, level += (mid * side - level) * 0.0001f, time += (turn * side - time) * 0.0001f;
@@ -70,7 +68,7 @@ public:
             const float want = std::clamp(std::sqrt(kSide * (midPow + 1e-12f) / (sidePow + 1e-12f)), 0.4f, most);
             gain += (want - gain) * 0.0005f;
             side *= gain;
-            out[i * 2] = own + side, out[i * 2 + 1] = own - side;
+            out[i * 2] = mid + side, out[i * 2 + 1] = mid - side;
         }
     }
 };

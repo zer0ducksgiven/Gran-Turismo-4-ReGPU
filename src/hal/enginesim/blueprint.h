@@ -50,8 +50,6 @@ inline Blueprint Draw(const EngineFacts& f, const CarFacts* car, const Told& tol
     }
     if (b.fires.empty() || at < 2)
         b.fires.assign(1, { 0, 0 }), at = 720;
-    // (fours, fives and V10s are recorded with less of their crank's own notes than sixes, V8s and V12s are)
-    b.unlike = !b.rotary && (b.fires.size() == 4 || b.fires.size() == 5 || b.fires.size() == 10) ? 0.4 : 1;
     b.cycle = at > 1 ? at : 720, b.twoStroke = b.cycle < 361;
     int most = 0;
     for (const Fires& e : b.fires)
@@ -155,7 +153,7 @@ inline Blueprint Draw(const EngineFacts& f, const CarFacts* car, const Told& tol
     if (silencers == 0)
         b.last = {}, b.first = {};
     static constexpr double over[4] = { -10, -8, -4.5, -0.5 };
-    static constexpr double opens[4] = { 0, 1, 2, 3.5 };
+    static constexpr double opens[4] = { 0, 0, 1, 2.5 }; // (as recorded cars do: 1.4 dB from 1,500 to 3,000 Hz with a racing exhaust, 2.5 to 6,000 and 3.4 over it)
     b.exhaustOver = over[open ? 3 : stage], b.opens = opens[stage];
     if (stage >= 1)
     {
