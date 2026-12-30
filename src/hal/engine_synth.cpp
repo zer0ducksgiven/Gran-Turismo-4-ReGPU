@@ -114,6 +114,7 @@ std::atomic<float> g_motorGoal{6}; // (hal::MotorGoal)
 std::atomic<float> g_mild{0};       // 1: its exhaust is (hal::MildExhaust)
 std::atomic<bool> g_exact{false};   // it is the simulator's (engine_sim.h), whose parts are as loud as they are
 std::atomic<int64_t> g_popped{ -1000 }; // when something last went off in the simulated exhaust, ms
+std::atomic<float> g_lifted{ 1 }; // how much more the simulated exhaust is turned up right now than under power
 std::atomic<bool> g_coasts{true};   // (hal::Coasting)
 float g_turbo[kRing], g_valve[kRing], g_bangs_[kRing], g_gears[kRing]; // over it (engine_extras.h, engine_gears.h), 1: as loud as the engine under power
 std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
@@ -400,7 +401,7 @@ void Work()
         {
             float wind[kBlock];
             front.resize(kBlock);
-            extras.Lit(int(kBlock), [&](const hal::Extras::Pocket& p) { sim->Bang(p.size, p.lasts), g_popped = Now(); });
+            extras.Lit(int(kBlock), [&](const hal::Extras::Pocket& p) { sim->Bang(p.size / g_lifted, p.lasts), g_popped = Now(); });
             sim->Run(car.rpm, filled, out, front.data(), wind, int(kBlock));
             blower.assign(wind, wind + kBlock);
             for (float& x : blower) // (Extras plays it 0.35 as loud)
@@ -662,6 +663,14 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     {
         const float open = made * aims[hal::kFromExhaust].loud, over = (pm * open * open + pf * heardMotor * heardMotor) / (px + pf);
         even = coasting.Run(10 * std::log10(over + 1e-6f), std::sqrt(ps * inv / simPow), gas, dt, popped ? 5.0f : 1.4f);
+    }
+    // (a coasting engine is brought up, and what goes off in its exhaust with it: that much less has to go off)
+    static float powered = 0;
+    if (const float now = level * even; now > 0 && there > 0.9f)
+    {
+        if (gas > 0.7f || powered <= 0)
+            powered += (powered <= 0 ? 1 : ease(0.3f)) * (now - powered);
+        g_lifted = std::clamp(now / powered, 1.0f, 10.0f);
     }
     float wantL = level * eachL * even, wantR = level * eachR * even;
     const float most = std::max(wantL, wantR) * std::max(peak, raised); // (with the engine brought up: turned down as a whole, not flattened)

@@ -105,12 +105,13 @@ class TestFamilyTone(unittest.TestCase):
 
 
 def jumps(sound):
-    """How often 10 ms of it are 8 dB over the half second about them"""
+    """How often 10 ms of it are 8 dB over the half second about them, and the most that any are"""
     import numpy as np
 
     level = 20 * np.log10(np.sqrt((sound[:len(sound) // 480 * 480].reshape(-1, 480) ** 2).mean(axis=1)) + 1)
-    over = [i for i in range(len(level)) if level[i] > np.median(level[max(0, i - 25):i + 26]) + 8]
-    return sum(1 for a, b in zip([-99] + over, over) if b - a > 15)
+    out = [level[i] - np.median(level[max(0, i - 25):i + 26]) for i in range(len(level))]
+    over = [i for i, much in enumerate(out) if much > 8]
+    return sum(1 for a, b in zip([-99] + over, over) if b - a > 15), max(out)
 
 
 class TestThrottle(unittest.TestCase):
@@ -125,9 +126,10 @@ class TestThrottle(unittest.TestCase):
                     drive(car, CHASE, parts=0, seconds=30, dump=path)
                     raw = np.fromfile(path, dtype="<i2")
                     sound = raw[:len(raw) // 4 * 4].reshape(-1, 4)[-25 * 48000:, 2:].mean(axis=1)
-                    n = jumps(sound)
-                    print(f"{car}: {n} jumps in 25 s", flush=True)
+                    n, most = jumps(sound)
+                    print(f"{car}: {n} jumps in 25 s, of {most:.1f} dB at most", flush=True)
                     self.assertLessEqual(n, 5)
+                    self.assertLess(most, 15)  # (33 of Gran Turismo 7's cars: 11; a bang brought up with the coasting engine had 19)
 
 
 class TestSixTone(unittest.TestCase):

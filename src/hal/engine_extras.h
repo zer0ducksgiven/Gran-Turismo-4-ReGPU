@@ -136,7 +136,7 @@ public:
     // silenced: its exhaust is as sold, and what crackles in it is heard through the silencer
     void Set(EngineSpec& engine, int flutter, bool silenced = false, const sim::Blueprint* plan = nullptr)
     {
-        soft = silenced ? 0.3f : 1;
+        soft = silenced ? 0.2f : 1;
         crackle = float(engine.crackle), kind = engine.blown != Blown::Turbo || engine.bov == Valve::None ? 0 : flutter == kFactory ? kFactory : engine.bov == Valve::Flutter ? flutter : int(engine.bov);
         // (none of the last one's: neither what is still sounding nor what was made for it)
         for (Playing& p : voices)
