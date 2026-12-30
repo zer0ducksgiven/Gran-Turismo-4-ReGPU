@@ -103,14 +103,15 @@ public:
     }
     float Db() const { return db; }
 };
-// An engine fills with air a little after the throttle opens. Without that, a tap of it at a change down was a bark at full power
-inline float Filled(float was, float gas, float seconds) { return std::min(gas, was + seconds / 0.13f); }
+// An engine fills with air a little after the throttle opens. Without that, a tap of it at a change down was a bark at full power.
+// And its plate takes a moment to shut: at once, the air on its way to it hits it like a hammer
+inline float Filled(float was, float gas, float seconds) { return std::clamp(gas, was - seconds / 0.06f, was + seconds / 0.13f); }
 // Off the throttle the engine and its intake all but stop, and with them goes what MotorGain made the car louder by: from behind, most cars fell
 // 8 to 12 dB there where Gran Turismo 7's fall 5 to 7. And as the throttle opens, the pulses are at full strength before the car's loudness has
 // come down to them: a bark, 6 dB over what follows. This holds the first up and the second down
 class Coasting
 {
-    static constexpr float kMost = 5, kBark = 1.4f; // (dB; times as loud as under power)
+    static constexpr float kMost = 10, kBark = 1.4f; // (dB; times as loud as under power)
     float pull = 0, now = 0, loose = 0;
     bool heard = false;
 

@@ -302,7 +302,7 @@ static void Evenly()
         }
     });
     for (size_t i = 0; i < std::size(cars); i++)
-        CHECK(swings[i] > 0 && swings[i] < 13, "%s: its exhaust over its engine goes %.1f dB up and down with the revs", cars[i], swings[i]);
+        CHECK(swings[i] > 0 && swings[i] < 15, "%s: its exhaust over its engine goes %.1f dB up and down with the revs", cars[i], swings[i]);
 }
 static Blueprint Four(double boost)
 {

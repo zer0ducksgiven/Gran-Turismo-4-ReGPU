@@ -323,6 +323,8 @@ void Work()
                 const Tables t = TablesOf(car.engine);
                 sim = hal::SimVoice::Make(LabelOf(car.engine), match, t.layout, t.litres, t.turbo, t.blower, car.idle, car.top, car.parts);
             }
+            if (sim)
+                g_coasts = coasts = true; // (its throttle is a real one, and so is what comes of it: the same for every car)
             extras.Set(spec, flutter, sold && coasts, sim ? &sim->Plan() : nullptr); // (takes the crackles and the valve over)
             if (!sim)
             {
@@ -566,7 +568,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     // GT4's is followed closely; the simulated engine's own over a longer while, so that its beat and its swings stay
     refPow += ease(0.05f) * (pw * inv - refPow);
     if (ok)
-        simPow = simPow <= 0 ? ps * inv : simPow + ease(ps * inv > simPow ? 0.08f : 0.35f) * (ps * inv - simPow);
+        simPow = simPow <= 0 ? ps * inv : simPow + ease(ps * inv > simPow ? 0.08f : gas < 0.3f && revs > 0.35f ? 0.09f : 0.35f) * (ps * inv - simPow);
     if (pl + pr > 1.0f * float(n))
         sideL += ease(0.05f) * (std::sqrt(2 * pl / (pl + pr)) - sideL), sideR += ease(0.05f) * (std::sqrt(2 * pr / (pl + pr)) - sideR);
     constexpr float kCeiling = 20000; // (-4 dB: the tyres, the wind and the other cars go on top)

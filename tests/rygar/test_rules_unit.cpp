@@ -1553,11 +1553,17 @@ static void Throttle()
     for (int i = 0; i < 12; i++) // (60 ms)
         gas = Filled(gas, 1, 0.005f);
     CHECK(gas > 0.3f && gas < 0.6f);
-    CHECK(Filled(gas, 0, 0.005f) == 0);
+    CHECK(Filled(gas, 0, 0.005f) > 0.8f * gas); // (shut at once, the Supra's intake thumped 11 dB over what it was)
+    {
+        float shuts = 1;
+        for (int i = 0; i < 13; i++)
+            shuts = Filled(shuts, 0, 0.005f);
+        CHECK(shuts == 0);
+    }
     for (int i = 0; i < 18; i++)
         gas = Filled(gas, 1, 0.005f);
     CHECK(gas == 1);
-    // Under power nothing changes; off it what the engine's lift was goes on, but for 5 dB at most; as it opens, no more than 3 dB over
+    // Under power nothing changes; off it what the engine's lift was goes on, but for 10 dB at most; as it opens, no more than 3 dB over
     Coasting c;
     CHECK(c.Run(-6, 1, 0, 0.01f) == 1); // (nothing heard yet)
     float is = 0;
@@ -1569,7 +1575,7 @@ static void Throttle()
     CHECK(std::abs(20 * std::log10(is) - 3) < 0.1f);
     for (int i = 0; i < 100; i++)
         is = c.Run(-4, 1, 0, 0.01f);
-    CHECK(std::abs(20 * std::log10(is) - 5) < 0.1f);
+    CHECK(std::abs(20 * std::log10(is) - 10) < 0.1f); // (5 dB left cars as sold 13 dB down, and every tap of the throttle stood out)
     CHECK(std::abs(4 * c.Run(8, 4, 1, 0.001f) - 1.4f) < 0.1f);
 }
 

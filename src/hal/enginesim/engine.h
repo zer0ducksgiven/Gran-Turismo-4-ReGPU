@@ -659,7 +659,7 @@ public:
             omega = omegaTo, gas = gasTo;
     }
 
-    // Its heat and its boost settle this many times as fast (to learn what it sounds like without waiting for them)
+    // Its heat, its boost and its wastegate settle this many times as fast (to learn what it sounds like without waiting for them)
     void Hurry(double times) { hurry = times; }
 
     Out Step()
@@ -793,10 +793,10 @@ public:
             double drop = 0;
             for (int t : turbines)
                 drop += hurdles[size_t(t)].drop / double(turbines.size());
-            turbineDrop += (drop - turbineDrop) * kStep * 14;
+            turbineDrop += (drop - turbineDrop) * kStep * 14 * std::min(hurry, 4.0);
             // (the wastegate opens for what is over what the boost asks for)
             const double most = nature.turbine * (0.18 + 1.05 * b.boost * spin) * 1e5 / b.turbineOpen;
-            waste = std::clamp(waste * (1 + (turbineDrop - most) / most * kStep * 6), 0.35, 3.0);
+            waste = std::clamp(waste * (1 + (turbineDrop - most) / most * kStep * 6 * std::min(hurry, 4.0)), 0.35, 3.0);
             const double each = 0.42 * meanFull / (1 + b.boost * 0.35) / double(turbines.size()) * waste * b.turbineOpen;
             for (int t : turbines)
                 hurdles[size_t(t)].square = nature.turbine * 0.75e5 * (0.3 + b.boost) / (each * each);

@@ -6,12 +6,18 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 OUT=${OUT:-${TMPDIR:-/tmp}/gt4_engine_sim}
 mkdir -p "$OUT"
 "${GT4_PYTHON:-python3}" -B "$ROOT/tools/engine-sim/tables.py" --check
-# shellcheck disable=SC2086
-build "$OUT/test_engine_sim" -std=c++20 -O2 -Wall -Wextra $STRICT -I"$ROOT/src" "$ROOT/tests/rygar/test_engine_sim.cpp"
-run "$OUT/test_engine_sim"
-# (and once more, a few cars, with the sanitizers)
-if [ -n "$SANITIZE" ]; then
+# (once more beside it, a few cars, with the sanitizers)
+safe() {
     # shellcheck disable=SC2086
     build "$OUT/test_engine_sim_safe" -std=c++20 -O1 -g $SANITIZE -DFEW -Wall -Wextra $STRICT -I"$ROOT/src" "$ROOT/tests/rygar/test_engine_sim.cpp"
     run "$OUT/test_engine_sim_safe"
+}
+other=
+if [ -n "$SANITIZE" ]; then
+    safe &
+    other=$!
 fi
+# shellcheck disable=SC2086
+build "$OUT/test_engine_sim" -std=c++20 -O2 -Wall -Wextra $STRICT -I"$ROOT/src" "$ROOT/tests/rygar/test_engine_sim.cpp"
+run "$OUT/test_engine_sim"
+if [ -n "$other" ]; then wait "$other"; fi

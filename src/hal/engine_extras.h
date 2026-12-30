@@ -105,7 +105,7 @@ class Extras
     std::future<Bangs> next;
     std::minstd_rand rng{ 7 };
     float crackle = 0, gasWas = 0, coast = 9, wait = 0, whistle = 0.35f, charge = 0, most = 0, rest = 0;
-    float soft = 1; // how loud its crackles are
+    float soft = 1; // how loud its bangs and crackles are
     int kind = 0, gear = 0, last = 0;
     bool ready = false; // what it plays is this engine's
 
@@ -134,7 +134,7 @@ public:
     // silenced: its exhaust is as sold, and what crackles in it is heard through the silencer
     void Set(EngineSpec& engine, int flutter, bool silenced = false, const sim::Blueprint* plan = nullptr)
     {
-        soft = silenced ? 0.5f : 1;
+        soft = silenced ? 0.36f : 1;
         crackle = float(engine.crackle), kind = engine.blown != Blown::Turbo || engine.bov == Valve::None ? 0 : flutter == kFactory ? kFactory : engine.bov == Valve::Flutter ? flutter : int(engine.bov);
         // (none of the last one's: neither what is still sounding nor what was made for it)
         for (Playing& p : voices)
@@ -154,7 +154,7 @@ public:
     void Bang(float size) // for a flash of the game's
     {
         const bool big = size > 0.5f;
-        Play(big ? bangs.big[rng() % 6] : bangs.small[rng() % 8], big ? 1.0f + 0.6f * size : 0.85f + 0.7f * size, Rnd(0.9f, 1.12f));
+        Play(big ? bangs.big[rng() % 6] : bangs.small[rng() % 8], soft * (big ? 1.0f + 0.6f * size : 0.85f + 0.7f * size), Rnd(0.9f, 1.12f));
         pops++;
     }
     // spun: how far the turbo has spooled up, 0 to 1, if that is known. blower: the running engine's turbo, a value a frame. To out, a value a frame, the turbo; to pipe
