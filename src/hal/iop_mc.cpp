@@ -67,7 +67,7 @@ fs::path Root()
     return root;
 }
 
-// What the port and its mods keep beside the saves, which the game is not shown (turbo_sounds.ini: from 0.11.1 to 0.11.3)
+// What the port and its mods keep beside the saves, which the game is not shown
 bool Ours(const std::string& name) { return name == hal::kCheatsFile || name == hal::kModEventsFile || name == hal::kUsedLotsFile || name == hal::rygar::kKeptFile || name == "xp.ini" || name == "turbo_sounds.ini" || name == "converted.txt"; }
 
 // The card's free 1 KB clusters as a formatted 8 MB card counts them (8000 when empty): each file

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -20,6 +21,7 @@
 #include <thread>
 #include <vector>
 
+#include "hal/engine_synth.h"
 #include "hal/iop.h"
 #include "hal/gs.h"
 #include "hal/kernel.h"
@@ -417,7 +419,13 @@ std::atomic<double> g_raceSince{ -1.0 };  // when the steps started again after 
 // the steps that use a report, and a frame can take one and have no step: after a slow frame they catch up two or three at
 // once, and the next has none left to do.
 std::atomic<bool> g_reportRead{ true }, g_reportStepped{ false };
-extern "C" void GT4_GAME_ABI gt4_pad_report_read(void) { g_reportRead = true; }
+std::atomic<int64_t> g_lookedAt{ 0 }; // when that was, ms
+std::atomic<uint32_t> g_looks{ 0 };   // how often so far
+extern "C" void GT4_GAME_ABI gt4_pad_report_read(void)
+{
+    g_reportRead = true, g_looks++;
+    g_lookedAt = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 extern "C" void GT4_GAME_ABI gt4_pad_race_step(int mode)
 {
     if (mode >= 0)
@@ -1422,6 +1430,8 @@ bool RaceRunning()
     const double at = g_raceStepAt;
     return at >= 0 && hal::FrameSeconds() < at + 0.5;
 }
+int64_t hal::PadLookedAt() { return g_lookedAt; }
+uint32_t hal::PadLooks() { return g_looks; }
 // seconds of game frames since the race's steps started (or started again after a pause); -1 when none run
 double RaceRunningFor() { return RaceRunning() ? hal::FrameSeconds() - g_raceSince : -1.0; }
 

@@ -242,6 +242,9 @@ static int gt4_choose_start(Conductor *self) { /* 1: the race rolls */
     return now;
 }
 
+extern "C" void gt4_engine_race(char *conductor, char *(*setup_of)(char *conductor, int i)); /* GT4 port: runtime/engine_synth.c */
+static char *gt4_setup_of(char *conductor, int i) { return ((Conductor *)conductor)->owner->list->entries[i]->spec; }
+
 extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
     int m = (u8)mode;
     Owner *owner = self->owner;
@@ -368,4 +371,5 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
         func_003F71A0(func_0034C190(self, i), 0);
     gt4_rygar_race_begin(self); /* GT4 port */
     gt4_ai_begin(self);
+    gt4_engine_race((char *)self, gt4_setup_of);
 }

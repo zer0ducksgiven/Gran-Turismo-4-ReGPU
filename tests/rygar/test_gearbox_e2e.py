@@ -617,10 +617,19 @@ class TestSound(unittest.TestCase):
     """What is heard, from the game's own mix written to a file (src/hal/rygar/gearbox_sound.h, gt4_gearbox_play)."""
 
     def test_heard(self):
+        self.listen("0")
+
+    def test_heard_simulated(self):
+        """With the simulated engine (Z-tune's engine_sounds) in place of GT4's: that one dies as well."""
+        self.listen("1")
+
+    def listen(self, simulated):
         with tempfile.TemporaryDirectory(prefix="gt4-gear-") as at:
-            wav = Path(at) / "race.wav"
-            parts = {}
-            with alone(S2000, env={"GT4_AUDIO_WAV": gt4_auto.to_wine_path(wav), "GT4_NO_MUSIC": "1"}) as g:
+            wav, alone_wav = Path(at) / "race.wav", Path(at) / "engine.raw"  # (all there is to hear, and the simulated engine alone)
+            alone_wav.touch()
+            parts, engine = {}, {}
+            with alone(S2000, env={"GT4_AUDIO_WAV": gt4_auto.to_wine_path(wav), "GT4_NO_MUSIC": "1", "GT4_ENGINE_SYNTH": simulated,
+                                  "GT4_ENGINE_DUMP": gt4_auto.to_wine_path(alone_wav)}) as g:
                 ready(g, 1)
 
                 def box():
@@ -628,10 +637,11 @@ class TestSound(unittest.TestCase):
 
                 def hands(seconds, name="", **k):
                     g.set_wheel(rig=True, **k)
-                    since = wav.stat().st_size
+                    since, was = wav.stat().st_size, alone_wav.stat().st_size
                     time.sleep(seconds)
                     if name:
                         parts[name] = since, wav.stat().st_size, box()
+                        engine[name] = was, alone_wav.stat().st_size
 
                 hands(1, clutch=1, lever=0)
                 hands(0.6, "idle", clutch=1, lever=0)
@@ -647,6 +657,7 @@ class TestSound(unittest.TestCase):
                 hands(0.2, clutch=0, lever=1, throttle=0.25)
                 hands(0.6, "grinds", clutch=0, lever=1, throttle=0.25)
             data = array.array("h", wav.read_bytes()[44:])  # (left, right, at 48 kHz)
+            raw = alone_wav.read_bytes()
 
         def loud(name, high=False):
             a, b, _ = parts[name]
@@ -660,6 +671,14 @@ class TestSound(unittest.TestCase):
         self.assertGreater(loud("idle"), 600)
         self.assertLess(loud("dead"), loud("idle") * 0.05, "a dead engine is silent")
         self.assertGreater(loud("starter"), loud("dead") * 5 + 200)
+        if simulated == "1":
+            def of_engine(name):
+                a, b = engine[name]
+                x = array.array("h", raw[a:b])[2::4]  # (GT4's left and right, then what is played for them)
+                return math.sqrt(sum(v * v for v in x) / max(len(x), 1))
+
+            self.assertGreater(of_engine("idle"), 200)
+            self.assertLess(of_engine("starter"), of_engine("idle") * 0.7, "the engine doesn't roar while the starter turns it")
         self.assertGreater(loud("idle again"), loud("idle") * 0.7)
         self.assertGreater(loud("grinds", True), loud("revs", True) * 2, "teeth on teeth")
 

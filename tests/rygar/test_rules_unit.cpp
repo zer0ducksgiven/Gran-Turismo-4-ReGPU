@@ -28,6 +28,8 @@
 #include "hal/rygar/cup_model.h"
 #include "hal/rygar/gadgets.h"
 #include "hal/mod_switches.h"
+#include "hal/engine_body.h"
+#include "hal/engine_space.h"
 #include "hal/rygar/scope.h"
 #include <array>
 #include <cmath>
@@ -1917,8 +1919,179 @@ static void CloudsBeforeTheSun()
     }
 }
 
+static void SixCylinderTone()
+{
+    // Measure both sources at the firing note and twice that frequency. A new car starts with empty filters.
+    const auto response = [](const char* code, int stage, float rpm, int hz) {
+        EngineBody body;
+        body.SetSixTone(code, stage);
+        double input = 0, exhaust = 0, engine = 0;
+        for (int block = 0; block < 60; block++)
+        {
+            float pair[480], front[240];
+            for (int i = 0; i < 240; i++)
+            {
+                const float x = float(std::sin(6.283185307179586 * hz * (240 * block + i) / 48000));
+                pair[2 * i] = pair[2 * i + 1] = front[i] = x;
+                if (block >= 40)
+                    input += x * x;
+            }
+            body.Balance(pair, front, 240, rpm);
+            for (int i = 0; block >= 40 && i < 240; i++)
+            {
+                CHECK(pair[i * 2] == pair[i * 2 + 1]);
+                exhaust += pair[i * 2] * pair[i * 2], engine += front[i] * front[i];
+            }
+        }
+        return std::array{ 10 * std::log10(exhaust / input), 10 * std::log10(engine / input) };
+    };
+    for (auto code : { "2JZ-GTE", "RB26DETT" })
+    {
+        const int rpm = code[0] == '2' ? 6300 : 7400;
+        const auto note = response(code, 0, rpm, rpm / 20), ring = response(code, 0, rpm, rpm / 10);
+        for (int i : { 0, 1 })
+        {
+            CHECK(note[i] > 1 && note[i] < 6);
+            CHECK(ring[i] - note[i] < -7);
+        }
+        CHECK(response(code, 0, 2000, 700)[0] == 0);
+        // The stock silencer rolls off the exhaust only. Opening it restores the top end.
+        const auto stock = response(code, 0, rpm, 5000), open = response(code, 3, rpm, 5000);
+        CHECK(stock[0] < -8 && stock[1] > -1);
+        CHECK(open[0] > -1);
+    }
+    CHECK(response("RB26DETT", 3, 7400, 740)[1] == 0);
+    CHECK(response("2JZ-GTE", 3, 6300, 630)[0] < -7 && response("2JZ-GTE", 3, 6300, 630)[1] < -12);
+    CHECK(response("2JZ-GTE", 3, 6300, 150)[0] > 3);
+    CHECK(response("1JZ-GTE", 0, 6300, 630)[0] == 0);
+}
+
+// The other engines' tone: a family's own, the exhaust and the engine alike, and none for those that there was nothing to go by
+static void FamilyTone()
+{
+    const auto response = [](int engine, bool turbo, const char* code, int stage, float rpm, int hz) {
+        EngineBody body;
+        body.SetFamilyTone(engine, turbo, code, stage, 7000);
+        double input = 0, output = 0;
+        for (int block = 0; block < 100; block++)
+        {
+            float pair[480], front[240];
+            for (int i = 0; i < 240; i++)
+                pair[2 * i] = pair[2 * i + 1] = front[i] = float(std::sin(6.283185307179586 * hz * (240 * block + i) / 48000));
+            for (int i = 0; block >= 60 && i < 240; i++)
+                input += front[i] * front[i];
+            body.Balance(pair, front, 240, rpm);
+            for (int i = 0; i < 240; i++)
+            {
+                CHECK(pair[i * 2] == pair[i * 2 + 1] && pair[i * 2] == front[i]);
+                output += block >= 60 ? front[i] * front[i] : 0;
+            }
+        }
+        return 10 * std::log10(output / input);
+    };
+    struct { int engine; bool turbo; } const all[] = { { 1, false }, { 4, false }, { 5, false }, { 7, false }, { 8, false }, { 8, true }, { 9, true }, { 10, false },
+        { 22, true }, { 11, true }, { 12, false }, { 12, true }, { 26, false }, { 26, true }, { 106, false } };
+    for (const auto& [engine, turbo] : all)
+    {
+        const double deep = response(engine, turbo, "", 0, 6500, 160), ring = response(engine, turbo, "", 0, 6500, 580);
+        CHECK((ring < -2.5 && ring > -11 && deep - ring > 1.5 && deep < 8) || printf("engine %d, turbo %d: %.1f dB at 160 Hz, %.1f at 580\n", engine, turbo, deep, ring) < 0);
+        CHECK(response(engine, turbo, "", 0, 2000, 580) == 0); // (at low revs)
+        const double open = response(engine, turbo, "", 3, 6500, 580), part = response(engine, turbo, "", 1, 6500, 580);
+        CHECK(std::abs(part - ring - (open - ring) / 3) < 1); // (from one to the other in steps)
+    }
+    CHECK(response(1, false, "", 3, 6500, 580) == 0 && response(10, false, "", 3, 6500, 580) == 0);
+    for (int engine : { 3, 6, 18, 20, 23, 24, 25, 101, 102, 103, 104, 105, 107 })
+        CHECK(response(engine, false, "", 0, 6500, 580) == 0 && response(engine, true, "", 0, 6500, 580) == 0);
+    CHECK(response(1, true, "", 0, 6500, 580) == 0);
+    for (const char* code : { "2JZ-GTE", "RB26DETT" }) // (their own tone)
+        CHECK(response(8, true, code, 0, 6500, 580) == 0);
+    for (const char* code : { "L24", "S20", "Blue Flame 6", "M198" })
+        CHECK(response(8, false, code, 0, 6500, 435) == 0);
+    CHECK(response(8, false, "S54B32", 0, 6500, 435) < -8);
+    CHECK(response(8, false, "S54B32", 0, 6500, 835) < response(8, false, "", 0, 6500, 835) - 8); // (its own)
+    CHECK(std::abs(response(8, false, "S54B32", 3, 6500, 835) - response(8, false, "", 3, 6500, 835)) < 0.1);
+}
+
+static void MotorBalance()
+{
+    // Two engines, one far more under its exhaust than the other, end up equally far over it
+    const auto over = [](float db, int stage, bool open, float back = -1.35f) {
+        const float engine = 1e6f, exhaust = engine * std::pow(10.0f, -db / 10), muffled = stage || open ? exhaust : exhaust / 2;
+        MotorGain g;
+        g.Start(MotorGoal(stage, open));
+        for (int i = 0; i < 6000; i++)
+            g.Learn(engine, exhaust, muffled, MotorGoal(stage, open), false, back, 0.01f);
+        const Where w = FromBehind(back);
+        return 10 * std::log10(engine / muffled) + 20 * std::log10(AimOf(w, kFromEngine).loud / AimOf(w, kFromExhaust).loud) + EngineLift(w, engine / exhaust, false) + g.Db();
+    };
+    for (float db : { -8.0f, -14.0f, -20.0f })
+    {
+        CHECK(std::abs(over(db, 0, false) - 6) < 0.3f);
+        CHECK(std::abs(over(db, 3, false) + 3) < 0.3f);
+        CHECK(std::abs(over(db, 0, true) + 3) < 0.3f);
+        for (float back : { 0.7f, 1.7f }) // (amidships, and behind)
+            CHECK(std::abs(over(db, 3, false, back) + 3) < 0.3f);
+    }
+    CHECK(std::abs(over(3, 0, true, 1.7f) + 3) < 0.3f); // (one that is over an open exhaust as made comes down to it)
+    // A racing exhaust starts where a race car does, not where the silenced car did
+    const auto start = [](int stage, bool open) { MotorGain g; g.Start(MotorGoal(stage, open)); return g.Db(); };
+    CHECK(start(0, false) == 10 && start(3, false) == start(0, true) && start(0, true) == 5 && start(1, false) < 10 && start(1, false) > 5);
+    // The more open the pipe, the more of it; and nothing heard yet leaves the gain where it starts
+    // Paused: the race is silent while the game goes on looking at the controller. Not a slow frame, nor the game as a whole standing still
+    CHECK(Paused(67, 4) && Paused(400, 24) && !Paused(16, 1) && !Paused(50, 3) && !Paused(120, 2) && !Paused(2000, 0) && !Paused(30, 8));
+    CHECK(MotorGoal(0, false) > MotorGoal(1, false) && MotorGoal(1, false) > MotorGoal(2, false) && MotorGoal(2, false) > MotorGoal(3, false));
+    MotorGain g;
+    g.Start(MotorGoal(0, false));
+    g.Learn(0, 0, 0, 6, false, -1.35f, 1);
+    CHECK(g.Db() == start(0, false));
+    // An engine nearer the eye is heard louder: one amidships by 2 dB, wherever the camera points
+    const auto place = [](float back) { const Where w = FromBehind(back); return 20 * std::log10(AimOf(w, kFromEngine).loud / AimOf(w, kFromExhaust).loud); };
+    CHECK(place(0.7f) - place(-1.35f) > 1.8f && place(1.7f) - place(0.7f) > 1);
+    Where turned{ { -4, -1, -6 }, { -6 + 0.7f, -1, -6 }, { -6, -1, -6 }, { -6, -1, -6 }, { -1, 0, 0 } };
+    CHECK(std::abs(EngineBack(turned) - 0.7f) < 0.01f);
+    MoveEngine(turned, 1.7f);
+    CHECK(std::abs(EngineBack(turned) - 1.7f) < 0.01f && std::abs(turned.engine.z + 6) < 0.01f);
+}
+
+static void Throttle()
+{
+    // A tap of the throttle is no bark at full power, and a throttle held is a full one soon
+    float gas = 0;
+    for (int i = 0; i < 12; i++) // (60 ms)
+        gas = Filled(gas, 1, 0.005f);
+    CHECK(gas > 0.3f && gas < 0.6f);
+    CHECK(Filled(gas, 0, 0.005f) > 0.8f * gas); // (shut at once, the Supra's intake thumped 11 dB over what it was)
+    {
+        float shuts = 1;
+        for (int i = 0; i < 13; i++)
+            shuts = Filled(shuts, 0, 0.005f);
+        CHECK(shuts == 0);
+    }
+    for (int i = 0; i < 18; i++)
+        gas = Filled(gas, 1, 0.005f);
+    CHECK(gas == 1);
+    // Under power nothing changes; off it what the engine's lift was goes on, but for 10 dB at most; as it opens, no more than 3 dB over
+    Coasting c;
+    CHECK(c.Run(-6, 1, 0, 0.01f) == 1); // (nothing heard yet)
+    float is = 0;
+    for (int i = 0; i < 300; i++)
+        is = c.Run(8, 1, 1, 0.01f);
+    CHECK(std::abs(is - 1) < 0.001f && std::abs(c.Run(8, 2, 1, 0.01f) - 1) < 0.001f);
+    for (int i = 0; i < 100; i++)
+        is = c.Run(5, 1, 0, 0.01f);
+    CHECK(std::abs(20 * std::log10(is) - 3) < 0.1f);
+    for (int i = 0; i < 100; i++)
+        is = c.Run(-4, 1, 0, 0.01f);
+    CHECK(std::abs(20 * std::log10(is) - 10) < 0.1f); // (5 dB left cars as sold 13 dB down, and every tap of the throttle stood out)
+    CHECK(std::abs(4 * c.Run(8, 4, 1, 0.001f) - 1.4f) < 0.1f);
+}
+
 int main(int argc, char** argv)
 {
+    MotorBalance();
+    Throttle();
+    SixCylinderTone();
+    FamilyTone();
     Heads(), Payouts(), Wheels(), Objects(), Impacts(), Events(), Roads(), Plans(), OldWays(), Climates(), Weathers(), Places(), Storm(), Forecasts(), Dealer(), Circuits(), Prizes(), CircuitCursor(), Records(), ModFiles(), Suns(), CloudsBeforeTheSun();
     if (argc > 1)
         Disc(argv[1]);

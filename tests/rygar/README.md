@@ -5,6 +5,7 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | Run | Tests | Needs |
 | --- | --- | --- |
 | `run_unit.sh <GT4.iso>` | The rules without the game: penalties, payouts, plans of the weather, circuits, medals, models, what throws shadows, a mod's switches | clang++ or podman; the disc is optional |
+| `run_engine_sim.sh` | The simulated engines without the game: their tables, and how every car sounds with every kind of part | clang++ or podman |
 | `check_build.py` | That every override of GT4's code is in the build | a build |
 | `check_clean_laps.py` | GT4's own driver laps each course without a penalty for leaving the track | a build, the disc |
 | `test_race_e2e.py` | Penalties, disqualification, fuel, in races set up directly | a build, the disc |
@@ -29,6 +30,7 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `test_settings_e2e.py` | The pages on the game's Options screen, everything switched off, tips | the same |
 | `test_mods_e2e.py` | Installed mods with switches of their own | the same |
 | `test_newsave_e2e.py` | A new career's first hour: no car, no licence, the first cup, the first car bought | the same |
+| `test_engine_sounds_e2e.py` | Z-tune's simulated engine is heard over the tyres and the wind as GT4's own recordings are: its loudness and what of it is over 2 kHz, on the car and from behind it, tuned too; switched off, GT4's are heard. In real time | the same |
 | `test_synth_e2e.py` | Z-tune's Event Synthesizer and Championship Builder with the edition on | the same |
 
 The disc image is the one `tools/dev setup --disc` was given, or `GT4_DISC`. The tests with Spec II's content also need its
