@@ -3,7 +3,21 @@
 
 extern int gt4_grid_cars_host(void); /* src/hal/game.cpp: gt4.ini grid_cars / GT4_GRID_CARS */
 extern int gt4_lap_percent_host(void); /* src/hal/game.cpp: gt4.ini lap_multiplier / GT4_LAP_MULTIPLIER */
+extern int gt4_car_room(int menu); /* src/hal/mod_cars.cpp: the place a car's model gets, the biggest installed one's size */
+extern unsigned gt4_guest_ram_top(void); /* src/hal/memory.cpp */
 extern void gt4_dbg(const char *, ...);
+
+/* Every car of a race gets a place for a model as large as the largest installed (func_003ED948), all in one block of the game's
+   memory, which ends below 256 MB. GT4's own cars leave room for 128; a mod's of 2 MB would ask for more than there is and the
+   race would not load. Past 64 cars the grid is what fits (92 MB: the rest of the game and of a race of 128). */
+static int fits(int n)
+{
+    const int most = n > 64 ? (int)((gt4_guest_ram_top() - (92u << 20)) / (unsigned)gt4_car_room(0)) - 2 : n;
+    if (most >= n)
+        return n;
+    gt4_dbg("grid: %d cars and not %d: a mod's car needs %d KB a place", most > 64 ? most : 64, n, gt4_car_room(0) >> 10);
+    return most > 64 ? most : 64;
+}
 
 int gt4_grid_cars(void)
 {
@@ -14,6 +28,7 @@ int gt4_grid_cars(void)
             n = GT4_GRID_GAME;
         if (n > GT4_GRID_MAX)
             n = GT4_GRID_MAX;
+        n = fits(n); /* (the mods' cars are read by now; asked many times a step, so once) */
         if (n > GT4_GRID_GAME)
             gt4_dbg("grid: races hold up to %d cars", n);
     }
@@ -44,7 +59,7 @@ int gt4_champ_slots = GT4_GRID_GAME;
 /* One overflow block per distinct array (by its offset in the owning object). The biggest per-car
    strides are the conductor's entrants (0x10A0) and car data (0x1100). */
 #define REGIONS 64
-#define POOL (6u << 20)
+#define POOL (12u << 20)
 static struct { unsigned off, size; unsigned char *p; } g_reg[REGIONS];
 static int g_nreg;
 static unsigned char g_pool[POOL] __attribute__((aligned(64)));

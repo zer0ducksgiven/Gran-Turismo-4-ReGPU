@@ -5,7 +5,7 @@ void *memcpy(void *, const void *, unsigned int);
 
 extern "C" {
 float RaceRankDisplay__virtual_09(void *, f32);                 /* extern */
-s32 RaceRankDisplay__setRank(void *, s8, s32);         /* extern */
+s32 RaceRankDisplay__setRank(void *, s32, s32);         /* extern */
 
 struct RaceDisplay__virtual_25_arg0 {
     char pad0[0x2E];
@@ -20,7 +20,7 @@ void RaceDisplay__update_rank(char *arg0, char *arg1, f32 fparg0) {
     char *temp_s0;
 
     temp_s0 = arg0 + 0x1398;
-    RaceRankDisplay__setRank(temp_s0, M2C_FIELD(M2C_FIELD(*(s32 *)((((struct RaceDisplay__virtual_25_arg0 *)arg0)->unk2E * 4) + M2C_FIELD(((struct RaceDisplay__virtual_25_arg1 *)arg1)->unk60, s32 *, 8)), void **, 0x18), s8 *, 0x5B3), 1);
+    RaceRankDisplay__setRank(temp_s0, M2C_FIELD(M2C_FIELD(*(s32 *)((((struct RaceDisplay__virtual_25_arg0 *)arg0)->unk2E * 4) + M2C_FIELD(((struct RaceDisplay__virtual_25_arg1 *)arg1)->unk60, s32 *, 8)), void **, 0x18), unsigned char *, 0x5B3), 1);
     RaceRankDisplay__virtual_09(temp_s0, fparg0);
 }
 

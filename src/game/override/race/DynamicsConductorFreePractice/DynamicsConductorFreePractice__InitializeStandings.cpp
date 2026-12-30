@@ -6,7 +6,7 @@ typedef signed char s8;
 struct E { char pad[0x3444]; s32 slot; };
 struct B { char pad[8]; E **arr; };
 struct A { char pad[0x60]; B *b; };
-struct Car { char pad[0x5B3]; s8 rank; };
+struct Car { char pad[0x5B3]; unsigned char rank; };
 struct O {
     A *p;
     char pad[0xF8A0 - 4];

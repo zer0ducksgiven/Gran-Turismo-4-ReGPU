@@ -292,7 +292,7 @@ static void fill_car_state(const char *conductor, const u8 *car, const char *car
     t->addr = (u32)(unsigned long)car;
     copy_str(t->car_name, (int)sizeof(t->car_name), carName);
     t->driver_kind = (int)S8(car, 0x56A);
-    t->rank = (int)S8(car, 0x5B3);
+    t->rank = (int)U8(car, 0x5B3);
     t->lap = (int)(*(const short *)(car + 0x5B0));
     t->sector = (int)U8(car, 0x5B2);
     t->gear = (int)U8(car, 0x624);

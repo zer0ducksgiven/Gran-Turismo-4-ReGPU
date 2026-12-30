@@ -93,7 +93,7 @@ extern "C" void func_00559330(void *);               /* start it */
 extern "C" void func_00559378(void *);               /* stop its voices, free it */
 
 #define SND_CARS 6   /* cars with engine voices, as in a race of six */
-#define SND_MAX 64
+#define SND_MAX GT4_GRID_MAX
 static const void *g_curSelf[SND_MAX], *g_lastSelf[SND_MAX];
 static f32 g_curScore[SND_MAX], g_lastScore[SND_MAX];
 static int g_curN, g_lastN;

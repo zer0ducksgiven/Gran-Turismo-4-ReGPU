@@ -5,6 +5,7 @@
  * the lookup returned nothing: the load's callback then ran on no object and crashed.
  * GT4 port: the pool gets GT4_POOL_MORE more nodes, built and listed the same way. */
 #include "types.h"
+#include "grid_ext.h"
 extern "C" void *func_004AD1C8(void *);
 extern "C" void func_0057CB00(void *, void *);
 extern "C" void *func_0060A480(void *);
@@ -13,7 +14,7 @@ extern char D_00688B70[];
 extern s32 D_0062A070;
 extern char D_0062A078[];
 
-#define GT4_POOL_MORE 128
+#define GT4_POOL_MORE (2 * GT4_GRID_MAX + 64)
 static char g_more[GT4_POOL_MORE][0xF0] __attribute__((aligned(16)));
 
 extern "C" void func_004AC490(char *arg0) {
