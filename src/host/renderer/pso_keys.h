@@ -67,7 +67,7 @@ inline std::string PlainEntry(uint32_t v)
     case 25: e = "ps:PLAIN,TARGET,DATED"; break;
     default: return {};
     }
-    if ((more & 6) && (!(more & 1) || kinds > 7))
+    if (((more & 2) && !(more & 1)) || ((more & 6) && kinds > 7)) // (sharp: also the triangles of shapes VU1 clipped)
         return {};
     if ((more & 4) && kinds != 3 && kinds != 7) // (the bilinear ones, sharp)
         return {};
@@ -124,6 +124,9 @@ inline std::set<uint32_t> PsoKeysFor(const std::vector<uint32_t>& seen, const Ps
         if (general)
             too(1);
         if (ways.sharp && k & kNativeBit && (kinds == 1 || general))
+            for (const uint32_t bilinear : { 3u, 7u })
+                too(bilinear, kSharpBit);
+        if (ways.sharp && !(k & kNativeBit) && kinds && kinds < 8 && (k >> 12 & 3) >= 2 && k >> 15 & 15) // (the world's triangles, depth-tested)
             for (const uint32_t bilinear : { 3u, 7u })
                 too(bilinear, kSharpBit);
     }

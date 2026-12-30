@@ -4648,11 +4648,15 @@ bool SharpOn()
     static const int env = getenv("GT4_SHARP") ? atoi(getenv("GT4_SHARP")) : -1;
     return env < 0 ? GetSettings().sharpTextures : env == 1 || (env == 2 && (int(hal::GameSeconds()) & 1));
 }
+// A triangle of a shape that VU1 clipped: a fogged one that reaches past the eye stays with it (native/shape.cpp), the ground
+// around the car. Sampled the old way it was grain up to a ragged line where the next shape's mipmaps began, moving with
+// the car: plain on a road with a picture finer than GT4's own (a track mod's). (Fogged, with S, T and Q: no menu or HUD art is)
+bool ClippedShape(const hal::GsPrim& p) { return p.type >= 3 && p.type <= 5 && ((p.prim >> 5) & 1) && !((p.prim >> 8) & 1); }
 // a shape's draw SHARP can do: bilinear both ways, each axis repeating or clamped whole
 bool SharpDraw(const hal::GsPrim& p)
 {
     const uint32_t tex1 = uint32_t(p.tex1), mmin = (tex1 >> 6) & 7;
-    return p.type == native::kPrimShape && ((p.prim >> 4) & 1) && p.tex >= 0 && p.fbTex < 0 && !p.Mem() && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4) && (p.clamp & 3) != 3 && (p.clamp & 12) != 12;
+    return (p.type == native::kPrimShape || ClippedShape(p)) && ((p.prim >> 4) & 1) && p.tex >= 0 && p.fbTex < 0 && !p.Mem() && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4) && (p.clamp & 3) != 3 && (p.clamp & 12) != 12;
 }
 MipPlan PlanMips(UINT w, UINT h, bool mips)
 {
@@ -4908,7 +4912,7 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
         for (size_t i = 0; i < nPrims; i++)
         {
             const hal::GsPrim& p = prims[i];
-            if (p.type != native::kPrimShape || p.tex < 0)
+            if ((p.type != native::kPrimShape && !ClippedShape(p)) || p.tex < 0)
                 continue;
             const FrameTex& ft = g_frameTex[size_t(p.tex)];
             if (ft.gen == g_frameTexGen && ft.mips)
@@ -7372,7 +7376,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
             // a cut-out (alpha > 0 passes, nothing blended): at half its alpha, where its smoothed edge really is. By the GS's
             // rule every texel bleeds half a texel out, and a mipmap's whole
-            if (sharp && drawShapes && atst == 6 && aref == 0 && afail == 0 && !blend && texCut && ((p0.tex0 >> 34) & 1))
+            if (sharp && (drawShapes || ClippedShape(p0)) && atst == 6 && aref == 0 && afail == 0 && !blend && texCut && ((p0.tex0 >> 34) & 1))
                 atst = 5, aref = 64;
             if (dumpRuns) // GT4_PRIMLOG
             {
@@ -7930,7 +7934,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         if (std::fabs(u) * fb->sx <= std::fabs(p0.v[1].x - p0.v[0].x) * t.sx * 1.005f && std::fabs(w) * fb->sy <= std::fabs(p0.v[1].y - p0.v[0].y) * t.sy * 1.005f && p0.v[0].q == p0.v[1].q)
                             psoKinds += 8;
                     }
-                    bool drawable = shapes || g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, msBit));
+                    bool drawable = shapes || g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, msBit | (sharp && filtered ? kSharpBit : 0)));
                     // GT4_SMOOTH_SHINE=0: the shine on the road in whole levels, as the GS has it; 2: every other second
                     static const int shineMode = getenv("GT4_SMOOTH_SHINE") ? atoi(getenv("GT4_SMOOTH_SHINE")) : 1;
                     const bool smoothShine = shineMode && (shineMode != 2 || (int(hal::GameSeconds()) & 1));

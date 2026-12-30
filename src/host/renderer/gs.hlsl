@@ -1120,7 +1120,11 @@ PO ps(P i) {
             uv += duvy * dh.y;
         }
 #ifdef SHARP
+#ifdef NATIVE
         g_box = i.box;
+#else
+        g_box = 0u; // (a triangle: no strip known)
+#endif
 #endif
         float4 t = Sampled(uv, gsq);
         if (mode.w > 0.5) t.a = mode.w - 1.0;
