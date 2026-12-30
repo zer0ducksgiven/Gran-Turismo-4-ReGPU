@@ -8,17 +8,24 @@
 
 namespace hal::sim
 {
-struct Heard48 { double left = 0, right = 0, front = 0, wind = 0, intake = 0; }; // Pa a metre from the exhaust; wind: 1, as loud as the engine under power
+struct Heard48 { double left = 0, right = 0, front = 0, wind = 0, intake = 0, block = 0; }; // Pa a metre from the exhaust; wind: 1, as loud as the engine under power; the last two: what front is made of, by itself
 
 // How much of each of its sounds gets to somebody behind the car, by how high it is: the exhaust's round the car's tail and along the ground, the
 // intake's and the engine's through its body; and what recording it does to it. In dB at 56 Hz and each octave above. Found with recordings of 20 cars
 // with four exhausts each, and the same for every car
 struct Hearing
 {
-    std::array<double, 8> exhaust{ 2.8, 5.8, 3.8, -5.5, -4.6, -3.1, -6.0, -9.7 };
-    std::array<double, 8> intake{ -5.6, -3.9, -3.2, -5.2, 0.9, 3.6, 2.9, 3.1 };
-    std::array<double, 8> block{ 13.2, 12.8, 8.2, -3.4, 2.9, 8.7, 10.8, 12.8 };
-    std::array<double, 8> manifold{ 0.9, -4.6, -11.6, -18.2, -10.2, -4.1, -5.8, -8.6 };
+    std::array<double, 8> exhaust{ 1.8, 3.0, 4.2, -4.8, -5.0, -5.3, -6.7, -8.8 };
+    std::array<double, 8> intake{ -6.1, -5.1, -1.9, -4.7, -1.6, 0.0, 0.0, 2.1 };
+    std::array<double, 8> block{ 12.7, 11.6, 9.5, -2.9, 0.4, 5.1, 7.9, 11.8 };
+    std::array<double, 8> manifold{ 0.4, -5.8, -10.3, -17.7, -12.7, -7.7, -8.7, -9.6 };
+};
+
+// How far it is smeared, and what swells and fades of it (Smear, Ways): found the same way
+struct Air
+{
+    double lasts = 26, keeps = 0.75, another = 0.389;
+    double ways = 0.28, moves = 0.275, hz = 1.527, longer = 1.919, dull = 0.101;
 };
 
 struct Bell // a peak or a dip an octave wide
@@ -55,6 +62,85 @@ struct Ear // how loud something is to the ear (ITU-R BS.1770)
     }
 };
 
+// A recorded engine is not the row of clean pulses that leaves its pipes: they come by the car's underside, the road and the walls, and each is
+// smeared over some 20 ms, over the ones about it. Two ways through such a place, which add and cancel; no tone is louder for it
+class Smear
+{
+    static constexpr int kSteps = 6;
+    static constexpr uint32_t kSize = 2048;
+    float line[2][kSteps][kSize]{};
+    uint32_t away[2][kSteps], at = 0;
+    float keeps, second, all;
+
+public:
+    // lasts: ms; another: how loud the second way is; which: no two are alike
+    Smear(double lasts, double keep, double another, unsigned which) : keeps(float(keep)), second(float(another)), all(float(1 / std::sqrt(1 + another * another)))
+    {
+        constexpr double shares[2][kSteps] = { { 0.031, 0.067, 0.113, 0.179, 0.257, 0.353 }, { 0.041, 0.059, 0.127, 0.167, 0.271, 0.335 } };
+        for (int w = 0; w < 2; w++)
+            for (int i = 0; i < kSteps; i++)
+                away[w][i] = uint32_t(std::clamp(int(lasts * (w ? 1.37 : 1) * 48 * shares[w][i] * (0.96 + 0.08 * ((which * 2654435761u >> (7 + i + 9 * w)) & 255) / 255)), 3, int(kSize) - 1));
+    }
+    double Run(double x)
+    {
+        float sum = 0;
+        for (int w = 0; w < 2; w++)
+        {
+            float y = float(x);
+            for (int i = 0; i < kSteps; i++)
+            {
+                const float was = line[w][i][(at - away[w][i]) & (kSize - 1)], in = y - keeps * was;
+                line[w][i][at & (kSize - 1)] = in, y = was + keeps * in;
+            }
+            sum += w ? second * y : y;
+        }
+        at++;
+        return sum * all;
+    }
+};
+// And what comes by the road and the air behind the car does so by ways that grow longer and shorter as it all moves: its tones swell and fade, slowly
+// and each by itself. As many sounds as come from one place go by the same ways
+template <int kSounds> class Ways
+{
+    static constexpr int kMany = 3;
+    static constexpr uint32_t kSize = 1024;
+    float line[kSounds][kSize]{}, low[kSounds][kMany]{};
+    struct Way { double to = 0, is = 0, now = 0, step = 0; } ways[kMany];
+    uint32_t at = 0;
+    double loud, moves, slow, longer, dull;
+
+public:
+    Ways(double loud_, double moves_, double hz, double longer_, double dull_) : loud(loud_), moves(moves_), slow(2 * kPi * hz / 1000), longer(longer_), dull(dull_) {}
+    void Run(double (&x)[kSounds], Noise& noise)
+    {
+        static constexpr double kLong[kMany] = { 26, 71, 163 }, kHow[kMany] = { 1, -0.7, 0.6 };
+        for (int k = 0; k < kSounds; k++)
+            line[k][at & (kSize - 1)] = float(x[k]);
+        for (int w = 0; w < kMany; w++)
+        {
+            Way& g = ways[w];
+            if (at % 48 == 0) // (a ms)
+            {
+                g.to += (noise.Bell() - g.to) * slow, g.is += (g.to - g.is) * slow;
+                const double goal = std::clamp(longer * kLong[w] * (1 + moves * g.is / std::sqrt(slow / 4)), 2.0, double(kSize) - 4);
+                g.now = g.now > 0 ? g.now : goal, g.step = (goal - g.now) / 48;
+            }
+            g.now += g.step;
+            const uint32_t n = uint32_t(g.now);
+            const float f = float(g.now - n);
+            for (int k = 0; k < kSounds; k++)
+            {
+                const float v = line[k][(at - n) & (kSize - 1)] * (1 - f) + line[k][(at - n - 1) & (kSize - 1)] * f;
+                low[k][w] += float(dull) * (v - low[k][w]);
+                x[k] += kHow[w] * loud * low[k][w];
+            }
+        }
+        at++;
+        for (double& v : x)
+            v /= std::sqrt(1 + 1.5 * loud * loud);
+    }
+};
+
 class Listener
 {
     static constexpr int kTaps = 47;
@@ -71,13 +157,18 @@ class Listener
         const double way = std::clamp((revs - kLowest) / kApart, 0.0, double(kRevs) - 1.001);
         return { size_t(way), way - double(size_t(way)) };
     }
+    Smear smears[2]; // the exhaust, and the engine with its intake
+    Ways<2> behind;
+    Ways<1> ahead;
+    bool bare = false; // (Balance: as it leaves the car. What swells would be taken for the engine's own)
     // the turbo or the blower
     Noise noise;
-    double wander = 0, turn = 0, lobes = 0, rushes = 0, tone = 0, size = 1, flow = 0, beat = 0;
+    double wander = 0, turn = 0, lobeTurn = 0, lobeBeat = 0, lobes = 0, rushes = 0, tone = 0, size = 1, flow = 0, beat = 0;
     Low high1, high2, low1, low2, beats;
 
 public:
-    explicit Listener(const Blueprint& b, const Hearing& h = {})
+    explicit Listener(const Blueprint& b, const Hearing& h = {}, const Air& a = {})
+        : smears{ Smear(a.lasts, a.keeps, a.another, 1), Smear(a.lasts, a.keeps, a.another, 2) }, behind(a.ways, a.moves, a.hz, a.longer, a.dull), ahead(a.ways, a.moves, a.hz, a.longer, a.dull)
     {
         double sum = 0;
         for (int i = 0; i < kTaps; i++)
@@ -118,7 +209,7 @@ public:
         {
             // What the factory fits draws through its box: a breath. A kit's open filter lets the rush out, and a little of the wheel
             const double kit = std::clamp((b.turbineOpen - 1) / 0.6, 0.0, 1.0);
-            rushes = 0.035 + 0.235 * kit, tone = 0.010 + 0.050 * kit;
+            rushes = 0.100 + 0.110 * kit, tone = 0.011 + 0.019 * kit;
             size = 2500 / std::sqrt(1 + 0.8 * kit) / std::pow(std::max(0.5, b.litres / b.turbos), 0.25);
         }
         else if (b.blower)
@@ -140,6 +231,7 @@ public:
             Engine e(b);
             e.Hurry(12);
             Listener l = *this;
+            l.bare = true;
             Ear ears[4];
             Powers heard{};
             e.Hold(from * b.top, 1, 0);
@@ -149,7 +241,7 @@ public:
                 if (i % 240 == 0)
                     e.Hold(revs * b.top, power || i < settles - 9600 ? 1 : 0, 0.005);
                 const Heard48 h = l.Next(e);
-                const double left = ears[0].Run(h.left), right = ears[1].Run(h.right), intake = ears[2].Run(h.intake), rest = ears[3].Run(h.front - h.intake);
+                const double left = ears[0].Run(h.left), right = ears[1].Run(h.right), intake = ears[2].Run(h.intake), rest = ears[3].Run(h.block);
                 if (i < settles)
                     continue;
                 const auto [k, t] = Place(revs);
@@ -212,7 +304,12 @@ public:
             for (Bell& b : bells[k])
                 y[k] = b.Run(y[k]);
         }
-        Heard48 h{ y[0], y[1], y[2] + y[3] + y[4], 0, y[2] };
+        if (bare)
+            return { y[0], y[1], y[2] + y[3] + y[4], 0, y[2], y[3] + y[4] };
+        const double mid = smears[0].Run(0.5 * (y[0] + y[1])), side = 0.5 * (y[0] - y[1]);
+        double tail[2] = { mid + side, mid - side }, front[1] = { smears[1].Run(y[2] + y[3] + y[4]) };
+        behind.Run(tail, noise), ahead.Run(front, noise);
+        Heard48 h{ tail[0], tail[1], front[0], 0, y[2], y[3] + y[4] };
         if (rushes > 0)
         {
             flow += (std::min(1.3, std::abs(air)) - flow) * 0.01;
@@ -226,14 +323,14 @@ public:
             {
                 turn += size * (0.25 + 0.75 * std::sqrt(spin)) * (1 + 0.6 * wander) / 48000, turn -= std::floor(turn);
                 beat += (noise.Both() - beat) * 0.004;
-                h.wind += tone * spin * spin * (0.4 + 6 * std::abs(beat)) * std::sin(2 * kPi * turn);
+                h.wind += tone * spin * (0.4 + 6 * std::abs(beat)) * std::sin(2 * kPi * turn);
             }
             if (lobes > 0)
             {
-                turn += e.Rpm() / 60 * 2.05 * 6 * (1 + 0.05 * wander) / 48000, turn -= std::floor(turn);
-                beat += (noise.Both() - beat) * 0.003;
-                const double w = 2 * kPi * turn;
-                h.wind += lobes * (0.15 + 0.85 * spin) * std::sqrt(std::min(1.0, flow)) * (0.6 + 5 * std::abs(beat)) * (std::sin(w) + 0.35 * std::sin(2 * w) + 0.14 * std::sin(3 * w));
+                lobeTurn += e.Rpm() / 60 * 2.05 * 6 / 48000, lobeTurn -= std::floor(lobeTurn); // (a belt's: it does not wander)
+                lobeBeat += (noise.Both() - lobeBeat) * 0.003;
+                const double w = 2 * kPi * lobeTurn;
+                h.wind += lobes * (0.15 + 0.85 * spin) * std::sqrt(std::min(1.0, flow)) * (0.6 + 5 * std::abs(lobeBeat)) * (std::sin(w) + 0.35 * std::sin(2 * w) + 0.14 * std::sin(3 * w));
             }
         }
         return h;

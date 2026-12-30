@@ -12,6 +12,14 @@ namespace hal::sim
 {
 struct Parts { int exhaust = 0, turbo = 0, na = 0, blower = 0, extras = 0; }; // stages, 0 as sold
 struct Told { double idle = 0, top = 0; bool race = false, tuner = false; unsigned seed = 1; }; // what the game says of it
+// No two cars are quite alike, and each is the same one every time, here and in the tools
+inline unsigned SeedOf(std::string_view label)
+{
+    unsigned seed = 1;
+    for (const char c : label)
+        seed = seed * 31 + unsigned(c);
+    return seed;
+}
 
 inline double Between(double a, double b, double t) { return a + (b - a) * t; }
 

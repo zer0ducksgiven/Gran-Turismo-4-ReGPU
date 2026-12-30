@@ -37,8 +37,7 @@ static bool Play(const Job& j, const std::string& dir)
     if (!facts || trace.size() < 2)
         return false;
     told.race = car->kind == 1, told.tuner = car->kind == 2;
-    for (const char* p = car->label; *p; p++)
-        told.seed = told.seed * 31 + unsigned(*p);
+    told.seed = SeedOf(car->label);
     const Blueprint plan = Draw(*facts, car, told, j.parts);
     Engine engine(plan);
     Listener ears(plan);

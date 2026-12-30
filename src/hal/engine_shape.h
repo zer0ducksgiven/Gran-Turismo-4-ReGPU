@@ -323,9 +323,12 @@ public:
             part[i] = rest[(restAt - kFar - kStep) & (kSize - 1)];
         }
     }
-    void Run(float* out, int frames)
+    // recorded: as wide as a recorded engine is, whose notes are all but in the middle and whose hiss is about one (the simulated engine's: its two
+    // sides are its own pipes' already). What it leaves of the sides is not brought up
+    void Run(float* out, int frames, bool recorded = false)
     {
         constexpr float kSide = 0.25f; // (the sides' power to the middle's)
+        const float ofNotes = recorded ? 0.12f : 0.2f, ofHiss = recorded ? 0.44f : 0.32f, most = recorded ? 1.0f : 1.3f;
         for (int i = 0; i < frames; i++, at = (at + 1) & (kSize - 1))
         {
             const auto of = [this](const float* line, int ago) { return line[(at - ago) & (kSize - 1)]; };
@@ -339,11 +342,11 @@ public:
             const float notes = of(thin, kFar - kNear) + of(thin, kFar + kNear) - of(thin, 0) - of(thin, 2 * kFar);
             const float hiss = of(mids, kMid - kNear) + of(mids, kMid + kNear) - of(mids, kStep) - of(mids, kMid + kFar);
             low += 0.17f * (notes - low), high += 0.17f * (hiss - high); // (from 1.4 kHz on it is the level that places a sound, not the time)
-            float side = of(owns, kMid) + 0.2f * low + 0.32f * (hiss - high);
+            float side = of(owns, kMid) + ofNotes * low + ofHiss * (hiss - high);
             midPow += (mid * mid - midPow) * 0.0001f, level += (mid * side - level) * 0.0001f, time += (turn * side - time) * 0.0001f;
             side -= mid * std::clamp(level / (midPow + 1e-12f), -0.8f, 0.8f) + turn * std::clamp(time / (midPow + 1e-12f), -0.8f, 0.8f);
             sidePow += (side * side - sidePow) * 0.0001f;
-            const float want = std::clamp(std::sqrt(kSide * (midPow + 1e-12f) / (sidePow + 1e-12f)), 0.4f, 1.3f);
+            const float want = std::clamp(std::sqrt(kSide * (midPow + 1e-12f) / (sidePow + 1e-12f)), 0.4f, most);
             gain += (want - gain) * 0.0005f;
             side *= gain;
             out[i * 2] = mid + side, out[i * 2 + 1] = mid - side;

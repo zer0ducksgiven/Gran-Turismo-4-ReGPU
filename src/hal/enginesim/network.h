@@ -45,6 +45,7 @@ class Tube
     double frames = 2; // how long it takes
     // Where its waves lean: so many samples behind what goes in, and what went from the sample before into this one
     struct Tap { uint32_t behind; float went; };
+    static constexpr float kEased = 0.4f;
     std::vector<Tap> taps;
     double keep = 1, high = 1;      // what is left of the low notes and of the high ones
     Low lossThere, lossBack, streamThere, streamBack;
@@ -114,7 +115,9 @@ public:
         {
             float& now = there[(at - t.behind) & mask];
             const float a = std::clamp(-now, 0.0f, most), b = std::clamp(-there[(at - t.behind + 1) & mask], -most, 0.0f);
-            const float goes = 0.5f * k * std::max(a * a, b * b);
+            // (the front is a little less sharp than that: at full sharpness, an open pipe's was a papery fizz)
+            const float hard = 0.5f * k * std::max(a * a, b * b), q = std::max({ 0.0f, -now, there[(at - t.behind + 1) & mask] }), eased = 0.5f * k * q * q / (1 + 0.5f * k * q);
+            const float goes = hard + kEased * (eased - hard);
             now += goes - t.went, t.went = goes;
         }
     }

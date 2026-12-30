@@ -76,12 +76,20 @@ public:
     struct Pocket { float size, lasts; }; // of what didn't burn: 1 is as loud as the engine under power; seconds
 
 private:
-    struct Playing { const std::vector<float>* s = nullptr; double at = 0, step = 1; float loud = 0; bool valve = false; } voices[10];
+    struct Playing { const std::vector<float>* s = nullptr; double at = 0, step = 1; float loud = 0; bool valve = false; float bar = 0, first = 1, gain = 1; } voices[10]; // (bar: what is still in the pipes behind the valve)
     Bangs bangs;
     std::future<Bangs> next;
     std::minstd_rand rng{ 7 };
     float crackle = 0, gasWas = 0, coast = 9, wait = 0, whistle = 0.35f, charge = 0, most = 0, rest = 0;
     float soft = 1; // how loud its bangs and crackles are
+    // What the turbo gives at its most, bar; how much room there is between it and the throttle, m3; how fast that shuts, 0 to 1; what was there as it did
+    float rated = 0, volume = 0.006f, gasLast = 0, closing = 0, bar = 0;
+    // What gets out of a hole into the open, kg/s for each m2 of it, with so much over the air's pressure behind it: air at 330 K, up to the speed of sound
+    static float Flows(float over)
+    {
+        const float behind = 101325.0f + 1e5f * over, t = std::pow(std::max(0.528282f, 101325.0f / behind), 2.0f / 7);
+        return behind * std::sqrt(std::max(0.0f, 7 * t * t * t * t * t * (1 - t) / (287 * 330)));
+    }
     bool live = false; // they are lit in the running engine's own pipes, not played over it
     std::vector<std::pair<float, Pocket>> lit; // in how many seconds, and what
 
@@ -118,6 +126,12 @@ private:
             else if (p.at > v->at)
                 v = &p;
         *v = { &s, 0, step, loud, valve };
+        if (valve && rated > 0)
+        {
+            v->bar = bar;
+            v->first = std::max(1.0f, Flows(bar));
+            v->step *= std::clamp(0.84f + 0.12f * closing + 0.09f * bar, 0.85f, 1.20f);
+        }
     }
 
 public:
@@ -142,6 +156,10 @@ public:
         for (Playing& p : voices)
             p = {};
         live = plan != nullptr, lit.clear();
+        rated = plan && plan->turbo ? float(plan->boost) : 0;
+        gasLast = closing = bar = 0;
+        if (rated > 0)
+            volume = float(0.004 + sim::kPi * plan->ductWide * plan->ductWide / 4 * (0.50 * 0.85 * 0.85 + 0.45 * 0.90 * 0.90));
         ready = false, charge = most = rest = gasWas = wait = 0, coast = 9, gear = 0;
         const EngineSpec spec = engine;
         engine.crackle = 0, engine.bov = Valve::None;
@@ -177,9 +195,17 @@ public:
         most = std::max(gas, most - float(frames) / 48000 / 0.6f), rest -= float(frames) / 48000;
         const bool up = inGear > gear && gear > 0;
         gear = inGear;
-        if (kind && rest <= 0 && charge > 0.3f && (most - gas > 0.35f || (up && gas > 0.5f)))
+        const float seconds = float(frames) / 48000;
+        closing = std::max(closing * std::exp(-seconds / 0.06f),
+                           std::clamp((gasLast - gas) * 0.06f / std::max(seconds, 1e-6f), 0.0f, 1.0f));
+        gasLast = gas;
+        const bool dumped = rated > 0 ? (rated * charge > 0.12f && most - gas > 0.35f && closing > 0.15f)
+                                     : (charge > 0.3f && (most - gas > 0.35f || (up && gas > 0.5f)));
+        if (kind && ready && rest <= 0 && dumped)
         {
-            const float loud = kind == kFactory ? 0.07f + 0.17f * charge : 0.22f + 0.36f * charge; // (heard, and under the exhaust)
+            bar = rated * charge;
+            const float released = rated > 0 ? std::clamp(Flows(bar) / Flows(1.0f) * (0.5f + 0.5f * closing), 0.0f, 1.3f) : charge;
+            const float loud = kind == kFactory ? 0.07f + 0.17f * released : 0.22f + 0.36f * released; // (heard, and under the exhaust)
             last = (last + 1 + int(rng() % (kVariations - 1))) % kVariations; // (never the same one twice running)
             if (kind == kFactory)
                 Play(bangs.flutter[last], loud, Rnd(0.92f, 1.08f), true);
@@ -187,7 +213,7 @@ public:
                 Play(bangs.rush[rng() % 8], RushOf(kind) * loud * Rnd(0.8f, 1.15f), Rnd(0.86f, 1.14f), true);
             if (kind >= kSoft && kind != kFactory)
                 Play(bangs.flutter[last], 0.85f * loud, Rnd(0.96f, 1.04f), true);
-            blows++, rest = 0.6f, most = gas, charge *= 0.35f;
+            blows++, rest = rated > 0 ? 0.18f + 0.18f * released : 0.6f, most = gas, charge *= 0.35f;
         }
         // Off the throttle with the revs up it crackles for a second or so, less and less
         if (gasWas > 0.5f && gas < 0.15f && revs > 0.5f)
@@ -212,6 +238,21 @@ public:
             out[i] = i < int(blower.size()) ? std::tanh(blower[i] * blowLoud * whistle) : 0, pipe[i] = valve[i] = 0;
         }
         for (Playing& p : voices)
+        {
+            if (!p.s)
+                continue;
+            float target = p.gain;
+            if (p.valve && rated > 0)
+            {
+                const float area = kind == kFactory ? 85e-6f : kind == 1 ? 46e-6f : 20e-6f;
+                const float bleed = area * Flows(p.bar) * (287 * 330) / (1e5f * volume);
+                p.bar = std::max(0.0f, p.bar - seconds * bleed);
+                target = Flows(p.bar) / p.first;
+                if (gas > 0.65f)
+                    target = std::min(target, p.gain * std::exp(-seconds / 0.03f));
+                target = std::min(target, p.gain);
+            }
+            const float slope = (target - p.gain) / float(std::max(1, frames));
             for (int i = 0; p.s && i < frames; i++, p.at += p.step)
             {
                 const size_t at = size_t(p.at);
@@ -221,8 +262,12 @@ public:
                     break;
                 }
                 const float f = float(p.at - double(at));
-                (p.valve ? valve : pipe)[i] += ((*p.s)[at] + ((*p.s)[at + 1] - (*p.s)[at]) * f) * p.loud;
+                (p.valve ? valve : pipe)[i] += ((*p.s)[at] + ((*p.s)[at + 1] - (*p.s)[at]) * f) * p.loud * (p.gain + slope * float(i + 1));
             }
+            p.gain = target;
+            if (p.gain <= 1e-4f)
+                p.s = nullptr;
+        }
     }
 };
 // The turbo's sound, split from the engine by Engine::blowerTo, at a value a frame

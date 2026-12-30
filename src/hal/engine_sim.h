@@ -85,7 +85,7 @@ public:
         else
             return nullptr;
         sim::Told told;
-        told.idle = idle, told.top = top, told.race = c.race || c.open, told.tuner = c.tuned, told.seed = c.seed;
+        told.idle = idle, told.top = top, told.race = c.race || c.open, told.tuner = c.tuned, told.seed = sim::SeedOf(label);
         auto v = std::make_unique<SimVoice>();
         v->plan = sim::Draw(facts, car, told, { fitted.exhaust, fitted.turbo, fitted.na, fitted.blower, fitted.extras });
         v->engine = std::make_unique<sim::Engine>(v->plan), v->ears = std::make_unique<sim::Listener>(v->plan);

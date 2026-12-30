@@ -32,9 +32,9 @@ static const EngineFacts* Facts(const char* key)
 static Told Tell(const CarFacts& c)
 {
     Told t;
-    t.idle = 800, t.top = std::clamp(1.35 * c.there, 5500.0, 11000.0), t.race = c.kind == 1, t.tuner = c.kind == 2;
-    for (const char* p = c.label; *p; p++)
-        t.seed = t.seed * 31 + unsigned(*p);
+    const EngineFacts* f = Facts(c.engine);
+    t.idle = 800, t.top = f && f->litres > 20 ? 2800 : std::clamp(1.35 * c.there, 5500.0, 11000.0), t.race = c.kind == 1, t.tuner = c.kind == 2;
+    t.seed = SeedOf(c.label);
     return t;
 }
 template <class F> static void Each(size_t n, F f) // on all the processor's cores
@@ -433,9 +433,95 @@ static void Cycles()
     }
 }
 
+// What spreads the sound over time and lets its tones swell makes none of it louder, and an engine so heard is no row of clean pulses: how far its
+// peaks stand out (the fourth power's mean over the second's squared: 3 for noise) is 2.2 to 3.2 in recorded ones, and more in a V8 that burbles
+static void Spreads()
+{
+    Noise noise;
+    const Air air;
+    Smear smear(air.lasts, air.keeps, air.another, 1);
+    double in = 0, out = 0, early = 0, all = 0;
+    for (int i = 0; i < 96000; i++)
+    {
+        const double x = noise.Both(), y = smear.Run(x);
+        if (i > 4800)
+            in += x * x, out += y * y;
+    }
+    CHECK(std::abs(10 * std::log10(out / in)) < 0.6, "smeared, it is %.1f dB louder", 10 * std::log10(out / in));
+    Smear once(air.lasts, air.keeps, air.another, 2);
+    for (int i = 0; i < 48000; i++)
+    {
+        const double y = once.Run(i == 0);
+        all += y * y, early += i < 240 ? y * y : 0;
+    }
+    CHECK(early < 0.5 * all && all > 0.8 && all < 1.25, "a click comes out with %.2f of it within 5 ms, %.2f in all", early / all, all);
+    Ways<1> ways(air.ways, air.moves, air.hz, air.longer, air.dull);
+    double most = 0, least = 1e9, sum = 0;
+    for (int k = 0; k < 40; k++)
+    {
+        double part = 0;
+        for (int i = 0; i < 4800; i++)
+        {
+            double x[1] = { std::sin(2 * kPi * 500 * (k * 4800 + i) / 48000) };
+            ways.Run(x, noise), part += k ? x[0] * x[0] / 2400 : 0;
+        }
+        if (k)
+            most = std::max(most, part), least = std::min(least, part), sum += part / 39;
+    }
+    CHECK(most > 1.05 * least && most < 4 * least && sum > 0.4 && sum < 1.6, "a tone swells from %.2f to %.2f, %.2f in the middle", least, most, sum);
+    const char* cars[] = { "supra_rz_97", "lancer_evo8_mr_gsr_04", "civic_sir2_95", "camaro_z28_302_69", "rx7_spiritr_a_02", "zonda_c12s_gmv_02" };
+    std::vector<double> peaks(std::size(cars), 0.0);
+    Each(std::size(cars), [&](size_t i) {
+        for (const CarFacts& c : kCarFacts)
+        {
+            if (std::string_view(c.label) != cars[i])
+                continue;
+            const Blueprint b = Draw(*Facts(c.engine), &c, Tell(c), {});
+            Engine e(b);
+            Listener ears(b);
+            ears.Balance(b), e.Hold(0.75 * b.top, 1, 0);
+            double two = 0, four = 0;
+            for (int k = 0; k < 96000; k++)
+            {
+                const Heard48 h = ears.Next(e);
+                const double x = 0.5 * (h.left + h.right) + h.front;
+                if (k >= 24000)
+                    two += x * x / 72000, four += x * x * x * x / 72000;
+            }
+            peaks[i] = four / (two * two);
+        }
+    });
+    for (size_t i = 0; i < std::size(cars); i++)
+        CHECK(peaks[i] > 1.6 && peaks[i] < 5, "%s: its peaks are at %.2f", cars[i], peaks[i]);
+}
+// With a turbo and a blower, each turns at its own speed (they had one count between them, and played one tone at the two speeds' sum)
+static void Twins()
+{
+    for (const CarFacts& c : kCarFacts)
+    {
+        const EngineFacts* f = Facts(c.engine);
+        if (!f || f->air != 4)
+            continue;
+        const Blueprint b = Draw(*f, &c, Tell(c), {});
+        Engine e(b);
+        Listener ears(b);
+        const double rpm = 0.6 * b.top, blower = rpm / 60 * 2.05 * 6;
+        e.Hurry(12), e.Hold(rpm, 1, 0);
+        std::vector<double> x(48000);
+        for (int k = 0; k < 24000; k++)
+            ears.Next(e);
+        for (double& v : x)
+            v = ears.Next(e).wind;
+        double there = 0, beside = 0;
+        for (int d = -6; d <= 6; d++)
+            there += At(x, 0, x.size(), blower + d), beside += At(x, 0, x.size(), blower * 1.35 + d);
+        CHECK(there > 3 * beside, "%s: its blower's tone at %.0f Hz is %.4f, and %.4f beside it", c.label, blower, there, beside);
+    }
+}
+
 int main()
 {
-    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Bangs(), Breathing(), Cycles(), Sounds();
+    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Bangs(), Breathing(), Cycles(), Spreads(), Twins(), Sounds();
     std::printf("engine simulator: %d checks, %d failed\n", int(g_done), int(g_bad));
     return g_bad != 0;
 }

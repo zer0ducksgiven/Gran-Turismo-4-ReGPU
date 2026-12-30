@@ -62,7 +62,10 @@ struct Blueprint
 // What is the same for all of them, and was found by comparing with recordings (tools/engine-sim)
 struct Nature
 {
-    double wall = 0.8, packing = 3, turbulence = 0.7, jet = 2, differ = 2.5, block = 1, intake = 1, lean = 1.2, chamberWall = 3, cat = 3, turbine = 0.592, room = 1.3, rush = 0.844, rushHz = 500, climb = 0.8, shake = 0.117, rushLow = 84.4, lose = 0.6, unlike = 4.53, leak = 2.26, merge = 0.302, mergeHz = 2500, shell = 20, raced = 1.18, apart = 0.6, uneven = 2, coast = 2.2, fuel = 0.6, modal = 0.675, local = 0.8, higher = 0.0754, walls = 0.6, paths = 150, burn = 0.8, ring = 0.24;
+    double wall = 0.8, packing = 3, turbulence = 0.456, jet = 2.21, differ = 2.5, block = 1, intake = 1, lean = 0.988, chamberWall = 3, cat = 3, turbine = 0.592, room = 1.3, rush = 0.971, rushHz = 611, climb = 0.8, shake = 0.117, rushLow = 122, lose = 0.6, unlike = 3.11, leak = 2.26, merge = 0.302, mergeHz = 2500, shell = 25.9, raced = 1.18, apart = 0.6, uneven = 2, coast = 2.2, fuel = 0.6, modal = 0.65, local = 0.8, higher = 0.0754, walls = 0.6, paths = 150, burn = 0.8, ring = 0.24;
+    // How a cylinder gives more for some cycles and then less, and lets more out: how much, and how much of that is new each cycle. And how much each
+    // cycle differs from the one before by itself
+    double drifts = 0.23, sags = 0.04, renews = 0.2, jolts = 0.33;
 };
 
 class Engine
@@ -72,7 +75,7 @@ class Engine
         double fires = 0;
         int bank = 0, place = 0, inTube = -1, exTube = -1, atThrottle = -1;
         double V = 0, P = kAir, T = 400, m = 0, fresh = 0, back = 0;
-        double heat = 0, burnt = 0, burnAt = 0, burnFor = 50, trim = 1, lets = 1, late = 0;
+        double heat = 0, burnt = 0, burnAt = 0, burnFor = 50, trim = 1, lets = 1, late = 0, drift = 0, sag = 0;
         bool burns = false;
         double was = 0, exFlow = 0;
         Low eddy, eddy2, eddySlow;
@@ -176,16 +179,24 @@ class Engine
         c.burns = false;
         const double fresh = std::clamp(c.fresh / std::max(c.m, 1e-9), 0.0, 1.0), stale = std::clamp((1 - fresh - 0.14) / 0.42, 0.0, 1.0);
         const double load = std::clamp(gas, 0.0, 1.0), revs = std::clamp(Rpm() / b.top, 0.0, 1.1);
-        const double luck = std::clamp(noise.Bell(), -2.6, 2.6);
+        const double luck = std::clamp(nature.jolts * noise.Bell(), -2.6, 2.6), anew = std::sqrt(2 * nature.renews - nature.renews * nature.renews);
+        c.drift += noise.Bell() * anew - c.drift * nature.renews, c.sag += noise.Bell() * anew - c.sag * nature.renews;
         // (2 to 3 parts in a hundred at full load, and ten at idle)
         const double spread = nature.differ * b.rough * (0.024 + 0.05 * (1 - load) + 0.12 * stale);
         double full = c.fresh * (b.diesel ? 1.9e6 * std::min(1.0, 0.12 + 0.88 * load) : 2.65e6);
         full *= 1 - (1 - nature.fuel) * coasting; // (lean, or every other one of them)
-        c.heat = full * std::clamp(1 - 0.5 * stale + spread * luck, 0.05, 1.3) * c.trim;
+        c.heat = full * std::clamp(1 - 0.5 * stale + spread * luck * (1 - 0.3 * load * (1 - stale)) + nature.drifts * c.drift, 0.05, 1.4) * c.trim;
         const double early = b.diesel ? 6 : 13 + 14 * revs + 8 * (1 - load) - (b.turbo ? 7 * spin : 0) + 10 * stale;
         // (however unlike they are, the spark is at one place, and nothing burns at once)
         c.burnFor = b.diesel ? 55 : (b.rotary ? 78 : 50) * nature.burn * (1 + 0.6 * stale) * std::clamp(1 + 0.5 * spread * noise.Bell(), 0.6, 1.8);
         c.burnAt = std::clamp(-early - std::clamp(60 * spread * luck, -14.0, 14.0), -75.0, 20.0);
+        if (!b.rotary && !b.diesel && !b.twoStroke)
+        {
+            // Under power, half of it has burnt 8 to 12 degrees after the top: with the spark's advance alone, a quick engine burnt too soon
+            const double normal = 50 * nature.burn * (1 + 0.6 * stale), much = 0.5 * std::clamp(3 * load, 0.0, 1.0) * (1 - stale);
+            const double lasts = normal * std::clamp(1 - 0.07 * noise.Bell(), 0.7, 1.3), from = 8 + 4 * spin - 0.487 * normal;
+            c.burnFor += much * (lasts - c.burnFor), c.burnAt += much * (from - 0.8 * luck - c.burnAt);
+        }
         c.burns = true, c.burnt = 0;
         c.fresh *= 0.02;
     }
@@ -571,8 +582,13 @@ public:
         {
             Cylinder c;
             c.fires = f.at, c.bank = f.bank, c.trim = 1 + 0.04 * nature.unlike * noise.Both(), c.lets = 1 + 0.06 * nature.unlike * noise.Both(), c.late = 2.5 * nature.unlike * noise.Both();
+            if (b.rotary && count >= 3 && int(cylinders.size()) >= count / 3)
+            {
+                const Cylinder& first = cylinders[cylinders.size() % size_t(count / 3)]; // (a rotor's three sides go by the same port)
+                c.lets = first.lets, c.late = first.late;
+            }
             c.V = Volume(300), c.m = kAir * c.V / (kGas * 400);
-                        cylinders.push_back(c);
+            cylinders.push_back(c);
         }
         BuildExhaust(), BuildIntake();
         for (Meeting& m : meetings)
@@ -735,9 +751,9 @@ public:
             c.T = c.P * V / (c.m * kGas);
             heat -= 3300 * piston * (0.25 + c.P * 4e-7) * (0.4 + omega * 2.2e-3) * (c.T - 460) * kStep;
             c.P = std::max(3000.0, c.P + 0.33 * heat / V);
-            // (the pistons' own weight turns the block to and fro as they are thrown up and down: in a four or a six all together, as often as it fires)
+            // (the pistons' own weight, as they are thrown up and down: how fast that push changes, for each turn and twice a turn)
             const double turned = a * kPi / 180;
-            shakes += 2 * std::cos(2 * turned) + 1.35 * std::cos(3 * turned) - 0.15 * std::cos(turned) + 0.16 * std::cos(4 * turned);
+            shakes += -std::sin(turned) - 2 * crank / conRod * std::sin(2 * turned);
             const double jerk = c.P - P0;
             for (size_t m = 0; m < 9; m++)
                 blows[m] += jerk * modes[m].shape[std::min<size_t>(i, 15)];
@@ -745,7 +761,7 @@ public:
             // out. (The gas tears as it squeezes by the valve, on the side it comes out: a rush in time with the pulses, that all that follows is heard through)
             Tube& ex = tubes[size_t(c.exTube)];
             double into = 0;
-            const double open = exArea * c.lets * lift * Opening(a - c.late, b.exOpens + shorter, b.exCloses - shorter);
+            const double open = exArea * std::clamp(1 + nature.sags * c.sag, 0.5, 1.5) * c.lets * lift * Opening(a - c.late, b.exOpens + shorter, b.exCloses - shorter);
             if (open > 1e-9)
             {
                 const double hotGas = std::clamp(0.82 * c.T, 420.0, 1500.0), kgs = Valve(c, V, ex.atStart + toStart[size_t(c.exTube)], hotGas, ex.Z, open, into);
