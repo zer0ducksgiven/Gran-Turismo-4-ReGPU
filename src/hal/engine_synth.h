@@ -12,4 +12,6 @@ float Roofed(float x, float y, float z, float ax, float az);
 // What an engine's turbo does as the throttle shuts, tuned like this (EngineParts' number) and nothing chosen: 0 nothing, 1 a
 // blow-off, a hal::Flutter. -1 when there is nothing to choose: no turbo, or one as the factory fits it
 int TurboValve(int engine, int parts);
+// When the game last took what the controller says, which it does once a frame, in races and menus (iop_pad.cpp): ms of the steady clock
+int64_t PadLookedAt();
 }

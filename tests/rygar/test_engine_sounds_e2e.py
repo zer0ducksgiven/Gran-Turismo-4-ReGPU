@@ -123,7 +123,13 @@ class TestThrottle(unittest.TestCase):
             for car in ("camaro_z28_302_69", "lancer_evo8_mr_gsr_04"):
                 with self.subTest(car=car):
                     path = Path(folder) / (car + ".raw")
-                    drive(car, CHASE, parts=0, seconds=30, dump=path)
+                    log = []
+                    drive(car, CHASE, parts=0, seconds=30, dump=path, log=log)
+                    # It tells of every second it is heard. (At Tsukuba's second corner the renderer may hold the whole game up for two: GT4's engine
+                    # hung on one loop there, and the simulated one had stepped back for it)
+                    told = [float(line[1:line.index("]")]) for line in log if SECOND.search(line)]
+                    gaps = [round(b - a, 1) for a, b in zip(told, told[1:]) if b - a > 1.5]
+                    self.assertEqual(gaps, [], "seconds without the simulated engine")
                     raw = np.fromfile(path, dtype="<i2")
                     sound = raw[:len(raw) // 4 * 4].reshape(-1, 4)[-25 * 48000:, 2:].mean(axis=1)
                     n, most = jumps(sound)

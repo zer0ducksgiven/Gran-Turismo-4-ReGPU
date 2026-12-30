@@ -101,7 +101,22 @@ int64_t Now()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
-bool Live() { return Now() - g_told.load() < 250; }
+// The game tells of its car once a frame; when it stops, the race is over. Unless the game stands still as a whole (for a second or two, where the
+// renderer meets much that is new): it doesn't look at the controller either then, GT4's engine hangs on one loop, and the simulated one runs on in
+// its place.
+std::atomic<int64_t> g_stood{ -1000 }; // when it last stood still, ms
+bool Live()
+{
+    const int64_t since = Now() - g_told;
+    return since < 250 || (since < 5000 && Now() - g_stood < 250);
+}
+void Standing() // (looked at all the time, by the thread that makes the sound)
+{
+    const int64_t now = Now(), told = g_told, looked = hal::PadLookedAt();
+    if (now - looked < 100 || now - told > 5000 || told < looked - 120) // (in a menu it looks, and has not told for a while)
+        return;
+    g_stood = now, hal::spu2::KeepEngine();
+}
 
 // The sound ready to be played
 constexpr uint32_t kRing = 8192, kBlock = 240; // frames
@@ -250,6 +265,7 @@ void Work()
     constexpr double kBehind = 0.018; // (one frame, so that there is one on each side)
     for (;;)
     {
+        Standing();
         if (!Live())
         {
             g_ready = false;
