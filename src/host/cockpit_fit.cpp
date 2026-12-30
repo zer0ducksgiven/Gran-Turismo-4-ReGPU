@@ -98,7 +98,7 @@ Fit Shown(const std::string& car)
 
 // (the tour's ways: degrees round and up)
 static const struct { float turn, tilt; } kTour[] = { { 0, 0 }, { -42, -6 }, { 42, -6 }, { -100, -8 }, { 100, -8 }, { 0, 28 }, { 0, -32 }, { 155, -10 } };
-static const char* const g_aim = getenv("GT4_SEAT_AIM"); // (a file: "<x> <y> <z> <field of view>", metres in the car: the tour is of this place alone, with the steering wheel and without)
+static const char* const g_aim = getenv("GT4_SEAT_AIM"); // (a file: "<x> <y> <z> <field of view>", metres in the car: the tour is of this place alone, with the steering wheel and without; a second line: of the two places, without)
 static const int kWays = g_aim ? 2 : int(std::size(kTour));
 static std::atomic<int> g_tour{ getenv("GT4_SEAT_TOUR") ? 0 : -1 }; // the one now
 static bool g_tourDumped[2] = {};
@@ -111,19 +111,25 @@ bool TourView(float& turn, float& tilt, float& fov)
     if (g_aim)
     {
         static ULONGLONG read = 0;
-        static float at[4] = {};
+        static float places[2][4] = {};
+        static bool two = false;
         if (const ULONGLONG now = GetTickCount64(); now - read > 200)
         {
             read = now;
             if (FILE* f = fopen(g_aim, "r"))
             {
-                float a[4];
-                if (fscanf(f, "%f %f %f %f", &a[0], &a[1], &a[2], &a[3]) == 4)
-                    std::copy(a, a + 4, at);
+                float a[2][4];
+                int lines = 0;
+                while (lines < 2 && fscanf(f, "%f %f %f %f", &a[lines][0], &a[lines][1], &a[lines][2], &a[lines][3]) == 4)
+                    lines++;
+                two = lines == 2;
+                for (int i = 0; i < 2 && lines; i++)
+                    std::copy(a[two ? i : 0], a[two ? i : 0] + 4, places[i]);
                 fclose(f);
             }
         }
-        dash::SetMode(n % kWays ? dash::kDials : dash::kFull);
+        dash::SetMode(two || n % kWays ? dash::kDials : dash::kFull);
+        const float* const at = places[n % kWays];
         float eye[3];
         turn = tilt = 0;
         if (at[3] > 0 && dash::SeatEye(eye))
