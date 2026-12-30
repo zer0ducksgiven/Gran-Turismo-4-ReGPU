@@ -14,10 +14,10 @@ struct Heard48 { double left = 0, right = 0, front = 0, wind = 0, intake = 0; };
 // with four exhausts each, and the same for every car
 struct Hearing
 {
-    std::array<double, 8> exhaust{ 2.1, 6.4, 3.9, -2.3, -2.0, -0.9, -3.8, -9.7 };
-    std::array<double, 8> intake{ -12.9, -12.8, -12.7, -12.7, -12.6, -12.6, -12.6, -12.5 };
-    std::array<double, 8> block{ 10.4, 9.8, 7.0, -1.6, 1.6, 7.3, 13.4, 19.9 };
-    std::array<double, 8> manifold{ 5.2, 2.3, -4.4, -8.6, -2.2, 2.3, 2.1, 1.1 };
+    std::array<double, 8> exhaust{ 0.3, 4.2, 1.7, -5.1, -4.9, -2.9, -2.7, -3.4 };
+    std::array<double, 8> intake{ -1.6, 0.5, 1.0, -0.6, -0.6, -0.4, -0.3, -0.1 };
+    std::array<double, 8> block{ 10.2, 8.6, 4.0, -2.5, 1.4, 5.0, 7.4, 9.3 };
+    std::array<double, 8> manifold{ -1.1, -2.9, -6.7, -10.9, -5.3, 0.2, 0.2, -1.1 };
 };
 
 struct Bell // a peak or a dip an octave wide

@@ -140,7 +140,7 @@ inline Blueprint Draw(const EngineFacts& f, const CarFacts* car, const Told& tol
     b.tail = Between(0.22, 0.42, shift), b.tailWide = std::clamp(b.pipe * (b.tips > paths ? 0.80 : 1.02), 0.02, 0.10);
     if (silencers == 0)
         b.last = {}, b.first = {};
-    static constexpr double over[4] = { -5, -3, -0.5, 2.5 };
+    static constexpr double over[4] = { -7.5, -5.5, -2.5, 0.5 };
     b.exhaustOver = over[open ? 3 : stage];
     if (stage >= 1)
     {

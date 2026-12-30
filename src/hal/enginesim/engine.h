@@ -52,7 +52,7 @@ struct Blueprint
     double rough = 1;                            // how much its burns differ
     double rings = 1;                            // how high its block rings
     double blockUp = 0, dull = 0;              // dB, as it is heard (listen.h)
-    double exhaustOver = -5;                     // dB: how much louder its exhaust is than the engine and its intake
+    double exhaustOver = -7.5;                    // dB: how much louder its exhaust is than the engine and its intake
     double intakeOver = -8;                      // and its intake than the engine itself
     int seed = 1;
 };
@@ -60,7 +60,7 @@ struct Blueprint
 // What is the same for all of them, and was found by comparing with recordings (tools/engine-sim)
 struct Nature
 {
-    double wall = 0.8, packing = 2.26, turbulence = 0.724, jet = 0.5, differ = 2.5, block = 1, intake = 1, lean = 2, chamberWall = 2.56, cat = 0.938, turbine = 0.592, room = 0.4, rush = 0.637, rushHz = 569, rushLow = 84.4, lose = 0.45, blockLow = 25, unlike = 4, leak = 2.5, merge = 0.302, mergeHz = 2500, shell = 20, raced = 1.89, apart = 0.6, uneven = 3, coast = 1.3, fuel = 0.6, modal = 0.675, burn = 0.8, ring = 0.15;
+    double wall = 0.8, packing = 2.26, turbulence = 0.7, jet = 0.8, differ = 2.5, block = 1, intake = 1, lean = 2, chamberWall = 2.56, cat = 0.938, turbine = 0.592, room = 0.4, rush = 0.637, rushHz = 500, rushLow = 84.4, lose = 0.45, blockLow = 25, unlike = 4, leak = 2.5, merge = 0.302, mergeHz = 2500, shell = 20, raced = 1.89, apart = 0.6, uneven = 3, coast = 1.3, fuel = 0.6, modal = 0.675, local = 0.5, higher = 0.1, walls = 0.6, paths = 150, burn = 0.8, ring = 0.24;
 };
 
 class Engine
@@ -113,14 +113,19 @@ class Engine
         const double s = crank * std::sin(a);
         return clearance + piston * (crank + conRod - crank * std::cos(a) - std::sqrt(conRod * conRod - s * s));
     }
-    // How far a valve is open, 0 to 1: a cam lifts it gently, holds it, and lets it down; a rotary's port is uncovered at once
+    // How far a valve is open, 0 to 1: a cam lifts it gently, holds it, and lets it down; a rotary's port is uncovered sooner
     double Opening(double a, double opens, double closes) const
     {
         const double u = (a - opens) / (closes - opens);
         if (u <= 0 || u >= 1)
             return 0;
         const double s = std::sin(kPi * u);
-        return b.rotary || b.twoStroke ? std::sqrt(s) : s * s * (1.6 - 0.6 * s * s);
+        if (b.rotary || b.twoStroke)
+        {
+            const double x = std::min(1.0, s / 0.6); // (the edge that uncovers it takes a seventh of its time to go by)
+            return x * x * (3 - 2 * x);
+        }
+        return s * s * (1.6 - 0.6 * s * s);
     }
     // Through a valve into the end of a tube: worked out together with the wave it sends, so that it cannot run away. Returns kg/s out of the cylinder
     // (the waves add up in the eighth root of the pressure: so none of them can be under a vacuum)
@@ -584,7 +589,7 @@ public:
             const double f = hz[i] * size * b.rings * (1 + 0.05 * noise.Both()), q = (9 + 0.6 * i) * nature.ring, w = 2 * kPi * f * kStep, r = std::exp(-w / (2 * q));
             modes[i].a1 = 2 * r * std::cos(w), modes[i].a2 = -r * r, modes[i].g = loud[i] * (1 - r) * std::sin(w);
             // (each cylinder pushes at its own place along the block: with some of its ringing, against some of it, more so the higher that is)
-            const double turned = 2 * kPi * noise.One(), local = nature.modal * std::min(1.0, 0.35 + 0.13 * i), waves = 0.5 + 0.55 * i;
+            const double turned = 2 * kPi * noise.One(), local = std::min(1.0, nature.modal * (nature.local + nature.higher * i)), waves = 0.5 + 0.55 * i;
             for (size_t c = 0; c < modes[i].shape.size(); c++)
             {
                 const int n = std::max(1, int(cylinders.size()) / (b.rotary ? 3 : 1)), half = std::max(1, n / 2);
@@ -601,7 +606,7 @@ public:
             if (std::none_of(walls.begin(), walls.end(), [&](const Wall& w) { return w.tube == c.exTube; }))
                 walls.push_back({ c.exTube, 0, 0, {} });
         for (Wall& w : walls) // (each is another way from who hears it)
-            w.loud = (1 + 0.6 * noise.Both()) / std::sqrt(double(walls.size()) / 4), w.late = size_t(noise.One() * 150), w.low.Set(500);
+            w.loud = (1 + nature.walls * noise.Both()) / std::sqrt(double(walls.size()) / 4), w.late = size_t(noise.One() * nature.paths), w.low.Set(500);
         for (auto& l : mergeLow)
             l.Set(nature.mergeHz);
         // (as high as the gap it squeezes through is narrow: a rotary's port has no valve in it)
