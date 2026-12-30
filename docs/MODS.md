@@ -5,6 +5,7 @@ A mod here does one or more of these:
 - It **replaces** Gran Turismo 4's own files: a car's model, a course, a sound, a menu's text.
 - It **adds** cars, makers and rims, in the form that GT3 Revisited and GT4 Revisited use. Mods made for those work
   here as they are: see [New cars](#new-cars-makers-and-rims).
+- It **adds** tracks, in GT4 Revisited's form: see [New tracks](#new-tracks).
 - It **changes numbers** of the game's cars and events, or adds events, with switches and options of its own for the
   player: see [Switches and options](#switches-and-options).
 
@@ -218,6 +219,48 @@ the exit code.
   replaced.
 
 To try your work, put it in a folder of its own in `mods` and start the game.
+
+## New tracks
+
+A track mod for GT4 Revisited adds a track beside the disc's own, and replaces nothing:
+
+```
+My Track/
+  mod.ini
+  courses/my_track.ini            one file per track; its name is the track's label
+  models/my_track.course          the track
+  models/my_track.course.ad       its computer drivers' lines
+```
+
+In the game it is the last track on its page in Arcade Mode, and always open.
+
+```ini
+[course]
+name = My Track
+base = autumn                     ; the disc's track it starts from
+surface = tarmac                  ; or dirt, or snow
+cars = 6                          ; the most in a race, up to 6
+
+[parts]                           ; what it has of its own, from a file of the mod or another of the disc's tracks
+road = models/my_track.course
+scenery = models/my_track.course
+
+[conditions]
+road = dry                        ; or wet
+
+[menu]
+category = original               ; or world, city or dirt: the page it is on
+description = A line about it
+photo = images/my_track.png       ; also map, logo and thumb
+```
+
+- The parts are `scenery`, `reflection_scenery`, `road_reflection`, `after_cars`, `sky`, `backdrop`, `smoke`, `road`, `billboards`, `environment`, `ambience`, `effects`. What isn't named comes from `base`.
+- Without `photo` and `map`, the port draws the track's outline for the menus. The Arcade page has a plain background, as
+  the disc's tracks show a film there.
+- The first start with a new track takes a few seconds longer, and the made track in `mod_cache` can be over 100 MB.
+- A track with a sharp turn in the last 400 m before the line starts its races and time trials from the grid: a rolling start would hit the wall there.
+- With a track mod installed the game gets 192 MB of memory.
+- **Not supported yet:** tracks made from a `.glb`, a `[weather]` section, and track mods on a Mac.
 
 ## Switches and options
 
@@ -446,8 +489,8 @@ An exit code of 0 means the run ended normally. Then look at the `mods:` lines i
 
 ### Rules for agents
 
-- Run `mods check` before `mods install`, and read `left` (files left out), `warnings` and `adds` (the new cars, makers
-  and rims, each with its `kind`, `label` and `name`).
+- Run `mods check` before `mods install`, and read `left` (files left out), `warnings` and `adds` (the new cars, makers,
+  rims and tracks, each with its `kind`, `label` and `name`).
 - To make a new car, follow [New cars, makers and rims](#new-cars-makers-and-rims).
   `gt4pc.exe --mod-files "<disc image>" "<folder>"` converts the installed ones without starting the game, writes the
   files made to that folder, and puts what went wrong in `gt4.log`.

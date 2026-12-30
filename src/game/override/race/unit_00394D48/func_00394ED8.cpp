@@ -1,5 +1,6 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 #include "rygar.h"
+extern "C" int gt4_course_room(void); /* src/hal/mod_courses.cpp */
 typedef unsigned long long u64;
 struct Spec { char pad[0xb0]; };
 struct Rec { char pad[0x14]; unsigned char valid; char tail[0xb]; };
@@ -28,7 +29,7 @@ extern "C" void func_00394ED8(Obj *o,u64 id) {
     char *base;
     if(o->course == 0) {
         func_00446F90(&spec);
-        size=0xbc8000;
+        size=gt4_course_room(); /* GT4 port: 0xbc8000, more with the mods' new tracks */
         SPEC_DATABASE__RaceSpec__setCourse(&spec,id);
         base=func_004638D8(RaceCourse__model_arena_,0);
         o->base=base;
@@ -44,7 +45,7 @@ extern "C" void func_00394ED8(Obj *o,u64 id) {
                     p->flag=1;
                 }
                 base+=0x100000;
-                size=0xac8000;
+                size-=0x100000;
             } else {
                 func_003D59F8(&o->block);
             }

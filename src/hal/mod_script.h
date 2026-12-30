@@ -136,6 +136,75 @@ public:
         Define(module, name, { code[*s + 1], Number(kEval, 0) });
     }
 
+    // A course of the lists of pages: <label> = the call that makes `like`, with other numbers, and last in <list>
+    bool PutCourse(const std::string& module, const std::string& list, const std::string& like, const std::string& label, float length, float height)
+    {
+        const Range r = Module(module);
+        const auto from = r ? Static(r, like) : std::nullopt, to = r ? Static(r, list) : std::nullopt;
+        if (!from || !to || Static(r, label)) return false;
+        std::vector<Inst> make;
+        size_t i = *from + 2;
+        int number = 0;
+        for (; i < r.to && code[i].op != kAssign; i++)
+        {
+            Inst in = code[i];
+            if (in.op == kString) in = String(label);
+            else if (in.op == kFloat && number < 2) memcpy(&in.u, number++ ? &height : &length, 4), SetNumber(in, in.u);
+            else if (in.op == kInt && number == 2) SetNumber(in, 0), number++; // (no reverse)
+            make.push_back(std::move(in));
+        }
+        size_t end = *to;
+        while (end < r.to && code[end].op != kAssign) end++;
+        while (end > *to && code[end].op != kArray) end--;
+        if (number != 3 || end <= *to) return false;
+        Inst def, push;
+        def.op = kStatic, def.text = label;
+        PutStr(def.raw, label);
+        push.op = kVariable, push.u = variables++, push.path = { label, label };
+        Put32(push.raw, 2), PutStr(push.raw, label), PutStr(push.raw, label), Put32(push.raw, push.u);
+        SetNumber(code[end], code[end].u + 1);
+        Insert(end, { push, Number(kEval, 0) });
+        std::vector<Inst> all{ def, push };
+        all.insert(all.end(), make.begin(), make.end());
+        all.push_back(Number(kAssign, 0)), all.push_back(Number(kPop, 0));
+        Insert(*to, std::move(all));
+        depth++;
+        return true;
+    }
+    // [label, nil] last in a list of [course, its reverse], and what can be done on it: as on `like`
+    bool PutCoursePage(const std::string& module, const std::string& list, const std::string& events, const std::string& like, const std::string& label)
+    {
+        const auto last = [&](const std::string& name) {
+            const Range r = Module(module);
+            const auto s = r ? Static(r, name) : std::nullopt;
+            if (!s) return size_t(0);
+            size_t end = *s;
+            while (end < r.to && code[end].op != kAssign) end++;
+            while (end > *s && code[end].op != kArray) end--;
+            return end > *s ? end : size_t(0);
+        };
+        const size_t doing = last(events);
+        const Range r = Module(module);
+        if (!doing || !last(list)) return false;
+        std::vector<Inst> same;
+        for (size_t i = *Static(r, events); i < doing && same.empty(); i++)
+            if (code[i].op == kString && code[i].text == like)
+                for (size_t k = i; k < doing; k++)
+                {
+                    same.push_back(code[k]);
+                    if (code[k].op == kArray) break;
+                }
+        if (same.empty() || same.back().op != kArray) return false;
+        same.front() = String(label);
+        SetNumber(code[doing], code[doing].u + 1);
+        Insert(doing, std::move(same));
+        const size_t page = last(list);
+        SetNumber(code[page], code[page].u + 1);
+        Insert(page, { String(label), Number(kNil, 0), Number(kArray, 2) });
+        depth++;
+        return true;
+    }
+
     Bytes Write() const
     {
         Bytes out(d.begin(), d.begin() + headEnd);
@@ -151,7 +220,7 @@ public:
 private:
     enum : uint8_t
     {
-        kArray = 0, kAssign = 1, kClass = 7, kEval = 8, kInt = 12, kJump = 13, kJumpIf = 14, kJumpIfNot = 15, kAnd = 18, kOr = 19,
+        kArray = 0, kAssign = 1, kClass = 7, kEval = 8, kFloat = 9, kInt = 12, kJump = 13, kJumpIf = 14, kJumpIfNot = 15, kAnd = 18, kOr = 19,
         kModule = 21, kNil = 22, kPop = 24, kSetState = 27, kStatic = 28, kString = 29, kTry = 32, kVariable = 36
     };
     struct Inst

@@ -47,6 +47,9 @@ gt4_camera_page
 gt4_camera_want
 gt4_car_detail_host
 gt4_car_room
+gt4_course_room
+gt4_mod_course
+gt4_mod_course_label
 gt4_cars_awake
 gt4_cars_passes
 gt4_cars_run
@@ -92,15 +95,6 @@ gt4_dmac_readback_seq
 gt4_dmac_wait_readback
 gt4_dmac_wait_refs
 gt4_driving_aids
-gt4_engine_any_driver
-gt4_engine_bang
-gt4_engine_course
-gt4_engine_for
-gt4_engine_heard
-gt4_engine_ms
-gt4_engine_on
-gt4_engine_place
-gt4_engine_set
 gt4_envflag
 gt4_envint
 gt4_event
@@ -395,3 +389,4 @@ gt4_wide_squeeze
 gt4_x87_drop
 gt4port_cross_min_out_frames
 gt4port_cross_note
+gt4_race_on_mod_course
