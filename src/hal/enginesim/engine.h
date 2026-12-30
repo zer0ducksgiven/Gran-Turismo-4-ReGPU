@@ -56,6 +56,7 @@ struct Blueprint
     double blockUp = 0, dull = 0;              // dB, as it is heard (listen.h)
     std::array<double, 8> ear{};               // the same, of all of it, by octaves
     double exhaustOver = -7.5;                    // dB: how much louder its exhaust is than the engine and its intake
+    double opens = 0;                             // dB: how much brighter all of it is than with the exhaust it was sold with
     double intakeOver = -8;                      // and its intake than the engine itself
     int seed = 1;
 };
@@ -63,7 +64,7 @@ struct Blueprint
 // What is the same for all of them, and was found by comparing with recordings (tools/engine-sim)
 struct Nature
 {
-    double wall = 0.8, packing = 3, turbulence = 2, jet = 2.21, differ = 2.5, block = 1, intake = 1, lean = 0.988, chamberWall = 3, cat = 3, turbine = 0.592, room = 1.3, rush = 1.3, rushHz = 750, climb = 0.8, shake = 0.117, rushLow = 180, lose = 0.6, unlike = 3.11, leak = 2.26, merge = 0.302, mergeHz = 2500, shell = 25.9, raced = 1.18, apart = 0.6, uneven = 2, coast = 2.2, fuel = 0.6, modal = 0.65, local = 0.8, higher = 0.0754, walls = 0.6, paths = 150, burn = 0.8, ring = 0.24;
+    double wall = 0.8, packing = 3, turbulence = 2, jet = 2.21, differ = 2.5, block = 1, intake = 1, lean = 0.988, chamberWall = 3, cat = 3, turbine = 0.592, room = 1.3, rush = 1.3, rushHz = 750, climb = 0.8, shake = 0.117, rushLow = 180, lose = 0.6, unlike = 3.11, leak = 2.26, merge = 0.302, mergeHz = 2500, shell = 25.9, raced = 1.18, apart = 0.6, uneven = 2, coast = 2.2, fuel = 0.6, modal = 0.65, local = 0.8, higher = 0.0754, walls = 0.6, paths = 150, burn = 0.8, ring = 0.24, gusty = 0.5, gusts = 12;
     // How a cylinder gives more for some cycles and then less, and lets more out: how much, and how much of that is new each cycle. And how much each
     // cycle differs from the one before by itself
     double drifts = 0.25, sags = 0.04, renews = 0.3, jolts = 0.33;
@@ -108,6 +109,7 @@ class Engine
     double coasting = 0, eddies = 0, hurry = 1, opened = 0;
     struct Pocket { int in = -1; double at = 0, lasts = 0, bar = 0; } pockets[14];
     double strike = 0;
+    double gust = 0; // how much better or worse all of them burn right now, with the throttle shut
     bool still = false;
     Low mergeLow[4];
     struct Wall { int tube; double loud; size_t late; Low low; std::array<float, 192> line{}; }; // a pipe of the manifold: how much of it is heard through its wall, and how much later
@@ -184,15 +186,18 @@ class Engine
         const double load = std::clamp(gas, 0.0, 1.0), revs = std::clamp(Rpm() / b.top, 0.0, 1.1);
         const double luck = std::clamp(nature.jolts * noise.Bell(), -2.6, 2.6), anew = std::sqrt(2 * nature.renews - nature.renews * nature.renews);
         c.drift += noise.Bell() * anew - c.drift * nature.renews, c.sag += noise.Bell() * anew - c.sag * nature.renews;
+        // (once for each of them: as long a step as there is between two)
+        const double keeps = std::exp(-2 * kPi * nature.gusts * 120 / std::max(300.0, Rpm()) / double(cylinders.size()));
+        gust = gust * keeps + noise.Bell() * std::sqrt(1 - keeps * keeps);
         // (2 to 3 parts in a hundred at full load, and ten at idle)
         const double spread = nature.differ * b.rough * (0.024 + 0.05 * (1 - load) + 0.12 * stale);
         double full = c.fresh * (b.diesel ? 1.9e6 * std::min(1.0, 0.12 + 0.88 * load) : 2.65e6);
-        full *= 1 - (1 - nature.fuel) * coasting; // (lean, or every other one of them)
+        full *= (1 - (1 - nature.fuel) * coasting) * std::clamp(1 + nature.gusty * coasting * gust, 0.4, 1.4); // (lean, or every other one of them; and well or badly, all of them together)
         // An upshift under power cuts a few burns. As the clutch bites again,
         // each cylinder catches on its own firing, through the same pipes.
         if (cut > 0 && noise.One() < std::min(1.0, cut / 0.035))
             full = 0;
-        c.heat = full * std::clamp(1 - 0.5 * stale + spread * luck * (1 - 0.3 * load * (1 - stale)) + nature.drifts * c.drift, 0.05, 1.4) * c.trim;
+        c.heat = full * std::clamp(1 - 0.5 * stale + spread * (1 + 0.6 * coasting) * luck * (1 - 0.3 * load * (1 - stale)) + nature.drifts * c.drift, 0.05, 1.4) * c.trim;
         const double early = b.diesel ? 6 : 13 + 14 * revs + 8 * (1 - load) - (b.turbo ? 7 * spin : 0) + 10 * stale;
         // (however unlike they are, the spark is at one place, and nothing burns at once)
         c.burnFor = b.diesel ? 55 : (b.rotary ? 78 : 50) * nature.burn * (1 + 0.6 * stale) * std::clamp(1 + 0.5 * spread * noise.Bell(), 0.6, 1.8);

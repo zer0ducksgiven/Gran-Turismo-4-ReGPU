@@ -87,10 +87,13 @@ public:
         sim::Told told;
         told.idle = idle, told.top = top, told.race = c.race || c.open, told.tuner = c.tuned, told.seed = sim::SeedOf(label);
         auto v = std::make_unique<SimVoice>();
-        v->plan = sim::Draw(facts, car, told, { fitted.exhaust, fitted.turbo, fitted.na, fitted.blower, fitted.extras });
+        sim::Parts parts{ fitted.exhaust, fitted.turbo, fitted.na, fitted.blower, fitted.extras };
+        v->plan = sim::Draw(facts, car, told, parts);
         v->engine = std::make_unique<sim::Engine>(v->plan), v->ears = std::make_unique<sim::Listener>(v->plan);
         // One like it warms up, and says how loud it is under power
-        v->ears->Balance(v->plan);
+        parts.exhaust = 0;
+        const sim::Blueprint sold = sim::Draw(facts, car, told, parts);
+        v->ears->Balance(v->plan, fitted.exhaust > 0 ? &sold : nullptr);
         std::vector<float> out(480 * 2), front(480), wind(480);
         double sum = 0;
         for (int i = 0; i < 40; i++)

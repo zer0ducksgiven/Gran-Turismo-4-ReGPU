@@ -155,7 +155,8 @@ inline Blueprint Draw(const EngineFacts& f, const CarFacts* car, const Told& tol
     if (silencers == 0)
         b.last = {}, b.first = {};
     static constexpr double over[4] = { -10, -8, -4.5, -0.5 };
-    b.exhaustOver = over[open ? 3 : stage];
+    static constexpr double opens[4] = { 0, 1, 2, 3.5 };
+    b.exhaustOver = over[open ? 3 : stage], b.opens = opens[stage];
     if (stage >= 1)
     {
         // A straight pipe with holes, through packing; wider, and with less of it at each stage

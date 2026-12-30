@@ -51,6 +51,23 @@ struct Bell // a peak or a dip an octave wide
     }
 };
 
+struct Shelf // all of what is over its hz up or down, the same at the bottom
+{
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+    void Set(double hz, double db)
+    {
+        const double A = std::pow(10, db / 40), w = 2 * kPi * hz / 48000, c = std::cos(w), al = 2 * std::sqrt(A) * std::sin(w) / 1.4142, a0 = A + 1 - (A - 1) * c + al;
+        b0 = A * (A + 1 + (A - 1) * c + al) / a0, b1 = -2 * A * (A - 1 + (A + 1) * c) / a0, b2 = A * (A + 1 + (A - 1) * c - al) / a0;
+        a1 = 2 * (A - 1 - (A + 1) * c) / a0, a2 = (A + 1 - (A - 1) * c - al) / a0;
+    }
+    double Run(double x)
+    {
+        const double y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2, z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
 struct Cut // a recording has next to nothing under its hz
 {
     double b0, b1, a1, a2, z1 = 0, z2 = 0;
@@ -67,8 +84,8 @@ struct Cut // a recording has next to nothing under its hz
     }
 };
 
-// Something loud, recorded, is not as sharp as it was: its peaks are rounded, more on one side than on the other, and what is in it at the same time
-// roughens each other. It is as loud as before, and goes by how loud it is of late
+// Something loud, recorded, is not as sharp as it was: its peaks are rounded, on both sides alike, and what is in it at the same time roughens
+// each other. It is as loud as before, and goes by how loud it was in the last seconds: with the throttle shut it is quieter, and sharper
 struct Round
 {
     double power = 0, was = 0;
@@ -76,8 +93,8 @@ struct Round
     {
         if (drive <= 0)
             return x;
-        power += (x * x - power) * (power < x * x ? 1 / 2400.0 : 1 / 14400.0);
-        const double is = std::sqrt(power) + 1e-9, y = is * (std::tanh(drive * x / is + 0.25) - 0.244919) / drive;
+        power += (x * x - power) * (power < x * x ? 1 / 2400.0 : 1 / 96000.0);
+        const double is = std::sqrt(power) + 1e-9, y = is * (std::tanh(drive * x / is)) / drive;
         was += (y - was) * 0.002; // (what the one side has more of is no sound)
         return (y - was) * std::sqrt(1 + 0.9 * drive * drive);
     }
@@ -188,7 +205,7 @@ class Listener
     Bell bells[5][8]; // exhaust left, right, intake, engine, and its manifold
     double loud[5]{};
     static constexpr size_t kRevs = 11;
-    static constexpr double kLowest = 0.3, kApart = 0.07, kSwing = 3, kFalls = 4; // (of its top revs; dB)
+    static constexpr double kLowest = 0.3, kApart = 0.07, kSwing = 3, kFalls = 4, kHigh = 1500, kOpens = 900; // (of its top revs; dB; Hz)
     std::array<double, kRevs> level{}, shut{}; // what the exhaust is brought up or down by along its revs, and more so off the throttle, dB
     std::pair<size_t, double> Place(double revs) const // (which of those it is between, and how far on)
     {
@@ -196,8 +213,10 @@ class Listener
         return { size_t(way), way - double(size_t(way)) };
     }
     Cut cuts[5];
+    Shelf open[5]; // what a freer exhaust than it was sold with lets out at the top
     Round rounds[3];
-    double drive;
+    Bell shuts[3]; // with the throttle shut
+    double drive, bright = 0; // (how much of it is high, under power)
     Smear smears[2]; // the exhaust, and the engine with its intake
     Ways<2> behind;
     Ways<1> ahead;
@@ -263,21 +282,24 @@ public:
             lobes = 0.08;
         for (auto& filter : edge)
             filter.Set(std::clamp(2900 * b.rings, 2350.0, 3400.0), 6, 1.3);
+        for (Bell& s : shuts)
+            s.Set(1000, 3.5, 0.6);
         low1.Set(900, 48000), low2.Set(900, 48000), high1.Set(3400, 48000), high2.Set(3400, 48000), beats.Set(60, 48000);
     }
     // A recording has the exhaust, the intake and the engine as loud to each other as they are to be heard, however much quieter one of them is: under
     // power, the intake is as many dB over the engine as such an intake is (intakeOver), and the exhaust over both (exhaustOver). And it keeps them so
     // as the revs rise: the longest pipes ring 15 dB over the rest of their range where their note meets the firing, and no recording lets that by
-    void Balance(const Blueprint& b)
+    // sold: the same car with the exhaust it was sold with, where it has another
+    void Balance(const Blueprint& b, const Blueprint* sold = nullptr)
     {
         level.fill(0), shut.fill(0);
         // Three like it, at the same time: one from low to middle revs, one from there to the top, and one that comes down with its throttle shut. Each
         // settles first: a turbine takes most of a second to fill the pipes before it (less, hurried), and is 7 dB quieter until then
         using Powers = std::array<std::array<double, 4>, kRevs>; // the exhaust, the intake, the engine, and for how long
-        const auto hear = [&b, this](double from, double to, bool power, int settles, int lasts) {
+        const auto hear = [](const Listener& like, const Blueprint& b, double from, double to, bool power, int settles, int lasts) {
             Engine e(b);
             e.Hurry(12);
-            Listener l = *this;
+            Listener l = like;
             l.bare = true;
             Ear ears[4];
             Powers heard{};
@@ -291,7 +313,7 @@ public:
                 const double left = ears[0].Run(h.left), right = ears[1].Run(h.right), intake = ears[2].Run(h.intake), rest = ears[3].Run(h.block);
                 if (i < settles)
                     continue;
-                const auto [k, t] = Place(revs);
+                const auto [k, t] = l.Place(revs);
                 const double is[4] = { 0.5 * (left * left + right * right), intake * intake, rest * rest, 1 };
                 for (size_t q = 0; q < 4; q++)
                     heard[k][q] += (1 - t) * is[q], heard[k + 1][q] += t * is[q];
@@ -299,8 +321,15 @@ public:
             return heard;
         };
         constexpr double kMiddle = kLowest + 5 * kApart;
-        auto low = std::async(std::launch::async, hear, kLowest, kMiddle, true, 14400, 16800), off = std::async(std::launch::async, hear, 1.0, kLowest, false, 24000, 16800);
-        Powers heard = hear(kMiddle, 1, true, 14400, 24000), pulls = off.get();
+        auto low = std::async(std::launch::async, hear, *this, std::cref(b), kLowest, kMiddle, true, 14400, 16800), off = std::async(std::launch::async, hear, *this, std::cref(b), 1.0, kLowest, false, 24000, 16800);
+        std::future<double> before;
+        if (sold)
+            before = std::async(std::launch::async, [sold] {
+                Listener l(*sold);
+                l.Balance(*sold);
+                return l.bright;
+            });
+        Powers heard = hear(*this, b, kMiddle, 1, true, 14400, 24000), pulls = off.get();
         const Powers under = low.get();
         for (size_t k = 0; k < kRevs; k++)
             for (size_t q = 0; q < 4; q++)
@@ -326,6 +355,38 @@ public:
         for (size_t k = 0; k < kRevs; k++)
             shut[k] = -std::clamp(kFalls - 10 * std::log10((heard[k][0] + 1e-20) / (pulls[k][0] + 1e-20)), 0.0, 15.0);
         gets = std::pow(10, std::clamp(b.exhaustOver - all, -40.0, 40.0) / 20), loud[0] *= gets, loud[1] *= gets;
+        // That was as it leaves the car, and in passing. Near its top, once it is there, and with all that is done to it, some are 5 dB off
+        Engine e(b);
+        e.Hurry(12);
+        Listener l = *this;
+        Ear ears[3];
+        Cut highs[3] = { Cut(kHigh), Cut(kHigh), Cut(kHigh) };
+        double sums[2][4]{ { 1e-20, 1e-20, 1e-20, 1e-20 }, { 1e-20, 1e-20, 1e-20, 1e-20 } }; // near its top, and on its way there: the exhaust, the rest, and what is high of each
+        e.Hold(0.6 * b.top, 1, 0);
+        for (int i = 0; i < 40800; i++)
+        {
+            const double revs = 0.6 + 0.4 * std::max(0, i - 14400) / 26400;
+            if (i % 240 == 0)
+                e.Hold(revs * b.top, 1, 0.005);
+            const Heard48 h = l.Next(e);
+            const double x[3] = { ears[0].Run(h.left), ears[1].Run(h.right), ears[2].Run(h.front) }, y[3] = { highs[0].Run(x[0]), highs[1].Run(x[1]), highs[2].Run(x[2]) };
+            if (i < 14400)
+                continue;
+            double* sum = sums[revs < 0.82];
+            sum[0] += 0.5 * (x[0] * x[0] + x[1] * x[1]), sum[1] += x[2] * x[2], sum[2] += 0.5 * (y[0] * y[0] + y[1] * y[1]), sum[3] += y[2] * y[2];
+        }
+        gets = std::pow(10, std::clamp(b.exhaustOver - 10 * std::log10(sums[0][0] / sums[0][1]), -6.0, 6.0) / 10), loud[0] *= std::sqrt(gets), loud[1] *= std::sqrt(gets);
+        double out = sums[0][0] + sums[1][0], front = sums[0][1] + sums[1][1], outHigh = sums[0][2] + sums[1][2], frontHigh = sums[0][3] + sums[1][3];
+        out *= gets, outHigh *= gets, bright = (outHigh + frontHigh) / (out + front);
+        if (!sold)
+            return;
+        // The louder exhaust covers an engine that is brighter than it is, and a wide pipe is a dull one: so, a car would lose its top with what is sold
+        // to open it. It is to be this much brighter than it was, all of it together; what the packing keeps of that, the engine makes up for
+        const double wants = before.get() * std::pow(10, b.opens / 10) * (out + front);
+        const double up = std::clamp(10 * std::log10(std::max(1e-20, wants - frontHigh) / outHigh), 0.0, 20.0);
+        const double more = std::clamp(10 * std::log10(std::max(1e-20, wants - outHigh * std::pow(10, up / 10)) / frontHigh), 0.0, 4.0);
+        for (int k = 0; k < 5; k++)
+            open[k].Set(kOpens, k < 2 ? up : more);
     }
     Heard48 Next(Engine& e)
     {
@@ -350,6 +411,7 @@ public:
             y[k] = cuts[k].Run(y[k] * (k < 2 ? loud[k] * evened : loud[k]));
             for (Bell& b : bells[k])
                 y[k] = b.Run(y[k]);
+            y[k] = open[k].Run(y[k]);
         }
         if (bare)
             return { y[0], y[1], y[2] + y[3] + y[4], 0, y[2], y[3] + y[4] };
@@ -364,6 +426,12 @@ public:
         front[0] += hit / (1 + std::abs(hit) * 0.25);
         behind.Run(tail, noise), ahead.Run(front, noise);
         tail[0] = rounds[0].Run(tail[0], drive), tail[1] = rounds[1].Run(tail[1], drive), front[0] = rounds[2].Run(front[0], drive);
+        // Recorded cars' notes from 500 to 2,000 Hz fall less than the rest as they lift, and what is under them more
+        for (int k = 0; k < 3; k++)
+        {
+            double& x = k < 2 ? tail[k] : front[0];
+            x += e.Coasting() * (0.86 * shuts[k].Run(x) - x);
+        }
         Heard48 h{ tail[0], tail[1], front[0], 0, y[2], y[3] + y[4] };
         if (rushes > 0)
         {

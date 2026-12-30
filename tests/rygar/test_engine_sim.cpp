@@ -632,18 +632,21 @@ static void Recorded()
     {
         Round round;
         Noise noise;
-        double in = 0, out = 0, topIn = 0, topOut = 0, mean = 0;
+        double in = 0, out = 0, topIn = 0, topOut = 0, mean = 0, cubes = 0;
         for (int i = 0; i < 192000; i++)
         {
             const double x = loud * noise.Bell(), y = round.Run(x, air.drive);
             if (i < 48000)
                 continue;
-            in += x * x, out += y * y, mean += y / 144000, topIn = std::max(topIn, std::abs(x)), topOut = std::max(topOut, std::abs(y));
+            in += x * x, out += y * y, mean += y / 144000, cubes += y * y * y / 144000, topIn = std::max(topIn, std::abs(x)), topOut = std::max(topOut, std::abs(y));
         }
         const double louder = 10 * std::log10(out / in), rounder = 20 * std::log10(topIn / topOut) + louder;
         CHECK(std::abs(louder) < 1.5 && rounder > 1.5 && std::abs(mean) < 0.05 * loud, "rounded, it is %.1f dB louder, its peaks %.1f dB lower, %.3f to one side", louder, rounder, mean / loud);
+        const double leans = cubes / std::pow(out / 144000, 1.5); // (recorded cars': 0.02)
+        CHECK(std::abs(leans) < 0.08, "rounded, it leans %.2f to one side", leans);
     }
 }
+
 // Between the speakers, its bass is in the middle and its treble about it, as recorded cars' are (0.9 and 0.55 alike, GT7's), and in one speaker it is as before
 static void Sides()
 {
@@ -696,9 +699,55 @@ static void Sides()
     }
 }
 
+// A freer exhaust is louder against the engine, by what it is to be, and brighter than what the car was sold with (a few cars, at some revs, a little
+// duller: up to 6 dB before this was looked at)
+static void Opens()
+{
+    const char* cars[] = { "supra_rz_97", "r34_skyline_gtr_00", "civic_sir2_95", "lancer_evo8_mr_gsr_04", "m3_04", "camaro_z28_302_69", "m5_05", "zonda_c12s_gmv_02" };
+    std::vector<std::array<double, 4>> bright(std::size(cars)), over(std::size(cars)), wants(std::size(cars));
+    Each(std::size(cars) * 4, [&](size_t n) {
+        const size_t i = n / 4, stage = n % 4;
+        for (const CarFacts& c : kCarFacts)
+        {
+            if (std::string_view(c.label) != cars[i])
+                continue;
+            const Blueprint sold = Draw(*Facts(c.engine), &c, Tell(c), {}), b = Draw(*Facts(c.engine), &c, Tell(c), { int(stage) });
+            Engine e(b);
+            Listener ears(b);
+            ears.Balance(b, stage ? &sold : nullptr);
+            Ear left, right, front, all;
+            Cut high(1500);
+            double exhaust = 0, engine = 0, whole = 0, top = 0;
+            e.Hold(0.6 * b.top, 1, 0);
+            for (int k = 0; k < 96000; k++)
+            {
+                if (k >= 24000 && k % 240 == 0)
+                    e.Hold((0.6 + 0.4 * (k - 24000) / 72000) * b.top, 1, 0.005);
+                const Heard48 h = ears.Next(e);
+                const double l = left.Run(h.left), r = right.Run(h.right), f = front.Run(h.front), x = all.Run(0.5 * (h.left + h.right) + h.front), t = high.Run(x);
+                if (k >= 24000)
+                    whole += x * x, top += t * t;
+                if (k >= 60000)
+                    exhaust += 0.5 * (l * l + r * r), engine += f * f;
+            }
+            bright[i][stage] = 10 * std::log10(top / whole), over[i][stage] = 10 * std::log10(exhaust / engine), wants[i][stage] = b.exhaustOver;
+        }
+    });
+    std::array<double, 4> brighter{};
+    for (size_t i = 0; i < std::size(cars); i++)
+        for (size_t stage = 0; stage < 4; stage++)
+        {
+            const double off = over[i][stage] - wants[i][stage], more = bright[i][stage] - bright[i][0];
+            CHECK(std::abs(off) < 4.5, "%s: at stage %d its exhaust is %.1f dB off near its top", cars[i], int(stage), off);
+            CHECK(more > -2.5, "%s: at stage %d it is %.1f dB brighter than as sold", cars[i], int(stage), more);
+            brighter[stage] += more / double(std::size(cars));
+        }
+    CHECK(brighter[1] > 0 && brighter[2] > 0.7 && brighter[3] > 1.3, "each stage is %.1f, %.1f and %.1f dB brighter than as sold", brighter[1], brighter[2], brighter[3]);
+}
+
 int main()
 {
-    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Bangs(), Breathing(), Cycles(), Spreads(), Twins(), Recorded(), Sides(), Sounds();
+    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Bangs(), Breathing(), Cycles(), Spreads(), Twins(), Recorded(), Sides(), Opens(), Sounds();
     std::printf("engine simulator: %d checks, %d failed\n", int(g_done), int(g_bad));
     return g_bad != 0;
 }
