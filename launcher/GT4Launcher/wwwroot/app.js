@@ -521,7 +521,7 @@ function evoRows() {
       box.append(sec)
     }
   }
-  guarded(async () => { interiors = await call("interiors.state"); renderInteriors() })
+  if (EVO_FEATURES.some((f) => f.key === "cockpits")) guarded(async () => { interiors = await call("interiors.state"); renderInteriors() }) // (held back in 0.10.13)
 }
 // everything on, or off if it is on already
 function evoAll(features) {
