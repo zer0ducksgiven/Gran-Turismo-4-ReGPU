@@ -268,7 +268,11 @@ bool PageScript(std::string& d)
             cars = garage.pickup("all", "all", "all");
             i = 0;
             while (i < cars.size) {
-                )" ASK("seen|") R"(" + cars[i].getGarageIndex().toString());
+                p = cars[i].getGarageIndex().toString();
+                if ()" ASK("seen|") R"(" + p + "|" + cars[i].getCarLabel().toString()) == "stranger") {
+                    garage.delCar(p.toInt());
+                    global runDirty = 1;
+                }
                 i = i + 1;
             }
             )" ASK("counted") R"(");

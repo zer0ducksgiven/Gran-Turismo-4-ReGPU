@@ -725,8 +725,13 @@ std::string hal::runplay::Do(const std::string& what)
             Stranded();
         return RunWrite(), "";
     }
-    if (w == "seen")
-        return g_seen += b + "|", "";
+    if (w == "seen") // (the save and run.ini can be a step apart when the game was cut off between them)
+    {
+        for (const Own& o : Garage(true))
+            if (o.at == n(1) && a.size() > 2 && o.label == a[2])
+                return g_seen += b + "|", "";
+        return Log("run: the car in place %s (%s) is not the run's", b.c_str(), a.size() > 2 ? a[2].c_str() : ""), "stranger";
+    }
     if (w == "spare")
         return Garage().empty() ? "" : std::to_string(Garage().front().at);
     if (w == "riding")
