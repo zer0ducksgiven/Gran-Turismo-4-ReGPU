@@ -8,9 +8,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.11.5 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.5-beta)**
-(29 December 2026), which is faster in crowded races and adds changing weather, snow tyres and real gearboxes to Rygar Edition.
-The cockpit view described below isn't finished and isn't in 0.11.5.
+**Latest release: [0.11.6 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.6-beta)**
+(30 December 2026), which adds track mods, makes saved photos work, and lets you choose a rolling or standing start for time trials.
+The cockpit view described below isn't finished and isn't in 0.11.6.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -72,7 +72,7 @@ your own GT4 disc and your existing GT4 save.
 ![The title screen with Z-tune on](docs/screenshots/ztune-title.jpg)
 
 **To turn it on,** choose **Z-Tune** when the launcher first starts (it is the recommended choice), or use the switch on the
-launcher's **Z-tune** page or under ReGPU, Enhancements on the game's own Options screen. Each of its 65 features has its own switch on that page, so you can keep
+launcher's **Z-tune** page or under ReGPU, Enhancements on the game's own Options screen. Each of its 66 features has its own switch on that page, so you can keep
 the ones you like and leave the rest.
 
 ### On the track
@@ -151,7 +151,7 @@ the ones you like and leave the rest.
 ### Every feature
 
 <details>
-<summary><b>All 65 features, as they are on the launcher's Z-tune page</b></summary>
+<summary><b>All 66 features, as they are on the launcher's Z-tune page</b></summary>
 
 **GT Mode rules**
 
