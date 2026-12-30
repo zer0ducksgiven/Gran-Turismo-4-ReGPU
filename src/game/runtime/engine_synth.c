@@ -157,12 +157,35 @@ int gt4_engine_of_car(const char *label)
     return (int)(row[11] >> 32) == 12 ? engine_from(id, row[11], 7000) : 0;
 }
 
+static long long g_engine_id = -1; /* the car's set-up heard last, and its engine's place in the list */
+static int g_engine_no;
+
+/* A race is being set up (DynamicsConductor__initialize): the car that will be heard, so that its engine is made by the time it starts */
+extern void gt4_engine_soon(int engine, int idle, int top, int parts);
+extern void *gt4_grid_slot(void *conductor, unsigned off, unsigned stride, int i); /* grid_ext.c */
+void gt4_engine_race(char *conductor, char *(*setup_of)(char *conductor, int i))
+{
+    const int count = *(const int *)(conductor + 0xF8A0);
+    const u8 *data;
+    char *setup, *car;
+    int i;
+    if (!gt4_engine_on()) return;
+    for (i = 0; i < count && i < 32; i++) {
+        car = (char *)gt4_grid_slot(conductor, 0x6698, 0x10A0, i);
+        if (gt4_engine_any_driver() ? *(const u8 *)(car + 0x544) != 0 : *(const u8 *)(car + 0x56A) != 0) continue;
+        if (!(setup = setup_of(conductor, i)) || !(data = *(const u8 **)(car + 0x10))) return;
+        if (*(const long long *)setup != g_engine_id)
+            g_engine_id = *(const long long *)setup, g_engine_no = engine_of(setup, *(const u16 *)(data + 0x200));
+        gt4_engine_soon(g_engine_no, *(const u16 *)(data + 0x202), *(const u16 *)(data + 0x200), engine_parts(setup));
+        return;
+    }
+}
+
 /* gain: GT4's, at the engine and (the third) the exhaust: the view, the distance, the sound settings and the fades.
  * The fourth: how far the eye is from the engine, m */
 void gt4_engine_voices(char *first, char *second, char *exhaust, const float *gain)
 {
-    static long long last = -1;
-    static int engine;
+    int engine;
     char *car = g_engine_car, *source;
     const u8 *data;
     unsigned entries[3];
@@ -182,8 +205,9 @@ void gt4_engine_voices(char *first, char *second, char *exhaust, const float *ga
         seen = 1, step = now, car_no = no;
     }
     id = *(const long long *)(car + 0x20); /* (its set-up in use, which starts with its row) */
-    if (id != last)
-        last = id, engine = engine_of(car + 0x20, *(const u16 *)(*(const u8 **)(source + 0x10) + 0x200));
+    if (id != g_engine_id)
+        g_engine_id = id, g_engine_no = engine_of(car + 0x20, *(const u16 *)(*(const u8 **)(source + 0x10) + 0x200));
+    engine = g_engine_no;
     if (!engine) {
         if (g_simulated == car) g_simulated = 0;
         return;

@@ -804,6 +804,11 @@ void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, in
 
 std::atomic<float> g_room{ 1.0f };
 std::atomic<float> g_hall{ 1.0f };
+std::atomic<bool> g_still{ false };
+void SetStill(bool still)
+{
+    g_still = still;
+}
 std::atomic<float> g_rest{ 1.0f };
 void SetRest(float times)
 {
@@ -957,6 +962,11 @@ void Mix(int16_t* out, uint32_t frames)
         for (uint32_t f = 0; f < n; f++)
         {
             const uint32_t idx = base + f;
+            // (cut within 20 ms, and let in again once what was in it has died away: the menu has sounds of its own)
+            static float echo = 1;
+            static int32_t stood = 0;
+            stood = g_still.load(std::memory_order_relaxed) ? std::min(stood + 1, 96000) : 0;
+            echo += ((stood > 0 && stood < 72000 ? 0.0f : 1.0f) - echo) * 0.004f;
             int32_t L = g_music ? music[idx * 2] : 0, R = g_music ? music[idx * 2 + 1] : 0;
             if (g_movieAudio)
                 L += movie[idx * 2], R += movie[idx * 2 + 1];
@@ -996,7 +1006,7 @@ void Mix(int16_t* out, uint32_t frames)
                     const int32_t dl = c.effDepthL ? c.effDepthL : c.evolL, dr = c.effDepthR ? c.effDepthR : c.evolR;
                     if (logVoices)
                         g_peak[ci][1] = std::max(g_peak[ci][1], std::abs((el * dl) >> 15));
-                    const float room = g_room.load(std::memory_order_relaxed) * g_hall.load(std::memory_order_relaxed);
+                    const float room = g_room.load(std::memory_order_relaxed) * g_hall.load(std::memory_order_relaxed) * echo;
                     dL += int32_t(float((el * dl) >> 15) * room);
                     dR += int32_t(float((er * dr) >> 15) * room);
                 }

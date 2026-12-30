@@ -103,6 +103,9 @@ public:
     }
     float Db() const { return db; }
 };
+// Paused? Told: how long ago the race last told of its car, ms; looks: how often the game has looked at the controller since. While it stands still
+// as a whole it does neither, and after a slow frame it may look twice before the race goes on
+inline bool Paused(int64_t told, uint32_t looks) { return told >= 55 && looks >= 3; }
 // An engine fills with air a little after the throttle opens. Without that, a tap of it at a change down was a bark at full power.
 // And its plate takes a moment to shut: at once, the air on its way to it hits it like a hammer
 inline float Filled(float was, float gas, float seconds) { return std::clamp(gas, was - seconds / 0.06f, was + seconds / 0.13f); }

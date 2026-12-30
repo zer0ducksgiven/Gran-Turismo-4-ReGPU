@@ -1532,6 +1532,8 @@ static void MotorBalance()
     const auto start = [](int stage, bool open) { MotorGain g; g.Start(MotorGoal(stage, open)); return g.Db(); };
     CHECK(start(0, false) == 10 && start(3, false) == start(0, true) && start(0, true) == 5 && start(1, false) < 10 && start(1, false) > 5);
     // The more open the pipe, the more of it; and nothing heard yet leaves the gain where it starts
+    // Paused: the race is silent while the game goes on looking at the controller. Not a slow frame, nor the game as a whole standing still
+    CHECK(Paused(67, 4) && Paused(400, 24) && !Paused(16, 1) && !Paused(50, 3) && !Paused(120, 2) && !Paused(2000, 0) && !Paused(30, 8));
     CHECK(MotorGoal(0, false) > MotorGoal(1, false) && MotorGoal(1, false) > MotorGoal(2, false) && MotorGoal(2, false) > MotorGoal(3, false));
     MotorGain g;
     g.Start(MotorGoal(0, false));

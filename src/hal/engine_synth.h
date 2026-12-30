@@ -14,4 +14,5 @@ float Roofed(float x, float y, float z, float ax, float az);
 int TurboValve(int engine, int parts);
 // When the game last took what the controller says, which it does once a frame, in races and menus (iop_pad.cpp): ms of the steady clock
 int64_t PadLookedAt();
+uint32_t PadLooks(); // how often so far
 }

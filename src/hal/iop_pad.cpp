@@ -420,9 +420,10 @@ std::atomic<double> g_raceSince{ -1.0 };  // when the steps started again after 
 // once, and the next has none left to do.
 std::atomic<bool> g_reportRead{ true }, g_reportStepped{ false };
 std::atomic<int64_t> g_lookedAt{ 0 }; // when that was, ms
+std::atomic<uint32_t> g_looks{ 0 };   // how often so far
 extern "C" void GT4_GAME_ABI gt4_pad_report_read(void)
 {
-    g_reportRead = true;
+    g_reportRead = true, g_looks++;
     g_lookedAt = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 extern "C" void GT4_GAME_ABI gt4_pad_race_step(int mode)
@@ -1430,6 +1431,7 @@ bool RaceRunning()
     return at >= 0 && hal::FrameSeconds() < at + 0.5;
 }
 int64_t hal::PadLookedAt() { return g_lookedAt; }
+uint32_t hal::PadLooks() { return g_looks; }
 // seconds of game frames since the race's steps started (or started again after a pause); -1 when none run
 double RaceRunningFor() { return RaceRunning() ? hal::FrameSeconds() - g_raceSince : -1.0; }
 
