@@ -183,7 +183,7 @@ int main(int argc, char** argv)
             {
                 const Race easy = MakeRace(seed, stage, 1, 0, Stop::Race, 50, 5000);
                 MUST(RivalPower(hp, 0, stage, easy.rival) <= hp, "stage %d: a race's rivals have %d HP against %d", stage, RivalPower(hp, 0, stage, easy.rival), hp);
-                MUST(RivalPower(hp, 0, stage, MakeBoss(seed, stage, 50, 5000).rival) <= hp * 1.03 + 1, "stage %d: the boss against %d HP", stage, hp);
+                MUST(RivalPower(hp, 0, stage, MakeBoss(seed, stage, 50, 5000).rival) <= hp * 1.05 + 1, "stage %d: the boss against %d HP", stage, hp);
                 MUST(RivalPower(hp, 2, stage, easy.rival) <= RivalPower(hp, 0, stage, easy.rival), "parts make the rivals stronger");
             }
     printf("%zu cars; a stage's typical car:", models.size());

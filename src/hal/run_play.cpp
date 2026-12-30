@@ -232,7 +232,6 @@ std::string Launch(const Own& o, const Race& r, bool boss)
     const int power = RivalPower(o.hp, o.parts, StageNow(), r.rival), theme = MakeStage(Seed(), StageNow()).boss;
     // rivals by how fast they are on a straight: the strongest as the race says, the rest slower. The disc has few cars as slow as
     // a junker, so where it runs out the next ones up come, held back on the throttle
-    const double target = Sprint(power, o.kg);
     for (int pass = 0; pass < 2 && live.pool.empty(); pass++) // (a boss with no car of its theme near takes any)
     {
         struct Near { double off, ahead; uint32_t enemy; const char* car; };
@@ -247,16 +246,16 @@ std::string Launch(const Own& o, const Race& r, bool boss)
                 continue;
             // ahead: how much faster than the strongest may be. One that is slower by up to an eighth is as good as any; a faster one is
             // taken when there are not enough of those
-            const double ahead = target / Sprint(c.ps * 0.98632, c.kg) - 1;
-            const double off = ahead > 0 ? 1 + ahead : ahead < -0.13 ? 2 - ahead : boss ? -ahead : 0;
+            const double ahead = Ahead(c.ps * 0.98632, c.kg, power, o.kg);
+            const double off = boss ? std::fabs(ahead - 0.01) : ahead > 0 ? 1 + ahead : ahead < -0.13 ? 2 - ahead : 0; // (a boss: the nearest)
             if (!boss || pass || std::fabs(ahead) < 0.12)
                 close.push_back({ off, ahead, e->second, c.car });
         }
         std::stable_sort(close.begin(), close.end(), [](const Near& a, const Near& b) { return a.off < b.off; });
         size_t fair = 0;
-        while (fair < close.size() && close[fair].off < 1)
+        while (fair < close.size() && close[fair].off < 1 && !boss)
             fair++;
-        close.resize(std::min(close.size(), boss ? size_t(1) : std::max(size_t(6), fair)));
+        close.resize(std::min(close.size(), boss ? size_t(1) : std::max(size_t(5), fair)));
         double most = 0;
         for (const Near& n : close)
             live.pool.push_back(n.enemy), most = std::max(most, n.ahead);

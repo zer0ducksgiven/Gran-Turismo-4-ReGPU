@@ -70,7 +70,8 @@ int Typical(const std::vector<Model>& models, int stage); // what a car for that
 // The power of the strongest rival, if it weighed what the car does. Always the car's own power times the race's percent, never the
 // stage's cap: a junker meets junkers. What the player put into the car counts: parts, and being near the cap
 int RivalPower(int hp, int parts, int stage, int rival);
-double Sprint(double hp, double kg); // seconds a car takes for a straight and a half: how fast it is, whatever its weight
+double Sprint(double hp, double kg); // seconds a car takes for a straight and a half
+double Ahead(double hp, double kg, double thanHp, double thanKg); // how much faster a car is than another: 0.05 is a twentieth
 
 Car MakeStarter(uint32_t seed, const std::vector<Model>& models);
 // the cars of a lot; roadside: when no car is left, all cheap enough for the money if there are any

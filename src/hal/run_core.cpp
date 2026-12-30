@@ -106,7 +106,7 @@ Race MakeBoss(uint32_t seed, int stage, int courses, int typical)
     r.course = d.Below(std::max(courses, 1));
     r.minutes = 6 + d.Below(5);
     r.target = 0;
-    r.rival = 94 + stage;
+    r.rival = 98 + stage;
     r.pay = std::max(1000, typical * 80 / 100 / 100 * 100);
     return r;
 }
@@ -155,7 +155,8 @@ int Typical(const std::vector<Model>& models, int stage)
 int RivalPower(int hp, int parts, int stage, int rival)
 {
     const double full = std::clamp((double(hp) / kCap[std::min(stage, kStages - 1)] - 0.6) / 0.4, 0.0, 1.0);
-    return int(std::lround(hp * (rival - 1.5 * std::min(parts, 4) - 4 * full) / 100));
+    const int early = 3 * std::max(0, 2 - stage); // the first two stages lean the player's way: there is little to lose a car from yet
+    return int(std::lround(hp * (rival - early - 1.5 * std::min(parts, 4) - 4 * full) / 100));
 }
 double Sprint(double hp, double kg)
 {
@@ -167,6 +168,11 @@ double Sprint(double hp, double kg)
         x += v * dt;
     }
     return t;
+}
+double Ahead(double hp, double kg, double thanHp, double thanKg)
+{
+    // by the straight, which has the air in it; and by power for weight, as tyres that spin hide what a very strong car has left
+    return std::max(Sprint(thanHp, thanKg) / Sprint(hp, kg), std::cbrt(hp / kg / (thanHp / thanKg))) - 1;
 }
 
 Car MakeStarter(uint32_t seed, const std::vector<Model>& models)

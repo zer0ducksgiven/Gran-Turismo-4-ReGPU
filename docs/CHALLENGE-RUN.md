@@ -77,9 +77,9 @@ The bosses go by their theme until their names are chosen.
 Rivals go by the car you bring, never by the stage's cap:
 
 - `MakeRace` rolls how strong the strongest of the five is, in percent of your car's power: the run's first race 78 to 84, easy ones
-  84 to 90, hard ones 90 to 96, elite races 96 to 102, bosses 94 plus the stage.
-- `RivalPower` takes 1.5 points off for each part you fitted (up to four) and up to 4 when the car is near the cap, so tuning and buying pay.
-- `Sprint` compares cars of different weights: seconds for a straight. Horsepower alone puts a 135 HP hatchback beside a 57 HP kei car.
+  84 to 90, hard ones 90 to 96, elite races 96 to 102, bosses 98 to 105. A boss's car is the nearest one of its theme.
+- `RivalPower` takes 6 points off in stage 1 and 3 in stage 2, 1.5 for each part you fitted (up to four) and up to 4 when the car is near the cap, so tuning and buying pay.
+- `Ahead` compares cars of different weights: seconds for a straight, and power for weight. Horsepower alone puts a 135 HP hatchback beside a 57 HP kei car.
 - `Launch` draws from the cars no faster than that. Few on the disc are as slow as a junker, so it also takes the next ones up and
   holds everybody back on the throttle by as much.
 - Rivals are cars as sold, on N3 tyres like the ones you buy (`gt4_run_stock`). GT4's own rows have S2 tyres, and half have an event's tuning.
