@@ -74,7 +74,7 @@ struct Car
 {
     float s, d, v = 0, side = 0;
     float top = 60, pull = 4, grip = 9; // its top speed, how it accelerates, sideways m/s2
-    bool human = false, parked = false;
+    bool human = false, parked = false, pitting = false;
     float pace = 1, went = 0;
     float speeds[4];
     AiMind mind;
@@ -114,7 +114,7 @@ struct Race
     AiSeen See(const Car& c) const
     {
         AiSeen o{};
-        o.here = 1, o.human = c.human, o.s = c.s, o.d = c.d, o.vs = c.v, o.vd = c.side;
+        o.here = 1, o.human = c.human, o.pitting = c.pitting, o.s = c.s, o.d = c.d, o.vs = c.v, o.vd = c.side;
         o.half = .9f, o.front = 2.1f, o.rear = 2.1f, o.want = c.human ? c.d : c.mind.offset + ai_clamp(c.mind.want - c.mind.offset, -1.5f, 1.5f), o.progress = c.went, o.still = c.still;
         return o;
     }
@@ -691,6 +691,74 @@ static void Lane()
     CHECK(std::abs(ai_over(&t.line, 100, .9f, 0) + .5f) < .01f && std::abs(ai_over(&t.line, 100, .9f, 1) - 1.4f) < .01f, "over the edge: %.2f", ai_over(&t.line, 100, .9f, 0));
 }
 
+// Approaching a pit entry: does not yield or overtake away from the pit side, lifts if trapped outside another car, and pulls back in
+static void PitApproach()
+{
+    Track t(600, 120, 20); // wide oval-like track: straight 0..600, left turn 600..977
+    t.line.pit_s = 760, t.line.pit_d = -1.5f, t.line.pit_side = -1; // pit entry on the left (inside)
+    // 1. Faster lapping player directly behind on the pit side: pitting car holds pit side instead of yielding right
+    {
+        Race r(t);
+        auto& ai = r.Add(520, 0, 60);
+        ai.pitting = true;
+        auto& human = r.Add(502, -1.5f, 70, true);
+        human.went += t.line.length; // lapping
+        r.Start(55);
+        r.Run(4.0f, [](const Car&, float) { return -1.5f; });
+        CHECK(r.touches == 0, "pit yield: %d touches (%s)", r.touches, r.told.c_str());
+        CHECK(r.cars[0].d <= 1.0f, "pitting car pushed away from left pit entry: d=%.2f (want %.2f)", r.cars[0].d, r.cars[0].mind.want);
+    }
+    // 2. Slower car ahead before pit entry: does not swing to the away side (+right) to pass
+    {
+        Race r(t);
+        auto& ai = r.Add(520, 0, 65);
+        ai.pitting = true;
+        auto& slow = r.Add(545, -1.0f, 45, true);
+        (void)slow;
+        r.Start(50);
+        r.cars[1].v = 40;
+        r.Run(4.0f, [](const Car&, float) { return -1.0f; });
+        CHECK(r.touches == 0, "pit behind slow car: %d touches (%s)", r.touches, r.told.c_str());
+        CHECK(r.cars[0].d <= 1.0f, "pitting car swung to away side to pass: d=%.2f", r.cars[0].d);
+    }
+    // 3. Pitting car wide on the away side (+6 m) approaching pit_s: eases speed and moves back toward pit_d
+    {
+        Race r(t);
+        auto& ai = r.Add(480, 6.0f, 65);
+        ai.pitting = true;
+        r.Start(60);
+        r.Run(4.5f);
+        CHECK(r.cars[0].d < 0.0f, "wide pitting car did not pull back to pit side: d=%.2f", r.cars[0].d);
+    }
+    // 4. Right-hand pit entry (pit_side = +1): faster player behind on the right does not push pitting car left
+    {
+        Track tr(600, 120, 16);
+        tr.line.pit_s = 720, tr.line.pit_d = 1.5f, tr.line.pit_side = 1;
+        Race r(tr);
+        auto& ai = r.Add(480, 0, 58);
+        ai.pitting = true;
+        auto& human = r.Add(462, 1.5f, 68, true);
+        human.went += tr.line.length;
+        r.Start(52);
+        r.Run(4.0f, [](const Car&, float) { return 1.5f; });
+        CHECK(r.touches == 0, "right pit yield: %d touches (%s)", r.touches, r.told.c_str());
+        CHECK(r.cars[0].d >= -1.0f, "pitting car pushed away from right pit entry: d=%.2f", r.cars[0].d);
+    }
+    // 5. Narrow approach where road edge is narrower than pit_d: car holds road edge without braking down
+    {
+        Track tn(600, 120, 6);
+        for (AiStation& a : tn.at)
+            a.minus = 3, a.plus = 1.6f; // road_hi = 1.6 - 0.9 - 0.35 = 0.35 < pit_d (1.5)
+        tn.line.pit_s = 500, tn.line.pit_d = 1.5f, tn.line.pit_side = 1;
+        Race r(tn);
+        auto& ai = r.Add(250, 0, 50);
+        ai.pitting = true;
+        r.Start(45);
+        r.Run(4.0f);
+        CHECK(r.cars[0].slowest > 40.0f, "narrow pit approach braked needlessly: slowest=%.1f m/s", r.cars[0].slowest);
+    }
+}
+
 int main(int argc, char** argv)
 {
     Arithmetic();
@@ -699,6 +767,7 @@ int main(int argc, char** argv)
     Blame();
     Road();
     Lane();
+    PitApproach();
     Fields(argc > 1 ? atoi(argv[1]) : 0);
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed != 0;
