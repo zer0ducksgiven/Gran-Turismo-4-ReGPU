@@ -133,9 +133,17 @@
 + { extern void gt4_rygar_scene_car_sun(void *, void *, float); gt4_rygar_scene_car_sun((void *)s2, (void *)s3, FL(f20)); }
 
 # a car's place in the race is a byte: unsigned, or the 128th of a field of 128 reads as -128 (state +0x4AF, car +0x5B3)
+@ DynamicsConductor__ReportTimeDifference_Race x1
+- L_00359238:;
++ L_00359238:;
++ { extern int gt4_grid_cars(void); extern void gt4_grid_report_time_diff(void *); if (gt4_grid_cars() > 6) { gt4_grid_report_time_diff((void *)a0); return 0; } }
 @ DynamicsConductor__ReportTimeDifference_Race x2
 - v1 = *(signed char *)(v0 + 1459);
 + v1 = *(unsigned char *)(v0 + 1459);
+@ func_003FA508 x1
+- L_003FA508:;
++ L_003FA508:;
++ { extern int gt4_grid_cars(void); extern int gt4_grid_car_closing(void *, int, int); if (gt4_grid_cars() > 6) return gt4_grid_car_closing((void *)a0, a1, a2); }
 @ func_003F8D70 x1
 - if (v1 == v0) { v0 = *(signed char *)(s3 + 1459); goto L_003F8F00; }
 + if (v1 == v0) { v0 = *(unsigned char *)(s3 + 1459); goto L_003F8F00; }
