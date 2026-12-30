@@ -417,7 +417,7 @@ void Work()
         {
             float wind[kBlock];
             front.resize(kBlock);
-            extras.Lit(int(kBlock), [&](const hal::Extras::Pocket& p) { sim->Bang(p.size / g_lifted, p.lasts), g_popped = Now(); });
+            extras.Lit(int(kBlock), [&](const hal::Extras::Pocket& p, float in) { sim->Bang(p.size / g_lifted, p.lasts, in), g_popped = Now(); });
             sim->Run(car.rpm, filled, out, front.data(), wind, int(kBlock));
             blower.assign(wind, wind + kBlock);
             for (float& x : blower) // (Extras plays it 0.35 as loud)

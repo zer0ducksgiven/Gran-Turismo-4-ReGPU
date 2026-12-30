@@ -396,6 +396,26 @@ static void Bangs()
         CHECK(hear(24000) < coasts + 3, "a bang of %.1f goes on", size);
         before = most;
     }
+    // One that is to go off later does so, to the moment
+    std::vector<double> now, later;
+    for (int in : { 0, 173 })
+    {
+        Engine e(four);
+        Listener ears(four);
+        e.Hold(800, 0, 0), e.Still();
+        for (int i = 0; i < 4800; i++)
+            ears.Next(e);
+        e.Bang(1, 0.0005, in / 48000.0);
+        for (int i = 0; i < 2400; i++)
+            (in ? later : now).push_back(ears.Next(e).left);
+    }
+    const auto first = [](const std::vector<double>& x) {
+        double top = 0;
+        for (double v : x)
+            top = std::max(top, std::abs(v));
+        return int(std::find_if(x.begin(), x.end(), [&](double v) { return std::abs(v) > 0.3 * top; }) - x.begin());
+    };
+    CHECK(std::abs(first(later) - first(now) - 173) < 40, "a bang 173 frames later comes %d later", first(later) - first(now));
 }
 static void Breathing()
 {

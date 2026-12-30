@@ -104,7 +104,7 @@ class Engine
     double tick = 0;
     Low jetLow[8], jetLower[8], jetHigh[8], beam[8], beam2[8], tornLow, tearing[8];
     double coasting = 0, eddies = 0, hurry = 1, opened = 0;
-    struct Pocket { int in = -1; double at = 0, lasts = 0, bar = 0; } pockets[6];
+    struct Pocket { int in = -1; double at = 0, lasts = 0, bar = 0; } pockets[14];
     bool still = false;
     Low mergeLow[4];
     struct Wall { int tube; double loud; size_t late; Low low; std::array<float, 192> line{}; }; // a pipe of the manifold: how much of it is heard through its wall, and how much later
@@ -650,8 +650,8 @@ public:
             Warm(int(i));
     }
 
-    // A pocket of what didn't burn goes off in the exhaust: size 1 is a hard one (1.2 bar), for as many seconds
-    void Bang(double size, double seconds)
+    // A pocket of what didn't burn goes off in the exhaust: size 1 is a hard one (1.2 bar), for as many seconds, so many from now
+    void Bang(double size, double seconds, double in = 0)
     {
         // (somewhere between the manifold and the first silencer)
         const double from = merges.empty() ? 0.3 : fromPort[size_t(merges[0])], to = from + b.front + 0.6 * b.middle, there = from + (to - from) * noise.One();
@@ -662,7 +662,7 @@ public:
         for (Pocket& p : pockets)
             if (p.in < 0)
             {
-                p = { best, 0, seconds, size * 1.2e5 };
+                p = { best, -in, seconds, size * 1.2e5 };
                 break;
             }
     }
@@ -839,7 +839,7 @@ public:
         for (Pocket& p : pockets)
             if (p.in >= 0)
             {
-                const double u = p.at / p.lasts, push = 0.5 * p.bar * u * std::exp(1 - u) * (1 + 0.5 * noise.Both());
+                const double u = std::max(0.0, p.at / p.lasts), push = 0.5 * p.bar * u * std::exp(1 - u) * (1 + 0.5 * noise.Both());
                 toStart[size_t(p.in)] += push, toEnd[size_t(p.in)] += push, p.at += kStep;
                 if (u > 12)
                     p.in = -1;

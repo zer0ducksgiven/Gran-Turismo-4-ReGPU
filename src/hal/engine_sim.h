@@ -119,7 +119,7 @@ public:
         return v;
     }
     // Something goes off in its exhaust. 1: as loud as the engine under power
-    void Bang(double size, double lasts) { engine->Bang(size * pops, lasts); }
+    void Bang(double size, double lasts, double in = 0) { engine->Bang(size * pops, lasts, in); }
     // out: the exhaust, two sides; front: the engine and its intake; wind: the turbo's or the blower's own, 1: as loud as the engine under power
     void Run(double rpm, double gas, float* out, float* front, float* wind, int frames)
     {
