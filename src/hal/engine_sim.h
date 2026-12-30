@@ -64,7 +64,7 @@ class SimVoice
     std::unique_ptr<sim::Engine> engine;
     std::unique_ptr<sim::Listener> ears;
     sim::Blueprint plan;
-    double scale = 1;
+    double scale = 1, pops = 1;
 
 public:
     const sim::Blueprint& Plan() const { return plan; }
@@ -100,11 +100,26 @@ public:
                 sum += 0.5 * (std::pow(out[size_t(k) * 2] + front[size_t(k)], 2) + std::pow(out[size_t(k) * 2 + 1] + front[size_t(k)], 2));
         }
         v->scale = 0.12 / std::max(1e-9, std::sqrt(sum / (25 * 480)));
+        // ... and how loud what goes off in its pipes is: on a long exhaust 10 dB less than on a short one
+        double loudest = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            if (i >= 16 && i % 6 == 4)
+                v->engine->Bang(0.5, 0.0003);
+            v->Run(0.65 * v->plan.top, i < 2 ? 1 : 0, out.data(), front.data(), wind.data(), 480);
+            sum = 0;
+            for (int k = 0; i >= 20 && k < 480; k++)
+                sum += 0.5 * (std::pow(out[size_t(k) * 2], 2) + std::pow(out[size_t(k) * 2 + 1], 2));
+            loudest = std::max(loudest, sum / 480);
+        }
+        v->pops = std::clamp(0.5 * 0.12 / std::max(1e-3, std::sqrt(loudest)), 0.05, 3.0); // (1: as loud as the engine under power, for 10 ms)
         v->engine = std::make_unique<sim::Engine>(v->plan);
         for (int i = 0; i < 25; i++) // (cold, and as if it had just been started: a quarter of a second to settle)
             v->Run(v->plan.idle, 0, out.data(), front.data(), wind.data(), 480);
         return v;
     }
+    // Something goes off in its exhaust. 1: as loud as the engine under power
+    void Bang(double size, double lasts) { engine->Bang(size * pops, lasts); }
     // out: the exhaust, two sides; front: the engine and its intake; wind: the turbo's or the blower's own, 1: as loud as the engine under power
     void Run(double rpm, double gas, float* out, float* front, float* wind, int frames)
     {

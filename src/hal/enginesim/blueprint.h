@@ -166,7 +166,8 @@ inline Blueprint Draw(const EngineFacts& f, const CarFacts* car, const Told& tol
     const double cats = b.cats * 0.55, rest = std::max(0.25, way - cats - b.tail - b.last.length - b.primary * 0.4);
     const double front = std::clamp(0.42 * q.front, 0.1, 0.9);
     b.front = rest * front, b.middle = rest * (1 - front);
-    b.tail *= q.tail, b.apart *= q.apart, b.uneven = std::min(0.45, b.uneven * q.uneven), b.rings = q.block, b.blockUp = q.blockUp, b.dull = q.dull, b.ear = q.ear;
+    // (a race car's or a tuner's pulses come out steeper than any that was recorded: no brighter than the brightest of those, with a racing exhaust)
+    b.tail *= q.tail, b.apart *= q.apart, b.uneven = std::min(0.45, b.uneven * q.uneven), b.rings = q.block, b.blockUp = q.blockUp, b.dull = q.dull - (told.race || told.tuner ? 6 : 0), b.ear = q.ear;
     (void)each, (void)port;
     return b;
 }

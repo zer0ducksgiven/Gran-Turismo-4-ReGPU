@@ -1,6 +1,6 @@
 # Where engines.tsv, cars.tsv and quirks.tsv come from
 
-`tools/engine-sim/tables.py` makes `../tables.h` of them. cars.tsv is from GT4's own tables and models, engines.tsv from what has been published (the short names in `sources` are the links at the end) and, for most lengths, from estimates by the kind of engine: its `confidence` column says so. quirks.tsv is what recordings of twenty of the cars, with four exhausts each, tell of the lengths nobody has published: times the estimate, and dB. cars.tsv keeps only the columns the simulator reads; the notes below are on how all of them were worked out.
+`tools/engine-sim/tables.py` makes `../tables.h` of them. cars.tsv is from GT4's own tables and models, engines.tsv from what has been published (the short names in `sources` are the links at the end) and, for most lengths, from estimates by the kind of engine: its `confidence` column says so. quirks.tsv is what recordings of twenty of the cars, with four exhausts each, tell of the lengths nobody has published: times the estimate, and dB; and, in ear56 to ear7200, what is left between the two at each octave, mostly the same with all four of a car's exhausts: its body, and the way to who hears it. cars.tsv keeps only the columns the simulator reads; the notes below are on how all of them were worked out.
 
 ## Reading cars.tsv
 

@@ -362,6 +362,39 @@ static std::pair<double, double> Breathe(const Blueprint& b, double rpm, double 
     }
     return { most, drawn };
 }
+// What goes off in the exhaust while it coasts is heard, more so the harder it is, and is gone as soon as in a car
+static void Bangs()
+{
+    const Blueprint four = Four(0.6);
+    double before = 0;
+    for (double size : { 0.0, 0.3, 1.0 })
+    {
+        Engine e(four);
+        Listener ears(four);
+        e.Hold(0.65 * four.top, 0, 0);
+        Ear ear;
+        const auto hear = [&](int n) {
+            double s = 0;
+            for (int i = 0; i < n; i++)
+            {
+                const double x = ear.Run(ears.Next(e).left);
+                s += x * x;
+            }
+            return 10 * std::log10(s / n + 1e-20);
+        };
+        hear(24000);
+        const double coasts = hear(24000);
+        if (size > 0)
+            e.Bang(size, 0.0003);
+        double most = -99;
+        for (int i = 0; i < 10; i++)
+            most = std::max(most, hear(480));
+        hear(7200);
+        CHECK(size == 0 || most > before + 2, "a bang of %.1f: %.1f dB, and %.1f with less", size, most, before);
+        CHECK(hear(24000) < coasts + 3, "a bang of %.1f goes on", size);
+        before = most;
+    }
+}
 static void Breathing()
 {
     // more throttle, more air: also as it leaves its stop
@@ -402,7 +435,7 @@ static void Cycles()
 
 int main()
 {
-    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Breathing(), Cycles(), Sounds();
+    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Bangs(), Breathing(), Cycles(), Sounds();
     std::printf("engine simulator: %d checks, %d failed\n", int(g_done), int(g_bad));
     return g_bad != 0;
 }

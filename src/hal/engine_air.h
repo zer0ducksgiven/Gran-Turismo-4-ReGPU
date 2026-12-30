@@ -157,7 +157,7 @@ inline std::vector<float> Air(int kind, int variation, std::minstd_rand& rng)
     return out;
 }
 // A flutter begins with a rush too: how much of one
-inline float RushOf(int kind) { return kind == 1 ? 1.0f : kind == kPigeon || kind == kFalling ? 0.3f : 0.5f; }
+inline float RushOf(int kind) { return kind == 1 ? 0.65f : kind == kPigeon || kind == kFalling ? 0.3f : 0.5f; }
 
 // Without what is felt more than heard (a pop is mostly that), and to a loudness of 1 over its loudest part
 inline void Level(std::vector<float>& s, int part, double hz)

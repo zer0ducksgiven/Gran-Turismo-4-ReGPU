@@ -1,6 +1,6 @@
 #pragma once
 // What is heard over a simulated engine: the bangs and crackles in its exhaust, the turbo's whistle, blow-off valve and flutter.
-// The bangs are lit in the simulated exhaust, the car's own (Firing Order's or the simulator's), with the engine all but still, ahead of time; the whistle is
+// The bangs are lit in the simulated exhaust: the simulator's in the running engine's, and Firing Order's with the engine all but still, ahead of time; the whistle is
 // the running engine's; the valve and the flutter are made here. Kept apart from the engine, because that is held
 // to the loudness of GT4's, which falls by 10 to 20 dB off the throttle, just when these are heard. Their loudness here: 1 is
 // the engine's under power. Include after firing-order.cpp.
@@ -17,7 +17,7 @@
 
 namespace hal
 {
-struct Bangs { std::vector<float> small[8], big[6], rush[3], flutter[kVariations]; }; // (flutter: the factory valve too)
+struct Bangs { std::vector<float> small[8], big[6], rush[8], flutter[kVariations]; }; // (flutter: the factory valve too)
 
 // valve: 0 none, 1 a blow-off, a Flutter
 inline Bangs MakeBangs(EngineSpec spec, int valve, const sim::Blueprint* plan = nullptr)
@@ -27,35 +27,7 @@ inline Bangs MakeBangs(EngineSpec spec, int valve, const sim::Blueprint* plan = 
     Bangs all;
     std::minstd_rand rng{ 11 };
     const auto rnd = [&](double a, double b) { return a + (b - a) * double(rng() % 10000) / 9999; };
-    if (plan)
-    {
-        auto e = std::make_unique<sim::Engine>(*plan);
-        sim::Listener ears(*plan);
-        e->Hold(plan->idle, 0, 0);
-        const auto render = [&](std::vector<float>* to, int ms) {
-            for (int i = 0; i < ms * 48; i++)
-            {
-                const sim::Heard48 h = ears.Next(*e);
-                if (to)
-                    to->push_back(float(0.5 * (h.left + h.right)));
-            }
-        };
-        e->Still(), render(nullptr, 300);
-        for (auto& s : all.small)
-        {
-            for (int k = 1 + int(rng() % 3); k > 0; k--)
-                e->Bang(rnd(0.3, 0.8), rnd(0.00012, 0.0004)), render(&s, 2 + int(rng() % 9));
-            render(&s, 110), Level(s, 960, 110);
-        }
-        for (auto& s : all.big)
-        {
-            e->Bang(1, rnd(0.0003, 0.0007)), render(&s, 3 + int(rng() % 4));
-            for (int k = 4 + int(rng() % 5), n = 0; n < k; n++)
-                e->Bang(rnd(0.35, 0.95) * (1 - 0.6 * n / k), rnd(0.00012, 0.0005)), render(&s, 3 + int(rng() % 11));
-            render(&s, 220), Level(s, 1920, 90);
-        }
-    }
-    else
+    if (!plan) // (the simulator's are lit in the running engine: Extras::Lit)
     {
         Engine e(spec);
         e.warmStart();
@@ -100,12 +72,34 @@ inline Bangs MakeBangs(EngineSpec spec, int valve, const sim::Blueprint* plan = 
 
 class Extras
 {
+public:
+    struct Pocket { float size, lasts; }; // of what didn't burn: 1 is as loud as the engine under power; seconds
+
+private:
     struct Playing { const std::vector<float>* s = nullptr; double at = 0, step = 1; float loud = 0; bool valve = false; } voices[10];
     Bangs bangs;
     std::future<Bangs> next;
     std::minstd_rand rng{ 7 };
     float crackle = 0, gasWas = 0, coast = 9, wait = 0, whistle = 0.35f, charge = 0, most = 0, rest = 0;
     float soft = 1; // how loud its bangs and crackles are
+    bool live = false; // they are lit in the running engine's own pipes, not played over it
+    std::vector<std::pair<float, Pocket>> lit; // in how many seconds, and what
+
+    // 1: a hard one. A crackle is one to three pockets close together; a bang a hard one, and a tail of others tearing after it
+    void Pop(bool big, float loud, double step)
+    {
+        pops++;
+        if (!live)
+            return Play(big ? bangs.big[rng() % 6] : bangs.small[rng() % 8], loud, step);
+        float in = 0;
+        if (big)
+            lit.push_back({ in, { loud, Rnd(0.0003f, 0.0007f) } });
+        for (int k = big ? 4 + int(rng() % 5) : 1 + int(rng() % 3), n = 0; n < k; n++)
+        {
+            in += big || n ? Rnd(0.002f, 0.014f) : 0;
+            lit.push_back({ in, { loud * Rnd(0.35f, 0.95f) * (big ? 1 - 0.6f * float(n) / float(k) : 1), Rnd(0.00012f, 0.0005f) } });
+        }
+    }
     int kind = 0, gear = 0, last = 0;
     bool ready = false; // what it plays is this engine's
 
@@ -128,17 +122,26 @@ class Extras
 
 public:
     int pops = 0, blows = 0;
+    // What is to go off in the running engine's exhaust within these frames
+    template <class F> void Lit(int frames, F light)
+    {
+        for (auto& [in, what] : lit)
+            if ((in -= float(frames) / 48000) <= 0)
+                light(what);
+        std::erase_if(lit, [](const auto& x) { return x.first <= 0; });
+    }
     // Takes the crackles and the valve over from the engine
     // flutter: how its turbo does; kFactory: it does not
     int ValveKind() const { return kind; } // 0 none, 1 a blow-off, a Flutter
     // silenced: its exhaust is as sold, and what crackles in it is heard through the silencer
     void Set(EngineSpec& engine, int flutter, bool silenced = false, const sim::Blueprint* plan = nullptr)
     {
-        soft = silenced ? 0.36f : 1;
+        soft = silenced ? 0.3f : 1;
         crackle = float(engine.crackle), kind = engine.blown != Blown::Turbo || engine.bov == Valve::None ? 0 : flutter == kFactory ? kFactory : engine.bov == Valve::Flutter ? flutter : int(engine.bov);
         // (none of the last one's: neither what is still sounding nor what was made for it)
         for (Playing& p : voices)
             p = {};
+        live = plan != nullptr, lit.clear();
         ready = false, charge = most = rest = gasWas = wait = 0, coast = 9, gear = 0;
         const EngineSpec spec = engine;
         engine.crackle = 0, engine.bov = Valve::None;
@@ -154,8 +157,7 @@ public:
     void Bang(float size) // for a flash of the game's
     {
         const bool big = size > 0.5f;
-        Play(big ? bangs.big[rng() % 6] : bangs.small[rng() % 8], soft * (big ? 1.0f + 0.6f * size : 0.85f + 0.7f * size), Rnd(0.9f, 1.12f));
-        pops++;
+        Pop(big, soft * (big ? 1.0f + 0.6f * size : 0.85f + 0.7f * size), Rnd(0.9f, 1.12f));
     }
     // spun: how far the turbo has spooled up, 0 to 1, if that is known. blower: the running engine's turbo, a value a frame. To out, a value a frame, the turbo; to pipe
     // the bangs
@@ -182,7 +184,7 @@ public:
             if (kind == kFactory)
                 Play(bangs.flutter[last], loud, Rnd(0.92f, 1.08f), true);
             else
-                Play(bangs.rush[rng() % 3], RushOf(kind) * loud, Rnd(0.95f, 1.05f), true);
+                Play(bangs.rush[rng() % 8], RushOf(kind) * loud * Rnd(0.8f, 1.15f), Rnd(0.86f, 1.14f), true);
             if (kind >= kSoft && kind != kFactory)
                 Play(bangs.flutter[last], 0.85f * loud, Rnd(0.96f, 1.04f), true);
             blows++, rest = 0.6f, most = gas, charge *= 0.35f;
@@ -200,7 +202,7 @@ public:
         {
             const float fresh = 1 - coast / 1.6f;
             if (Rnd(0, 1) < crackle * (0.35f + 0.5f * fresh))
-                Play(bangs.small[rng() % 8], soft * Rnd(0.35f, 0.95f) * (0.5f + 0.5f * crackle), Rnd(0.8f, 1.25f)), pops++;
+                Pop(false, soft * Rnd(0.35f, 0.95f) * (0.5f + 0.5f * crackle), Rnd(0.8f, 1.25f));
             wait = Rnd(0.03f, 0.13f) / (0.3f + 0.7f * fresh);
         }
         for (int i = 0; i < frames; i++)

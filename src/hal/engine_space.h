@@ -118,8 +118,8 @@ class Coasting
 public:
     void Reset() { *this = {}; } // (another engine)
     // over: how much louder the car is heard than its parts are made, dB; loud: what is made at this moment to what the car's loudness goes by,
-    // times. Returns what to make it louder by, times
-    float Run(float over, float loud, float gas, float seconds)
+    // times; bark: the most that may be (more while something goes off in its exhaust). Returns what to make it louder by, times
+    float Run(float over, float loud, float gas, float seconds, float bark = kBark)
     {
         now += (over - now) * (1 - std::exp(-seconds / 0.08f));
         if (gas > 0.9f)
@@ -129,7 +129,7 @@ public:
             return 1;
         const float up = std::pow(10.0f, std::clamp(pull - now, 0.0f, kMost) * std::clamp(1 - gas, 0.0f, 1.0f) / 20);
         const float is = up * loud * std::pow(10.0f, (over - pull) / 20);
-        return is > kBark ? up * (1 + loose * (kBark / is - 1)) : up;
+        return is > bark ? up * (1 + loose * (bark / is - 1)) : up;
     }
 };
 // The turbo's whistle, from behind: louder while the throttle is open, dB. (Not its valve, which has nothing to be heard over)

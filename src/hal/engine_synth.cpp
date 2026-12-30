@@ -113,6 +113,7 @@ std::atomic<bool> g_factory{false}; // its turbo is as the factory fitted it
 std::atomic<float> g_motorGoal{6}; // (hal::MotorGoal)
 std::atomic<float> g_mild{0};       // 1: its exhaust is (hal::MildExhaust)
 std::atomic<bool> g_exact{false};   // it is the simulator's (engine_sim.h), whose parts are as loud as they are
+std::atomic<int64_t> g_popped{ -1000 }; // when something last went off in the simulated exhaust, ms
 std::atomic<bool> g_coasts{true};   // (hal::Coasting)
 float g_turbo[kRing], g_valve[kRing], g_bangs_[kRing], g_gears[kRing]; // over it (engine_extras.h, engine_gears.h), 1: as loud as the engine under power
 std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
@@ -399,6 +400,7 @@ void Work()
         {
             float wind[kBlock];
             front.resize(kBlock);
+            extras.Lit(int(kBlock), [&](const hal::Extras::Pocket& p) { sim->Bang(p.size, p.lasts), g_popped = Now(); });
             sim->Run(car.rpm, filled, out, front.data(), wind, int(kBlock));
             blower.assign(wind, wind + kBlock);
             for (float& x : blower) // (Extras plays it 0.35 as loud)
@@ -567,8 +569,9 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     const auto ease = [dt](float seconds) { return 1 - std::exp(-dt / seconds); };
     // GT4's is followed closely; the simulated engine's own over a longer while, so that its beat and its swings stay
     refPow += ease(0.05f) * (pw * inv - refPow);
+    const bool popped = Now() - g_popped < 200; // (it stands out, and the car's loudness does not go by it)
     if (ok)
-        simPow = simPow <= 0 ? ps * inv : simPow + ease(ps * inv > simPow ? 0.08f : gas < 0.3f && revs > 0.35f ? 0.09f : 0.35f) * (ps * inv - simPow);
+        simPow = simPow <= 0 ? ps * inv : simPow + ease(ps * inv > simPow ? (popped ? 0.6f : 0.08f) : gas < 0.3f && revs > 0.35f ? 0.09f : 0.35f) * (ps * inv - simPow);
     if (pl + pr > 1.0f * float(n))
         sideL += ease(0.05f) * (std::sqrt(2 * pl / (pl + pr)) - sideL), sideR += ease(0.05f) * (std::sqrt(2 * pr / (pl + pr)) - sideR);
     constexpr float kCeiling = 20000; // (-4 dB: the tyres, the wind and the other cars go on top)
@@ -658,13 +661,14 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     if (ok && g_coasts && px + pf > 1 && simPow > 1)
     {
         const float open = made * aims[hal::kFromExhaust].loud, over = (pm * open * open + pf * heardMotor * heardMotor) / (px + pf);
-        even = coasting.Run(10 * std::log10(over + 1e-6f), std::sqrt(ps * inv / simPow), gas, dt);
+        even = coasting.Run(10 * std::log10(over + 1e-6f), std::sqrt(ps * inv / simPow), gas, dt, popped ? 5.0f : 1.4f);
     }
     float wantL = level * eachL * even, wantR = level * eachR * even;
     const float most = std::max(wantL, wantR) * std::max(peak, raised); // (with the engine brought up: turned down as a whole, not flattened)
     guard += ease(0.4f) * (1 - guard); // (down at once, back slowly: no flutter)
-    if (most * guard > kCeiling)
-        guard = kCeiling / most, held++;
+    const float ceiling = popped ? 27000 : kCeiling; // (a bang may touch the limit for its few ms: turned down for it, the engine would duck)
+    if (most * guard > ceiling)
+        guard = ceiling / most, held++;
     wantL *= guard, wantR *= guard;
     const float wantExtra = full * there * 0.7f * guard; // (what is over it comes down with it: the gears stay under the exhaust)
     const float to = ok ? 1.0f : 0.0f, step = ok ? 1 / (0.06f * 48000) : 1 / (0.004f * 48000);

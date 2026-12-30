@@ -15,10 +15,10 @@ struct Heard48 { double left = 0, right = 0, front = 0, wind = 0, intake = 0; };
 // with four exhausts each, and the same for every car
 struct Hearing
 {
-    std::array<double, 8> exhaust{ 2.8, 5.8, 3.8, -5.5, -4.6, -2.4, -4.5, -8.2 };
-    std::array<double, 8> intake{ -5.6, -3.9, -3.2, -5.2, 0.9, 4.3, 4.4, 4.6 };
-    std::array<double, 8> block{ 13.2, 12.8, 8.2, -3.4, 2.9, 9.4, 12.3, 14.3 };
-    std::array<double, 8> manifold{ 0.9, -4.6, -11.6, -18.2, -10.2, -3.4, -4.3, -7.1 };
+    std::array<double, 8> exhaust{ 2.8, 5.8, 3.8, -5.5, -4.6, -3.1, -6.0, -9.7 };
+    std::array<double, 8> intake{ -5.6, -3.9, -3.2, -5.2, 0.9, 3.6, 2.9, 3.1 };
+    std::array<double, 8> block{ 13.2, 12.8, 8.2, -3.4, 2.9, 8.7, 10.8, 12.8 };
+    std::array<double, 8> manifold{ 0.9, -4.6, -11.6, -18.2, -10.2, -4.1, -5.8, -8.6 };
 };
 
 struct Bell // a peak or a dip an octave wide
@@ -118,13 +118,13 @@ public:
         {
             // What the factory fits draws through its box: a breath. A kit's open filter lets the rush out, and a little of the wheel
             const double kit = std::clamp((b.turbineOpen - 1) / 0.6, 0.0, 1.0);
-            rushes = 0.035 + 0.185 * kit, tone = 0.010 + 0.035 * kit;
+            rushes = 0.035 + 0.235 * kit, tone = 0.010 + 0.050 * kit;
             size = 2500 / std::sqrt(1 + 0.8 * kit) / std::pow(std::max(0.5, b.litres / b.turbos), 0.25);
         }
         else if (b.blower)
-            rushes = 0.03, lobes = 0.09;
+            rushes = 0.04, lobes = 0.16;
         if (b.both)
-            lobes = 0.05;
+            lobes = 0.08;
         low1.Set(900, 48000), low2.Set(900, 48000), high1.Set(3400, 48000), high2.Set(3400, 48000), beats.Set(60, 48000);
     }
     // A recording has the exhaust, the intake and the engine as loud to each other as they are to be heard, however much quieter one of them is: under
