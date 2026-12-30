@@ -14,10 +14,10 @@ struct Heard48 { double left = 0, right = 0, front = 0, wind = 0, intake = 0; };
 // with four exhausts each, and the same for every car
 struct Hearing
 {
-    std::array<double, 8> exhaust{ 2.6, 7.4, 4.3, -2.8, -3.2, -2.2, -3.1, -5.1 };
-    std::array<double, 8> intake{ -11.2, -7.4, -4.3, -1.5, 4.4, 7.4, 7.0, 5.5 };
-    std::array<double, 8> block{ 6.3, 6.5, 3.6, -4.9, -1.7, 2.3, 5.2, 7.7 };
-    std::array<double, 8> manifold{ 0.3, -2.4, -7.8, -12.4, -5.7, 0.3, 0.8, 0.6 };
+    std::array<double, 8> exhaust{ 0.8, 5.6, 2.6, -4.5, -4.9, -3.6, -4.6, -6.7 };
+    std::array<double, 8> intake{ -12.9, -8.9, -5.6, -2.9, 3.1, 6.2, 5.8, 4.3 };
+    std::array<double, 8> block{ 7.3, 7.2, 4.2, -4.1, -0.7, 3.3, 6.0, 8.3 };
+    std::array<double, 8> manifold{ 1.0, -1.9, -7.3, -11.7, -5.4, 0.3, 0.8, 0.6 };
 };
 
 struct Bell // a peak or a dip an octave wide
@@ -39,6 +39,18 @@ struct Bell // a peak or a dip an octave wide
         const double y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2, z2 = b2 * x - a2 * y;
         return y;
+    }
+};
+
+struct Ear // how loud something is to the ear (ITU-R BS.1770)
+{
+    double x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0;
+    double Run(double x)
+    {
+        const double y = 1.53512485958697 * x - 2.69169618940638 * x1 + 1.19839281085285 * x2 + 1.69065929318241 * y1 - 0.73248077421585 * y2;
+        const double z = y - 2 * y1 + y2 + 1.99004745483398 * z1 - 0.99007225036621 * z2;
+        x2 = x1, x1 = x, y2 = y1, y1 = y, z2 = z1, z1 = z;
+        return z;
     }
 };
 
@@ -102,21 +114,26 @@ public:
         }
         else if (b.blower)
             rushes = 0.03, lobes = 0.09;
+        if (b.both)
+            lobes = 0.05;
         low1.Set(900, 48000), low2.Set(900, 48000), high1.Set(3400, 48000), high2.Set(3400, 48000), beats.Set(60, 48000);
     }
     // A recording has the exhaust, the intake and the engine as loud to each other as they are to be heard, however much quieter one of them is: under
-    // power, the intake is as many dB over the engine as such an intake is (intakeOver), and the exhaust over both (exhaustOver). Leaves the engine running
-    void Balance(Engine& e, const Blueprint& b)
+    // power, the intake is as many dB over the engine as such an intake is (intakeOver), and the exhaust over both (exhaustOver)
+    void Balance(const Blueprint& b)
     {
+        Engine e(b); // (another like it: this leaves it hot, and under boost)
         double heard[3][3]{}; // the exhaust, the intake and the engine, at each of three revs
+        Ear ears[4];
         for (int k = 0; k < 3; k++)
         {
-            e.Hold((0.55 + 0.15 * k) * b.top, 1, 0);
+            e.Hold((0.6 + 0.17 * k) * b.top, 1, 0);
             for (int i = 0; i < 9600; i++)
             {
                 const Heard48 h = Next(e);
+                const double left = ears[0].Run(h.left), right = ears[1].Run(h.right), intake = ears[2].Run(h.intake), rest = ears[3].Run(h.front - h.intake);
                 if (i >= 4800)
-                    heard[k][0] += 0.5 * (h.left * h.left + h.right * h.right), heard[k][1] += h.intake * h.intake, heard[k][2] += (h.front - h.intake) * (h.front - h.intake);
+                    heard[k][0] += 0.5 * (left * left + right * right), heard[k][1] += intake * intake, heard[k][2] += rest * rest;
             }
         }
         double gets = 0;

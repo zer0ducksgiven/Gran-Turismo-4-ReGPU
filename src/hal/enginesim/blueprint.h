@@ -40,8 +40,8 @@ inline Blueprint Draw(const EngineFacts& f, const CarFacts* car, const Told& tol
         at += std::strtod(p, &end);
         p = *end == ',' ? end + 1 : end;
     }
-    if (count == 1 || b.fires.size() < 2)
-        b.fires.resize(1), at = 720;
+    if (b.fires.empty() || at < 2)
+        b.fires.assign(1, { 0, 0 }), at = 720;
     b.cycle = at > 1 ? at : 720, b.twoStroke = b.cycle < 361;
     int most = 0;
     for (const Fires& e : b.fires)
@@ -54,6 +54,7 @@ inline Blueprint Draw(const EngineFacts& f, const CarFacts* car, const Told& tol
         for (size_t k = 0; k < b.fires.size(); k++)
             b.fires[k].bank = int(k & 1);
     const bool twoBanks = most > 0 || halves;
+    b.inRow = halves && most == 0;
     b.apart = halves && !crossed ? 0.5 * double(b.fires.size()) * 1.12 * b.bore : 0.35; // (the far half's pipe has the near half to go by; the far bank's, the engine)
 
     // the cams
@@ -96,7 +97,10 @@ inline Blueprint Draw(const EngineFacts& f, const CarFacts* car, const Told& tol
             b.boost = blownAsSold ? b.boost * (1 + 0.7 * big) : 0.35 + 0.75 * big;
         b.spools = std::clamp((car && car->there > 0 && blownAsSold ? car->there : 3200) / b.top, 0.25, 0.75) * (1 + 0.3 * big);
         b.turbineOpen = 1 + 0.6 * big + (racer ? 0.25 : 0);
-        b.squeeze = std::min(b.squeeze, 10.5);
+        if (!blownAsSold && f.air != 3 && !b.diesel) // (a kit's pistons)
+            b.squeeze = std::min(b.squeeze, 10.5);
+        if (f.air == 4 && !parts.turbo)
+            b.both = true, b.spools = std::min(b.spools, 0.3);
         b.duct *= 1.2;
     }
 
@@ -140,7 +144,7 @@ inline Blueprint Draw(const EngineFacts& f, const CarFacts* car, const Told& tol
     b.tail = Between(0.22, 0.42, shift), b.tailWide = std::clamp(b.pipe * (b.tips > paths ? 0.80 : 1.02), 0.02, 0.10);
     if (silencers == 0)
         b.last = {}, b.first = {};
-    static constexpr double over[4] = { -7.5, -5.5, -2.5, 0.5 };
+    static constexpr double over[4] = { -10, -8, -4.5, -2 };
     b.exhaustOver = over[open ? 3 : stage];
     if (stage >= 1)
     {

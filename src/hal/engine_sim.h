@@ -68,6 +68,7 @@ class SimVoice
 
 public:
     const sim::Blueprint& Plan() const { return plan; }
+    float Boost() const { return plan.turbo ? float(engine->Boost()) : 0.0f; } // 0 to 1: how far it has spooled up
     // parts: as fitted (EngineParts, before RaceExhaust and the like). Returns none if nothing burns in it
     static std::unique_ptr<SimVoice> Make(std::string_view label, const EngineChoice& c, std::string_view layout, double litres, bool turbo, bool blower, int idle, int top, int number)
     {
@@ -88,8 +89,8 @@ public:
         auto v = std::make_unique<SimVoice>();
         v->plan = sim::Draw(facts, car, told, { fitted.exhaust, fitted.turbo, fitted.na, fitted.blower, fitted.extras });
         v->engine = std::make_unique<sim::Engine>(v->plan), v->ears = std::make_unique<sim::Listener>(v->plan);
-        // It warms up, and says how loud it is under power
-        v->ears->Balance(*v->engine, v->plan);
+        // One like it warms up, and says how loud it is under power
+        v->ears->Balance(v->plan);
         std::vector<float> out(480 * 2), front(480), wind(480);
         double sum = 0;
         for (int i = 0; i < 40; i++)
@@ -99,7 +100,9 @@ public:
                 sum += 0.5 * (std::pow(out[size_t(k) * 2] + front[size_t(k)], 2) + std::pow(out[size_t(k) * 2 + 1] + front[size_t(k)], 2));
         }
         v->scale = 0.12 / std::max(1e-9, std::sqrt(sum / (25 * 480)));
-        v->engine->Hold(v->plan.idle, 0, 0);
+        v->engine = std::make_unique<sim::Engine>(v->plan);
+        for (int i = 0; i < 25; i++) // (cold, and as if it had just been started: a quarter of a second to settle)
+            v->Run(v->plan.idle, 0, out.data(), front.data(), wind.data(), 480);
         return v;
     }
     // out: the exhaust, two sides; front: the engine and its intake; wind: the turbo's or the blower's own, 1: as loud as the engine under power

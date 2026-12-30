@@ -107,11 +107,12 @@ class Extras
     float crackle = 0, gasWas = 0, coast = 9, wait = 0, whistle = 0.35f, charge = 0, most = 0, rest = 0;
     float soft = 1; // how loud its crackles are
     int kind = 0, gear = 0, last = 0;
+    bool ready = false; // what it plays is this engine's
 
     float Rnd(float a, float b) { return a + (b - a) * float(rng() % 10000) / 9999; }
     void Play(const std::vector<float>& s, float loud, double step, bool valve = false)
     {
-        if (s.empty())
+        if (s.empty() || !ready)
             return;
         Playing* v = &voices[0];
         for (Playing& p : voices)
@@ -135,6 +136,10 @@ public:
     {
         soft = silenced ? 0.5f : 1;
         crackle = float(engine.crackle), kind = engine.blown != Blown::Turbo || engine.bov == Valve::None ? 0 : flutter == kFactory ? kFactory : engine.bov == Valve::Flutter ? flutter : int(engine.bov);
+        // (none of the last one's: neither what is still sounding nor what was made for it)
+        for (Playing& p : voices)
+            p = {};
+        ready = false, charge = most = rest = gasWas = wait = 0, coast = 9, gear = 0;
         const EngineSpec spec = engine;
         engine.crackle = 0, engine.bov = Valve::None;
         if (next.valid())
@@ -152,19 +157,21 @@ public:
         Play(big ? bangs.big[rng() % 6] : bangs.small[rng() % 8], big ? 1.0f + 0.6f * size : 0.85f + 0.7f * size, Rnd(0.9f, 1.12f));
         pops++;
     }
-    // blower: the running engine's turbo, a value a frame. To out, a value a frame, the turbo; to pipe
+    // spun: how far the turbo has spooled up, 0 to 1, if that is known. blower: the running engine's turbo, a value a frame. To out, a value a frame, the turbo; to pipe
     // the bangs
-    void Run(const std::vector<float>& blower, float blowLoud, float gas, float revs, int inGear, float* out, float* pipe, float* valve, int frames)
+    void Run(const std::vector<float>& blower, float blowLoud, float gas, float revs, int inGear, float* out, float* pipe, float* valve, int frames, float spun = -1)
     {
         if (next.valid() && next.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         {
             for (Playing& p : voices)
                 p.s = nullptr;
-            bangs = next.get();
+            bangs = next.get(), ready = true;
         }
         // The valve: the boost has nowhere to go when the throttle shuts, however gently, and at a change up
         const float boost = gas * std::min(1.0f, revs * 1.6f);
         charge += (boost - charge) * std::min(1.0f, float(frames) / 48000 / (boost > charge ? 0.35f : 0.5f));
+        if (spun >= 0 && rest <= 0) // (the simulator knows)
+            charge = spun;
         most = std::max(gas, most - float(frames) / 48000 / 0.6f), rest -= float(frames) / 48000;
         const bool up = inGear > gear && gear > 0;
         gear = inGear;

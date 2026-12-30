@@ -42,7 +42,7 @@ static bool Play(const Job& j, const std::string& dir)
     const Blueprint plan = Draw(*facts, car, told, j.parts);
     Engine engine(plan);
     Listener ears(plan);
-    ears.Balance(engine, plan);
+    ears.Balance(plan);
     engine.Hold(trace[0].rpm, trace[0].gas, 0);
     for (int i = 0; i < 24000; i++)
         ears.Next(engine);

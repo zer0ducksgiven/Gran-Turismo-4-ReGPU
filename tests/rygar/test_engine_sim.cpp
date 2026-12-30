@@ -128,7 +128,7 @@ static Heard Listen(const Blueprint& b)
 {
     Engine e(b);
     Listener ears(b);
-    ears.Balance(e, b);
+    ears.Balance(b);
     Heard h;
     std::vector<double> mono, difference;
     const auto run = [&](double rpm, double gas, double seconds) {
@@ -234,9 +234,102 @@ static void Sounds()
     CHECK(falls[falls.size() / 2] > 5 && falls[falls.size() / 2] < 16, "%.1f dB", falls[falls.size() / 2]);
 }
 
+// A loud wave through a pipe comes out with no more energy than it went in with, whichever way it pushes
+static void Pipes()
+{
+    for (double push : { 5000.0, -5000.0, 25000.0, -25000.0 })
+    {
+        Tube t;
+        t.Make(1.3, kPi * 0.05 * 0.05 / 4, { 800, 1.33 }), t.leans = 2;
+        double in = 0, out = 0;
+        for (uint32_t i = 1; i < 4000; i++)
+        {
+            const double u = (i * kStep - 0.0006) / 0.0001, x = push * std::exp(-0.5 * u * u);
+            t.Arrive(i), out += t.atEnd * t.atEnd, in += x * x, t.Send(i, x, 0);
+        }
+        CHECK(out < in && out > 0.1 * in, "%.0f Pa: %.3f of its energy comes out", push, out / in);
+    }
+    // and a tone gets the second harmonic that theory gives it (Fubini: 10 kPa at 200 Hz, after 3 m)
+    Tube t;
+    t.Make(3, 0.01, { 800, 1.33 }), t.leans = 1, t.wall = 0, t.Heat({ 801, 1.33 });
+    std::complex<double> first = 0, second = 0;
+    for (uint32_t i = 1; i < 19201; i++)
+    {
+        const double w = 2 * kPi * 200 * i * kStep;
+        t.Arrive(i), t.Send(i, 10000 * std::sin(w), 0);
+        if (i > 9600)
+            first += t.atEnd * std::polar(1.0, -w), second += t.atEnd * std::polar(1.0, -2 * w);
+    }
+    const double ratio = std::abs(second) / std::abs(first);
+    CHECK(ratio > 0.23 && ratio < 0.32, "the second harmonic is %.3f of the first, not 0.275", ratio);
+}
+static Blueprint Four(double boost)
+{
+    Blueprint b;
+    b.fires = { { 0, 0 }, { 180, 0 }, { 360, 0 }, { 540, 0 } };
+    b.last = { Box::Chambers, 14, 0.45, 0.05, 0.55 };
+    if (boost > 0)
+        b.turbo = true, b.boost = boost, b.squeeze = 9;
+    return b;
+}
+// The pressure its cylinders reach, and what goes through its inlet, at a throttle
+static std::pair<double, double> Breathe(const Blueprint& b, double rpm, double gas)
+{
+    Engine e(b);
+    e.Hold(rpm, gas, 0);
+    double most = 0, drawn = 0;
+    for (int i = 0; i < 3 * 96000; i++)
+    {
+        e.Step();
+        if (i < 2 * 96000)
+            continue;
+        drawn += std::abs(e.Draws()) / 96000;
+        for (size_t c = 0; c < b.fires.size(); c++)
+            most = std::max(most, e.CylinderPressure(c) / 1e5);
+    }
+    return { most, drawn };
+}
+static void Breathing()
+{
+    // more throttle, more air: also as it leaves its stop
+    const Blueprint four = Four(0);
+    double before = 0;
+    for (double gas : { 0.0, 0.029, 0.031, 0.08, 0.2, 0.5, 1.0 })
+    {
+        const double p = Breathe(four, 5500, gas).first;
+        CHECK(p > 0.93 * before, "%.0f%% throttle: %.0f bar, and %.0f with less", gas * 100, p, before);
+        before = p;
+    }
+    CHECK(before > 45 && before < 130, "%.0f bar in a four without a turbo", before);
+    // and a bar of boost makes much more of it
+    const auto plain = Breathe(four, 5500, 1), blown = Breathe(Four(1), 5500, 1);
+    CHECK(blown.first > 1.25 * plain.first && blown.first < 2.6 * plain.first, "%.0f bar with a turbo, %.0f without", blown.first, plain.first);
+}
+// One that is two strokes, one cylinder or both keeps its cycle, and a diesel its squeeze
+static void Cycles()
+{
+    for (const CarFacts& c : kCarFacts)
+    {
+        const EngineFacts* f = Facts(c.engine);
+        if (!f || f->litres <= 0)
+            continue;
+        double cycle = 0;
+        size_t burns = 0;
+        for (const char* p = f->firing; *p; burns++)
+        {
+            char* end;
+            cycle += std::strtod(p, &end), p = *end == ',' ? end + 1 : end;
+        }
+        const Blueprint b = Draw(*f, &c, Tell(c), {});
+        CHECK(std::abs(b.cycle - cycle) < 1 && b.fires.size() == burns, "%s: %zu burns in %.0f degrees, not %zu in %.0f", c.label, b.fires.size(), b.cycle, burns, cycle);
+        CHECK(!f->diesel || b.squeeze > 14, "%s: a diesel at %.1f", c.label, b.squeeze);
+        CHECK(f->air != 4 || (b.turbo && b.both), "%s: without its blower", c.label);
+    }
+}
+
 int main()
 {
-    Tables(), Parts_(), Sounds();
+    Tables(), Parts_(), Pipes(), Breathing(), Cycles(), Sounds();
     std::printf("engine simulator: %d checks, %d failed\n", int(g_done), int(g_bad));
     return g_bad != 0;
 }

@@ -42,7 +42,10 @@ class Tube
 {
     std::vector<float> there, back; // (rings)
     uint32_t mask = 0;
-    double frames = 2, lean = 0;    // how long it takes; how much sooner the crest comes
+    double frames = 2; // how long it takes
+    // Where its waves lean: so many samples behind what goes in, and what went from the sample before into this one
+    struct Tap { uint32_t behind; float went; };
+    std::vector<Tap> taps;
     double keep = 1, high = 1;      // what is left of the low notes and of the high ones
     Low lossThere, lossBack, streamThere, streamBack;
     double kelvinSet = 0;
@@ -69,6 +72,11 @@ public:
             n <<= 1;
         there.assign(n, 0), back.assign(n, 0), mask = n - 1;
         Heat(gas);
+        // (enough of them that a wave of 20 kPa moves by less than a sample at each)
+        const double room = 0.7 * frames - 4;
+        taps.clear();
+        for (int i = 0, all = std::min(int(room / 2), int(std::ceil(frames * 0.17))); i < all; i++)
+            taps.push_back({ uint32_t(3 + room * i / all), 0 });
     }
     // Another temperature: the waves in it are kept
     void Heat(const Gas& gas)
@@ -88,20 +96,28 @@ public:
     double Radius() const { return std::sqrt(area / kPi); }
     void Arrive(uint32_t at)
     {
-        double ago = frames;
-        if (leans > 0)
-        {
-            // (gamma + 1) / 2 gamma of the wave's part of the air's pressure
-            const double k = std::clamp(leans * atEnd * 8.6e-6, -0.13, 0.16);
-            lean += 0.3 * (k - lean);
-            ago = std::max(1.0, frames * (1 - lean));
-        }
-        const double x = Read(there, at, ago), y = Read(back, at, frames);
+        const double x = Read(there, at, frames), y = Read(back, at, frames);
         // (what streams steadily does not go into the wall)
         const auto through = [&](double w, Low& loss, Low& stream) { const double s = stream.Run(w); return s + keep * (high * w + (1 - high) * loss.Run(w) - s); };
         atEnd = through(x, lossThere, streamThere), atStart = through(y, lossBack, streamBack);
     }
-    void Send(uint32_t at, double intoStart, double intoEnd) { there[at & mask] = float(intoStart), back[at & mask] = float(intoEnd); }
+    void Send(uint32_t at, double intoStart, double intoEnd)
+    {
+        there[at & mask] = float(intoStart), back[at & mask] = float(intoEnd);
+        // The crest comes sooner than the trough, by (gamma + 1) / 2 gamma of the wave's part of the air's pressure, until it is a shock, which wears
+        // itself out: Burgers' equation, a part of it at each tap, by Godunov's flux. What it takes from one sample it gives to the next
+        // and it can't make a wave louder
+        if (taps.empty() || leans <= 0)
+            return;
+        const float k = float(leans * 8.6e-6 * frames / double(taps.size())), most = 1 / k;
+        for (Tap& t : taps)
+        {
+            float& now = there[(at - t.behind) & mask];
+            const float a = std::clamp(-now, 0.0f, most), b = std::clamp(-there[(at - t.behind + 1) & mask], -most, 0.0f);
+            const float goes = 0.5f * k * std::max(a * a, b * b);
+            now += goes - t.went, t.went = goes;
+        }
+    }
 };
 
 // Where tubes meet. All ends have one pressure there, and what flows in flows out
@@ -150,16 +166,16 @@ struct Hurdle
 {
     int before, after; // (the end of one, the start of the other)
     double steady = 0, square = 0;
-    double lift = 0; // (a compressor's: Pa more behind it than before)
+    double lift = 0, packs = 1; // (a compressor's: Pa more behind it than before, and how much denser)
     double flow = 0, drop = 0;
     // a hole of this area, m2, in gas of this density. fills: how much of it the gas uses
     void Hole(double m2, double density, double fills = 0.75) { const double a = std::max(m2 * fills, 1e-8); square = density / (2 * a * a); }
     void Run(double in1, double Z1, double in2, double Z2, double& out1, double& out2)
     {
-        const double push = 2 * (in1 - in2) + lift, Z = Z1 + Z2 + steady, a = std::abs(push);
+        const double push = 2 * (in1 - in2) + lift, Z = Z1 + Z2 / packs + steady, a = std::abs(push);
         const double u = square > 0 ? 2 * a / (Z + std::sqrt(Z * Z + 4 * square * a)) : a / Z;
         flow = push < 0 ? -u : u;
-        out1 = in1 - Z1 * flow, out2 = in2 + Z2 * flow;
+        out1 = in1 - Z1 * flow, out2 = in2 + Z2 * flow / packs;
         drop = steady * flow + square * flow * u;
     }
 };

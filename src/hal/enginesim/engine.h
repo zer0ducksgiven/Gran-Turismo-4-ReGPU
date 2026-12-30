@@ -27,6 +27,7 @@ struct Blueprint
 {
     std::string name;
     std::vector<Fires> fires;
+    bool inRow = false; // (its two banks are the halves of one row)
     double cycle = 720;
     bool rotary = false, diesel = false, twoStroke = false;
     double litres = 2, bore = 0.086, stroke = 0.086, squeeze = 10, rod = 1.65;
@@ -38,7 +39,7 @@ struct Blueprint
     Breathes breathes = Breathes::Plenum;
     double runner = 0.32, plenum = 3, duct = 0.45, ductWide = 0.065, filterBox = 7, snorkel = 0.45, snorkelWide = 0.065, filter = 1;
     // what blows it
-    bool turbo = false, blower = false;
+    bool turbo = false, blower = false, both = false; // (both: a blower for low revs before its turbo)
     int turbos = 1;
     double boost = 0, spools = 0.4, turbineOpen = 1; // bar; where in the revs it is there; how free its turbine is
     // the exhaust
@@ -60,7 +61,7 @@ struct Blueprint
 // What is the same for all of them, and was found by comparing with recordings (tools/engine-sim)
 struct Nature
 {
-    double wall = 0.8, packing = 1.71, turbulence = 0.7, jet = 1.28, differ = 2.5, block = 1, intake = 1, lean = 2, chamberWall = 2.56, cat = 0.938, turbine = 0.592, room = 0.4, rush = 0.637, rushHz = 500, climb = 0.8, rushLow = 84.4, lose = 0.542, blockLow = 25, unlike = 5.07, leak = 2.5, merge = 0.302, mergeHz = 2500, shell = 20, raced = 1.89, apart = 0.6, uneven = 3, coast = 1.3, fuel = 0.6, modal = 0.675, local = 0.54, higher = 0.1, walls = 0.6, paths = 150, burn = 0.8, ring = 0.181;
+    double wall = 0.8, packing = 1.71, turbulence = 0.7, jet = 1.28, differ = 2.5, block = 1, intake = 1, lean = 1, chamberWall = 2.56, cat = 0.938, turbine = 0.592, room = 0.4, rush = 0.637, rushHz = 500, climb = 0.8, shake = 0.3, rushLow = 84.4, lose = 0.542, unlike = 5.07, leak = 2.5, merge = 0.302, mergeHz = 2500, shell = 20, raced = 1.89, apart = 0.6, uneven = 3, coast = 1.3, fuel = 0.6, modal = 0.675, local = 0.54, higher = 0.1, walls = 0.6, paths = 150, burn = 0.8, ring = 0.181;
 };
 
 class Engine
@@ -68,11 +69,11 @@ class Engine
     struct Cylinder
     {
         double fires = 0;
-        int bank = 0, inTube = -1, exTube = -1, atThrottle = -1;
+        int bank = 0, place = 0, inTube = -1, exTube = -1, atThrottle = -1;
         double V = 0, P = kAir, T = 400, m = 0, fresh = 0, back = 0;
         double heat = 0, burnt = 0, burnAt = 0, burnFor = 50, trim = 1, lets = 1, late = 0;
         bool burns = false;
-        double was = 0, exFlow = 0, pan = 0;
+        double was = 0, exFlow = 0;
         Low eddy, eddy2, eddySlow;
     };
     Blueprint b;
@@ -91,13 +92,13 @@ class Engine
     Noise noise;
     uint32_t at = 0;
     double angle = 0, omega = 0, omegaTo = 0, glide = 0, gas = 0, gasTo = 0;
-    double clearance = 0, swept = 0, piston = 0, crank = 0, conRod = 0, exArea = 0, inArea = 0;
+    double clearance = 0, swept = 0, bore = 0, piston = 0, crank = 0, conRod = 0, exArea = 0, inArea = 0;
     double heatIn = 0.4, spin = 0, meanFlow = 0, meanFull = 1, waste = 1, turbineDrop = 0;
-    int warmed = 0;
+    uint64_t warmed = 0;
     // the block
     struct Mode { double a1 = 0, a2 = 0, g = 0, z1 = 0, z2 = 0; std::array<double, 16> shape{}; } modes[9];
     double tick = 0;
-    Low knock, jetLow[8], jetLower[8], jetHigh[8], beam[8], beam2[8], tornLow, tearing[8];
+    Low jetLow[8], jetLower[8], jetHigh[8], beam[8], beam2[8], tornLow, tearing[8];
     double coasting = 0, eddies = 0;
     struct Pocket { int in = -1; double at = 0, lasts = 0, bar = 0; } pockets[6];
     bool still = false;
@@ -163,7 +164,7 @@ class Engine
     // The gas tears at a pitch as high as it is fast and the gap it squeezes through is narrow: a rotary's port has no valve in it
     void Tear()
     {
-        const double hz = nature.rushHz * std::pow(std::clamp(Rpm() / b.top, 0.15, 1.1) / 0.75, nature.climb) * 0.086 / (b.rotary ? std::cbrt(4 * swept / kPi) : b.bore) * (b.rotary ? 0.45 : 1);
+        const double hz = nature.rushHz * std::pow(std::clamp(Rpm() / b.top, 0.15, 1.1) / 0.75, nature.climb) * 0.086 / bore * (b.rotary ? 0.45 : 1);
         for (Cylinder& c : cylinders)
             c.eddy.Set(hz), c.eddy2.Set(hz);
         eddies = 0.30 * 1.732 * std::sqrt(kRate / (hz * kPi)) * 1.4; // (rms 0.3 of what flows)
@@ -181,8 +182,9 @@ class Engine
         full *= 1 - (1 - nature.fuel) * coasting; // (lean, or every other one of them)
         c.heat = full * std::clamp(1 - 0.5 * stale + spread * luck, 0.05, 1.3) * c.trim;
         const double early = b.diesel ? 6 : 13 + 14 * revs + 8 * (1 - load) - (b.turbo ? 7 * spin : 0) + 10 * stale;
-        c.burnFor = b.diesel ? 55 : (b.rotary ? 78 : 50) * nature.burn * (1 + 0.6 * stale) * (1 + 0.5 * spread * noise.Bell());
-        c.burnAt = -early - 120 * spread * luck * 0.5;
+        // (however unlike they are, the spark is at one place, and nothing burns at once)
+        c.burnFor = b.diesel ? 55 : (b.rotary ? 78 : 50) * nature.burn * (1 + 0.6 * stale) * std::clamp(1 + 0.5 * spread * noise.Bell(), 0.6, 1.8);
+        c.burnAt = std::clamp(-early - std::clamp(60 * spread * luck, -14.0, 14.0), -75.0, 20.0);
         c.burns = true, c.burnt = 0;
         c.fresh *= 0.02;
     }
@@ -322,6 +324,8 @@ class Engine
             std::vector<int> row(mine);
             for (int i = 0; i < n; i++)
                 row[size_t(n <= 6 ? rows[n][i] : i)] = mine[size_t(i)];
+            for (int i = 0; i < n; i++)
+                cylinders[size_t(mine[size_t(i)])].place = (n <= 6 ? rows[n][i] : i) + (b.inRow ? bank * n : 0);
             const auto some = [&](double most) { return 1 + most * dice.Both(); };
             if (b.rotary) // (three chambers go round in each housing, and share its port)
             {
@@ -554,7 +558,7 @@ public:
         noise.s ^= uint32_t(b.seed) * 7919u;
         swept = b.litres * 1e-3 / (b.rotary ? count / 3.0 : count);
         clearance = swept / (b.squeeze - 1);
-        const double bore = b.rotary ? std::cbrt(4 * swept / kPi) : b.bore;
+        bore = b.rotary ? std::cbrt(4 * swept / kPi) : b.bore;
         piston = kPi * bore * bore / 4, crank = swept / piston / 2, conRod = 2 * crank * b.rod;
         const double wide = b.valves >= 4 ? 1 : b.valves == 3 ? 0.86 : 0.72;
         exArea = 0.135 * piston * wide, inArea = 0.165 * piston * wide;
@@ -565,8 +569,7 @@ public:
             Cylinder c;
             c.fires = f.at, c.bank = f.bank, c.trim = 1 + 0.04 * nature.unlike * noise.Both(), c.lets = 1 + 0.06 * nature.unlike * noise.Both(), c.late = 2.5 * nature.unlike * noise.Both();
             c.V = Volume(300), c.m = kAir * c.V / (kGas * 400);
-            c.pan = cylinders.size() / std::max(1.0, count - 1.0);
-            cylinders.push_back(c);
+                        cylinders.push_back(c);
         }
         BuildExhaust(), BuildIntake();
         for (Meeting& m : meetings)
@@ -592,6 +595,9 @@ public:
         // The block rings where its size has it: a big one lower. A cylinder at one end moves other parts of it than one in the middle
         const double size = std::pow(std::max(b.litres, 0.3) / 2.0, -0.27);
         static constexpr double hz[9] = { 310, 520, 790, 1080, 1430, 1850, 2400, 3150, 4300 }, loud[9] = { 0.35, 0.6, 0.9, 1, 1, 0.8, 0.55, 0.3, 0.12 };
+        int long_ = 1; // (how many stand behind one another)
+        for (const Cylinder& c : cylinders)
+            long_ = std::max(long_, c.place + 1);
         for (int i = 0; i < 9; i++)
         {
             const double f = hz[i] * size * b.rings * (1 + 0.05 * noise.Both()), q = (9 + 0.6 * i) * nature.ring, w = 2 * kPi * f * kStep, r = std::exp(-w / (2 * q));
@@ -600,12 +606,12 @@ public:
             const double turned = 2 * kPi * noise.One(), local = std::min(1.0, nature.modal * (nature.local + nature.higher * i)), waves = 0.5 + 0.55 * i;
             for (size_t c = 0; c < modes[i].shape.size(); c++)
             {
-                const int n = std::max(1, int(cylinders.size()) / (b.rotary ? 3 : 1)), half = std::max(1, n / 2);
-                const int stands = b.rotary ? int(c) % n : int(c) * (half + (half % 2 == 0 && half > 1 ? 1 : n % 2 ? 1 : 0)) % n; // (its place in the row, near enough)
+                const int rotors = std::max(1, int(cylinders.size()) / 3), stands = c >= cylinders.size() ? 0 : b.rotary ? int(c) % rotors : cylinders[c].place;
+                const int n = b.rotary ? rotors : long_;
                 modes[i].shape[c] = (1 - local) + local * std::cos(kPi * waves * (stands + 0.5) / n + turned);
             }
         }
-        knock.Set(nature.blockLow), tornLow.Set(2200);
+        tornLow.Set(2200);
         for (auto& l : jetLow)
             l.Set(1500);
         for (auto& l : tearing)
@@ -662,7 +668,8 @@ public:
         angle += turn;
         if (angle >= b.cycle)
             angle -= b.cycle;
-        coasting += ((gas < 0.03 && Rpm() > 1.6 * b.idle ? 1.0 : 0.0) - coasting) * kStep * 25;
+        const double over = std::clamp((Rpm() / b.idle - 1.3) / 0.6, 0.0, 1.0); // (well over its idle)
+        coasting += (std::clamp((0.07 - gas) / 0.05, 0.0, 1.0) * over - coasting) * kStep * 25;
         // how hot it runs, and how fast the turbo turns
         heatIn += (std::clamp(0.15 + 0.85 * std::pow(gas, 0.7) * (0.35 + 0.65 * revs), 0.0, 1.0) - heatIn) * kStep * 1.2;
         if (b.turbo || b.blower)
@@ -674,7 +681,7 @@ public:
         if (warmed % 480 == 0)
             Tear();
         if (++warmed % 48 == 0 && !hot.empty())
-            Warm(warmed / 48 % int(hot.size()));
+            Warm(int(warmed / 48 % hot.size()));
 
         for (Tube& t : tubes)
             t.Arrive(at);
@@ -682,7 +689,7 @@ public:
         // The cylinders. (A closed valve sends the wave back)
         for (const Cylinder& c : cylinders)
             toStart[size_t(c.exTube)] = tubes[size_t(c.exTube)].atStart, toEnd[size_t(c.inTube)] = tubes[size_t(c.inTube)].atEnd;
-        double push = 0, exOut = 0;
+        double exOut = 0, shakes = 0, blows[9]{};
         const double scale = b.rotary ? 720.0 / 1080 : 1, period = b.twoStroke ? 360 : 720;
         const bool mild = b.switchRpm > 0 && Rpm() < b.switchRpm;
         const double lift = mild ? b.mildCam : 1, shorter = mild ? 14 : 0;
@@ -697,11 +704,11 @@ public:
             if (c.was < -80 && ph >= -80)
                 Arm(c);
             const double before = c.was < 0 ? c.was + period : c.was;
-            if (!b.rotary)
+            if (!b.rotary && !b.twoStroke)
             {
-                if (before < b.inCloses && a >= b.inCloses)
+                if (before < b.inCloses - shorter && a >= b.inCloses - shorter)
                     tick += 0.8 + 0.5 * noise.Both();
-                if (before < b.exCloses && a >= b.exCloses && before > 90)
+                if (before < b.exCloses - shorter + c.late && a >= b.exCloses - shorter + c.late && before > 90)
                     tick += 0.6 + 0.4 * noise.Both();
             }
             c.was = ph;
@@ -722,8 +729,12 @@ public:
             c.T = c.P * V / (c.m * kGas);
             heat -= 3300 * piston * (0.25 + c.P * 4e-7) * (0.4 + omega * 2.2e-3) * (c.T - 460) * kStep;
             c.P = std::max(3000.0, c.P + 0.33 * heat / V);
+            // (the pistons' own weight turns the block to and fro as they are thrown up and down: in a four or a six all together, as often as it fires)
+            const double turned = a * kPi / 180;
+            shakes += 2 * std::cos(2 * turned) + 1.35 * std::cos(3 * turned) - 0.15 * std::cos(turned) + 0.16 * std::cos(4 * turned);
             const double jerk = c.P - P0;
-            push += jerk * (0.8 + 0.4 * c.pan);
+            for (size_t m = 0; m < 9; m++)
+                blows[m] += jerk * modes[m].shape[std::min<size_t>(i, 15)];
             c.V = V;
             // out. (The gas tears as it squeezes by the valve, on the side it comes out: a rush in time with the pulses, that all that follows is heard through)
             Tube& ex = tubes[size_t(c.exTube)];
@@ -765,13 +776,13 @@ public:
         for (size_t k = 0; k < throttles.size(); k++)
         {
             const double full = throttles.size() > 1 ? 0.30 * piston : kPi * b.ductWide * b.ductWide / 4 * 0.9;
-            // (closed, it lets by what the engine idles on)
-            const double idles = (0.42 + nature.coast * 2.2 * coasting * std::clamp(Rpm() / b.top, 0.2, 1.0)) * b.litres * 1e-3 * b.idle / 120 * 1.18 / 200 / double(throttles.size());
+            // (closed, it lets by what the engine idles on, and more of that the faster it turns)
+            const double idles = (0.42 + nature.coast * 2.2 * over * std::clamp(Rpm() / b.top, 0.2, 1.0)) * b.litres * 1e-3 * b.idle / 120 * 1.18 / 200 / double(throttles.size());
             const double part = b.diesel ? 1 : std::min(1.0, idles / full + std::pow(gas, 1.8));
             hurdles[size_t(throttles[k])].Hole(full * part, 1.15, 0.8);
         }
         for (int c : compressors)
-            hurdles[size_t(c)].lift = spin * b.boost * 1e5;
+            hurdles[size_t(c)].packs = 1 + spin * b.boost, hurdles[size_t(c)].lift = 8 * kAir * (std::pow(1 + spin * b.boost, 0.125) - 1); // (as the waves have it: Valve)
         if (!turbines.empty())
         {
             double drop = 0;
@@ -833,7 +844,7 @@ public:
             const double speed = std::abs(m.flow) / t.area, wide = 2 * t.Radius();
             // The jet: a noise that grows with the sixth power of its speed at a pipe's edge, and as high as it is fast and narrow
             Low &l = jetLow[i % 8], &l2 = jetLower[i % 8];
-            if ((warmed + int(i) * 5) % 48 == 0)
+            if ((warmed + i * 5) % 48 == 0)
                 l.Set(std::clamp(0.4 * speed / wide, 200.0, 7000.0)), l2.Set(std::clamp(0.9 * speed / wide, 400.0, 12000.0));
             double jet = l2.Run(l.Run(noise.Both()));
             jet -= jetHigh[i % 8].Run(jet);
@@ -854,16 +865,15 @@ public:
         for (size_t i = 0; i < tubes.size(); i++)
             tubes[i].Send(at, toStart[i], toEnd[i]);
 
-        // The block: the burns' blows and the valves' seats, through its ringing
-        const double blow = push - knock.Run(push);
-        const double seat = tornLow.Run(tick * noise.Both());
+        // The block: the burns' blows, each at its own cylinder, the pistons' weight and the valves' seats, through its ringing
+        const double seat = tornLow.Run(tick * noise.Both()) * 0.45 * (0.15 + revs * revs);
         tick -= tick * kStep * 2600;
-        const double hit = blow * 1.0e-4 + seat * 0.45 * (0.15 + revs * revs);
+        const double thrown = b.rotary ? 0 : 950 * bore * bore * bore * crank * omega * omega / (2 * piston) * omega * kStep * shakes; // (as a pressure on a piston)
         double ring = 0;
-        const size_t which = std::min<size_t>(15, size_t(angle / b.cycle * double(cylinders.size())));
-        for (Mode& m : modes)
+        for (size_t i = 0; i < 9; i++)
         {
-            const double y = m.a1 * m.z1 + m.a2 * m.z2 + hit * m.shape[which];
+            Mode& m = modes[i];
+            const double y = m.a1 * m.z1 + m.a2 * m.z2 + 1.0e-4 * (blows[i] + nature.shake * thrown) + seat;
             m.z2 = m.z1, m.z1 = y, ring += m.g * y;
         }
         out.block = nature.block * ring;
