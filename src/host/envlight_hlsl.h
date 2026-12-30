@@ -54,7 +54,7 @@ cbuffer C : register(b0)
     float3 fallFlake; float flakeSpeed; // as fall, of the flakes: with sleet both come down
     float3 flakeAt; float nearMost;     // as dropAt; the hardest rain or snow near the camera
     float2 blown, castWide;             // how far the wind has carried the sheets of rain; castTexel and castTexelV of the last map
-    uint roofOpen; float dayPaint; float2 pad; // where in roofTop RoofMap::open is, 0: nowhere; dayPaint: the course has the day's light in its own colours
+    uint roofOpen; float dayPaint; float normals, pad; // where in roofTop RoofMap::open is, 0: nowhere; dayPaint: the course has the day's light in its own colours; normals: there is a carFaces
 };
 #ifdef DRY // (nothing falls and nothing lies on the ground: Dry in envlight.cpp. Code for it costs time even where it isn't run)
 #define wet 0.0
@@ -108,6 +108,7 @@ Texture2D<float> shineMap : register(t18);
 struct Glass { float x, y, z, u, v; uint colour, what; float there; }; // (GlassCorner in envlight.cpp)
 StructuredBuffer<Glass> glass : register(t20);
 StructuredBuffer<float4> lap : register(t21); // since way 5, two for each of the lap's stretches (RygarGround): the water, that on the racing line, in the hollows; the snow, on the line, beside the road
+Texture2D<float4> carFaces : register(t22); // which way the cars' surfaces face, from the corners of their meshes (car_normals.inl), where alpha is 1
 static const uint2 TILES = uint2(32, 18);
 static const uint TILE = 159; // the most lights of one
 static const uint LIT = 0x10000, SEEN = 0x20000, BOX = 0x40000; // (BOX: a car's)
@@ -620,6 +621,16 @@ EnvOut EnvVS(uint id : SV_VertexID)
 }
 
 // --- light ---
+// Which way the surface there faces for a lamp's light. N: the flat triangle's, from the depths. A car is made of few and large ones, and
+// was seen to be; its meshes know how round it is
+float3 Round(int2 tc, float3 N)
+{
+    [branch] if (normals <= 0)
+        return N;
+    const float4 s = carFaces.Load(int3(tc, 0));
+    const float3 n = normalize((s.rgb * 2 - 1) * float3(fx < 0 ? -1 : 1, fy < 0 ? -1 : 1, 1) + 1e-6); // (a mirror's picture is the other way round)
+    return s.a < .5 ? N : normalize(lerp(N, n, smoothstep(0, .3, dot(N, n)))); // (what looks quite another way is not that surface's)
+}
 // A car's beam: flat, brightest just below its axis, with a weak wide light around that
 float Beam(float3 l, const Light s)
 {
@@ -1212,7 +1223,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         ;
     else [branch] if (coarse || quality > 1 || !Around(tc, P, N, part <= 0, sum, shine, glow, veil))
     {
-        Lamps(P, wetness > 0 ? normalize(lerp(N, wetN, .7)) : N, V, gloss, at, dist, sum, shine, glow);
+        Lamps(P, wetness > 0 ? normalize(lerp(N, wetN, .7)) : flat_ ? N : Round(tc, N), V, gloss, at, dist, sum, shine, glow);
         veil = Veil(dirW, dist);
     }
     if (coarse)
@@ -1321,7 +1332,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         if (own > 0 && own < 1)
             light_ = lerp(light_, 1, night * smoothstep(.12, .45, max(day.r, max(day.g, day.b))));
         if (moonOn > 0) // (moonlight comes from somewhere: Fill has added what it makes of a level road)
-            light_ *= lerp(1, .55 + .75 * saturate(dot(NW, moon)), night * moonOn);
+            light_ *= lerp(1, .55 + .75 * saturate(dot(flat_ ? NW : WorldDir(Round(tc, N)), moon)), night * moonOn);
         light_ = lerp(light_, 1, within) * sunny; // (a tunnel's lamps burn at night as they do by day)
         c = base * light_;
         // (GT4's asphalt is painted for the sun, nearly black: lifted as a share of itself, so that its grain, its patches and its lines stay)
@@ -1411,7 +1422,7 @@ float4 Env(const bool coarse, const bool most, const bool dark, int2 tc, out Air
         if (!most && debug > 5.5)
             return float4(sum * .5, 1);
         if (!most && debug > .5)
-            return float4(debug > 3.5 && debug < 4.5 ? float3(frac(P.z * .1), frac(PW.y), frac(P.z * .01)) : debug > 2.5 ? on.rgb : debug > 1.5 ? N * .5 + .5 : float3(on.r, on.g, on.a), was.a);
+            return float4(debug > 3.5 && debug < 4.5 ? float3(frac(P.z * .1), frac(PW.y), frac(P.z * .01)) : debug > 2.5 ? on.rgb : debug > 1.5 ? Round(tc, N) * .5 + .5 : float3(on.r, on.g, on.a), was.a);
     }
     c = lerp(behind, c, part) + glow;
     // in the air: lit by the sky and by the car's own beams

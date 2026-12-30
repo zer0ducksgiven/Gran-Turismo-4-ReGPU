@@ -1340,6 +1340,7 @@ UINT Scale();
 void PrecompilePsos();
 std::set<uint32_t> PsoKeysWanted();
 bool MsReady();
+bool CarNormalsReady();
 UINT MsaaSamples();
 UINT ScaleY();
 struct Grid { float x = 0, y = 0; bool operator==(const Grid&) const = default; }; // samples a GS pixel
@@ -1629,8 +1630,9 @@ bool Init()
     PrecompilePsos();
     // the passes with pipelines of their own, those the settings have on: they were made, and their shaders compiled, by
     // the first picture that wanted them, each time the game ran
-    std::atomic<unsigned> passes{ 3 };
-    std::thread passThreads[] = { std::thread([&] { if (MsaaSamples() > 1) MsReady(); passes--; }), std::thread([&] { SsLightPrepare(g_r.device); passes--; }), std::thread([&] { TonemapPrepare(g_r.device); passes--; }) };
+    std::atomic<unsigned> passes{ 4 };
+    std::thread passThreads[] = { std::thread([&] { if (MsaaSamples() > 1) MsReady(); passes--; }), std::thread([&] { SsLightPrepare(g_r.device); passes--; }), std::thread([&] { TonemapPrepare(g_r.device); passes--; }),
+                                  std::thread([&] { if (envlight::On()) CarNormalsReady(); passes--; }) };
     // With the screen up (or able to come up) the pipelines are all made before the game draws:
     // from the cache that is a few ms; made new, ~1 s the screen covers. GT4_BOOT_SCREEN=0 leaves
     // them to the worker threads while the game starts (the shader compile panel shows them).
@@ -4982,6 +4984,7 @@ struct VertexJob { uint32_t prim, at, run; }; // (at: kShapeJob for a native sha
 constexpr uint32_t kShapeJob = 0xFFFFFFFFu;
 
 #include "renderer/native_geometry.inl"
+#include "renderer/car_normals.inl"
 
 void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& r, Vertex* vb)
 {
@@ -6100,6 +6103,8 @@ struct EnvWorld
     uint32_t fbp = 0, zbp = 0;   // what it is drawn into: where most of its drawing goes
     UINT w = 0, h = 0;
     std::vector<SsLightGround> ground;
+    bool course = false;         // it has its course: what comes now stands on it
+    std::vector<CarShapes> cars; // and that, as far as it is solid
 };
 std::vector<EnvWorld> g_envWorlds;
 void PlanEnvWorlds(const hal::GsFrame& f)
@@ -6126,7 +6131,7 @@ void PlanEnvWorlds(const hal::GsFrame& f)
                     from = kNone;
                 const auto most = std::max_element(counts.begin(), counts.end(), [](const Count& a, const Count& b) { return a.n < b.n; });
                 if (from != kNone && most != counts.end() && envlight::Has(p.MarkId()))
-                    g_envWorlds.push_back({ p.MarkId(), from, uint32_t(most->key & 0x1FF) * 32, uint32_t(most->key >> 32), most->w, most->h, {} });
+                    g_envWorlds.push_back({ p.MarkId(), from, uint32_t(most->key & 0x1FF) * 32, uint32_t(most->key >> 32), most->w, most->h, {}, false, {} });
                 from = kNone;
             }
             continue;
@@ -6732,18 +6737,26 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 MsResolve(list, t), MsDepthResolve(list, *zb);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 const bool copy = (sslCopied && ssl.zbp == env->zbp) || groundDepths(t, zb, env->ground, env->zbp);
+                ID3D12Resource* normals = nullptr;
+                if (const float reach = env->cars.empty() || !shapeMem ? 0.0f : envlight::Normals(picture); reach > 0)
+                {
+                    PresenterGpuMark(9012u << 16);
+                    const bool ours = g_oursDrawn || LiveryAny() || !g_insideRun.empty(); // (as the shapes' own draws)
+                    normals = DrawCarNormals(list, f, env->cars, t, Dsv(zb->dsv), shapeGpu, shapeIndirect, native::FoldedCull() && !ours, reach);
+                    g_bound.Forget();
+                }
                 PresenterGpuMark(9010u << 16);
                 Target& scene = SelfCopy(t, list);
                 Transition(list, scene, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-                envlight::Target to{ scene.tex.Get(), copy ? SsLightDepthCopyTexture() : zb->tex.Get(), Rtv(t.rtv), g_drawView, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }), t.sx, t.sy, UINT(g_r.frame), g_r.number };
+                envlight::Target to{ scene.tex.Get(), copy ? SsLightDepthCopyTexture() : zb->tex.Get(), Rtv(t.rtv), g_drawView, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }), t.sx, t.sy, UINT(g_r.frame), g_r.number, normals };
                 drawn = envlight::Draw(g_r.device, list, picture, to);
                 passDone();
                 g_cnt.draws += 2;
             }
             envlight::Note(picture, drawn);
             sslCopied = false;
-            g_sslGround.clear(), env->ground.clear();
+            g_sslGround.clear(), env->ground.clear(), env->cars.clear(), env->course = false;
         };
         // its sky, before anything comes before it
         const auto envSky = [&](uint32_t picture) {
@@ -6835,7 +6848,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 else if (p0.Mark() == hal::GsPrim::kMarkCourseDrawn)
                 {
                     if (env)
-                        envGround(p0.MarkId());
+                        envGround(p0.MarkId()), env->course = true;
                 }
                 else if (!env && !envDone && p0.Mark() == hal::GsPrim::kMarkWorldDrawn)
                     envlight::Note(p0.MarkId(), false);
@@ -8077,6 +8090,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         if (envHere)
                             env->ground.push_back(gr);
                     }
+                    if (envHere && env->course && shapes && !failing && zw && zte && ztst >= 2 && uint32_t(p0.zbuf & 0x1FF) == env->zbp)
+                        env->cars.push_back({ i, j, rect });
                     if (zcopy && !failing)
                     {
                         Depth& zd = DepthFor(uint32_t(p0.frame & 0x1FF), list, needW, needH);
