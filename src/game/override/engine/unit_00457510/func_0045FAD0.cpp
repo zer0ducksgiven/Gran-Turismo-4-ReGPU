@@ -35,6 +35,9 @@ static inline Obj *gt4_item(Obj *base, int i)
 }
 
 extern "C" void func_0045CBB8(Obj *, float, float) throw();
+extern "C" int gt4_sift_check(void) throw();
+extern "C" void gt4_sift_told(int which, int wrong) throw();
+extern "C" int gt4_sift_overlap(const void *self, const void *other) throw(); /* src/hal/car_pool.cpp */
 
 /* GT4 port: how far the two overlap and which way, told apart from moving them: func_0045BB60 asks it of every pair on several
    cores first, and pushes them apart in the game's order */
@@ -48,6 +51,9 @@ static bool overlap(Obj *self, int index, Obj *&other, V2 &apart)
     /* GT4 port: grid > 6 cars: radius table is N x N, item index at +0x4AC (see func_0045C438) */
     float rsq = gt4_grid_on() ? *(float *)gt4_grid_pair((void *)self->objects, 0xDA6C + 0x4C4, 4, *(int *)((char *)self + 0x4AC), index) : self->radius[index];
     if (rsq < dx * dx + dy * dy) return false;
+    /* (port: no corner inside, for certain) */
+    const bool no = !gt4_sift_overlap(self, other);
+    if (no && !gt4_sift_check()) return false;
     float by = 0.0f, bx = 0.0f, best = 0.0f;
     Point *p = other->points;
     for (int i = 0; i < 8; i++, p++) {
@@ -87,6 +93,7 @@ static bool overlap(Obj *self, int index, Obj *&other, V2 &apart)
             by = ny;
         }
     }
+    if (no) gt4_sift_told(1, best > 0.0f);
     if (!(best > 0.0f)) return false;
     apart.x = bx;
     apart.y = by;

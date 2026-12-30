@@ -23,7 +23,7 @@ void func_0045DB78(void *,float);
 void func_0045DF80(void *);
 void func_0045E028(void *);
 void func_0045E570(void *);
-struct OwnTurn { int known; float v[4]; };
+struct OwnTurn { int known; float v[4]; int self; };
 int gt4_item_sweep(void *,int,OwnTurn *); /* func_0045ECB0.cpp */
 void func_0045F340(void *);
 int func_0045FAD0(void *,int); /* (port: 1 when it moved the two) */
@@ -43,6 +43,7 @@ void gt4_cars_run(int first,int n,void (*body)(void *,int),void *arg) throw(); /
 int gt4_item_near(Item **items,const float *near,int i,int j,int n,int swept) throw();
 void gt4_near_take(Item **items,int n,int swept) throw(); /* car_pool.cpp: where they are now, for */
 void gt4_near_mask(const float *near,int i,unsigned long long *out,int words) throw(); /* all that gt4_item_near would give */
+void gt4_sift_outline(const void *item,int i) throw(); /* car_pool.cpp: for gt4_sift_sweep, in gt4_item_sweep */
 }
 /* GT4 port: the passes in which an item reads and writes only its own data (and the course) go to several cores (car_pool.cpp):
    everything but pushing overlapping cars apart, the kept contacts and the one impulse solved, which stay in the game's order. A test
@@ -107,13 +108,13 @@ static void push_apart(Pass *s) {
   }
  }
 }
-static void pass_ahead(void *a,int i) { func_0045C5A8(((Pass *)a)->item[i]); }
+static void pass_ahead(void *a,int i) { func_0045C5A8(((Pass *)a)->item[i]); gt4_sift_outline(((Pass *)a)->item[i],i); }
 static void pass_test(void *a,int i) {
  Pass *s=(Pass *)a;
  Item *it=s->item[i];
  func_0045C648(it);
  s->wall[i]=func_0045D8E0(it)?it->time:2.0f;
- OwnTurn own; own.known=0;
+ OwnTurn own; own.known=0; own.self=i;
  Items close; gt4_near_mask(s->near[i],i,close.w,sizeof close.w/sizeof *close.w);
  for(int j=-1;(j=close.next(close,j+1,s->count))<s->count;) gt4_item_sweep(it,j,&own);
 }

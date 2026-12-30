@@ -395,3 +395,9 @@ gt4_x87_drop
 gt4port_cross_min_out_frames
 gt4port_cross_note
 gt4_race_on_mod_course
+gt4_sift_outline
+gt4_sift_sweep
+gt4_sift_overlap
+gt4_sift_course
+gt4_sift_check
+gt4_sift_told

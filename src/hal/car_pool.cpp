@@ -46,6 +46,10 @@ alignas(64) std::atomic<int> g_left{ 0 };
 alignas(64) std::atomic<uint32_t> g_awake{ 0 }; // odd: a step is running, the helpers look for cars without sleeping
 Job g_job;
 int g_helpers = -1;
+int g_few = 0;                   // so many of them for an ordinary field, the rest for a big one only (kCrowd cars and more)
+constexpr int kCrowd = 96;
+int g_field = 0;                 // the cars of the step before
+std::atomic<int> g_use{ 0 };     // how many work this step
 
 bool TakeCar()
 {
@@ -65,8 +69,9 @@ bool TakeCar()
     return true;
 }
 
-DWORD WINAPI Helper(void*)
+DWORD WINAPI Helper(void* which)
 {
+    const int id = int(reinterpret_cast<intptr_t>(which));
     BusyThread();
     gt4_fpe_thread_init();
     SetThreadDescription(GetCurrentThread(), L"gt4 cars");
@@ -74,7 +79,7 @@ DWORD WINAPI Helper(void*)
     for (;;)
     {
         uint32_t a = g_awake.load(std::memory_order_acquire);
-        if (!(a & 1))
+        if (!(a & 1) || id >= g_use.load(std::memory_order_relaxed))
         {
 #if GT4_MACOS
             g_awake.wait(a, std::memory_order_acquire);
@@ -95,18 +100,21 @@ int Helpers()
     const char* e = getenv("GT4_PHYS_THREADS");
     const int cores = int(std::thread::hardware_concurrency());
     // (the pictures' own threads keep five to seven cores busy meanwhile)
+    // Past 96 cars it is the cars that hold the pictures up, so they get two more.
     int n = e ? atoi(e) - 1 : cores >= 12 ? 3 : cores >= 8 ? 2 : cores >= 6 ? 1 : 0;
-    n = std::clamp(n, 0, 15);
+    g_few = n = std::clamp(n, 0, 15);
+    if (!e && cores >= 8)
+        n += 2;
     int made = 0;
     for (; made < n; made++)
     {
-        HANDLE h = CreateGameThread(1u << 20, Helper, nullptr); // (game code: its stack below 2 GB)
+        HANDLE h = CreateGameThread(1u << 20, Helper, reinterpret_cast<void*>(intptr_t(made))); // (game code: its stack below 2 GB)
         if (!h)
             break;
         CloseHandle(h);
     }
     if (made)
-        Log("physics: the cars on %d threads", made + 1);
+        Log("physics: the cars on %d threads, big fields on %d", std::min(made, g_few) + 1, made + 1);
     return g_helpers = made;
 }
 }
@@ -118,6 +126,8 @@ extern "C" void GT4_GAME_ABI gt4_cars_awake(int on)
     using namespace hal;
     if (!Helpers() || (g_awake.load(std::memory_order_relaxed) & 1) == uint32_t(on != 0))
         return;
+    if (on)
+        g_use.store(g_field >= kCrowd ? g_helpers : std::min(g_few, g_helpers), std::memory_order_relaxed), g_field = 0;
     g_awake.fetch_add(1, std::memory_order_acq_rel);
     if (on)
 #if GT4_MACOS
@@ -153,6 +163,7 @@ extern "C" void GT4_GAME_ABI gt4_cars_run(int first, int n, void (GT4_GAME_ABI* 
             f(arg, i);
         return;
     }
+    g_field = std::max(g_field, n);
     g_job = { f, arg };
     g_left.store(n - first, std::memory_order_relaxed);
     g_cars.store(uint64_t(uint32_t(n)) << 32 | uint32_t(first), std::memory_order_release);
@@ -267,6 +278,206 @@ extern "C" void GT4_GAME_ABI gt4_near_mask(const float* reach, int i, unsigned l
     }
     if (i / 64 < words)
         out[i / 64] &= ~(1ull << (i & 63));
+}
+
+// Quick looks in host floats before the EE's own arithmetic, for tests whose answer is nearly always no: each says no only
+// where that is certain, by a margin far above what the two kinds of float can differ by; everything else, and any number that
+// is none, is left to the exact code. So nothing that they answer can change a race.
+namespace
+{
+constexpr float kFar = 8000.0f; // past this a place's last bit is worth more than the margins below allow for
+
+// A car's outline as gt4_item_sweep turns it, now ([0]) and at the step's end ([1]), about its own centre
+struct alignas(16) Outline
+{
+    float x[2][8], y[2][8];   // its corners
+    float nx[2][8], ny[2][8]; // its sides' normals, with k: how far a point is inside
+    float tx[2][8], ty[2][8]; // along its sides, a unit long
+    float k[8], from[8], to[8]; // where on that a side starts and ends
+};
+Outline g_outline[kNear];
+bool g_outlined[kNear];
+
+inline float Num(const uint8_t* o, uint32_t at) { return *reinterpret_cast<const float*>(o + at); }
+}
+
+// GT4_SIFT_CHECK=1: what a quick look below turned down goes through the exact code all the same, which reports here what it
+// found (wrong 1: it should not have been turned down)
+extern "C" int GT4_GAME_ABI gt4_sift_check(void)
+{
+    static const bool on = getenv("GT4_SIFT_CHECK") != nullptr;
+    return on;
+}
+extern "C" void GT4_GAME_ABI gt4_sift_told(int which, int wrong)
+{
+    static std::atomic<unsigned> told[4], bad[4];
+    const unsigned n = ++told[which & 3], b = wrong ? ++bad[which & 3] : bad[which & 3].load();
+    if (wrong ? b <= 50 : n % 1000000 == 0)
+        Log("sift: %s: %u turned down, %u of them wrongly", which == 0 ? "sweeps" : which == 1 ? "overlaps" : "triangles", n, b);
+}
+
+// Item i's outline, once its place at the step's end is known (func_0045C5A8). Its own data only: any thread
+extern "C" void GT4_GAME_ABI gt4_sift_outline(const void* item, int i)
+{
+    if (unsigned(i) >= unsigned(kNear))
+        return;
+    const uint8_t* const o = static_cast<const uint8_t*>(item);
+    Outline& c = g_outline[i];
+    g_outlined[i] = false;
+    for (int w = 0; w < 2; w++)
+    {
+        const float a = Num(o, w ? 0x3B0 : 0x39C);
+        if (!(std::fabs(a) < 200.0f) || !(std::fabs(Num(o, w ? 0x3A4 : 0x390)) < kFar) || !(std::fabs(Num(o, w ? 0x3A8 : 0x394)) < kFar))
+            return;
+        const float s = std::sin(a), k = std::cos(a);
+        for (int e = 0; e < 8; e++)
+        {
+            const uint32_t at = 0x228 + e * 0x2C;
+            const float x0 = Num(o, at), y0 = Num(o, at + 4), dx = Num(o, at + 8) - x0, dy = Num(o, at + 12) - y0;
+            const float nx = Num(o, at + 16), ny = Num(o, at + 20), len = std::sqrt(dx * dx + dy * dy);
+            if (!(std::fabs(x0) < 50.0f) || !(std::fabs(y0) < 50.0f) || !(len > 0.001f) || !(len < 50.0f) || !(std::fabs(nx * nx + ny * ny - 1.0f) < 0.01f))
+                return;
+            // (the look below takes the side's two ends to be on its line)
+            const float k0 = x0 * nx + y0 * ny + Num(o, at + 24), k1 = (x0 + dx) * nx + (y0 + dy) * ny + Num(o, at + 24);
+            if (!(std::fabs(k0) < 0.002f) || !(std::fabs(k1) < 0.002f))
+                return;
+            const float ux = dx / len, uy = dy / len;
+            c.x[w][e] = k * x0 - s * y0, c.y[w][e] = s * x0 + k * y0;
+            c.nx[w][e] = k * nx - s * ny, c.ny[w][e] = s * nx + k * ny;
+            c.tx[w][e] = k * ux - s * uy, c.ty[w][e] = s * ux + k * uy;
+            c.k[e] = Num(o, at + 24);
+            c.from[e] = x0 * ux + y0 * uy, c.to[e] = c.from[e] + len;
+        }
+    }
+    g_outlined[i] = true;
+}
+
+// 0: no corner of item j comes in over a side of item i this step (gt4_item_sweep), for certain. A corner does so where it is
+// inside that side's line at the start and outside at the end, and where its way crosses the line between the side's own ends;
+// one that slides along the line (within 5 mm of it all the while) is not told by the ends.
+extern "C" int GT4_GAME_ABI gt4_sift_sweep(const void* self, const void* other, int i, int j)
+{
+    if (unsigned(i) >= unsigned(kNear) || unsigned(j) >= unsigned(kNear) || !g_outlined[i] || !g_outlined[j])
+        return 1;
+    const uint8_t* const p = static_cast<const uint8_t*>(self);
+    const uint8_t* const q = static_cast<const uint8_t*>(other);
+    const Outline &a = g_outline[i], &b = g_outline[j];
+    const float ax = Num(q, 0x390) - Num(p, 0x390), ay = Num(q, 0x394) - Num(p, 0x394);
+    const float bx = Num(q, 0x3A4) - Num(p, 0x3A4), by = Num(q, 0x3A8) - Num(p, 0x3A8);
+    const auto all = [](float f) { return _mm_set1_ps(f); };
+    const __m128 slack = all(0.0025f), less = all(-0.0025f), slide = all(0.005f), unsign = _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF));
+    for (int v = 0; v < 8; v++)
+    {
+        const float px = ax + b.x[0][v], py = ay + b.y[0][v], qx = bx + b.x[1][v], qy = by + b.y[1][v];
+        if (!(std::fabs(qx - px) + std::fabs(qy - py) < 2.0f))
+            return 1;
+        const __m128 PX = all(px), PY = all(py), QX = all(qx), QY = all(qy);
+        for (int e = 0; e < 8; e += 4)
+        {
+            const __m128 k = _mm_load_ps(a.k + e);
+            const __m128 start = _mm_add_ps(_mm_add_ps(_mm_mul_ps(PX, _mm_load_ps(a.nx[0] + e)), _mm_mul_ps(PY, _mm_load_ps(a.ny[0] + e))), k);
+            const __m128 end = _mm_add_ps(_mm_add_ps(_mm_mul_ps(QX, _mm_load_ps(a.nx[1] + e)), _mm_mul_ps(QY, _mm_load_ps(a.ny[1] + e))), k);
+            __m128 no = _mm_or_ps(_mm_cmplt_ps(start, less), _mm_cmpgt_ps(end, slack));
+            // (as the side sees it, both at the start and at the end: it may turn)
+            const __m128 at0 = _mm_add_ps(_mm_mul_ps(PX, _mm_load_ps(a.tx[0] + e)), _mm_mul_ps(PY, _mm_load_ps(a.ty[0] + e)));
+            const __m128 at1 = _mm_add_ps(_mm_mul_ps(QX, _mm_load_ps(a.tx[1] + e)), _mm_mul_ps(QY, _mm_load_ps(a.ty[1] + e)));
+            const __m128 beside = _mm_or_ps(_mm_cmplt_ps(_mm_max_ps(at0, at1), _mm_sub_ps(_mm_load_ps(a.from + e), all(0.05f))),
+                                            _mm_cmpgt_ps(_mm_min_ps(at0, at1), _mm_add_ps(_mm_load_ps(a.to + e), all(0.05f))));
+            const __m128 moves = _mm_or_ps(_mm_cmpgt_ps(_mm_and_ps(start, unsign), slide), _mm_cmpgt_ps(_mm_and_ps(end, unsign), slide));
+            no = _mm_or_ps(no, _mm_and_ps(beside, moves));
+            if (_mm_movemask_ps(no) != 15)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+// 0: no corner of the other item is inside this one's outline as they stand (func_0045FAD0's overlap), for certain
+extern "C" int GT4_GAME_ABI gt4_sift_overlap(const void* self, const void* other)
+{
+    const uint8_t* const p = static_cast<const uint8_t*>(self);
+    const uint8_t* const q = static_cast<const uint8_t*>(other);
+    const float cx = Num(p, 0x390), cy = Num(p, 0x394);
+    if (!(std::fabs(cx) < kFar) || !(std::fabs(cy) < kFar))
+        return 1;
+    // (corner e's place at 0x18 + e * 0x44; the side that ends at it starts at the one before)
+    alignas(16) float x[12], y[12];
+    for (int e = 0; e < 8; e++)
+        x[e + 1] = Num(p, 0x18 + e * 0x44) - cx, y[e + 1] = Num(p, 0x1C + e * 0x44) - cy;
+    x[0] = x[8], y[0] = y[8];
+    __m128 X[2], Y[2], EX[2], EY[2];
+    for (int h = 0; h < 2; h++)
+    {
+        X[h] = _mm_load_ps(x + h * 4), Y[h] = _mm_load_ps(y + h * 4);
+        EX[h] = _mm_sub_ps(_mm_loadu_ps(x + h * 4 + 1), X[h]), EY[h] = _mm_sub_ps(_mm_loadu_ps(y + h * 4 + 1), Y[h]);
+        const __m128 unsign = _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF)), most = _mm_set1_ps(20.0f);
+        if (_mm_movemask_ps(_mm_and_ps(_mm_cmplt_ps(_mm_and_ps(X[h], unsign), most), _mm_cmplt_ps(_mm_and_ps(Y[h], unsign), most))) != 15)
+            return 1;
+    }
+    for (int v = 0; v < 8; v++)
+    {
+        const float px = Num(q, 0x18 + v * 0x44) - cx, py = Num(q, 0x1C + v * 0x44) - cy;
+        if (!(std::fabs(px) < 40.0f) || !(std::fabs(py) < 40.0f))
+            return 1;
+        const __m128 PX = _mm_set1_ps(px), PY = _mm_set1_ps(py), off = _mm_set1_ps(-0.1f);
+        int out = 0;
+        for (int h = 0; h < 2 && !out; h++)
+            out = _mm_movemask_ps(_mm_cmplt_ps(_mm_sub_ps(_mm_mul_ps(EX[h], _mm_sub_ps(PY, Y[h])), _mm_mul_ps(EY[h], _mm_sub_ps(PX, X[h]))), off));
+        if (!out)
+            return 1;
+    }
+    return 0;
+}
+
+// The triangles of a course section that the line from start along way may meet, in their order, into out (GT4Course's
+// RunwayData::checkHit): a triangle is left out where one of that function's three side tests turns it down for certain. way
+// is the caller's own (EE) difference. The margin: a place's last bits, on either side, times what they are multiplied by.
+extern "C" int GT4_GAME_ABI gt4_sift_course(const float* start, const float* way, const void* vertices, const void* triangles, const unsigned short* indices, int n,
+                                            unsigned short* out)
+{
+    const uint8_t* const vs = static_cast<const uint8_t*>(vertices);
+    const uint8_t* const ts = static_cast<const uint8_t*>(triangles);
+    const auto all = [](float f) { return _mm_set1_ps(f); };
+    const __m128 SX = all(start[0]), SY = all(start[1]), SZ = all(start[2]), DX = all(way[0]), DY = all(way[1]), DZ = all(way[2]);
+    const __m128 unsign = _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF)), none = _mm_setzero_ps();
+    const float reach = std::fabs(start[0]) + std::fabs(start[1]) + std::fabs(start[2]), len = std::fabs(way[0]) + std::fabs(way[1]) + std::fabs(way[2]);
+    const __m128 place = all(len * reach * 1e-6f), size = all(len * 4e-6f);
+    int found = 0;
+    for (int at = 0; at < n; at += 4)
+    {
+        const int m = std::min(4, n - at);
+        __m128 v[3][3], sum[3];
+        const uint16_t* tri[4];
+        for (int l = 0; l < 4; l++)
+            tri[l] = reinterpret_cast<const uint16_t*>(ts + size_t(indices[at + (l < m ? l : 0)]) * 12);
+        for (int c = 0; c < 3; c++)
+        {
+            __m128 r[4];
+            for (int l = 0; l < 4; l++)
+                r[l] = _mm_loadu_ps(reinterpret_cast<const float*>(vs + size_t(tri[l][c]) * 16));
+            _MM_TRANSPOSE4_PS(r[0], r[1], r[2], r[3]);
+            v[c][0] = _mm_sub_ps(r[0], SX), v[c][1] = _mm_sub_ps(r[1], SY), v[c][2] = _mm_sub_ps(r[2], SZ);
+            sum[c] = _mm_add_ps(_mm_add_ps(_mm_and_ps(v[c][0], unsign), _mm_and_ps(v[c][1], unsign)), _mm_and_ps(v[c][2], unsign));
+        }
+        // way . (p x q)
+        const auto turn = [&](const __m128* p, const __m128* q) {
+            const __m128 x = _mm_sub_ps(_mm_mul_ps(p[1], q[2]), _mm_mul_ps(p[2], q[1]));
+            const __m128 y = _mm_sub_ps(_mm_mul_ps(p[2], q[0]), _mm_mul_ps(p[0], q[2]));
+            const __m128 z = _mm_sub_ps(_mm_mul_ps(p[0], q[1]), _mm_mul_ps(p[1], q[0]));
+            return _mm_add_ps(_mm_add_ps(_mm_mul_ps(DX, x), _mm_mul_ps(DY, y)), _mm_mul_ps(DZ, z));
+        };
+        const auto margin = [&](__m128 p, __m128 q) { return _mm_add_ps(_mm_mul_ps(place, _mm_add_ps(p, q)), _mm_mul_ps(size, _mm_mul_ps(p, q))); };
+        // (b . (way x a) is way . (a x b))
+        const __m128 sa = turn(v[0], v[1]), sb = turn(v[0], v[2]), sc = turn(v[1], v[2]);
+        __m128 no = _mm_cmpgt_ps(sa, margin(sum[0], sum[1]));
+        no = _mm_or_ps(no, _mm_cmplt_ps(sb, _mm_sub_ps(none, margin(sum[0], sum[2]))));
+        no = _mm_or_ps(no, _mm_cmpgt_ps(sc, margin(sum[1], sum[2])));
+        const int gone = _mm_movemask_ps(no);
+        for (int l = 0; l < m; l++)
+            if (!(gone >> l & 1))
+                out[found++] = indices[at + l];
+    }
+    return found;
 }
 
 // Which of n points may be the nearest to (x, y, z), in order, into out (at least n long): those whose distance is within 5 cm

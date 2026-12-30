@@ -137,3 +137,17 @@
 @ func_00465078 x1
 - a0 = *(signed char *)(s6 + 1199);
 + a0 = *(unsigned char *)(s6 + 1199);
+
+# the arc tangent: both of its reductions were divided out before it was known which one counts (a division is 25 steps here)
+@ func_0057D008 x1
+- f5 = FI(FDIV(FL(f7), FL(f4)));
+- f8 = a0;
++ f8 = a0;
+@ func_0057D008 x1
+- f9 = FI(FDIV(FL(f3), FL(f1)));
+@ func_0057D008 x1
+- f4 = f5;
++ f4 = FI(FDIV(FL(f7), FL(f4)));
+@ func_0057D008 x1
+- f4 = f9;
++ f4 = FI(FDIV(FL(f3), FL(f1)));
