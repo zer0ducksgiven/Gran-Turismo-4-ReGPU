@@ -80,7 +80,10 @@ move over for the one it has just passed.
 
 The player gets 30 cm more room than another computer's car, and a longer gap as long as nobody wants to get by: nobody can tell what they will do.
 A car about to be lapped — or clearly outpaced on a straight or gentle bend — moves smoothly off the racing line and holds a
-predictable side until the faster car is past.
+predictable side until the faster car is past. A car coming in for a pit stop does the opposite as the pit entry approaches:
+it lines up on the pit-entry side of the track instead of yielding or overtaking away from it, lifts to tuck in behind traffic on
+that side, and eases off if carried wide in a fast turn before handing over to GT4's pit-in line; other drivers keep seeing it
+until it reaches the pit lane surface.
 
 **Slippery roads.** All limits scale with the ground's grip. The pedals are felt for as well: throttle and brake come back as soon as a
 wheel turns, or stands, more than its tyre likes, and a slide is caught off the throttle. More room is kept beside others.
@@ -102,8 +105,8 @@ these tyres they don't feel for the pedals, which costs more than it saves, and 
 A replay holds the player's inputs, and the computer's cars drive again. The word that says whose drivers they were and how strong is
 kept in the upper bytes of the physics rate's tag (`func_0034DB30.cpp`), where older replays have 0: GT4's own. When the drivers change in a way that
 makes them drive otherwise, `VERSION` in `ai_driver.c` goes up; a replay of drivers this build doesn't have is driven by GT4's. The drivers of 0.10.7
-and 0.10.8 (`VERSION` 1) are kept in `include/ai_driver_1.h` for the replays of then, those of 0.10.9 to 0.11.3 (2) in `include/ai_driver_2.h`;
-`GT4_AI_VERSION=1` or `2` races with them (tests).
+and 0.10.8 (`VERSION` 1) are kept in `include/ai_driver_1.h` for the replays of then, those of 0.10.9 to 0.11.3 (2) in `include/ai_driver_2.h`,
+and those of 0.11.4 and 0.11.5 (3) keep the pre-pit behaviour; `GT4_AI_VERSION=1`, `2` or `3` races with them (tests).
 
 ## Looking at it
 

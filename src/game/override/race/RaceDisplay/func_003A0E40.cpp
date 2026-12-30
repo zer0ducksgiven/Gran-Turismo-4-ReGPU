@@ -58,6 +58,7 @@ extern "C" void Oscillator__setCycle(void *, f32, f32);
 extern "C" void Oscillator__setWaveform(void *, f32, f32);
 extern "C" void RaceDisplayObjectBase__setLocation(void *, s32, s32);
 extern "C" void RaceDisplayObjectBase__setAlignment(void *, s32, s32);
+extern "C" int gt4_icon_has(void *, s32);
 extern "C" void func_003B0320(char *, s32, s32, s32);
 
 static inline bool isMode3(Car *c) { return Automobile__getDrawMode(c->mode,c) == 3; }
@@ -69,7 +70,7 @@ extern "C" void func_003A0E40(Self *self, s32 arg1, s32 arg2) {
     Msg *m;
     Info *info = self->info;
     if (self->entries != 0 && arg2 >= 0) {
-        ok = arg2 < info->list->count && !(gt4_grid_on() && arg2 >= GT4_GRID_GAME); /* GT4 port: grid > 6 cars: the icon slots (entries[]) are 6; later cars get the text without an icon */
+        ok = arg2 < info->list->count && (!gt4_grid_on() || gt4_icon_has(self->entries, arg2)); /* GT4 port: grid > 6 cars: use extended icon table when rendered, else text without icon */
     }
     v = 0;
     if (ok) {

@@ -6052,6 +6052,7 @@ int gr_003FA508_744(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int 
     if (gt4_recomp_tracing) gt4_recomp_enter("func_003FA508");
     char fr[48] __attribute__((aligned(16)));
 L_003FA508:;
+    { extern int gt4_grid_cars(void); extern int gt4_grid_car_closing(void *, int, int); if (gt4_grid_cars() > 6) return gt4_grid_car_closing((void *)a0, a1, a2); }
     sp = (int)fr;
     *(int *)(sp + 0) = s0;
     *(int *)(sp + 8) = s1;

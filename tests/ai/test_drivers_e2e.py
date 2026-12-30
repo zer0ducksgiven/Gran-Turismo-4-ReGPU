@@ -404,6 +404,88 @@ class TestYieldFaster(unittest.TestCase):
             self.assertEqual(st["rygar"]["penalties"], 0)
 
 
+class TestPitEntry(unittest.TestCase):
+    """A computer car coming in for a pit stop on Motegi Super Speedway lines up on the pit-entry side instead of yielding or
+    swinging wide away from it, so it makes the pit entrance cleanly even with the player right behind."""
+    ini = ("rygar = true", "rygar_off = weather,disqualification")
+
+    def env(self):
+        return {}
+
+    def test_oval_pit_entry(self):
+        BODY, PILOT = 0x104, 0x14
+        with game(2, "oval", car="minolta_toyota_88cv_89", race="pr_gtworld_1002", opponents=["_787b_91"], laps=99,
+                  ini=self.ini, env=self.env()) as g:
+            still(g, 2)
+            g.step(60 * 3)
+            st = g.get_race_state()
+            length = st["course_length"]
+            pts = points(g)
+            spline = g.sample_course_spline(lane=6, step_m=5.0)["points"]
+            ai_addr = st["cars"][1]["addr"]
+            p0_addr = st["cars"][0]["addr"]
+
+            cases = [
+                ("alone", 1300.0, 0.0, 80.0, None, 4.0),
+                ("player_behind_s1675", 1675.0, 0.0, 72.0, (1659.0, -2.0, 82.0), 5.0),
+                ("player_behind_s1750", 1750.0, 0.0, 72.0, (1738.0, -2.0, 80.0), 5.0),
+                ("player_behind_s1850", 1850.0, 0.0, 72.0, (1838.0, -2.0, 80.0), None),
+                ("wide_approach", 1700.0, 12.0, 70.0, None, 3.0),
+                ("slow_player_ahead", 1650.0, 0.0, 75.0, (1680.0, -1.5, 50.0), 3.0),
+            ]
+            for name, s1, d1, v1, p0, max_gate_d in cases:
+                with self.subTest(name):
+                    g.clear_spline(0)
+                    put_lane6(g, spline, pts, length, s1, d1, v1, car=1)
+                    if p0 is None:
+                        put_lane6(g, spline, pts, length, 100.0, 0.0, 0.0, car=0)
+                        g.set_car_control(car=0, brake=1.0)
+                    else:
+                        ps, pd, pv = p0
+                        put_lane6(g, spline, pts, length, ps, pd, pv, car=0)
+                        g.write_mem(p0_addr + BODY + 0x4AC, struct.pack("<h", 2))
+                        g.set_spline(g.offset_spline(spline, pd), car=0, max_speed=pv + 15.0, max_lat_accel=16.0, max_brake_decel=14.0)
+                    g.write_mem(ai_addr + BODY + 0x467, bytes([0]))
+                    g.write_mem(ai_addr + PILOT + 0x1C, bytes([6]))
+                    g.write_mem(ai_addr + PILOT + 0x21, bytes([6]))
+                    g.write_mem(ai_addr + PILOT + 0x2C, struct.pack("<f", 0.0))
+                    g.write_mem(ai_addr + BODY + 0x4AC, struct.pack("<h", 1))
+                    g.write_mem(ai_addr + BODY + 0x4B1, bytes([0x0C]))
+                    before = g.get_race_state()["ai"]["contact_count"]
+                    prev_ph, gate_d, entered, aborted = 0, None, False, False
+                    for k in range(500):
+                        g.step(2)
+                        st = g.get_race_state()
+                        ph = g.read_mem(ai_addr + BODY + 0x467, 1)[0]
+                        fl = g.read_mem(ai_addr + BODY + 0x4B1, 1)[0]
+                        if prev_ph == 0 and ph == 2:
+                            gate_d = st["ai"]["cars"][1]["d"]
+                        if prev_ph == 2 and ph == 0:
+                            aborted = True
+                            break
+                        if ph == 3 or (ph == 2 and (fl & 0x10) and k > 15):
+                            entered = True
+                            break
+                        prev_ph = ph
+                    hits = [h for h in st["ai"]["contacts"][before:] if 0 in (h["a"], h["b"])]
+                    self.assertFalse(aborted, f"{name}: aborted pit entry (gate_d={gate_d})")
+                    self.assertTrue(entered, f"{name}: did not reach pit lane (gate_d={gate_d})")
+                    self.assertEqual(hits, [], f"{name}: contact with player: {hits}")
+                    if max_gate_d is not None:
+                        self.assertIsNotNone(gate_d)
+                        self.assertLess(gate_d, max_gate_d, f"{name}: too wide at pit gate (d={gate_d:.2f} m)")
+            g.clear_spline(0)
+
+
+class TestPitEntryNoMods(TestPitEntry):
+    """The same with no mod but these drivers."""
+    ini = ("rygar = false", "vspec = false", "ai_drivers = modern")
+
+
+class TestPitEntryMods(WithMods, TestPitEntry):
+    """And with every mod."""
+
+
 class TestWho(unittest.TestCase):
     """Whose drivers a race has: ours with Rygar Edition, GT4's without it, and either when it is chosen."""
 

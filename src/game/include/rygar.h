@@ -32,10 +32,15 @@ void gt4_rygar_under_is(const char *line);   /* the same for a message of the ge
 const char *gt4_rygar_under(void *message);  /* the line under a message of the race display (the reason), or 0 */
 
 /* src/game/runtime/rygar_start.c: the rolling start in two files. car: an entrant */
-void gt4_rygar_roll_begin(void *conductor, const unsigned char *room, int surveyed); /* set up, before its cars are put on the grid; 0: another start. room, surveyed: a replay's, else 0; a replay from before the survey also forced full throttle past TCS */
-int gt4_rygar_roll_room(unsigned char room[2]);                        /* 0: another start; 1, or 2 when its files went by the road as measured; the room they had, for a replay */
+/* How the files go. A replay's header says which (Tag.rolling), and it goes the same way again */
+#define GT4_ROLL_FIRST 1    /* before the road was measured: by the room alone, and at full throttle past TCS */
+#define GT4_ROLL_SURVEYED 2 /* by the road as measured; a car could be set below it (func_00363B10.cpp), up to 0.11.5 */
+#define GT4_ROLL_ON_ROAD 3  /* and every car on it */
+#define GT4_ROLL_NOW GT4_ROLL_ON_ROAD
+void gt4_rygar_roll_begin(void *conductor, const unsigned char *room, int way); /* set up, before its cars are put on the grid; 0: another start. room, way: a replay's, else 0 */
+int gt4_rygar_roll_room(unsigned char room[2]);                        /* 0: another start, else GT4_ROLL_*; the room they had, for a replay */
 int gt4_rygar_roll_busy(void);                                         /* a car is still in its file: the drivers think one after another */
-int gt4_rygar_roll_place(void *conductor, int car, int place, int *distance, float *beside); /* 0: not one of its cars; its metres from the line and beside the racing line */
+int gt4_rygar_roll_place(void *conductor, int car, int place, int *distance, float *beside); /* 0: not one of its cars; its metres from the line and beside the racing line; 2: on the road, 1: as a replay from before had it */
 int gt4_rygar_roll_pace(char *car);                                    /* the run-up's limit in km/h; 0 none, -1 GT4's own way */
 void gt4_rygar_roll_aim(const char *car, int line, float *x, float *y); /* what the computer driver aims at, moved into its file */
 void gt4_rygar_roll_point(int line, float distance, float heading, float *x, float *y);

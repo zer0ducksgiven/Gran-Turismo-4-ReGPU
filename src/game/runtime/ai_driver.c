@@ -30,6 +30,8 @@ typedef unsigned short u16;
 #define LINE 6     /* the racing line */
 
 extern char *func_0034C190(void *conductor, int i);
+extern short func_0034C750(void *conductor); /* whether the course has a pit lane */
+extern float func_0034C780(void *conductor, int i); /* the pit lane's gates (0: line 3 starts, 1: entry check) */
 extern float DynamicsConductor__GetCourseLength(void *conductor);
 extern char *SPEC_DATABASE__RaceSpec__getRaceLabel(void *spec);
 extern const char *func_004472A0(void *spec); /* the course's name */
@@ -65,7 +67,7 @@ enum { STATIONS = 6400, PIECES = 256, CONTACTS = 256 };
 #define STEP 4.0f
 #define AIM_LOST 7.0f /* how far away a car aims that finds its way back */
 #define AIM_GAIN 1.3f /* how far beyond its place a car aims that is beside it, a metre for each metre */
-#define VERSION 3 /* of the drivers: a replay is driven by the ones it was made with (1: 0.10.7 and 0.10.8, ai_driver_1.h; 2: up to 0.11.3, ai_driver_2.h) */
+#define VERSION 4 /* of the drivers: a replay is driven by the ones it was made with (1: 0.10.7 and 0.10.8, ai_driver_1.h; 2: up to 0.11.3, ai_driver_2.h; 3: up to 0.11.5) */
 #define FAULT 0x80 /* a contact's penalty asks whose fault it was */
 
 typedef struct Contact
@@ -143,6 +145,8 @@ static int survey(char *conductor)
     g.line.count = n;
     g.line.length = length;
     g.line.step = length / n;
+    g.line.pit_s = g.line.pit_d = 0;
+    g.line.pit_side = 0;
     for (i = 0; i < n; i++)
     {
         AiStation *a = g_at + i;
@@ -162,6 +166,33 @@ static int survey(char *conductor)
     for (i = 0; i < n; i++) /* the bend over 12 metres: the pieces' joints are not all smooth */
         g_at[i].curve = ai_turn(g_at[(i + n - 1) % n].heading, g_at[(i + 2) % n].heading) / (3 * g.line.step);
     gt4_ai_road(CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), g_at, n, g.version >= 3);
+    /* where the pit-in line (line 3) leaves the racing line, and on which side */
+    if (func_0034C750(conductor) && func_0046BB48(course, 3) == 3)
+    {
+        const float g0 = ai_wrap(func_0034C780(conductor, 0), length);
+        const float g1 = ai_wrap(func_0034C780(conductor, 1), length);
+        float span = ai_wrap(g1 - g0, length), px, py, pz, ps, pd0, pd, sum_d = 0;
+        if (span < 20.0f || span > length * .5f)
+            span = 120.0f;
+        func_004649F0(course, 3, 0, &px, &py, &pz, g0);
+        ai_locate(&g.line, px, py, pz, ai_station(&g.line, g0), 12, func_0057D1F0, func_0057D2B8, &ps, &pd0);
+        for (k = 1; k <= 4; k++)
+        {
+            const float at = ai_wrap(g0 + span * k * .25f, length);
+            func_004649F0(course, 3, 0, &px, &py, &pz, at);
+            ai_locate(&g.line, px, py, pz, ai_station(&g.line, at), 16, func_0057D1F0, func_0057D2B8, &ps, &pd);
+            sum_d += pd;
+        }
+        if (ai_abs(sum_d) > 1.0f)
+        {
+            const AiStation *gs = g_at + ai_station(&g.line, g0);
+            const int side = sum_d < 0 ? -1 : 1;
+            const float want_d = side < 0 ? ai_min(pd0, -1.5f) : ai_max(pd0, 1.5f);
+            g.line.pit_side = side;
+            g.line.pit_s = g0;
+            g.line.pit_d = ai_clamp(want_d, ai_min(-(gs->minus - 1.3f), 0), ai_max(gs->plus - 1.3f, 0));
+        }
+    }
     return 1;
 }
 
@@ -202,6 +233,7 @@ void gt4_ai_begin(void *conductor)
         g.blame[i] = 1;
         g.shoved[i] = -1000;
         g.seen[i].here = 0;
+        g.seen[i].pitting = 0;
         ai_forget(g.mind + i, 0, .75f + (i * 37 % 11) * .05f);
     }
     if (g.drivers && g.line.count)
@@ -256,7 +288,11 @@ void gt4_ai_look(void *conductor)
         o->front = F(data, 0) * x + F(data, 8) * .5f * y;
         o->rear = F(data, 4) * x + F(data, 8) * .5f * y;
         o->human = S8(b, 0x466) != 2;
-        o->here = ai_abs(o->d) < 25 && !((line == 3 || line == 4 || U8(b, 0x467) == 2) && ai_abs(o->d) > 5);
+        o->pitting = g.version >= 4 && racing(car) && (U8(b, 0x4B1) & 8) != 0;
+        {
+            const int in_pit = line == 4 || U8(b, 0x467) == 3 || ((line == 3 || U8(b, 0x467) == 2 || U8(b, 0x467) == 4) && (U8(b, 0x4B1) & 0x10));
+            o->here = ai_abs(o->d) < 25 && !((g.version >= 4 ? in_pit : (line == 3 || line == 4 || U8(b, 0x467) == 2)) && ai_abs(o->d) > 5);
+        }
         o->want = !o->human && g.drives[i] ? g.mind[i].offset + ai_clamp(g.mind[i].want - g.mind[i].offset, -1.5f, 1.5f) : o->d;
         if (o->vs > 5)
             g.moved[i] = 1;
@@ -421,7 +457,9 @@ void gt4_ai_before(char *car)
     {
         const char *numbers = func_00463BB8(pilot);
         const float wide = ai_abs(g.seen[me].d - m->offset), most = ai_max(F(numbers, 0x5C), speed < AI_FAST ? speed * .04f : 0) * ai_min(g.grip[me], 1);
-        if (speed >= AI_FAST)
+        const float to_pit = g.seen[me].pitting && g.line.pit_side ? ai_gap(g.seen[me].s, g.line.pit_s, g.line.length) : -1;
+        const int pit_soon = to_pit > 0 && to_pit < 380.0f;
+        if (speed >= AI_FAST || pit_soon)
             g.push[me] = ai_max(g.push[me] - 4 * dt, 0);
         else if (wide > .9f || (m->beside > 0 && g.version != 1))
             g.push[me] = ai_max(g.push[me] - 6 * dt, m->beside > 0 && g.version != 1 ? 0 : -1.5f);

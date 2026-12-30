@@ -89,6 +89,19 @@ void gt4_grid_view_clear(void *camera);
 /* Clears the overflow storage (a new race's conductor) */
 void gt4_grid_reset(void);
 
+/* Passing-gate tables (H[64][N] at +0xCDEC, I[64][N] at +0xD48C): per-checkpoint arrival times and car
+   indices. With the grid off they stay inline (6 cars); with it on they live in overflow storage. */
+unsigned *gt4_grid_gate_time(void *conductor, int gate, int pos);
+unsigned char *gt4_grid_gate_car(void *conductor, int gate, int pos);
+/* Extended-grid versions of DynamicsConductor__ReportTimeDifference_Race and func_003FA508 (closing-in check). */
+void gt4_grid_report_time_diff(void *conductor);
+int gt4_grid_car_closing(void *conductor, int car_a, int car_b);
+/* RaceDisplayDiffEvent payload (car index 0..127, kind 0..3, value): the game's 32-bit packed word has
+   only 4 bits for the car index (0..15). With the grid on, entries go in a ring buffer larger than the
+   256-slot RaceEventQueue so cars 16..127 keep full precision for time/lap diffs and general times. */
+unsigned gt4_grid_diff_encode(int car, int kind, int value);
+void gt4_grid_diff_decode(unsigned word, int *car, int *kind, int *value);
+
 /* The race's conductor (set as it is built): recompiled code that indexes its collision items inline is
    steered back to the overflow items by gt4_grid_item */
 void gt4_grid_set_conductor(void *conductor);

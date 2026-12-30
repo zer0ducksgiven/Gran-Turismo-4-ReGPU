@@ -390,6 +390,11 @@ smallest spacing does not fit, the grid starts further back or the race stands, 
   (`survey` in [rygar_start.c](../src/game/runtime/rygar_start.c)): both files move over where one side has none, draw in for a tight
   bend, and drive one behind the other where the road is too narrow for two. A barrier the mesh doesn't have is still learned by
   driving against it, on a straight. A replay says which way its files went; one from before the measuring plays by the old way.
+- **Every car is put on the road.** GT4 looks for the road from 6 m above the racing line, whose height goes straight from one of its
+  points to the next. Under the crest before Reverse Deep Forest's start the road is higher than that, so GT4 finds none and says
+  height 0: cars 138 to 162 m before the line were put under the hill (its own six start further back). `gt4_road_above` in
+  func_00363B10.cpp looks further up. Of the disc's other courses only Trial Mountain reversed has such a place, 2 km from its line.
+  A replay from up to 0.11.5 starts as its race did (`GT4_ROLL_SURVEYED`).
 - While anybody is in a file the cars take turns on one core, since a driver looks at the others; after that they run on several again.
 - `test_start_e2e.py TestTwoFiles` checks the whole start in ten seconds, `TestEveryCourse` and `TestEveryCourseAsked` the run-up on
   every course, `TestOnAnyCore` that the race is the same however many cores drive it.

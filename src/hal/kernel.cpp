@@ -717,7 +717,7 @@ int StartThreadK(int id, uint32_t arg)
     if (t.host)
         CloseHandle(t.host);
     // host stack: generous, the native code's frames are larger than the EE's
-    t.host = CreateGameThread(std::max<SIZE_T>(1u << 20, SIZE_T(t.stackSize) * 8), ThreadMain, (void*)uintptr_t(id));
+    t.host = NeedGameThread(std::max<SIZE_T>(1u << 20, SIZE_T(t.stackSize) * 8), ThreadMain, (void*)uintptr_t(id), "the game's own");
     t.hostTid = GetThreadId(t.host);
     MakeReady(t);
     return 0;
@@ -1758,7 +1758,7 @@ void KernelInit()
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &t.host, 0, FALSE, DUPLICATE_SAME_ACCESS);
     g_threads[t.id] = t;
     g_current = t.id;
-    CloseHandle(hal::CreateGameThread(1u << 20, TimerThread, nullptr));
+    CloseHandle(hal::NeedGameThread(1u << 20, TimerThread, nullptr, "timers"));
     DmacStart();
 }
 
