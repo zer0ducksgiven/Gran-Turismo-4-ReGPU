@@ -368,6 +368,19 @@ static std::pair<double, double> Breathe(const Blueprint& b, double rpm, double 
 static void Bangs()
 {
     const Blueprint four = Four(0.6);
+    // Strong burns excite a short direct vibration. With the gas shut it dies out.
+    Engine strikes(four);
+    strikes.Hold(4800, 1, 0);
+    double hardest = 0;
+    for (int step = 0; step < 48000; step++)
+    {
+        strikes.Step();
+        hardest = std::max(hardest, strikes.Strike());
+    }
+    strikes.Hold(4800, 0, 0);
+    for (int step = 0; step < 9600; step++)
+        strikes.Step();
+    CHECK(hardest > 0.1 && hardest <= 1.75 && strikes.Strike() < 1e-6, "hardest strike %.3f, then %.6f", hardest, strikes.Strike());
     double before = 0;
     for (double size : { 0.0, 0.3, 1.0 })
     {
@@ -396,6 +409,20 @@ static void Bangs()
         CHECK(hear(24000) < coasts + 3, "a bang of %.1f goes on", size);
         before = most;
     }
+    // Until it goes off even the turbulence of the running engine must be the same.
+    Engine running(four);
+    running.Hold(4800, 1, 0);
+    for (int i = 0; i < 24000; i++)
+        running.Step();
+    Engine waiting = running;
+    waiting.Bang(1, 0.0005, 173 / 48000.0);
+    int different = 0;
+    for (int i = 0; i < 346; i++)
+    {
+        const auto a = running.Step(), b = waiting.Step();
+        different += a.left != b.left || a.right != b.right || a.manifold != b.manifold || a.block != b.block || a.intake != b.intake;
+    }
+    CHECK(!different, "%d steps changed before the bang", different);
     // One that is to go off later does so, to the moment
     std::vector<double> now, later;
     for (int in : { 0, 173 })
@@ -419,6 +446,17 @@ static void Bangs()
 }
 static void Breathing()
 {
+    // At a prescribed speed the burns still move the crank, without running away from the car.
+    Engine crank(Four(0));
+    crank.Hold(4800, 1, 0);
+    double farthest = 0;
+    for (int step = 1; step <= 96000; step++)
+    {
+        crank.Step();
+        const double offset = std::remainder(crank.Phase(0) - 0.3 * step, 720.0);
+        farthest = std::max(farthest, std::abs(offset));
+    }
+    CHECK(farthest > 0.25 && farthest < 20, "crank differs by as much as %.2f degrees", farthest);
     // more throttle, more air: also as it leaves its stop
     const Blueprint four = Four(0);
     double before = 0;
@@ -429,6 +467,27 @@ static void Breathing()
         before = p;
     }
     CHECK(before > 45 && before < 130, "%.0f bar in a four without a turbo", before);
+    // Under power an upshift takes fires out, then gives them back.
+    Engine shifting(Four(0));
+    shifting.Hold(4800, 1, 0);
+    const auto peak = [&](int steps) {
+        double high = 0;
+        for (int step = 0; step < steps; step++)
+        {
+            shifting.Step();
+            for (size_t i = 0; i < 4; i++)
+                high = std::max(high, shifting.CylinderPressure(i));
+        }
+        return high;
+    };
+    peak(48000);
+    const double loaded = peak(9600);
+    shifting.Shift();
+    peak(960);
+    const double during = peak(960);
+    peak(9600);
+    const double after = peak(9600);
+    CHECK(during < 0.8 * loaded && after > 1.25 * during, "shift pressures %.1f, %.1f, %.1f bar", loaded / 1e5, during / 1e5, after / 1e5);
     // and a bar of boost makes much more of it
     const auto plain = Breathe(four, 5500, 1), blown = Breathe(Four(1), 5500, 1);
     CHECK(blown.first > 1.25 * plain.first && blown.first < 2.6 * plain.first, "%.0f bar with a turbo, %.0f without", blown.first, plain.first);
@@ -477,6 +536,18 @@ static void Spreads()
         all += y * y, early += i < 240 ? y * y : 0;
     }
     CHECK(early < 0.5 * all && all > 0.8 && all < 1.25, "a click comes out with %.2f of it within 5 ms, %.2f in all", early / all, all);
+    // With no moving paths, a metre and a bit gives one return, 160 samples later.
+    Ways<1> fixed(0, air.moves, air.hz, air.longer, air.dull);
+    fixed.Under(343.0 / 300);
+    Noise fresh;
+    double direct = 0, back = 0, rest = 0;
+    for (int i = 0; i < 1024; i++)
+    {
+        double x[1] = { double(i == 0) };
+        fixed.Run(x, fresh);
+        (i == 0 ? direct : i == 160 ? back : rest) += std::abs(x[0]);
+    }
+    CHECK(back > 0.2 * direct && back < 0.5 * direct && rest < 1e-8, "return %.3f, direct %.3f, rest %.3f", back, direct, rest);
     Ways<1> ways(air.ways, air.moves, air.hz, air.longer, air.dull);
     double most = 0, least = 1e9, sum = 0;
     for (int k = 0; k < 40; k++)
@@ -541,6 +612,38 @@ static void Twins()
     }
 }
 
+// What recording does to it: next to nothing under 40 Hz, and peaks that are rounded, as loud as they were
+static void Recorded()
+{
+    const Air air;
+    for (const auto& [hz, least, most] : { std::array{ 25.0, -40.0, -10.0 }, std::array{ 58.0, -4.0, -2.0 }, std::array{ 200.0, -0.5, 0.5 } })
+    {
+        Cut cut(air.cut);
+        double in = 0, out = 0;
+        for (int i = 0; i < 96000; i++)
+        {
+            const double x = std::sin(2 * kPi * hz * i / 48000), y = cut.Run(x);
+            in += i >= 48000 ? x * x : 0, out += i >= 48000 ? y * y : 0;
+        }
+        const double db = 10 * std::log10(out / in);
+        CHECK(db >= least && db <= most, "%.0f Hz comes out %.1f dB louder", hz, db);
+    }
+    for (double loud : { 1e-3, 1.0, 1e3 }) // (however loud it is)
+    {
+        Round round;
+        Noise noise;
+        double in = 0, out = 0, topIn = 0, topOut = 0, mean = 0;
+        for (int i = 0; i < 192000; i++)
+        {
+            const double x = loud * noise.Bell(), y = round.Run(x, air.drive);
+            if (i < 48000)
+                continue;
+            in += x * x, out += y * y, mean += y / 144000, topIn = std::max(topIn, std::abs(x)), topOut = std::max(topOut, std::abs(y));
+        }
+        const double louder = 10 * std::log10(out / in), rounder = 20 * std::log10(topIn / topOut) + louder;
+        CHECK(std::abs(louder) < 1.5 && rounder > 1.5 && std::abs(mean) < 0.05 * loud, "rounded, it is %.1f dB louder, its peaks %.1f dB lower, %.3f to one side", louder, rounder, mean / loud);
+    }
+}
 // Between the speakers, its bass is in the middle and its treble about it, as recorded cars' are (0.9 and 0.55 alike, GT7's), and in one speaker it is as before
 static void Sides()
 {
@@ -595,7 +698,7 @@ static void Sides()
 
 int main()
 {
-    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Bangs(), Breathing(), Cycles(), Spreads(), Twins(), Sides(), Sounds();
+    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Bangs(), Breathing(), Cycles(), Spreads(), Twins(), Recorded(), Sides(), Sounds();
     std::printf("engine simulator: %d checks, %d failed\n", int(g_done), int(g_bad));
     return g_bad != 0;
 }

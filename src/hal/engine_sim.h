@@ -118,6 +118,7 @@ public:
             v->Run(v->plan.idle, 0, out.data(), front.data(), wind.data(), 480);
         return v;
     }
+    void Shift() { engine->Shift(); }
     // Something goes off in its exhaust. 1: as loud as the engine under power
     void Bang(double size, double lasts, double in = 0) { engine->Bang(size * pops, lasts, in); }
     // out: the exhaust, two sides; front: the engine and its intake; wind: the turbo's or the blower's own, 1: as loud as the engine under power

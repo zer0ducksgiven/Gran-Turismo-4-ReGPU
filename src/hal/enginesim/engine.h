@@ -34,6 +34,7 @@ struct Blueprint
     int valves = 4;
     double exOpens = 130, exCloses = 372, inOpens = 348, inCloses = 586; // degrees after the firing top
     double switchRpm = 0, mildCam = 0.78;                                // (a second set of cams under these revs: how much of the first's opening)
+    double unlike = 1;                                                   // how much its cylinders differ, to those of most engines
     double idle = 850, top = 7000;
     // the intake
     Breathes breathes = Breathes::Plenum;
@@ -62,7 +63,7 @@ struct Blueprint
 // What is the same for all of them, and was found by comparing with recordings (tools/engine-sim)
 struct Nature
 {
-    double wall = 0.8, packing = 3, turbulence = 2, jet = 2.21, differ = 2.5, block = 1, intake = 1, lean = 0.988, chamberWall = 3, cat = 3, turbine = 0.592, room = 1.3, rush = 0.971, rushHz = 611, climb = 0.8, shake = 0.117, rushLow = 122, lose = 0.6, unlike = 3.11, leak = 2.26, merge = 0.302, mergeHz = 2500, shell = 25.9, raced = 1.18, apart = 0.6, uneven = 2, coast = 2.2, fuel = 0.6, modal = 0.65, local = 0.8, higher = 0.0754, walls = 0.6, paths = 150, burn = 0.8, ring = 0.24;
+    double wall = 0.8, packing = 3, turbulence = 2, jet = 2.21, differ = 2.5, block = 1, intake = 1, lean = 0.988, chamberWall = 3, cat = 3, turbine = 0.592, room = 1.3, rush = 1.3, rushHz = 750, climb = 0.8, shake = 0.117, rushLow = 180, lose = 0.6, unlike = 3.11, leak = 2.26, merge = 0.302, mergeHz = 2500, shell = 25.9, raced = 1.18, apart = 0.6, uneven = 2, coast = 2.2, fuel = 0.6, modal = 0.65, local = 0.8, higher = 0.0754, walls = 0.6, paths = 150, burn = 0.8, ring = 0.24;
     // How a cylinder gives more for some cycles and then less, and lets more out: how much, and how much of that is new each cycle. And how much each
     // cycle differs from the one before by itself
     double drifts = 0.25, sags = 0.04, renews = 0.3, jolts = 0.33;
@@ -93,18 +94,20 @@ class Engine
     std::vector<int> cats, merges;
     std::vector<Cylinder> cylinders;
     std::vector<double> toStart, toEnd; // what goes into each tube this step
-    Noise noise;
+    Noise noise, bangs; // scheduling a pocket must leave the running engine alone
     uint32_t at = 0;
     double angle = 0, omega = 0, omegaTo = 0, glide = 0, gas = 0, gasTo = 0;
+    double twist = 0, deflection = 0; // the uneven push on the flywheel and how far the crank has turned for it
     double clearance = 0, swept = 0, bore = 0, piston = 0, crank = 0, conRod = 0, exArea = 0, inArea = 0;
     double heatIn = 0.4, spin = 0, meanFlow = 0, meanFull = 1, waste = 1, turbineDrop = 0;
     uint64_t warmed = 0;
     // the block
     struct Mode { double a1 = 0, a2 = 0, g = 0, z1 = 0, z2 = 0; std::array<double, 16> shape{}; } modes[9];
-    double tick = 0;
+    double tick = 0, cut = 0;
     Low jetLow[8], jetLower[8], jetHigh[8], beam[8], beam2[8], tornLow, tearing[8];
     double coasting = 0, eddies = 0, hurry = 1, opened = 0;
     struct Pocket { int in = -1; double at = 0, lasts = 0, bar = 0; } pockets[14];
+    double strike = 0;
     bool still = false;
     Low mergeLow[4];
     struct Wall { int tube; double loud; size_t late; Low low; std::array<float, 192> line{}; }; // a pipe of the manifold: how much of it is heard through its wall, and how much later
@@ -185,6 +188,10 @@ class Engine
         const double spread = nature.differ * b.rough * (0.024 + 0.05 * (1 - load) + 0.12 * stale);
         double full = c.fresh * (b.diesel ? 1.9e6 * std::min(1.0, 0.12 + 0.88 * load) : 2.65e6);
         full *= 1 - (1 - nature.fuel) * coasting; // (lean, or every other one of them)
+        // An upshift under power cuts a few burns. As the clutch bites again,
+        // each cylinder catches on its own firing, through the same pipes.
+        if (cut > 0 && noise.One() < std::min(1.0, cut / 0.035))
+            full = 0;
         c.heat = full * std::clamp(1 - 0.5 * stale + spread * luck * (1 - 0.3 * load * (1 - stale)) + nature.drifts * c.drift, 0.05, 1.4) * c.trim;
         const double early = b.diesel ? 6 : 13 + 14 * revs + 8 * (1 - load) - (b.turbo ? 7 * spin : 0) + 10 * stale;
         // (however unlike they are, the spark is at one place, and nothing burns at once)
@@ -550,6 +557,7 @@ public:
     double Top() const { return b.top; }
     double Coasting() const { return coasting; } // 0 to 1: off the throttle, over its idle
     const Blueprint& Plan() const { return b; }
+    double Strike() const { return strike; }
     double Boost() const { return spin; }
     double Draws() const { return mouths.back().flow / (meanFull * 0.33); } // the air through its inlet, about 1 at the most
     double CylinderPressure(size_t i) const { return cylinders[i].P; }
@@ -570,6 +578,7 @@ public:
     {
         const int count = int(b.fires.size());
         noise.s ^= uint32_t(b.seed) * 7919u;
+        bangs.s = noise.s;
         swept = b.litres * 1e-3 / (b.rotary ? count / 3.0 : count);
         clearance = swept / (b.squeeze - 1);
         bore = b.rotary ? std::cbrt(4 * swept / kPi) : b.bore;
@@ -581,7 +590,7 @@ public:
         for (const Fires& f : b.fires)
         {
             Cylinder c;
-            c.fires = f.at, c.bank = f.bank, c.trim = 1 + 0.04 * nature.unlike * noise.Both(), c.lets = 1 + 0.06 * nature.unlike * noise.Both(), c.late = 2.5 * nature.unlike * noise.Both();
+            c.fires = f.at, c.bank = f.bank, c.trim = 1 + 0.04 * b.unlike * nature.unlike * noise.Both(), c.lets = 1 + 0.06 * b.unlike * nature.unlike * noise.Both(), c.late = 2.5 * b.unlike * nature.unlike * noise.Both();
             if (b.rotary && count >= 3 && int(cylinders.size()) >= count / 3)
             {
                 const Cylinder& first = cylinders[cylinders.size() % size_t(count / 3)]; // (a rotor's three sides go by the same port)
@@ -654,7 +663,7 @@ public:
     void Bang(double size, double seconds, double in = 0)
     {
         // (somewhere between the manifold and the first silencer)
-        const double from = merges.empty() ? 0.3 : fromPort[size_t(merges[0])], to = from + b.front + 0.6 * b.middle, there = from + (to - from) * noise.One();
+        const double from = merges.empty() ? 0.3 : fromPort[size_t(merges[0])], to = from + b.front + 0.6 * b.middle, there = from + (to - from) * bangs.One();
         int best = hot[0];
         for (int t : hot)
             if (std::abs(Along(t) - there) < std::abs(Along(best) - there))
@@ -669,6 +678,7 @@ public:
     // Nothing turns or burns: only its pipes are left, for what is lit in them
     void Still() { still = true; }
 
+    void Shift() { cut = 0.055 + 0.025 * noise.One(); }
     void Hold(double rpm, double throttle, double seconds)
     {
         omegaTo = std::max(rpm, 60.0) * kPi / 30, glide = seconds, gasTo = std::clamp(throttle, 0.0, 1.0);
@@ -682,12 +692,18 @@ public:
     Out Step()
     {
         at++;
+        if (cut > 0)
+            cut -= kStep;
         if (glide > kStep)
             omega += (omegaTo - omega) * kStep / glide, gas += (gasTo - gas) * std::min(1.0, kStep / glide), glide -= kStep;
         else
             omega = omegaTo, gas = gasTo, glide = 0;
         const double turn = omega * kStep * 180 / kPi, revs = Rpm() / b.top;
-        angle += turn;
+        // Return to the game's angle so the firing order never gains or loses a turn.
+        const double extra = std::clamp(turn * twist - deflection * (55 * kStep), -0.05 * turn, 0.05 * turn);
+        twist *= 1 - 90 * kStep;
+        deflection += extra;
+        angle += turn + extra;
         if (angle >= b.cycle)
             angle -= b.cycle;
         const double over = std::clamp((Rpm() / b.idle - 1.3) / 0.6, 0.0, 1.0); // (well over its idle)
@@ -708,6 +724,7 @@ public:
         for (Tube& t : tubes)
             t.Arrive(at);
 
+        strike *= 1 - kStep * 180;
         // The cylinders. (A closed valve sends the wave back)
         for (const Cylinder& c : cylinders)
             toStart[size_t(c.exTube)] = tubes[size_t(c.exTube)].atStart, toEnd[size_t(c.inTube)] = tubes[size_t(c.inTube)].atEnd;
@@ -743,9 +760,17 @@ public:
                 const double u = (ph - c.burnAt) / c.burnFor;
                 double x = 1;
                 if (u >= 1)
+                {
+                    // The strongest burns briefly shake the sheet metal.
+                    if (c.heat > 0)
+                        strike = std::max(strike, gas * std::clamp(c.drift - 0.75, 0.0, 1.75));
                     c.burns = false;
+                }
                 else
                     x = b.diesel ? 0.25 * std::min(1.0, u * 9) + 0.75 * (1 - std::exp(-4.6 * u * std::sqrt(u))) : 1 - std::exp(-6 * u * u * u);
+                // A stronger burn gives the crank a little more speed. The next one may take it back.
+                if (c.burnt < 0.5 && x >= 0.5 && c.heat > 0)
+                    twist = std::clamp(twist + (0.005 + 0.007 * gas) * c.drift, -0.025, 0.025);
                 heat = c.heat * std::max(0.0, x - c.burnt), c.burnt = std::max(c.burnt, x);
             }
             c.T = c.P * V / (c.m * kGas);
@@ -839,7 +864,12 @@ public:
         for (Pocket& p : pockets)
             if (p.in >= 0)
             {
-                const double u = std::max(0.0, p.at / p.lasts), push = 0.5 * p.bar * u * std::exp(1 - u) * (1 + 0.5 * noise.Both());
+                if (p.at < 0)
+                {
+                    p.at += kStep;
+                    continue;
+                }
+                const double u = p.at / p.lasts, push = 0.5 * p.bar * u * std::exp(1 - u) * (1 + 0.5 * bangs.Both());
                 toStart[size_t(p.in)] += push, toEnd[size_t(p.in)] += push, p.at += kStep;
                 if (u > 12)
                     p.in = -1;

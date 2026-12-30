@@ -50,6 +50,8 @@ inline Blueprint Draw(const EngineFacts& f, const CarFacts* car, const Told& tol
     }
     if (b.fires.empty() || at < 2)
         b.fires.assign(1, { 0, 0 }), at = 720;
+    // (fours, fives and V10s are recorded with less of their crank's own notes than sixes, V8s and V12s are)
+    b.unlike = !b.rotary && (b.fires.size() == 4 || b.fires.size() == 5 || b.fires.size() == 10) ? 0.4 : 1;
     b.cycle = at > 1 ? at : 720, b.twoStroke = b.cycle < 361;
     int most = 0;
     for (const Fires& e : b.fires)

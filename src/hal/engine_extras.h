@@ -81,6 +81,7 @@ private:
     std::future<Bangs> next;
     std::minstd_rand rng{ 7 };
     float crackle = 0, gasWas = 0, coast = 9, wait = 0, whistle = 0.35f, charge = 0, most = 0, rest = 0;
+    float tail = 1.6f; // how long the last lift left it crackling, seconds
     float soft = 1; // how loud its bangs and crackles are
     // What the turbo gives at its most, bar; how much room there is between it and the throttle, m3; how fast that shuts, 0 to 1; what was there as it did
     float rated = 0, volume = 0.006f, gasLast = 0, closing = 0, bar = 0;
@@ -110,7 +111,7 @@ private:
         }
     }
     // A bout of crackles
-    void Bout(float fresh)
+    void Bout(float fresh, float start)
     {
         const float size = soft * std::pow(10.0f, -Rnd(0, 0.8f)) * (0.5f + 0.5f * crackle), apart = Rnd(0.006f, 0.030f);
         const int many = 1 + int(-std::log(Rnd(0.02f, 1)) * (1 + 4 * crackle * fresh));
@@ -120,8 +121,8 @@ private:
             return;
         }
         pops++;
-        float in = 0;
-        for (int n = 0; n < many; n++)
+        float in = start;
+        for (int n = 0; n < many && in - start < 0.15f; n++)
         {
             const bool thump = Rnd(0, 1) < 0.12f * crackle;
             lit.push_back({ in, { 0.8f * size * (thump ? 1.6f : Rnd(0.2f, 1)), thump ? Rnd(0.0018f, 0.0035f) : Rnd(0.0004f, 0.0018f) } });
@@ -221,6 +222,7 @@ public:
         const float seconds = float(frames) / 48000;
         closing = std::max(closing * std::exp(-seconds / 0.06f),
                            std::clamp((gasLast - gas) * 0.06f / std::max(seconds, 1e-6f), 0.0f, 1.0f));
+        const bool lifted = gasLast >= 0.15f && gas < 0.15f;
         gasLast = gas;
         const bool dumped = rated > 0 ? (rated * charge > 0.12f && most - gas > 0.35f && closing > 0.15f)
                                      : (charge > 0.3f && (most - gas > 0.35f || (up && gas > 0.5f)));
@@ -239,20 +241,24 @@ public:
             blows++, rest = rated <= 0 ? 0.6f : kind == kFactory ? 1.0f : 0.25f + 0.25f * released, most = gas, charge *= 0.35f;
         }
         // Off the throttle with the revs up it crackles for a second or so, less and less
-        if (gasWas > 0.5f && gas < 0.15f && revs > 0.5f)
-            coast = 0, wait = Rnd(0.03f, 0.15f);
+        // Arm once per lift. The remembered throttle stays high for several blocks.
+        if (gasWas > 0.5f && gas < 0.15f && revs > 0.5f && (!live || lifted))
+        {
+            coast = 0, wait = live ? Rnd(0.018f, 0.105f) : Rnd(0.03f, 0.15f);
+            tail = live ? Rnd(0.65f, 2.85f) * (0.6f + 0.4f * std::min(revs, 1.0f)) : 1.6f;
+        }
         if (gas < 0.15f || gasWas - gas > 0)
             gasWas += (gas - gasWas) * std::min(1.0f, float(frames) / 48000 / 0.1f);
         else
             gasWas = gas;
         const float dt = float(frames) / 48000;
         coast += dt, wait -= dt;
-        if (gas < 0.15f && coast < 1.6f && revs > 0.35f && wait <= 0 && crackle > 0.02f)
+        if (gas < 0.15f && coast < tail && revs > 0.35f && wait <= 0 && crackle > 0.02f)
         {
-            const float fresh = 1 - coast / 1.6f;
+            const float fresh = 1 - coast / tail;
             // They come in bouts, some of one and some of a dozen, in which one lights the next: now a gargle, now a tearing, and now and then a thump
             if (Rnd(0, 1) < crackle * (0.4f + 0.6f * fresh))
-                Bout(fresh);
+                Bout(fresh, std::max(0.0f, dt + wait));
             wait = (0.03f - 0.14f * std::log(Rnd(0.02f, 1))) / (0.35f + 0.65f * fresh);
         }
         for (int i = 0; i < frames; i++)

@@ -389,6 +389,8 @@ void Work()
         }
         if (car.gear != gear)
         {
+            if (sim && gear > 0 && car.gear > gear && car.throttle > 0.5f)
+                sim->Shift();
             gear = car.gear;
             if (engine)
                 engine->click();
@@ -410,7 +412,11 @@ void Work()
         }
         // (blocks are made in pairs as the sound card asks: each has its own time, and that keeps with the real one slowly)
         clock += double(kBlock) / 48000 + (due - clock) * 0.02;
-        filled = coasts ? hal::Filled(filled, car.throttle, float(kBlock) / 48000) : car.throttle;
+        // The simulator fills its plenum itself. Limit only the plate's travel.
+        if (sim)
+            filled = std::clamp(car.throttle, filled - float(kBlock) / (48000 * 0.035f), filled + float(kBlock) / (48000 * 0.045f));
+        else
+            filled = coasts ? hal::Filled(filled, car.throttle, float(kBlock) / 48000) : car.throttle;
         float out[kBlock * 2];
         const auto t0 = std::chrono::steady_clock::now();
         if (sim)
