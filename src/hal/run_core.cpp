@@ -88,7 +88,8 @@ Race MakeRace(uint32_t seed, int stage, int step, int lane, Stop stop, int cours
     const bool first = !stage && !step; // a junker, and nothing to replace it with: third will do
     const bool hard = elite || (d.Chance(35) && !first);
     r.target = hard || first ? 3 : 1;
-    r.rival = elite ? 90 + d.Below(21) : hard ? 65 + d.Below(21) : 30 + d.Below(21);
+    // the strongest of five; the others are slower. The first race of all is the easiest: there is no second car yet
+    r.rival = (elite ? 96 : hard ? 90 : first ? 78 : 84) + d.Below(7);
     r.limit = LimitAt(seed, stage, step, lane);
     if ((stage || step) && d.Chance(50))
         r.twist = Twist(1 + d.Below(int(Twist::Count) - 1));
@@ -105,7 +106,7 @@ Race MakeBoss(uint32_t seed, int stage, int courses, int typical)
     r.course = d.Below(std::max(courses, 1));
     r.minutes = 6 + d.Below(5);
     r.target = 0;
-    r.rival = 85;
+    r.rival = 94 + stage;
     r.pay = std::max(1000, typical * 80 / 100 / 100 * 100);
     return r;
 }
@@ -151,10 +152,21 @@ int Typical(const std::vector<Model>& models, int stage)
     std::nth_element(p.begin(), p.begin() + p.size() / 2, p.end());
     return p[p.size() / 2];
 }
-int RivalPower(int hp, int stage, int rival)
+int RivalPower(int hp, int parts, int stage, int rival)
 {
-    const int cap = kCap[std::min(stage, kStages - 1)];
-    return hp + (cap - hp) * rival / 100;
+    const double full = std::clamp((double(hp) / kCap[std::min(stage, kStages - 1)] - 0.6) / 0.4, 0.0, 1.0);
+    return int(std::lround(hp * (rival - 1.5 * std::min(parts, 4) - 4 * full) / 100));
+}
+double Sprint(double hp, double kg)
+{
+    // 60 km/h out of a corner, 750 m on: engine at four fifths of its power, tyres that hold 0.45 g, the air on 0.7 square metres
+    double v = 60 / 3.6, x = 0, t = 0;
+    for (constexpr double dt = 0.02; x < 750 && t < 120; t += dt)
+    {
+        v += std::max(std::min(hp * 745.7 * 0.8 / v / (kg + 75), 4.4) - 0.6 * 0.7 * v * v / (kg + 75) - 0.15, -1.0) * dt;
+        x += v * dt;
+    }
+    return t;
 }
 
 Car MakeStarter(uint32_t seed, const std::vector<Model>& models)

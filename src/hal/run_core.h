@@ -57,7 +57,7 @@ struct Race
     Twist twist = Twist::None;
     Limit limit = Limit::None;
     int pay = 0;
-    int rival = 0; // the strongest rival's place between the car (0) and the stage's cap (100)
+    int rival = 0; // the strongest rival, in percent of the power of the car that is raced (RivalPower)
 };
 
 Stage MakeStage(uint32_t seed, int stage);
@@ -67,7 +67,10 @@ bool Fits(const Model& m, Limit l);
 bool MayEnter(const Car& c, const Model& m, int stage, Limit l);
 int UsedPrice(const Model& m, int km);
 int Typical(const std::vector<Model>& models, int stage); // what a car for that stage costs, used
-int RivalPower(int hp, int stage, int rival);              // half way to the cap for a rival of 50
+// The power of the strongest rival, if it weighed what the car does. Always the car's own power times the race's percent, never the
+// stage's cap: a junker meets junkers. What the player put into the car counts: parts, and being near the cap
+int RivalPower(int hp, int parts, int stage, int rival);
+double Sprint(double hp, double kg); // seconds a car takes for a straight and a half: how fast it is, whatever its weight
 
 Car MakeStarter(uint32_t seed, const std::vector<Model>& models);
 // the cars of a lot; roadside: when no car is left, all cheap enough for the money if there are any

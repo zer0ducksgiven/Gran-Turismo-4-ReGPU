@@ -185,7 +185,7 @@ uint32_t g_key = 0;
 struct Live
 {
     const SynthCourse* course = nullptr;
-    int laps = 1, cars = 6, pace = 90;
+    int laps = 1, cars = 6, pace = 90, throttle = 100;
     bool noAids = false;
     std::vector<uint32_t> pool;
 } g_race;
@@ -227,14 +227,16 @@ std::string Launch(const Own& o, const Race& r, bool boss)
     live.course = courses[size_t(r.course) % courses.size()];
     live.laps = Laps(r, *live.course);
     live.cars = boss ? 2 : 6; // the boss is met alone: in front of it is first
-    live.pace = std::min(100, 86 + 2 * StageNow());
+    live.pace = std::min(100, 80 + 5 * StageNow() / 2 + (r.target == 3 && (StageNow() || Step()) ? 2 : 0)); // (85 is GT4's Sunday Cup, 100 its hardest races)
     live.noAids = r.twist == Twist::NoAids;
-    const int power = RivalPower(o.hp, StageNow(), r.rival), theme = MakeStage(Seed(), StageNow()).boss;
-    // rivals by weight for power, the strongest as the race says and the rest down to a tenth less
-    const double target = double(o.kg) / power * 1.05;
+    const int power = RivalPower(o.hp, o.parts, StageNow(), r.rival), theme = MakeStage(Seed(), StageNow()).boss;
+    // rivals by how fast they are on a straight: the strongest as the race says, the rest slower. The disc has few cars as slow as
+    // a junker, so where it runs out the next ones up come, held back on the throttle
+    const double target = Sprint(power, o.kg);
     for (int pass = 0; pass < 2 && live.pool.empty(); pass++) // (a boss with no car of its theme near takes any)
     {
-        std::vector<std::pair<double, uint32_t>> close;
+        struct Near { double off, ahead; uint32_t enemy; const char* car; };
+        std::vector<Near> close;
         for (const SynthCar& c : kSynthCars)
         {
             const auto e = *c.tarmac ? g_enemies.find(c.tarmac) : g_enemies.end();
@@ -243,14 +245,24 @@ std::string Launch(const Own& o, const Race& r, bool boss)
             const int m = boss && !pass ? ModelOf(c.car) : 0;
             if (boss && !pass && (m < 0 || !Themed(Models()[m], theme)))
                 continue;
-            const double off = std::fabs(std::log(c.kg / (c.ps * 0.98632) / target));
-            if (off < (boss ? 0.35 : 0.15) || pass)
-                close.push_back({ off, e->second });
+            // ahead: how much faster than the strongest may be. One that is slower by up to an eighth is as good as any; a faster one is
+            // taken when there are not enough of those
+            const double ahead = target / Sprint(c.ps * 0.98632, c.kg) - 1;
+            const double off = ahead > 0 ? 1 + ahead : ahead < -0.13 ? 2 - ahead : boss ? -ahead : 0;
+            if (!boss || pass || std::fabs(ahead) < 0.12)
+                close.push_back({ off, ahead, e->second, c.car });
         }
-        std::sort(close.begin(), close.end());
-        close.resize(std::min(close.size(), size_t(boss ? 1 : 12)));
-        for (const auto& n : close)
-            live.pool.push_back(n.second);
+        std::stable_sort(close.begin(), close.end(), [](const Near& a, const Near& b) { return a.off < b.off; });
+        size_t fair = 0;
+        while (fair < close.size() && close[fair].off < 1)
+            fair++;
+        close.resize(std::min(close.size(), boss ? size_t(1) : std::max(size_t(6), fair)));
+        double most = 0;
+        for (const Near& n : close)
+            live.pool.push_back(n.enemy), most = std::max(most, n.ahead);
+        live.throttle = std::clamp(int(100 - 260 * most), 60, 100); // (a straight takes about the cube root of the power)
+        if (!close.empty())
+            Log("run: %zu rivals to choose from, %s and such, %.1f%% too fast, throttle %d%%", close.size(), close[0].car, most * 100, live.throttle);
     }
     if (live.pool.size() < size_t(live.cars - 1))
         return "Not enough rivals";
@@ -913,6 +925,7 @@ bool hal::RunRow(uint32_t key, void* row)
     memset(r + 0x2C, 0, 2);
     r[0x43] = uint8_t(g_race.laps), r[0x3E] = uint8_t(g_race.cars), r[0x4A] = g_race.course->tire;
     memset(r + 0x57, g_race.pace, 8); // the drivers' speed and braking, percent
+    memset(r + 0x5F, g_race.throttle, 4);
     return true;
 }
 int hal::RunPool(uint32_t key, void* to)
@@ -929,6 +942,12 @@ int hal::RunPool(uint32_t key, void* to)
             *w++ = e, *w++ = 38, *w++ = ~0u, *w++ = ~0u;
     }
     return int(8 + 16 * g_race.pool.size());
+}
+// The rivals of a run's race are cars as they are sold, like the player's (func_00444690). 2: on N3 tyres too, as those are with Z-tune's
+// road tyres. GT4's own rows have S2 and, half of them, an event's tuning
+extern "C" int GT4_GAME_ABI gt4_run_stock(void)
+{
+    return !g_live ? 0 : hal::VspecFeature("road_tyres") ? 2 : 1;
 }
 bool hal::RunNoAids()
 {

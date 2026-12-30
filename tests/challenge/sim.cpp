@@ -62,7 +62,7 @@ static Result Play(uint32_t seed, double skill, const std::vector<Model>& models
         if (best < 0)
             return -1;
         Car& c = garage[best];
-        const double edge = std::log(double(RivalPower(c.hp, stage, race.rival)) / c.hp);
+        const double edge = std::log(double(RivalPower(c.hp, 0, stage, race.rival)) / c.hp);
         double x = skill - 2.2 * edge + (race.target == 3 ? 1.6 : 0) - (race.twist == Twist::None ? 0 : 0.35);
         const bool met = luck.Below(10000) < 10000 / (1 + std::exp(-x));
         r.races++, r.minutes += race.minutes + 2;
@@ -176,6 +176,16 @@ int main(int argc, char** argv)
             }
         }
     MUST(MakeRace(7, 0, 0, 1, Stop::Race, 50, 5000).limit == Limit::None, "the first race has a limit");
+    // rivals go by the car, not by the stage: none but an elite race's or a boss is stronger than it, and what is put into a car helps
+    for (int stage = 0; stage < kStages; stage++)
+        for (int hp = 40; hp <= kCap[stage]; hp += 5)
+            for (uint32_t seed = 1; seed < 40; seed++)
+            {
+                const Race easy = MakeRace(seed, stage, 1, 0, Stop::Race, 50, 5000);
+                MUST(RivalPower(hp, 0, stage, easy.rival) <= hp, "stage %d: a race's rivals have %d HP against %d", stage, RivalPower(hp, 0, stage, easy.rival), hp);
+                MUST(RivalPower(hp, 0, stage, MakeBoss(seed, stage, 50, 5000).rival) <= hp * 1.03 + 1, "stage %d: the boss against %d HP", stage, hp);
+                MUST(RivalPower(hp, 2, stage, easy.rival) <= RivalPower(hp, 0, stage, easy.rival), "parts make the rivals stronger");
+            }
     printf("%zu cars; a stage's typical car:", models.size());
     for (int i = 0; i < kStages; i++)
         printf(" %d", Typical(models, i));
