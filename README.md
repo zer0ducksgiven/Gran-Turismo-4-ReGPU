@@ -8,9 +8,8 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.11.5 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.5-beta)**
-(29 December 2026), which is faster in crowded races and adds changing weather, snow tyres and real gearboxes to Rygar Edition.
-The cockpit view described below isn't finished and isn't in 0.11.5.
+**Latest release: [0.11.6 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.6-beta)**
+(30 December 2026), which adds track mods, makes saved photos work, and lets you choose a rolling or standing start for time trials.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
