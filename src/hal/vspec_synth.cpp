@@ -13,6 +13,7 @@
 //   "Course", "Laps", "Level", "Field"  a choice's text; with "+" or "-" after it, the next or the one before first
 //   "start"  the race as chosen: "" when it can go, else why not
 #include "solo_start.h"
+#include "hal/challenge.h"
 #include "hal/used_lots.h"
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
@@ -202,12 +203,12 @@ void Pick(const std::string& row, int i)
 
 // The choices are kept from one game to the next in synth.ini, beside the memory cards (written at each Start)
 std::filesystem::path ChoicesFile() { return hal::CardRoot() / "synth.ini"; }
+bool g_loaded = false; // the card's choices
 void LoadChoices()
 {
-    static bool done = false;
-    if (done)
+    if (g_loaded)
         return;
-    done = true;
+    g_loaded = true;
     const HANDLE f = CreateFileW(ChoicesFile().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE)
         return;
@@ -404,6 +405,8 @@ int hal::SynthPool(uint32_t key, void* to)
 static const char* impl_gt4_vspec_synth(const char* what);
 extern "C" const char* GT4_GAME_ABI gt4_vspec_synth(const char* what)
 {
+    if (what && !strncmp(what, "run:", 4)) // a challenge run (src/hal/challenge.cpp), which has a lock of its own
+        return hal::GameString(hal::RunCommand(what + 4));
     return hal::GameString(impl_gt4_vspec_synth(what));
 }
 static const char* impl_gt4_vspec_synth(const char* what)
@@ -561,4 +564,10 @@ extern "C" int GT4_GAME_ABI gt4_rygar_qualify_on(const char* course)
 {
     const auto c = std::find_if(std::begin(kSynthCourses), std::end(kSynthCourses), [&](const SynthCourse& s) { return course && !strcmp(s.course, course); });
     return c == std::end(kSynthCourses) || (c->tire < 3 && !Drag(c->course));
+}
+
+void hal::SynthCard()
+{
+    std::lock_guard guard(g_lock);
+    g_loaded = false;
 }

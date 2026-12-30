@@ -8,6 +8,7 @@
 #include "hal/game_abi.h"
 #include <windows.h>
 
+#include "hal/challenge.h"
 #include "hal/cheats.h"
 #include "host/log.h"
 
@@ -32,7 +33,7 @@ const Cheats& Get()
 }
 }
 
-extern "C" int GT4_GAME_ABI gt4_cheat_money_host(void) { return Get().money; }
+extern "C" int GT4_GAME_ABI gt4_cheat_money_host(void) { return Get().money && !hal::RunOn(); }
 extern "C" int GT4_GAME_ABI gt4_cheat_arcade_host(void) { return Get().arcade; }
 
 // GT Mode's licence tests as passed. An event's record is one word (func_00430958 clears it, func_00430A58 updates it):

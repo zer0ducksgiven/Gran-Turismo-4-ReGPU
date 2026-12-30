@@ -16,6 +16,7 @@
 // The script asks through MUtility::GetFormatString("@synth", "cb:...") (gt4_vspec_synth passes those on):
 //   "cb:car|<label>|<power>|<weight>", "cb:item|Row|i", "cb:index|Row", "cb:pick|Row|i", "cb:start" ("" or why not),
 //   "cb:code" (the season's first code), "cb:note" (the page's line under the rows)
+#include "hal/challenge.h"
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include <cctype>
@@ -961,12 +962,12 @@ void LoadSlot(int slot) // a saved season in use: its choices, and its results i
         if (!key.compare(0, strlen(kPrefix), kPrefix))
             hal::ModEventsPut(key, uint32_t(strtoul(value.c_str(), nullptr, 16)));
 }
+bool g_loaded = false; // the card's choices
 void LoadChoices()
 {
-    static bool done = false;
-    if (done)
+    if (g_loaded)
         return;
-    done = true;
+    g_loaded = true;
     Fill(1);
     const std::map<std::string, std::string> k = Keys(ReadAll(hal::CardRoot() / "champ.ini"));
     if (const auto slot = k.find("slot"); slot != k.end() && atoi(slot->second.c_str()) >= 1 && atoi(slot->second.c_str()) <= kSlots)
@@ -1754,4 +1755,10 @@ const char* hal::ChampCommand(const char* what)
     else
         text.clear();
     return text.c_str();
+}
+
+void hal::ChampCard()
+{
+    std::lock_guard guard(g_lock);
+    g_loaded = false;
 }
