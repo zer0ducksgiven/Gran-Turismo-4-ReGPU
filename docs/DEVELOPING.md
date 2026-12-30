@@ -74,8 +74,10 @@ What every test game gets, also one your own script opens with `tools/gt4_auto.p
 - **A place.** Two games are open at once on this computer, over all checkouts and scripts; the next one waits
   (`GT4_TEST_GAMES` changes the number).
 - **An end.** A watcher ends the game when the process that opened it is gone, also when that was killed.
-- **Low priority, no window, no sound**, and on Linux a Wine folder of its own (`build/test-compatdata`), not the one you
-  play in.
+- **Low priority, no window, no sound**, and on Linux a Wine folder of its own, named after the Proton's own
+  (`build/test-compatdata-<Proton>`), not the one you play in: two Protons run at once do not share a registry.
+- **A folder of its own** under `build/test-games`, not TMPDIR: where that is memory, what a session leaves there stays
+  in memory. The folders of sessions that ended and of games open no more, some hours old, go at the next start.
 - **A guard of the graphics driver.** The watcher reads the system's log (the kernel's on Linux, the event log on Windows)
   and the game's. At a fault of the driver it ends the game, keeps its log (`tools/dev ps` says where), and no other starts for an hour, or until you have looked into
   it and say `tools/dev stop --gpu-ok`. `GT4_TEST_GPU_GUARD=0` turns it off.
