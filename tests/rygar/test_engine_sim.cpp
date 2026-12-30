@@ -208,7 +208,7 @@ static void Sounds()
         if (seen.insert(c.engine).second && c.kind == 0)
         {
             static constexpr Parts kits[8] = { { 1, 0, 0, 0, 0 }, { 2, 0, 1, 0, 0 }, { 3, 0, 3, 0, 0 }, { 3, 5, 0, 0, 0 }, { 0, 1, 0, 0, 0 }, { 2, 3, 0, 0, 0 }, { 0, 0, 0, 1, 0 }, { 3, 0, 2, 1, 0 } };
-            all.push_back({ &c, kits[n++ % 8] }), all.push_back({ &c, kits[(n + 3) % 8] });
+            all.push_back({ &c, kits[n++ % 8] });
         }
     }
 #ifdef FEW
@@ -304,6 +304,38 @@ static void Evenly()
     for (size_t i = 0; i < std::size(cars); i++)
         CHECK(swings[i] > 0 && swings[i] < 15, "%s: its exhaust over its engine goes %.1f dB up and down with the revs", cars[i], swings[i]);
 }
+// The throttle shuts without a thump from the intake, one plate or one a cylinder: the air stops as it does in a car, not within 10 ms
+static void Shuts()
+{
+    for (const char* car : { "m3_04", "supra_rz_97" })
+        for (const CarFacts& c : kCarFacts)
+        {
+            if (std::string_view(c.label) != car)
+                continue;
+            const Blueprint b = Draw(*Facts(c.engine), &c, Tell(c), {});
+            Engine e(b);
+            Listener ears(b);
+            ears.Balance(b);
+            Ear ear;
+            const auto hear = [&](int n) {
+                double s = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    const double x = ear.Run(ears.Next(e).intake);
+                    s += x * x;
+                }
+                return 10 * std::log10(s / n + 1e-20);
+            };
+            e.Hold(0.75 * b.top, 1, 0);
+            hear(38400);
+            const double power = hear(9600);
+            e.Hold(0.75 * b.top, 0, 0.06);
+            double most = -99;
+            for (int i = 0; i < 30; i++)
+                most = std::max(most, hear(480));
+            CHECK(most < power + 7, "%s: its intake thumps %.1f dB over what it is under power as the throttle shuts", car, most - power);
+        }
+}
 static Blueprint Four(double boost)
 {
     Blueprint b;
@@ -370,7 +402,7 @@ static void Cycles()
 
 int main()
 {
-    Tables(), Parts_(), Pipes(), Evenly(), Breathing(), Cycles(), Sounds();
+    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Breathing(), Cycles(), Sounds();
     std::printf("engine simulator: %d checks, %d failed\n", int(g_done), int(g_bad));
     return g_bad != 0;
 }

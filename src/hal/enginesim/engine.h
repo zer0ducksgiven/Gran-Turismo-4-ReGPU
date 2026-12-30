@@ -100,7 +100,7 @@ class Engine
     struct Mode { double a1 = 0, a2 = 0, g = 0, z1 = 0, z2 = 0; std::array<double, 16> shape{}; } modes[9];
     double tick = 0;
     Low jetLow[8], jetLower[8], jetHigh[8], beam[8], beam2[8], tornLow, tearing[8];
-    double coasting = 0, eddies = 0, hurry = 1;
+    double coasting = 0, eddies = 0, hurry = 1, opened = 0;
     struct Pocket { int in = -1; double at = 0, lasts = 0, bar = 0; } pockets[6];
     bool still = false;
     Low mergeLow[4];
@@ -779,12 +779,14 @@ public:
         meanFlow += (exOut - meanFlow) * kStep * 9;
 
         // What stands in the way
+        // (the air is held back by the last of a plate's way only: shut evenly, it would stop within 10 ms, and thump)
+        opened = std::max(std::pow(gas, 1.8), opened * (1 - kStep / 0.03));
         for (size_t k = 0; k < throttles.size(); k++)
         {
             const double full = throttles.size() > 1 ? 0.30 * piston : kPi * b.ductWide * b.ductWide / 4 * 0.9;
             // (closed, it lets by what the engine idles on, and more of that the faster it turns)
             const double idles = (0.42 + nature.coast * 2.2 * over * std::clamp(Rpm() / b.top, 0.2, 1.0)) * b.litres * 1e-3 * b.idle / 120 * 1.18 / 200 / double(throttles.size());
-            const double part = b.diesel ? 1 : std::min(1.0, idles / full + std::pow(gas, 1.8));
+            const double part = b.diesel ? 1 : std::min(1.0, idles / full + opened);
             hurdles[size_t(throttles[k])].Hole(full * part, 1.15, 0.8);
         }
         for (int c : compressors)
