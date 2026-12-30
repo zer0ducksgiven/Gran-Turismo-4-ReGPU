@@ -119,6 +119,7 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
             Log("native: GPU mesh allocation failed, using VU1 for geometry");
             return;
         }
+        PresenterName(g_meshRing, L"the mesh ring");
         state = D3D12_RESOURCE_STATE_COMMON;
     }
     PullMeshes();
@@ -262,6 +263,7 @@ D3D12_GPU_VIRTUAL_ADDRESS ShapeConstants(ID3D12GraphicsCommandList* list, ID3D12
             o.size = 0;
             return from->GetGPUVirtualAddress() + off;
         }
+        PresenterName(o.buf, L"the shapes' constants");
     }
     // (a buffer: COMMON at the start of every command list, promoted to COPY_DEST by the copy)
     Noted(list, __LINE__)->CopyBufferRegion(o.buf.Get(), 0, from, off, bytes);

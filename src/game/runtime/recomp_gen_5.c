@@ -14102,7 +14102,7 @@ L_004668A4:;
     f0 = FI(FL(f0) * FL(f1));
     *(int *)(s1 + 52) = f0;
     v0 = cf_00358418(a0, a1, a2, a3, t0, t1, t2, t3); h_v0 = v0 >> 31;
-    a0 = *(signed char *)(s6 + 1199);
+    a0 = *(unsigned char *)(s6 + 1199);
     v1 = (int)((unsigned)a0 << 1);
     v1 = v1 + a0;
     v1 = (int)((unsigned)v1 << 3);

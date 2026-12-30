@@ -20,7 +20,6 @@
 // know which voices have finished.
 #include <cstring>
 
-#include "hal/engine_synth.h"
 #include "hal/iop.h"
 #include "hal/spu2.h"
 #include "host/log.h"
@@ -146,15 +145,8 @@ int Spup(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
         SetParam(1 | P_AVOLL, 0x7FFF), SetParam(1 | P_AVOLR, 0x7FFF);
     }
     if (fno == 4 && send && ssize >= 0x3A0)
-    {
-        const auto* b = static_cast<const uint8_t*>(send);
-        uint32_t notes[2]; // the voices that start a note now
-        for (int c = 0; c < 2; c++)
-            notes[c] = (At<uint32_t>(b, 0x1D0 * c) & 0x800) ? At<uint32_t>(b, 0x1D0 * c + 0x1B4) : 0;
-        hal::EngineVoicesStep(notes);
         for (uint16_t c = 0; c < 2; c++)
-            ApplyCore(b + c * 0x1D0, c);
-    }
+            ApplyCore(static_cast<const uint8_t*>(send) + c * 0x1D0, c);
     else if (fno != 3 && fno != 5)
         LOG_ONCE("spup: function %u (send %u, recv %u) ignored", fno, ssize, rsize);
     if (recv && rsize)

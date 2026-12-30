@@ -233,14 +233,21 @@ extern "C" int GT4_GAME_ABI gt4_fcall(unsigned target, const int* ia, const int*
             byNative.emplace_back(uintptr_t(gt4_functable[i].native), gt4_functable[i].ps2);
         std::sort(byNative.begin(), byNative.end());
     });
-    unsigned ps2 = target;
-    if (target < 0x00100000 || target >= 0x00617A14)
+    // (the same few functions are called thousands of times a frame: the target and its place in the signatures + 1)
+    static std::atomic<uint64_t> found[1024];
+    std::atomic<uint64_t>& was = found[(target >> 4 ^ target >> 14) & 1023];
+    const uint64_t hit = was.load(std::memory_order_relaxed);
+    const bool known = unsigned(hit >> 32) == target && unsigned(hit) != 0;
+    unsigned ps2 = known ? gt4_fsig_table[unsigned(hit) - 1].ps2 : target;
+    if (!known && (target < 0x00100000 || target >= 0x00617A14))
     {
         auto it = std::lower_bound(byNative.begin(), byNative.end(), std::make_pair(uintptr_t(target), 0u));
         ps2 = it != byNative.end() && it->first == target ? it->second : 0;
     }
     const FsigEntry* end = gt4_fsig_table + gt4_fsig_count;
-    const FsigEntry* e = std::lower_bound(gt4_fsig_table, end, ps2, [](const FsigEntry& x, unsigned a) { return x.ps2 < a; });
+    const FsigEntry* e = known ? gt4_fsig_table + (unsigned(hit) - 1) : std::lower_bound(gt4_fsig_table, end, ps2, [](const FsigEntry& x, unsigned a) { return x.ps2 < a; });
+    if (!known && e != end && e->ps2 == ps2 && ps2)
+        was.store(uint64_t(target) << 32 | unsigned(e - gt4_fsig_table + 1), std::memory_order_relaxed);
     const char* sig = e != end && e->ps2 == ps2 && ps2 ? reinterpret_cast<const char*>(hal::Ptr(e->sig)) : nullptr;
     // GT4_TRACE_FCALL=<hex PS2 address>: log the arguments of calls through a pointer to that function
     // (first 8 calls), to see what a float argument holds (task NAN); off by default
@@ -517,7 +524,7 @@ HANDLE g_thread = nullptr;
 
 bool StartGame()
 {
-    g_thread = CreateGameThread(16u << 20, GameThread, nullptr);
+    g_thread = NeedGameThread(16u << 20, GameThread, nullptr, "main");
 #if GT4_X64
     LogLowMemory("at the start");
 #endif

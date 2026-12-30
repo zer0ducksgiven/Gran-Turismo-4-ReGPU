@@ -1,5 +1,6 @@
 #include "host/livery.h"
 #include "hal/game_abi.h"
+#include "list_thread.h"
 #include "presenter.h"
 #include "hal/debug_panel.h"
 #include "hal/game_abi.h"
@@ -30,6 +31,8 @@
 #include "automation.h"
 #include "perf_overlay.h"
 #include "events.h"
+#include "gpu_fault.h"
+#include "gpu_lifetime.h"
 #include "log.h"
 #include "png.h"
 #include "precise_sleep.h"
@@ -292,6 +295,10 @@ void LogDred()
         for (auto* n = pf.pHeadRecentFreedAllocationNode; n; n = n->pNext)
             freed++;
         Log("presenter: GPU page fault at %016llX (%d live and %d recently freed allocations there)", (unsigned long long)pf.PageFaultVA, live, freed);
+        if (live)
+            Log("presenter:   there now: %s", AllocationsText(pf.pHeadExistingAllocationNode).c_str());
+        if (freed)
+            Log("presenter:   freed there: %s", AllocationsText(pf.pHeadRecentFreedAllocationNode).c_str());
     }
     D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 bc{};
     if (SUCCEEDED(dred->GetAutoBreadcrumbsOutput1(&bc)))
@@ -432,7 +439,7 @@ void Check(HRESULT hr, const char* what)
 // The command lists go to the queue on the same thread, in order: handed over by the recorder they waited in the driver
 // for a Present still running (the pictures of a triple screen's first two views are not presented, and were
 // handed over meanwhile: a quarter of the recorder's time at render scale 4). GT4_SUBMIT_THREAD=0: by the recorder.
-struct QueueOp { ID3D12CommandList* list; UINT64 signal; bool present; UINT flags; };
+struct QueueOp { ID3D12CommandList* list; UINT64 signal; bool present; UINT flags; uint64_t closed = 0; }; // (closed: list_thread::Until)
 std::mutex g_presentMutex;
 std::condition_variable g_presentWake, g_presentDone;
 hal::RingQueue<QueueOp> g_queueOps;  // (the one being done is still in)
@@ -447,7 +454,7 @@ void PresentThread()
         const QueueOp op = g_queueOps.front();
         lock.unlock();
         if (op.list)
-            g_p.queue->ExecuteCommandLists(1, &op.list);
+            host::list_thread::Until(op.closed), g_p.queue->ExecuteCommandLists(1, &op.list);
         if (op.signal)
             g_p.queue->Signal(g_p.fence.Get(), op.signal);
         if (op.present)
@@ -516,7 +523,7 @@ void CreateTargets()
     for (UINT i = 0; i < kBuffers; i++)
     {
         Check(g_p.swapChain->GetBuffer(i, IID_PPV_ARGS(&g_p.backBuffers[i])), "GetBuffer");
-        g_p.device->CreateRenderTargetView(g_p.backBuffers[i].Get(), nullptr, rtv);
+        host::list_thread::Drain(), g_p.device->CreateRenderTargetView(g_p.backBuffers[i].Get(), nullptr, rtv);
         rtv.ptr += g_p.rtvStride;
     }
     // the picture (tone mapping): 8-bit as the swap chain was, kept in RENDER_TARGET between pictures
@@ -533,7 +540,7 @@ void CreateTargets()
         D3D12_CLEAR_VALUE cv{ DXGI_FORMAT_R8G8B8A8_UNORM, { 0, 0, 0, 1 } };
         Check(g_p.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv, IID_PPV_ARGS(&g_p.picture)),
             "picture");
-        g_p.device->CreateRenderTargetView(g_p.picture.Get(), nullptr, rtv); // (the heap's slot after the back buffers')
+        host::list_thread::Drain(), g_p.device->CreateRenderTargetView(g_p.picture.Get(), nullptr, rtv); // (the heap's slot after the back buffers')
     }
 }
 
@@ -909,6 +916,7 @@ bool PresenterInit()
         Log("presenter: D3D12 device at feature level 11_0");
     }
     LogAdapter();
+    GpuLifetimeDevice(g_p.device.Get());
     {
         ComPtr<IDXGIAdapter1> adapter;
         DXGI_ADAPTER_DESC1 ad{};
@@ -1670,14 +1678,24 @@ PresenterPerf PresenterGetPerf()
 static bool g_lastHeld = false; // the last picture was held back (PresenterHoldPresent)
 static int g_curExtra = -1;      // the extra allocator this picture records with (-1: its back buffer's)
 
+// (the draw marks are written through the list itself, each between two draws)
+static bool ListApart() { return !g_drawAt && host::list_thread::On(); }
+
 // allocator a's own command list, open (the GPU is done with the allocator, so the list is long handed over)
 static void UseList(UINT at, ID3D12CommandAllocator* a)
 {
-    if (!g_p.lists[at])
+    const bool made = !g_p.lists[at];
+    if (made)
         Check(g_p.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, a, nullptr, IID_PPV_ARGS(&g_p.lists[at])), "a command list");
-    else
+    else if (!ListApart())
         g_p.lists[at]->Reset(a, nullptr);
-    g_p.list = g_p.lists[at];
+    if (made && ListApart())
+        g_p.lists[at]->Close(); // (Begin opens it)
+    if (ListApart())
+        g_p.list = host::list_thread::Begin(g_p.lists[at].Get(), a);
+    else
+        g_p.list = g_p.lists[at];
+    GpuLifetimeList(g_p.list.Get(), g_p.lists[at].Get(), a);
     if (g_drawAt) // (the draw notes go into the list being written)
         g_drawAtList.Reset(), g_p.list.As(&g_drawAtList);
 }
@@ -1759,6 +1777,7 @@ ID3D12GraphicsCommandList* PresenterBeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE& rtv)
         return nullptr;
     }
     LetGoRetired();
+    GpuLifetimeTell();
     // (while the last present runs the chain still says its buffer: the next one is the one after)
     const UINT index = PresentRunning() ? (g_frameIndex + (g_lastHeld ? 0 : 1)) % kBuffers : g_p.swapChain->GetCurrentBackBufferIndex();
     g_frameIndex = index;
@@ -1941,7 +1960,8 @@ void PresenterEndFrame()
     PhaseMark("record-end");
     g_p.list->Close();
     PhaseMark("close");
-    ID3D12CommandList* lists[] = { g_p.list.Get() };
+    ID3D12CommandList* lists[] = { g_p.lists[g_curExtra < 0 ? g_frameIndex : kBuffers + UINT(g_curExtra)].Get() };
+    const uint64_t closed = host::list_thread::Closed();
     if (!g_holdPresent || !g_p.final) // (this list draws on the next back buffer: free once the last present is back)
     {
         const auto t0 = std::chrono::steady_clock::now();
@@ -1957,7 +1977,7 @@ void PresenterEndFrame()
     const bool apartNow = SubmitApart() && PresentApart() && !lossAt;
     if (apartNow)
     {
-        QueuePush({ lists[0], 0, false, 0 });
+        QueuePush({ lists[0], 0, false, 0, closed });
         if (g_finalShotPending || MultiviewVr())
             QueueDrain(); // (the headset thread's copies come after it on the queue)
     }
@@ -1970,6 +1990,7 @@ void PresenterEndFrame()
         static ComPtr<ID3D12Fence> never;
         if (lose && SUCCEEDED(g_p.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&never))))
             g_p.queue->Wait(never.Get(), 1);
+        host::list_thread::Until(closed);
         g_p.queue->ExecuteCommandLists(1, lists);
         if (lose && !stuck)
             if (ComPtr<ID3D12Device5> d5; SUCCEEDED(g_p.device.As(&d5)))
@@ -2123,6 +2144,7 @@ void PresenterEndFrame()
 
 void PresenterWaitIdle() { WaitIdle(); }
 uint64_t PresenterLastFence() { return g_p.nextFence - 1; }
+uint64_t PresenterDoneFence() { return g_p.fence ? g_p.fence->GetCompletedValue() : 0; }
 bool PresenterFenceDone(uint64_t value) { return g_p.fence && g_p.fence->GetCompletedValue() >= value; }
 void PresenterWaitFence(uint64_t value)
 {

@@ -135,6 +135,13 @@ static class ModTests
         same("cup on", Set("My Car"), "its switch");
         same(true, Add(Zip("car2", ("Its Car/mod.ini", "name = Its Car"), ("Its Car/" + car.Item1, car.Item2), ("Its Car/events/my.ini", "[event]"))).Contains("are left out"), "a car whose cup has no switch");
         same("cars/my_car.ini, mod.ini", Files("Its Car"), "without it");
+
+        // a track
+        var track = ("courses/my_track.ini", "[course]\nname = My Track\n[parts]\nroad = models/t.course\nscenery = models/t.course\n");
+        same("", Add(Zip("track", ("My Track/mod.ini", "name = My Track"), ("My Track/" + track.Item1, track.Item2), ("My Track/models/t.course", "x"), ("My Track/models/t.course.ad", "x"))), "a track");
+        same("courses/my_track.ini, mod.ini, models/t.course, models/t.course.ad", Files("My Track"), "its files");
+        same("course My Track", Words(Mod("My Track").Adds.Select(a => a.Kind + " " + a.Name)), "what it adds");
+        same("courses/my_track.ini names models/t.course, which isn't in the mod.", Add(Zip("track2", ("No Track/mod.ini", "name = No Track"), ("No Track/" + track.Item1, track.Item2))), "a track without its file");
         Directory.Delete(_dir, true);
     }
 }

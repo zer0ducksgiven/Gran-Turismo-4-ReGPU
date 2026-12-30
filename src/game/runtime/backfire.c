@@ -6,6 +6,7 @@
  * how far, in what colours, drawn here in GT4's place as quads that face the eye, with pictures from src/hal/backfire.cpp.
  * Nothing here touches the game's own random numbers or the car, so races and replays run as they did. */
 #include "../include/vspec.h"
+#include "../include/grid_ext.h"
 
 typedef unsigned char u8;
 typedef int s32;
@@ -52,7 +53,7 @@ static float root(float x) { return x > 0 ? __builtin_sqrtf(x) : 0; }
 enum { kPop, kCrackle, kFireball, kSpear, kAntilag, kRotary, kFlash, kBlue, kSix, kKinds, kLick = kKinds };
 enum { BALL, JET, FLASH, SMOKE, SPARK };
 enum { WARM, COOL, LILAC };
-enum { kAll = 255, kBursts = 72, kCars = 72, kPipes = 8, kHits = 12 };
+enum { kAll = 255, kBursts = 72, kCars = GT4_GRID_MAX + 8, kPipes = 8, kHits = 12 };
 
 typedef struct {
     float start, life, reach, r0, r1, bright, roll; /* seconds, metres; a jet's r0 and r1 are its half width and its length */
@@ -274,21 +275,21 @@ static void fire(Car *c, int kind)
 /* ---- when. GT4 lets a car backfire only on a gear change at full throttle, and only a strong one. The rest is here: on a
  * change down, on lifting off at high revs and while the car then slows on the engine, and on the revs at a standstill. How
  * often goes by the engine's power (c->strength: 0 at 90 PS, 1 at 500); weak engines and slowing make small faint licks. */
-static struct { char *engine; float ps; } powers[96];
+static struct { char *engine; float ps; } powers[kCars];
 
 void gt4_backfire_power(char *engine, float ps) /* (src/game/override/race/unit_003F1660/func_003F3278.cpp) */
 {
     static int next;
     int i;
-    for (i = 0; i < 96 && powers[i].engine != engine; i++) {}
-    if (i == 96) i = next, next = (next + 1) % 96;
+    for (i = 0; i < kCars && powers[i].engine != engine; i++) {}
+    if (i == kCars) i = next, next = (next + 1) % kCars;
     powers[i].engine = engine, powers[i].ps = ps;
 }
 static float strength_of(char *engine, int race)
 {
     float ps = 150, s;
     int i;
-    for (i = 0; i < 96; i++)
+    for (i = 0; i < kCars; i++)
         if (powers[i].engine == engine) { ps = powers[i].ps; break; }
     s = (ps - 90) / 410 + (*(float *)(engine + 0x230) > 0 ? 0.08f : 0) + (race ? 0.1f : 0);
     return s < 0 ? 0 : s > 1 ? 1 : s;
@@ -438,8 +439,7 @@ int gt4_backfire_heard(char *emitter, int near)
     if (g_heard && !near) g_heard->heard = g_heard->hits, g_heard = 0;
     return 1;
 }
-void gt4_engine_bang(int size); /* src/hal/engine_synth.cpp */
-void gt4_backfire_play(void *self, float gain, float x, float y, int simulated)
+void gt4_backfire_play(void *self, float gain, float x, float y)
 {
     Car *c = g_heard;
     g_heard = 0;
@@ -450,11 +450,7 @@ void gt4_backfire_play(void *self, float gain, float x, float y, int simulated)
     for (; c->heard < c->hits && c->hit[c->heard].at <= c->age; c->heard++) {
         const float power = c->hit[c->heard].power, own = 0.93f + 0.14f * (float)(c->trait >> 12 & 255) / 255;
         const int kind = c->hit[c->heard].kind;
-        float loud = 3 * gain, pitch;
-        if (simulated) { /* the simulated engine bangs itself (engine_synth.c) */
-            if (c->age - c->hit[c->heard].at <= 0.2f) gt4_engine_bang((int)(1000 * (kind == kLick ? 0.3f : 1) * power));
-            continue;
-        } /* (3: GT4's own bang against the engine) */
+        float loud = 3 * gain, pitch; /* (3: GT4's own bang against the engine) */
         if (c->age - c->hit[c->heard].at > 0.2f) continue; /* (missed: a pause) */
         if (loud > 1) loud = 1;
         loud *= power > 1.15f ? 1.15f : power;
@@ -565,12 +561,10 @@ int gt4_backfire_draw(char *data, char *emitter, int ground, float t)
 {
     const int count = *(s32 *)(data + 0x38);
     const Pipe *pipes = *(const Pipe **)(data + 0x3C);
-    extern void gt4_engine_pipes(char *emitter, const float *pipes, int stride, int n); /* engine_synth.c */
     float age, light = 0, lr = 0, lb = 0, crowd;
     const float day = gt4_rygar_scene_day();
     Car *c;
     int i, j, n, pass, any = 0;
-    if (!ground && pipes) gt4_engine_pipes(emitter, &pipes->x, 6, count);
     if (!on() || *(char **)emitter != g_bf_state) return 0;
     if (!(c = find(emitter, 0)) || !c->count) return 1;
     age = c->age + t * c->dt;

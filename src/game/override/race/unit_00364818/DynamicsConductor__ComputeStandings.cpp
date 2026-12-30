@@ -4,7 +4,7 @@
 #define ORDER(c, i) (*(s32 *)gt4_grid_slot((c), 0xF8A4, 4, (i)))
 typedef int s32; typedef float f32; typedef signed char s8;
 
-struct Car { char pad0[0x104]; char pad[0x4AF]; s8 rank; };
+struct Car { char pad0[0x104]; char pad[0x4AF]; unsigned char rank; };
 struct VEntry { short delta; short index; void *(*fn)(void *); };
 struct Mgr { char pad0[0x128]; VEntry ve; };
 struct Cond {

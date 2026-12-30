@@ -31,6 +31,7 @@ bool AutomationWheelPresent();
 // Returns true if automation is overriding the virtual Driving Force Pro wheel axes/buttons.
 bool AutomationWheelOverride(float& steer, float& throttle, float& brake, float& handbrake,
                              int& gear, uint32_t& buttons, uint8_t& hat);
+bool AutomationWheelRig(bool& rig, float& clutch, int& lever); // a scripted clutch pedal and H-shifter
 
 // --- Runtime clock speed override (hal/kernel.cpp) ---
 double AutomationSpeedOverride(double fallback);
@@ -132,6 +133,8 @@ typedef struct Gt4AutoCarState
     int auto_mode;      // car+0x56B (state->m467)
     int car_countdown;  // COUNTDOWN(conductor, i)
     int shift_state;    // car+0x626 (state->m522)
+    int gearbox;        // driven with its real gearbox (src/game/runtime/gearbox.c): its kind, then gt4_gearbox_state's numbers
+    float real[16];
     int tcs_state;      // car+0x6FD (state->m5F9)
     unsigned lap_start_ms;
     unsigned current_lap_ms;

@@ -27,6 +27,13 @@ static Pair g_pairs[GT4_GRID_MAX];
 static Pair *g_base;   /* the race's six (0: no extra slots) */
 static void *g_holder; /* the last func_003DF970 target */
 extern "C" void gt4_icon_pairs_note(void *holder) throw() { g_holder = holder; }
+extern "C" int gt4_icon_has(void *entries, int idx) {
+    if (idx < 0)
+        return 0;
+    if (idx < GT4_GRID_GAME)
+        return 1;
+    return entries == (void *)g_pairs && idx < GT4_GRID_MAX && g_pairs[idx].a != 0;
+}
 extern "C" void gt4_icon_pairs_release(void *base) {
     if (!g_base || base != (void *)g_base)
         return;

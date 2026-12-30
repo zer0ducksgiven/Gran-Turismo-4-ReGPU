@@ -50,6 +50,8 @@ typedef struct Gt4AutoCarState
     int auto_mode;
     int car_countdown;
     int shift_state;
+    int gearbox;       /* driven with its real gearbox: its kind, gearbox.c's gt4_gearbox_state behind it */
+    float real[16];
     int tcs_state;
     unsigned lap_start_ms;
     unsigned current_lap_ms;
@@ -277,6 +279,7 @@ static float cond_vcall_fi(char *con, int off, int n)
     return v->f(con + v->d, n);
 }
 
+int gt4_gearbox_state(int car, float out[16]);
 static void fill_car_state(const char *conductor, const u8 *car, const char *carName,
                            unsigned clockMs, int idx, Gt4AutoCarState *t)
 {
@@ -289,7 +292,7 @@ static void fill_car_state(const char *conductor, const u8 *car, const char *car
     t->addr = (u32)(unsigned long)car;
     copy_str(t->car_name, (int)sizeof(t->car_name), carName);
     t->driver_kind = (int)S8(car, 0x56A);
-    t->rank = (int)S8(car, 0x5B3);
+    t->rank = (int)U8(car, 0x5B3);
     t->lap = (int)(*(const short *)(car + 0x5B0));
     t->sector = (int)U8(car, 0x5B2);
     t->gear = (int)U8(car, 0x624);
@@ -298,6 +301,7 @@ static void fill_car_state(const char *conductor, const u8 *car, const char *car
     t->auto_mode = (int)U8(car, 0x56B);
     t->car_countdown = *(const int *)gt4_grid_slot((void *)conductor, 0xCBFC, 4, idx);
     t->shift_state = (int)U8(car, 0x626);
+    t->gearbox = gt4_gearbox_state((int)U8(car, 0x544), t->real);
     t->tcs_state = (int)U8(car, 0x6FD);
     t->lap_start_ms = (unsigned)I(car, 0x718);
     t->current_lap_ms = clockMs >= t->lap_start_ms ? clockMs - t->lap_start_ms : 0u;

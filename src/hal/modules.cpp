@@ -108,8 +108,14 @@ Live& Rygar()
         std::vector<std::string> off = hal::IniList(given ? Env("GT4_RYGAR_OFF") : GetSettings().rygarOff);
         for (std::string& key : off)
             key = hal::IniLower(key);
+        std::vector<std::string> asked = hal::IniList(Env("GT4_RYGAR_ON").empty() ? GetSettings().rygarOn : Env("GT4_RYGAR_ON"));
+        for (std::string& key : asked)
+            key = hal::IniLower(key);
         for (size_t i = 0; i < std::size(hal::rygar::kFeatures); i++)
-            live.features[i] = live.atStart[i] = std::find(off.begin(), off.end(), hal::rygar::kFeatures[i].key) == off.end();
+        {
+            const hal::ModuleFeature& f = hal::rygar::kFeatures[i];
+            live.features[i] = live.atStart[i] = std::find(off.begin(), off.end(), f.key) == off.end() && (f.normal || std::find(asked.begin(), asked.end(), f.key) != asked.end());
+        }
         for (std::string& key : off)
             if (!key.empty() && std::none_of(std::begin(hal::rygar::kFeatures), std::end(hal::rygar::kFeatures), [&](const hal::ModuleFeature& f) { return key == f.key; }))
                 Log("rygar: rygar_off names \"%.40s\", which is no feature of it", key.c_str());
@@ -129,8 +135,12 @@ Live& Rygar()
         {
             std::string without;
             for (size_t i = 0; i < std::size(hal::rygar::kFeatures); i++)
-                if (!live.atStart[i])
+                if (!live.atStart[i] && hal::rygar::kFeatures[i].normal)
                     without += (without.empty() ? ", without " : ", ") + std::string(hal::rygar::kFeatures[i].key);
+            bool with = false;
+            for (size_t i = 0; i < std::size(hal::rygar::kFeatures); i++)
+                if (live.atStart[i] && !hal::rygar::kFeatures[i].normal)
+                    without += (with ? ", " : ", with ") + std::string(hal::rygar::kFeatures[i].key), with = true;
             Log("rygar: Rygar Edition is on%s", without.c_str());
         }
         return true;
@@ -188,12 +198,14 @@ std::pair<std::string, std::string> hal::ModuleChoose(const char* key, bool on)
         return { rygar::kId, on ? "true" : "false" };
     }
     Rygar().features[i] = on;
-    std::string off;
+    // (rygar_off: those switched off; rygar_on: those that are off as shipped and switched on)
+    const bool normal = rygar::kFeatures[i].normal;
+    std::string list;
     for (size_t k = 0; k < std::size(rygar::kFeatures); k++)
-        if (!Rygar().features[k])
-            off += (off.empty() ? "" : ", ") + std::string(rygar::kFeatures[k].key);
-    GetSettings().rygarOff = off;
-    return { std::string(rygar::kId) + "_off", off };
+        if (rygar::kFeatures[k].normal == normal && Rygar().features[k] != normal)
+            list += (list.empty() ? "" : ", ") + std::string(rygar::kFeatures[k].key);
+    (normal ? GetSettings().rygarOff : GetSettings().rygarOn) = list;
+    return { std::string(rygar::kId) + (normal ? "_off" : "_on"), list };
 }
 
 std::pair<std::string, std::string> hal::ModuleOptionChoose(const char* key, const std::string& value)

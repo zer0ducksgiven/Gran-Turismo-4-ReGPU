@@ -74,7 +74,7 @@ struct Car
 {
     float s, d, v = 0, side = 0;
     float top = 60, pull = 4, grip = 9; // its top speed, how it accelerates, sideways m/s2
-    bool human = false, parked = false;
+    bool human = false, parked = false, pitting = false;
     float pace = 1, went = 0;
     float speeds[4];
     AiMind mind;
@@ -87,6 +87,7 @@ struct Race
     std::vector<Car> cars;
     float brake = 10;
     int touches = 0, off = 0, frames = 0;
+    float over = 0; // the furthest a computer's car hung over the road's edge
     float nearest = 1e9f;
     std::string told;
     int watch = getenv("WATCH") ? atoi(getenv("WATCH")) : -1; // a car's thoughts, and the one before it
@@ -113,7 +114,7 @@ struct Race
     AiSeen See(const Car& c) const
     {
         AiSeen o{};
-        o.here = 1, o.human = c.human, o.s = c.s, o.d = c.d, o.vs = c.v, o.vd = c.side;
+        o.here = 1, o.human = c.human, o.pitting = c.pitting, o.s = c.s, o.d = c.d, o.vs = c.v, o.vd = c.side;
         o.half = .9f, o.front = 2.1f, o.rear = 2.1f, o.want = c.human ? c.d : c.mind.offset + ai_clamp(c.mind.want - c.mind.offset, -1.5f, 1.5f), o.progress = c.went, o.still = c.still;
         return o;
     }
@@ -165,6 +166,8 @@ struct Race
             {
                 c.s = ai_wrap(c.s + c.v * dt, t.line.length), c.went += c.v * dt, c.d += c.side * dt;
                 const AiStation& a = t.at[size_t(ai_station(&t.line, c.s))];
+                if (!c.human && !c.parked)
+                    over = std::max({ over, -a.minus - (c.d - .9f), c.d + .9f - a.plus });
                 off += !c.human && !c.parked && (c.d - .9f < -a.minus - .3f || c.d + .9f > a.plus + .3f);
                 c.slowest = std::min(c.slowest, c.v), c.still = c.v < 4 ? c.still + dt : 0;
             }
@@ -359,6 +362,26 @@ static void Fields(int only)
             past += r.cars[i].went > r.cars[0].went;
         CHECK(past >= 4, "a slow player (%d): passed by %d of 5", kind, past);
     }
+    // a player on the line who is a tenth slower in the corners and as fast on the straights: they get by, and hardly touch them for it
+    if (!only || only == 16)
+    {
+        int past = 0, all = 0, touched = 0;
+        for (int track = 0; track < 12; track++)
+        {
+            const Track t(500 + track * 60.0f, 45 + track * 9.0f, 12.0f + track % 3);
+            Race r(t);
+            r.Add(260, 0, 55 / .9f, true).pace = .9f;
+            for (int i = 0; i < 4; i++)
+                r.Add(244 - i * 16.0f, 0, 55);
+            r.Start(25);
+            r.Run(100);
+            for (size_t i = 1; i < r.cars.size(); i++)
+                all++, past += r.cars[i].went > r.cars[0].went;
+            touched += r.touches > 0;
+        }
+        CHECK(past >= all * 5 / 6, "only %d of %d got by a player who is a little slower", past, all);
+        CHECK(touched <= 4, "%d races with a touch", touched);
+    }
     // a wide road whose one side ends within 40 m, as in a town: whoever is there comes over in time, one, two or three abreast (the
     // third is the player, who holds their way)
     if (!only || only == 9)
@@ -383,7 +406,8 @@ static void Fields(int only)
                     r.Run(12);
                     if (only)
                         printf("%d abreast, the outer %.0f m ahead on the %s: %d frames beside the road, %d touching %s\n", count, ahead, right ? "right" : "left", r.off, r.touches, r.told.c_str());
-                    CHECK(r.off < (count == 3 ? 65 : 1) /* (no room for three: along the edge for a moment) */ && !r.touches, "%d abreast, the outer %.0f m ahead, and the %s of the road ends: %d frames beside it, %d touching, %s", count, ahead, right ? "right" : "left", r.off, r.touches, r.told.c_str());
+                    // (no room for three, and the player holds their way: the one between the edge and them keeps to the road all the same)
+                    CHECK(!r.off && r.touches <= (count == 3 ? 60 : 0), "%d abreast, the outer %.0f m ahead, and the %s of the road ends: %d frames beside it, %d touching, %s", count, ahead, right ? "right" : "left", r.off, r.touches, r.told.c_str());
                 }
     // a car that stands on the line, half round a bend's exit
     if (!only || only == 4)
@@ -472,6 +496,31 @@ static void Fields(int only)
             CHECK(!r.touches, "player inside a turn (ds %.1f): %d frames touching, %s", behind, r.touches, r.told.c_str());
             CHECK(r.off < 25, "player inside a turn (ds %.1f): %d frames beside the road", behind, r.off);
         }
+    }
+    // the player beside it on a line that uses the whole road, as a course's does, from the outside of the straight to the inside of the bend and
+    // out again: it leaves them the room there is, but no wheel of it leaves the road for it, whoever is ahead and on whichever side
+    if (!only || only == 15)
+    {
+        Track t(350, 55, 12);
+        const float turn = 3.14159265f * 55;
+        for (int i = 0; i < t.line.count; i++)
+        {
+            const float s = std::fmod(i * t.line.step, 350 + turn);
+            const float mid = s > 280 && s < 350 ? .88f - .78f * (s - 280) / 70 : s >= 350 && s < 350 + turn - 60 ? .10f : s >= 350 + turn - 60 ? .10f + .78f * (s - (350 + turn - 60)) / 60 : .88f;
+            t.at[size_t(i)].minus = 12 * mid, t.at[size_t(i)].plus = 12 * (1 - mid);
+        }
+        for (const float side : { -2.8f, 2.8f })
+            for (const float ahead : { -4.0f, -2.0f, 0.0f, 2.0f, 4.0f })
+            {
+                Race r(t);
+                r.Add(240 - ahead, side > 0 ? -5.0f : -2.2f, 50, true);
+                r.Add(240, side > 0 ? -2.2f : -5.0f, 50);
+                r.Start(28);
+                r.Run(20, side > 0 ? [](const Car&, float) { return -.6f; } : [](const Car&, float) { return .6f; });
+                if (only)
+                    printf("%s of the player, %.0f m ahead: %.2f m over the edge, %d touching %s\n", side > 0 ? "right" : "left", ahead, r.over, r.touches, r.told.c_str());
+                CHECK(r.over < .2f, "%s of the player, %.0f m ahead of them: %.2f m over the road's edge", side > 0 ? "right" : "left", ahead, r.over);
+            }
     }
     // faster player catching a slower AI on a straight: AI yields off the racing line, and never crosses an already-offset player
     if (!only || only == 14)
@@ -568,7 +617,8 @@ static void Road()
     };
     for (float z = -100; z < 100; z += 20) // (the world's z is the course plane's -y)
     {
-        quad(-4, 6, z, z + 20, 0, 0);
+        quad(-4, -2, z, z + 20, 0, 0); // (beyond the track's limits, where they are asked for)
+        quad(-2, 6, z, z + 20, 0, 0);
         quad(6, 7, z, z + 20, 0, 1);
         quad(7, 20, z, z + 20, 0, 2);
     }
@@ -600,6 +650,113 @@ static void Road()
             CHECK(std::abs(at[size_t(i)].minus - 4) < .3f && std::abs(at[size_t(i)].plus - (std::abs(at[size_t(i)].y) < 29 ? 4.6f : 7)) < .3f && at[size_t(i)].surface == 0 && at[size_t(i)].triangle != 0xFFFF, "the line %.1f off, at %.0f: %.2f left, %.2f right, surface %d", at[size_t(i)].z,
                 at[size_t(i)].y, at[size_t(i)].minus, at[size_t(i)].plus, at[size_t(i)].surface);
     }
+    // paved ground outside the track's limits is no road; a kerb, which the limits leave to its surface, is
+    std::vector<uint8_t> legal(tri.size() / 12, 0);
+    for (size_t i = 0; i < legal.size(); i++)
+        legal[i] = i % 8 == 2 || i % 8 == 3; // (of each 20 m: the cut, the road, the kerb, the grass, two triangles each)
+    hal::MeasureRoad(m, at.data(), 20, legal.data());
+    for (int i = 0; i < 20; i++)
+        CHECK(std::abs(at[size_t(i)].minus - 2) < .3f && at[size_t(i)].plus > 4, "with a cut on the left, at %.0f: %.2f left, %.2f right", at[size_t(i)].y, at[size_t(i)].minus, at[size_t(i)].plus);
+    // unless the line itself is on it
+    std::fill(legal.begin(), legal.end(), uint8_t(0));
+    hal::MeasureRoad(m, at.data(), 20, legal.data());
+    for (int i = 0; i < 20; i++)
+        CHECK(std::abs(at[size_t(i)].minus - 4) < .3f, "a line outside the limits, at %.0f: %.2f left", at[size_t(i)].y, at[size_t(i)].minus);
+}
+
+// Where a car may be now depends on how soon it has to be elsewhere; and a line over the road's edge is driven further in
+static void Lane()
+{
+    Track t(600, 60, 12);
+    for (int i = 0; i < t.line.count; i++)
+        t.at[size_t(i)].minus = 8, t.at[size_t(i)].plus = i * t.line.step < 300 ? 8 : 3;
+    float lo, hi, before = 99;
+    for (const float s : { 150.0f, 200.0f, 240.0f, 270.0f, 296.0f })
+    {
+        ai_lane(&t.line, s, .9f, 30, 1.5f, .5f, &lo, &hi);
+        CHECK(hi <= before + 1e-3f && hi <= 8 - .9f - AI_EDGE + 1e-3f, "at %.0f: %.2f, %.2f before", s, hi, before);
+        CHECK(3 - .9f - AI_EDGE + 1.5f * std::max((300 + t.line.step - s) / 30 - .5f, 0.0f) >= hi - .01f, "at %.0f: %.2f is too far out to come back in time", s, hi);
+        CHECK(std::abs(lo + 8 - .9f - AI_EDGE) < .01f, "the other side: %.2f", lo);
+        before = hi;
+    }
+    CHECK(std::abs(hi - (3 - .9f - AI_EDGE)) < .4f, "where it is narrow: %.2f", hi);
+    for (AiStation& a : t.at)
+        a.minus = .4f, a.plus = 9;
+    ai_lane(&t.line, 100, .9f, 30, 1.5f, .5f, &lo, &hi);
+    CHECK(std::abs(lo - (.9f - AI_OVER - .4f)) < .01f && hi > 7, "the line hangs over the edge: %.2f to %.2f", lo, hi);
+    for (AiStation& a : t.at)
+        a.minus = .4f, a.plus = .5f;
+    ai_lane(&t.line, 100, .9f, 30, 1.5f, .5f, &lo, &hi);
+    CHECK(lo == 0 && hi == 0, "narrower than the car: %.2f to %.2f", lo, hi);
+    CHECK(std::abs(ai_over(&t.line, 100, .9f, 0) + .5f) < .01f && std::abs(ai_over(&t.line, 100, .9f, 1) - 1.4f) < .01f, "over the edge: %.2f", ai_over(&t.line, 100, .9f, 0));
+}
+
+// Approaching a pit entry: does not yield or overtake away from the pit side, lifts if trapped outside another car, and pulls back in
+static void PitApproach()
+{
+    Track t(600, 120, 20); // wide oval-like track: straight 0..600, left turn 600..977
+    t.line.pit_s = 760, t.line.pit_d = -1.5f, t.line.pit_side = -1; // pit entry on the left (inside)
+    // 1. Faster lapping player directly behind on the pit side: pitting car holds pit side instead of yielding right
+    {
+        Race r(t);
+        auto& ai = r.Add(520, 0, 60);
+        ai.pitting = true;
+        auto& human = r.Add(502, -1.5f, 70, true);
+        human.went += t.line.length; // lapping
+        r.Start(55);
+        r.Run(4.0f, [](const Car&, float) { return -1.5f; });
+        CHECK(r.touches == 0, "pit yield: %d touches (%s)", r.touches, r.told.c_str());
+        CHECK(r.cars[0].d <= 1.0f, "pitting car pushed away from left pit entry: d=%.2f (want %.2f)", r.cars[0].d, r.cars[0].mind.want);
+    }
+    // 2. Slower car ahead before pit entry: does not swing to the away side (+right) to pass
+    {
+        Race r(t);
+        auto& ai = r.Add(520, 0, 65);
+        ai.pitting = true;
+        auto& slow = r.Add(545, -1.0f, 45, true);
+        (void)slow;
+        r.Start(50);
+        r.cars[1].v = 40;
+        r.Run(4.0f, [](const Car&, float) { return -1.0f; });
+        CHECK(r.touches == 0, "pit behind slow car: %d touches (%s)", r.touches, r.told.c_str());
+        CHECK(r.cars[0].d <= 1.0f, "pitting car swung to away side to pass: d=%.2f", r.cars[0].d);
+    }
+    // 3. Pitting car wide on the away side (+6 m) approaching pit_s: eases speed and moves back toward pit_d
+    {
+        Race r(t);
+        auto& ai = r.Add(480, 6.0f, 65);
+        ai.pitting = true;
+        r.Start(60);
+        r.Run(4.5f);
+        CHECK(r.cars[0].d < 0.0f, "wide pitting car did not pull back to pit side: d=%.2f", r.cars[0].d);
+    }
+    // 4. Right-hand pit entry (pit_side = +1): faster player behind on the right does not push pitting car left
+    {
+        Track tr(600, 120, 16);
+        tr.line.pit_s = 720, tr.line.pit_d = 1.5f, tr.line.pit_side = 1;
+        Race r(tr);
+        auto& ai = r.Add(480, 0, 58);
+        ai.pitting = true;
+        auto& human = r.Add(462, 1.5f, 68, true);
+        human.went += tr.line.length;
+        r.Start(52);
+        r.Run(4.0f, [](const Car&, float) { return 1.5f; });
+        CHECK(r.touches == 0, "right pit yield: %d touches (%s)", r.touches, r.told.c_str());
+        CHECK(r.cars[0].d >= -1.0f, "pitting car pushed away from right pit entry: d=%.2f", r.cars[0].d);
+    }
+    // 5. Narrow approach where road edge is narrower than pit_d: car holds road edge without braking down
+    {
+        Track tn(600, 120, 6);
+        for (AiStation& a : tn.at)
+            a.minus = 3, a.plus = 1.6f; // road_hi = 1.6 - 0.9 - 0.35 = 0.35 < pit_d (1.5)
+        tn.line.pit_s = 500, tn.line.pit_d = 1.5f, tn.line.pit_side = 1;
+        Race r(tn);
+        auto& ai = r.Add(250, 0, 50);
+        ai.pitting = true;
+        r.Start(45);
+        r.Run(4.0f);
+        CHECK(r.cars[0].slowest > 40.0f, "narrow pit approach braked needlessly: slowest=%.1f m/s", r.cars[0].slowest);
+    }
 }
 
 int main(int argc, char** argv)
@@ -609,6 +766,8 @@ int main(int argc, char** argv)
     Behind();
     Blame();
     Road();
+    Lane();
+    PitApproach();
     Fields(argc > 1 ? atoi(argv[1]) : 0);
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed != 0;

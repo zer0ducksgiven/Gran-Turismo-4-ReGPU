@@ -91,6 +91,7 @@ The Spec II build runs the same schedule on the beta's twins: docs/SPEC-II-STAGE
   Tsukuba race and its instant replay match bit for bit; the title demo at 360 Hz matches 60 Hz.
 - Ghosts are still stepped once a frame (the solitary step), and their loaders ignore the tag, so a
   ghost saved from a race above 60 Hz will drift. Shipped ghosts were made at 60 Hz.
+- Rygar Edition's real gearboxes step the engine and the clutch by themselves, in half milliseconds ([GEARBOX.md](GEARBOX.md)).
 - `func_003F71C8` (crew animation) and other once-a-frame passes see the frame's step, as on the PS2.
 - Readers not yet found: `sub+0x5FA/0x5FB`, wheel `+0x90`, `+0xC0/0xC4`, car `+0x780/0x784`.
 - Rendering still blends the last 60 Hz frame (the snapshot is taken once a frame). Drawing between

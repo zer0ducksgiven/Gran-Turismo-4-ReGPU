@@ -28,13 +28,19 @@ int gt4_rygar_crash(void *car, int kind);    /* a contact strong enough (0 wall,
 void gt4_rygar_object(void *object);         /* a car runs into one of the course's movable objects: gt4_rygar_crash (2) follows for that car */
 int gt4_rygar_out(void *conductor);          /* the disqualified car's place in the entry list, or -1 */
 int gt4_rygar_display(void *display, void *message, void *car); /* that car has a message of ours ("Disqualified!") */
+void gt4_rygar_under_is(const char *line);   /* the same for a message of the gearbox */
 const char *gt4_rygar_under(void *message);  /* the line under a message of the race display (the reason), or 0 */
 
 /* src/game/runtime/rygar_start.c: the rolling start in two files. car: an entrant */
-void gt4_rygar_roll_begin(void *conductor, const unsigned char *room, int surveyed); /* set up, before its cars are put on the grid; 0: another start. room, surveyed: a replay's, else 0; a replay from before the survey also forced full throttle past TCS */
-int gt4_rygar_roll_room(unsigned char room[2]);                        /* 0: another start; 1, or 2 when its files went by the road as measured; the room they had, for a replay */
+/* How the files go. A replay's header says which (Tag.rolling), and it goes the same way again */
+#define GT4_ROLL_FIRST 1    /* before the road was measured: by the room alone, and at full throttle past TCS */
+#define GT4_ROLL_SURVEYED 2 /* by the road as measured; a car could be set below it (func_00363B10.cpp), up to 0.11.5 */
+#define GT4_ROLL_ON_ROAD 3  /* and every car on it */
+#define GT4_ROLL_NOW GT4_ROLL_ON_ROAD
+void gt4_rygar_roll_begin(void *conductor, const unsigned char *room, int way); /* set up, before its cars are put on the grid; 0: another start. room, way: a replay's, else 0 */
+int gt4_rygar_roll_room(unsigned char room[2]);                        /* 0: another start, else GT4_ROLL_*; the room they had, for a replay */
 int gt4_rygar_roll_busy(void);                                         /* a car is still in its file: the drivers think one after another */
-int gt4_rygar_roll_place(void *conductor, int car, int place, int *distance, float *beside); /* 0: not one of its cars; its metres from the line and beside the racing line */
+int gt4_rygar_roll_place(void *conductor, int car, int place, int *distance, float *beside); /* 0: not one of its cars; its metres from the line and beside the racing line; 2: on the road, 1: as a replay from before had it */
 int gt4_rygar_roll_pace(char *car);                                    /* the run-up's limit in km/h; 0 none, -1 GT4's own way */
 void gt4_rygar_roll_aim(const char *car, int line, float *x, float *y); /* what the computer driver aims at, moved into its file */
 void gt4_rygar_roll_point(int line, float distance, float heading, float *x, float *y);
@@ -89,12 +95,13 @@ void gt4_rygar_weather_picture(void);
 const RygarWeatherSeed *gt4_rygar_weather_kept(void); /* the race's, for its replay; 0: none */
 void gt4_rygar_weather_replay(const RygarWeatherSeed *seed);
 int gt4_rygar_weather_surface(void *car, int wheel, int surface); /* the one under the wheel, wet or white as the weather has it */
-int gt4_rygar_weather_at(void *conductor, int triangle, int own, int kind, float *grip); /* the surface of a piece of its road, and what is left of the grip */
+int gt4_rygar_weather_at(void *conductor, void *car, int triangle, int own, int kind, float along, float x, float z, float *grip, float *left); /* the surface of a piece of its road, and what is left of the grip */
 int gt4_rygar_weather_noises(void);                                /* the banks of its noises this race can need (func_00360348) */
 int gt4_rygar_weather_lamps(void);
 char *gt4_rygar_weather_smoke(char *scene); /* what the tyres throw up there, with the water and the snow a course hasn't got */
 float gt4_rygar_weather_sun(void); /* how much of the sun is seen, 1: as GT4 has it */
 int gt4_rygar_weather_sunless(void);
+float gt4_rygar_weather_dirt(int i); /* of a car on the track, by its number in the race: 0 washed to .8 */
 int gt4_rygar_weather_state(int what);
 /* src/game/runtime/rygar_scene.c: the race's scene as it is drawn (func_0033EAB8). view: its matrix; t: the moment (HFR) */
 void gt4_rygar_scene_begin(void *race, int screen, const float *view, float t);
@@ -116,13 +123,22 @@ void gt4_rygar_mirror_end(void);
 /* the host's (src/host/envlight.cpp) */
 /* the picture's number; 0: nothing to do. depths: the GS depth of the near plane; rect: the mirror's (0: the whole picture) */
 int gt4_rygar_env_begin(int screen, const float *view, const float *projection, float depths, const float *rect, float volume, float own);
-void gt4_rygar_env_car(int i, const float *matrix, const void *lamps);
+void gt4_rygar_env_car(int i, const float *matrix, const void *lamps, float dirt); /* dirt: 0 to .8 (gt4_rygar_weather_dirt) */
 void gt4_rygar_env_flame(const float *matrix, const float *place, float strength, float warm); /* a flame at a place of the car's: 0 to 1.4; warm 1: orange, 0: blue */
 /* what of the course's models has been drawn into the picture, a bit for each of its shapes and for each of its models */
 void gt4_rygar_env_drawn(int picture, const unsigned *shapes, const unsigned *models, int words);
 const void *gt4_rygar_course_models(void); /* the course's in memory (src/hal/rygar/weather.cpp), after: */
 int gt4_rygar_course_paint(void *scene, int away); /* 1: they are away; the shadows GT4 has painted on the course (src/hal/rygar/weather.cpp) */
-float gt4_rygar_env_sunlight(void); /* 1, less while a cloud passes before the sun */
+int gt4_rygar_course_day(void *scene, float day, float lamps); /* behind that: a course painted as a night is lit by the day; day < 0: as GT4 has it. 1: it is one */
+int gt4_rygar_lamp_shines(const float *at, float lamps, unsigned number); /* a lamp of the course at its place on it is lit */
+float gt4_rygar_env_night(float *lamps); /* the picture's: 0 by day to 1 by night, and the same of the lamps beside the course */
+float gt4_rygar_scene_lamps(void); /* that, or 1 without weather (src/game/runtime/rygar_scene.c) */
+void gt4_rygar_env_painted(int is); /* the picture's course has the day's light in its own colours */
+float gt4_rygar_env_sunlight(void); /* 1, less while a cloud passes before the sun or it goes down behind the hills on the course's sky */
+float gt4_rygar_env_sunseen(void); /* how much of the sun is seen from the camera: 0 behind the road, a house or a mountain */
+/* how far a car there (x east, y up, z south) is out of the shade; shade: as GT4 has it painted on the road; light: the same for the light on
+ * it, without the shadows that the picture gets (envlight.h) */
+float gt4_rygar_env_car_sun(const void *car, const float *at, float shade, float *light);
 int gt4_rygar_env_sun(float *to); /* towards the picture's sun, a unit vector, and its height and way in degrees (func_00398438); 0: none */
 /* how much of its light a lamp that is lit has lost to the night in the picture so many metres away, 0 to 255, 128: all */
 int gt4_rygar_env_lit(float metres);
@@ -137,8 +153,12 @@ void gt4_rygar_lamps_place(const void *scene);
 /* the host's (src/hal/rygar/weather.cpp) */
 void gt4_rygar_weather_seed(const char *label, int year, int month, int day, RygarWeatherSeed *to); /* category RW_NONE: this event has none */
 void gt4_rygar_weather_log(const char *label, const RygarWeatherSeed *seed, const RygarWeatherPlan *plan);
-void gt4_rygar_weather_shown(int on, int racing, unsigned ms, const RygarWeatherPlan *plan);
+void gt4_rygar_weather_shown(int on, int racing, unsigned ms, const RygarWeatherPlan *plan, const RygarGround *ground);
+void gt4_rygar_weather_line(const float *points, int count); /* the course's racing line, x, height and z each; before the next */
 const RygarRoadTriangle *gt4_rygar_weather_road(const char *course, const void *runway, int mode, unsigned seed, int *triangles);
+void gt4_rygar_weather_stretches(float *x, float *z, int count); /* where so many equal parts of its lap are */
+/* a place on one of its triangles: how far round the lap (0..1, or a little past it), metres from the racing line, how level (0..1) */
+void gt4_rygar_weather_place(int triangle, float x, float z, float *along, float *aside, float *flat);
 
 void gt4_rygar_replay_load(const char *replay); /* the replay's rules from its header, and into it */
 void gt4_rygar_replay_save(char *replay);

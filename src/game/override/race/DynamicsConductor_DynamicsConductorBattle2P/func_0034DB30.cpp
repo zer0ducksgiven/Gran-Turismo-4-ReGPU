@@ -11,6 +11,7 @@
    replay was recorded at (gt4port_replay_div). */
 #include "grid_ext.h"
 #include "rygar.h"
+#include "rygar_tyres.h"
 #include "ai_race.h"
 typedef signed char s8;
 typedef unsigned char u8;
@@ -49,7 +50,7 @@ struct Info {
     char pad467[0x4A4 - 0x467];
     f32 x4A4;
     char pad4A8[0x4AF - 0x4A8];
-    s8 rank;
+    u8 rank; /* GT4 port: was s8: the 128th place of a field of 128 */
     char pad4B0[0x4BC - 0x4B0];
     s8 active;
     char pad4BD[0x630 - 0x4BD];
@@ -102,6 +103,8 @@ extern int gt4port_start_used; /* DynamicsConductor__initialize.cpp: the start t
 extern int gt4port_grid_boxes; /* the same: its cars behind the sixth stood in the course's columns */
 int gt4port_start_wait = 0; /* the frames a mission still holds the player's car (func_001016E8 runs them at speed) */
 int gt4_phys_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_DIV */
+char *getenv(const char *) throw();
+extern int gt4_ee_plain; /* runtime/ee_float.c */
 int gt4_phys_car_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_AI_FULL=1 keeps every car at the full rate */
 void gt4port_replay_rate_load(const char *replay) throw();
 void gt4_phys_replay_log(int div) throw(); /* hal/phys_trace.cpp */
@@ -224,12 +227,17 @@ static void set_dt_cars(Conductor *self, int first, int div) {
 extern "C" void gt4_cars_awake(int on) throw();
 extern "C" void gt4_cars_run(int first, int n, void (*body)(void *, int), void *arg) throw();
 extern "C" unsigned gt4_cars_passes(void) throw();
+extern "C" int gt4_step_times(void) throw(); /* GT4_STEP_TIMES=1: where the step's time goes */
+extern "C" void gt4_step_mark(int what) throw();
+extern "C" void gt4_glance_take(Conductor *); /* src/game/runtime/driver_glance.c */
+#define MARK(what) do { if (s.times) gt4_step_mark(what); } while (0)
 extern "C" void func_00350678(void *);
 extern "C" void func_003F2070(void);
 struct Step {
     Conductor *self;
     int first, n, k, div;
     unsigned passes;
+    int times;
     f32 throttle[GT4_GRID_MAX]; /* GT4 port: grid > 6 cars: was [8] */
     f32 wheel[GT4_GRID_MAX][4]; /* each wheel's factor at +0x64 (car+0x164+w*0xEC), which the aids scale in place too */
 };
@@ -240,10 +248,11 @@ typedef void (*Body)(void *, int);
 static void each(Step *s, int pass, Body body) {
     if (s->passes >> pass & 1) {
         gt4_cars_run(s->first, s->n, body, s);
-        return;
+    } else {
+        for (int i = s->first; i < s->n; i++)
+            body(s, i);
     }
-    for (int i = s->first; i < s->n; i++)
-        body(s, i);
+    if (s->times) gt4_step_mark(pass);
 }
 /* on tick s->k, for the cars that run on it */
 static void each_tick(Step *s, int pass, Body body) {
@@ -268,6 +277,7 @@ static void each_tick(Step *s, int pass, Body body) {
         }
     }
     frame_ctx(s->k, s->div);
+    if (s->times) gt4_step_mark(pass);
 }
 /* a car changes its tyres in the pits on this frame's first tick: func_00357700 reads the car database for it, through a cache
    the cars share */
@@ -319,6 +329,18 @@ PASS(do_0035A678, func_0035A678(e))
 PASS(do_00354A78, func_00354A78(e))
 PASS(do_003F3368, func_003F3368(e))
 PASS(do_003F71C8, func_003F71C8(e))
+#define F_AT(e, o) (*(f32 *)((char *)(e) + (o)))
+/* a field's drivers (crowd): those over 40 m from the player's car, whose hands and heads are a few pixels, every fourth step */
+static void drivers(Step *s, unsigned at) {
+    char *mine = (char *)func_0034C190(s->self, s->first);
+    for (int i = s->first; i < s->n; i++) {
+        char *car = (char *)func_0034C190(s->self, i);
+        const f32 x = F_AT(car, 0x8A4) - F_AT(mine, 0x8A4), y = F_AT(car, 0x8A8) - F_AT(mine, 0x8A8), z = F_AT(car, 0x8AC) - F_AT(mine, 0x8AC); /* (func_00344798's) */
+        if (((at + i) & 3) == 0 || x * x + y * y + z * z < 1600.0f)
+            func_003F71C8((Entrant *)car);
+    }
+    if (s->times) gt4_step_mark(22);
+}
 /* the aids (func_003F79A0: func_003F9D00, func_003F94C0, func_003F9870) scale the throttle
    and each wheel's +0x64 in place, from values set once a frame: each tick starts them
    from the first tick's */
@@ -351,6 +373,18 @@ static inline f32 pair(Conductor *self, Info *a, Info *b, f32 f) {
 }
 
 extern "C" void gt4port_wheel_history_rebase(unsigned from, unsigned serial) throw();
+/* More cars than were ever released before (64): the player's car runs at 120 Hz at most and the others at 60, as on a PS2 (each of
+   the player's ticks moves and collides every car: six of them were most of a 128-car step on a slow PC), and the maths is
+   gt4_ee_plain's. GT4_PHYS_BIG=0: as with 64 (A/B). */
+static bool crowd(int cars) {
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("GT4_PHYS_BIG");
+        on = !(e && *e == '0');
+    }
+    return on && cars > 64;
+}
+
 extern "C" void func_0034DB30(Conductor *self, int solitary) {
     int i;
     int n;
@@ -360,9 +394,14 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
     int div = gt4_phys_div_env();
     Step s;
 
+    s.times = !solitary && gt4_step_times();
+    MARK(40);
     gt4port_disc_cars = 0; /* the cars are made */
     if (div < 1 || func_003C0E78(self->race))
         div = 1;
+    const bool big = !solitary && crowd(self->count);
+    if (big && div > 2)
+        div = 2;
     /* run mode 2 and up is playback (RaceBase+0xCC8) */
     if (self->race->course && (unsigned)self->race->course->xCC8 >= 2) {
         div = gt4port_replay_div;
@@ -381,7 +420,9 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
 
     gt4port_phys_ai_div = div;
     if (self->count > GT4_GRID_GAME && div > 1 && !solitary && gt4_phys_car_div_env())
-        gt4port_phys_ai_div = div % 2 == 0 ? 2 : 1;
+        gt4port_phys_ai_div = div % 2 == 0 && !big ? 2 : 1;
+    if (!solitary)
+        gt4_ee_plain = big; /* (and on through the frame's other work, until a step that is not or the next race's start) */
     if (func_003C0E78(self->race))
         func_003F1148(self);
     {
@@ -430,6 +471,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
             if (div > 1)
                 set_dt(self, first, 1);
             /* --- once a frame, before the physics --- */
+            MARK(41);
             each(&s, 0, do_00343ED0);
             each(&s, 1, do_00355E10);
             each(&s, 2, do_0035CA60);
@@ -487,12 +529,15 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 }
             }
             }
+            MARK(41);
             if (!solitary)
                 vcall(self, 0x68);
             else
                 DynamicsConductor__processCollision_Solitaire(self, 1);
+            MARK(42);
             if (!solitary && k == div - 1)
                 func_003F4638(self);
+            MARK(43);
             each_tick(&s, 11, do_003F28B8);
             each_tick(&s, 12, do_00344420);
             each_tick(&s, 13, do_00344458);
@@ -510,6 +555,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 each(&s, 17, do_00344530);
                 gt4port_phys_half = 0;
             }
+            if (!solitary)
+                gt4_rygar_tyres_frame(self); /* port */
             each(&s, 18, do_00353218);
             each(&s, 19, do_0035A678);
             if (!solitary) {
@@ -533,7 +580,9 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 VEntry *e;
                 vcall(self, 0x8);
                 vcall(self, 0x78);
+                MARK(44);
                 func_00365E80(self);
+                MARK(45);
                 vcall(self, 0x18);
                 e = ventry(self, 0xC0);
                 ((void (*)(char *, int, int))e->fn)((char *)self + e->delta, first, n);
@@ -583,12 +632,17 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 }
                 }
             }
+            MARK(46);
             each(&s, 20, do_00354A78);
             each(&s, 21, do_003F3368);
             if (self->race->course->xCC8 == 0 && steps == 1)
                 func_0035F658(self);
-            each(&s, 22, do_003F71C8);
-            gt4_cars_awake(0);
+            gt4_glance_take(self);
+            if (big && !(self->race->course && (unsigned)self->race->course->xCC8 >= 2)) /* (a replay's camera may be on any of them) */
+                drivers(&s, gt4port_phys_serial / (div > 0 ? div : 1));
+            else
+                each(&s, 22, do_003F71C8);
+            gt4_glance_take(0);
             for (i = first; i < total; i++) {
                 Entrant *car = func_0034C190(self, i);
                 if (car->state->type == 3)
@@ -602,7 +656,10 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
         }
     next:
         func_0034C0E0(self);
+        MARK(41);
         func_004146E8(self->grid);
+        gt4_cars_awake(0);
+        MARK(47);
     }
     if (solitary) {
         gt4port_wheel_history_rebase(solo_serial, solo_serial);
@@ -680,6 +737,7 @@ extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
    not call gt4port_replay_rate_load) uses the same car tables rather than inheriting an earlier
    demo or pre-Vspec replay's flag. */
 extern "C" void gt4port_cars_begin(unsigned mode) throw() {
+    gt4_ee_plain = 0;
     if (mode < 2)
         replay_has_disc_cars = 0;
     race_has_disc_cars = mode >= 2 && replay_has_disc_cars;
@@ -728,7 +786,9 @@ extern "C" void gt4port_carry_reset(void) throw();
 extern "C" void gt4_damage_reset(void);
 extern "C" float gt4_damage_steer_bias(int car);
 extern "C" void gt4_damage_set_particles(void *mgr);
+extern "C" void gt4_gearbox_reset(void) throw(); /* runtime/gearbox.c */
 extern "C" void gt4port_phys_reset(void) throw() {
+    gt4_gearbox_reset();
     gt4_damage_reset();
     gt4port_wheel_history_reset();
     gt4port_carry_reset();

@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define AI_CARS 64 /* the most cars of a race (GT4_GRID_MAX) */
+#define AI_CARS 128 /* the most cars of a race (GT4_GRID_MAX) */
 
 /* A point of the racing line, AiLine.step metres after the one before it */
 typedef struct AiStation
@@ -33,6 +33,8 @@ typedef struct AiLine
     const AiStation *at;
     int count;
     float step, length;
+    float pit_s, pit_d; /* where the course's pit entry begins (line 3), and the offset to hold there */
+    int pit_side;       /* which side of the line it leaves on (-1 left, 1 right, 0 none) */
 } AiLine;
 
 /* A piece of the line and how fast this car can take it (AI_FAST: a straight) */
@@ -47,6 +49,7 @@ typedef struct AiSeen
 {
     int here;           /* on the road, and in the race */
     int human;          /* the player: less predictable, and hits hurt their race */
+    int pitting;        /* coming in for a pit stop on this lap */
     float s, d;         /* where */
     float vs, vd;       /* how fast, along and to the right */
     float half, front, rear; /* its size about that point, as it stands (a car across the road is wide) */
@@ -72,6 +75,8 @@ typedef struct AiMind
     int yield_side;     /* -1 left, 1 right: committed side so it does not weave */
     float yield_hold;   /* seconds it holds off the line after yielding */
     float prev_v;       /* speed on the previous frame, to avoid moving under braking */
+    int passed;         /* the car it last went by, or -1, */
+    float since;        /* and for how many seconds more it doesn't let that one back past of its own accord */
 } AiMind;
 
 typedef struct AiPlan
@@ -233,6 +238,13 @@ static inline float ai_follow(float gap, float ahead, float brake, float grip, i
     return ai_behind(gap, ahead, brake * ((human ? .95f : .96f) - .15f * (1 - ai_min(grip, 1))), brake * (human ? 1.05f : 1), human ? .3f : .18f);
 }
 
+/* ... and closer once it is quicker than the one ahead and wants to go by (keen, 0 .. 1): from far back nobody gets alongside */
+static inline float ai_chase(float gap, float ahead, float brake, float grip, int human, float keen)
+{
+    const float sure = (1 - keen) * ai_min(grip, 1) + 1 - ai_min(grip, 1); /* (where it is slippery it keeps its distance) */
+    return ai_behind(gap, ahead, brake * (1 - (human ? .05f : .04f) * sure - .15f * (1 - ai_min(grip, 1))), brake * (human ? 1 + .05f * sure : 1), human ? .14f + .16f * sure : .18f);
+}
+
 /* Where a car will be beside the line, t seconds from now */
 static inline float ai_later(const AiSeen *c, float t)
 {
@@ -246,9 +258,9 @@ static inline void ai_forget(AiMind *m, float d, float bold)
     m->offset = m->want = d;
     m->rate = m->held = m->beside = 0;
     m->bold = bold;
-    m->rival = m->prey = m->dull = m->yield_to = -1;
+    m->rival = m->prey = m->dull = m->yield_to = m->passed = -1;
     m->side = m->yield_side = 0;
-    m->trying = m->nearest = m->tired = m->yield_hold = m->prev_v = 0;
+    m->trying = m->nearest = m->tired = m->yield_hold = m->prev_v = m->since = 0;
 }
 /* How far a driver can hold an offset before the road gets too narrow for it, up to look metres */
 static inline float ai_holds(const AiLine *l, float s, float half, float at, float look)
@@ -264,6 +276,56 @@ static inline float ai_holds(const AiLine *l, float s, float half, float at, flo
     return look;
 }
 
+/* The road a car may be on now, so that it can stay on the road from here on: at every place ahead it has had the time to get there to move
+ * over at quick m/s, after late seconds. Where the racing line itself hangs over the edge, it is driven further in */
+#define AI_OVER .1f /* that much of a car may (its wheels are further in) */
+static inline void ai_lane(const AiLine *l, float s, float half, float v, float quick, float late, float *lo, float *hi)
+{
+    const float speed = ai_max(v, 6), look = ai_min(speed * (late + 6 / quick), 280); /* (6 m aside is as far as it matters) */
+    const int first = ai_station(l, s), n = (int)(look / l->step) + 1;
+    int i;
+    *lo = -30;
+    *hi = 30;
+    for (i = 0; i <= n; i++)
+    {
+        const AiStation *a = l->at + (first + i) % l->count;
+        const float ease = quick * ai_max(l->step * i / speed - late, 0), wide = a->minus + a->plus;
+        float left = ai_min(half + AI_EDGE - a->minus, ai_max(half - AI_OVER - a->minus, 0));
+        float right = ai_max(a->plus - half - AI_EDGE, ai_min(a->plus - half + AI_OVER, 0));
+        if (wide < 2 * half + .2f) /* a road that is measured narrower than the car: the line knows better */
+            left = right = 0;
+        else if (left > right)
+            left = right = (left + right) * .5f;
+        *lo = ai_max(*lo, left - ease);
+        *hi = ai_min(*hi, right + ease);
+    }
+    if (*lo > *hi) /* it can't have both: between them */
+        *lo = *hi = (*lo + *hi) * .5f;
+}
+
+/* How far there is room for a car beside another one that keeps to its place there, on its right (side 1) or left (-1), up to look metres:
+ * it need not hold its own place all the way, only find one between that car and the road's edge */
+static inline float ai_beside(const AiLine *l, float s, float half, float there, float need, int side, float look)
+{
+    const int first = ai_station(l, s), n = (int)(look / l->step);
+    int i;
+    for (i = 0; i <= n; i++)
+    {
+        const AiStation *a = l->at + (first + i) % l->count;
+        if (side > 0 ? a->plus - half + AI_OVER < there + need : half - AI_OVER - a->minus > there - need)
+            return i * l->step;
+    }
+    return look;
+}
+
+/* How far a car at d hangs over the road's edge: below 0 on the left, above 0 on the right */
+static inline float ai_over(const AiLine *l, float s, float half, float d)
+{
+    const AiStation *a = l->at + ai_station(l, s);
+    const float left = -a->minus - (d - half), right = d + half - a->plus;
+    return left > 0 && left > right ? -left : right > 0 && right > left ? right : 0;
+}
+
 /* One frame's decision. free: how fast it could be without the others; brake: m/s2; grip: 1 on a dry road, less on others */
 static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int me, float free, float brake, float grip, float dt, AiMind *m, AiPlan *p)
 {
@@ -272,10 +334,14 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
     const float v = ai_max(c->vs, 0), look = ai_clamp(v * 2.2f, 24, 110);
     int near[NEAR], n = 0, i, k, tries = 0;
     float gap[NEAR], back[NEAR]; /* bumper to bumper: how far ahead of it that one is, and how far behind it */
-    float lo, hi, road_lo, road_hi, edge_lo, edge_hi, cars_lo = -30, cars_hi = 30, slow = AI_FAST, tried[NEAR * 2 + 12], best = 0, best_score = -1e30f, stay = -1e30f, fast, bend, curve_now;
-    int side = 0, near_side = 0, limited = 0, passing = 0;
+    float lo, hi, road_lo, road_hi, edge_lo, edge_hi, soon_lo, soon_hi, tight, cars_lo = -30, cars_hi = 30, slow = AI_FAST, pit_block = AI_FAST, tried[NEAR * 2 + 14], best = 0, best_score = -1e30f, stay = -1e30f, fast, bend, curve_now;
+    int side = 0, near_side = 0, limited = 0, passing = 0, next = 0; /* next: the side (1 right) that is the inside of the corner to come */
     int yield_car = -1, yield_side = 0;
     float yield_urg = 0, yield_clear = 0, yield_target = 0;
+    const float pit_zone = ai_clamp(v * 4.5f, 180.0f, 380.0f);
+    const float to_pit = c->pitting && l->pit_side ? ai_gap(c->s, l->pit_s, l->length) : -1;
+    const int pit_soon = to_pit > 0 && to_pit < pit_zone;
+    float pit_at = 0;
     const float swing = ai_clamp(ai_min(.35f * v, 1.2f + .06f * v), .1f, 3.4f) * ai_root(grip); /* how fast it can move over */
     const float lift = ai_max(ai_min(free, 40) * .5f, 5); /* who gives way does no more than that: two that do it for each other would stop */
     const float slip = .45f * (1 - ai_min(grip, 1)); /* cars slide on such ground: more room */
@@ -293,9 +359,17 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
             if (ai_abs(b) > ai_abs(bend))
                 bend = b;
         }
+        for (i = (int)(v * .7f / l->step); i <= (int)(ai_clamp(v * 6, 60, 300) / l->step) && !next; i++)
+        {
+            const float b = l->at[(first + i) % l->count].curve;
+            next = b > .006f ? -1 : b < -.006f ? 1 : 0;
+        }
     }
-    ai_room(l, c->s, c->half, ai_max(look, 90), v * .7f, &road_lo, &road_hi); /* (from far out it takes long to come back) */
-    ai_room(l, c->s, c->half, v, v * .4f, &edge_lo, &edge_hi); /* the road's edge right here */
+    /* the road it has: at its ease; at the most, moving over as hard as it can; and soon, while there is still the time to fall in behind
+     * somebody. Nobody's room is found beside that */
+    ai_lane(l, c->s, c->half, v, ai_clamp(.55f * swing, .8f, 1.5f), .7f, &road_lo, &road_hi);
+    ai_lane(l, c->s, c->half, v, ai_clamp(1.1f * swing, 1.3f, 3), .35f, &edge_lo, &edge_hi);
+    ai_lane(l, c->s, c->half, v, ai_clamp(.55f * swing, .8f, 1.5f), 1.6f, &soon_lo, &soon_hi);
     if (v < 9) /* slowly it stays on the line to the inch, and some lines go nearer to a wall than half a car */
         for (i = 0; i < 4; i++)
         {
@@ -379,16 +453,22 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
         else
             cars_lo = ai_max(cars_lo, bound);
         passing |= o->human || o->vs < v * .8f - 2;
+        if (pit_soon && (beside || approaching) && (l->pit_side < 0 ? !right : right))
+            pit_block = ai_min(pit_block, o->vs);
         if (o->vs >= v * .8f - 2 && beside && ai_gap(c->s, o->s, l->length) + o->front > 0)
             slow = ai_min(slow, o->vs);
-        /* no room for both: the one that is behind, by its nose, gives way */
-        if (beside && (right ? bound < road_lo - .25f : bound > road_hi + .25f))
+        /* no room for both on the road, not even close together: the one that is behind, by its nose, gives way. The other one keeps
+         * its place at the road's edge */
+        tight = keep - halves - (o->human ? .45f : .3f);
+        if (beside && (right ? bound < soon_lo - tight : bound > soon_hi + tight))
         {
             const float nose = ai_gap(c->s + c->front, o->s + o->front, l->length);
             const int now = right ? bound < edge_lo : bound > edge_hi; /* it is at the narrow place */
             p->squeezed = 1;
-            if (nose > (o->human ? (now ? -.9f : -.3f) : ai_abs(away) < halves + .25f || now ? 0 : c->front))
-                p->speed = ai_min(p->speed, ai_max(o->vs - (now ? 4.5f : 2.5f), lift));
+            const int claims = o->human && (right ? bend > .006f : bend < -.006f); /* on the inside and well alongside: that place is its own */
+            /* (as much slower as lets the other one by in time) */
+            if (nose > (claims ? 1 : o->human ? (now ? -.9f : -.3f) : ai_abs(away) < halves + .25f || now ? 0 : c->front))
+                p->speed = ai_min(p->speed, ai_max(o->vs - (now ? (o->human ? ai_clamp((.8f - gap[k]) / .5f, 3, 5.5f) : 5.5f) : o->human ? ai_clamp((.8f - gap[k]) / .9f, 1.5f, 4) : 4), lift));
         }
     }
     lo = ai_max(road_lo, cars_lo);
@@ -398,17 +478,19 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
         /* between two with no room for three: the one in the middle gives way */
         if (cars_lo > cars_hi + .5f && slow < AI_FAST)
             p->speed = ai_min(p->speed, ai_max(slow - 2.5f, lift));
-        /* no nearer to the others than to the road's own edge: what narrows further on can wait until one has given way,
-         * or until it is past one that won't: the player, or one that is much slower */
-        if (passing || side)
-            ai_room(l, c->s, c->half, ai_max(v * .38f, 7.0f), 0, &edge_lo, &edge_hi);
+        /* as much room for the others as there is on the road, and no more: what narrows further on can wait until one has given way,
+         * but not longer than it takes to get there */
         lo = hi = ai_clamp(cars_lo > cars_hi ? (cars_lo + cars_hi) * .5f : road_lo > cars_hi ? cars_hi : cars_lo, edge_lo, edge_hi);
         p->squeezed = 1;
     }
     m->beside = side ? m->beside + dt : 0;
     m->tired = ai_max(m->tired - dt, 0);
+    if (pit_soon)
+        pit_at = ai_clamp(l->pit_d, lo, hi);
 
-    /* a faster or lapping car coming from behind: move smoothly off the racing line to a committed side without moving under braking or crossing its path */
+    /* a faster or lapping car coming from behind: move smoothly off the racing line to a committed side without moving under braking or crossing its path
+     * (unless this car is about to enter the pits: it lines up on the pit-entry side instead of moving away from it) */
+    if (!pit_soon)
     {
         const float decel = m->prev_v > 0 && dt > 0 ? (m->prev_v - v) / dt : 0;
         const int braking = decel > 1.5f;
@@ -426,7 +508,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
                 if (back[k] < reach_b && closing > -2.5f && (!braking || m->yield_to == near[k]))
                     urg = 8.0f * (1.0f - ai_clamp(back[k] / reach_b, 0, .8f));
             }
-            else if (v >= 10.0f && m->rival < 0 && (!braking || m->yield_to == near[k]))
+            else if (v >= 10.0f && m->rival < 0 && (!braking || m->yield_to == near[k]) && !(m->since > 0 && m->passed == near[k]))
             {
                 if (o->human)
                 {
@@ -451,6 +533,10 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
                 yield_clear = c->half + o->half + (o->human ? AI_BESIDE_HUMAN : AI_BESIDE) + slip + .2f;
             }
         }
+    }
+    else if (m->yield_side != 0 && m->yield_side != l->pit_side)
+    {
+        m->yield_to = -1, m->yield_side = 0, m->yield_hold = 0;
     }
     if (yield_car >= 0)
     {
@@ -500,10 +586,12 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
             m->yield_to = -1, m->yield_side = 0;
     }
 
-    /* where it could go: the line, where it is, the yielding side, the edges, and past each car ahead on either side */
+    /* where it could go: the line, where it is, the pit-entry line, the yielding side, the edges, and past each car ahead on either side */
     tried[tries++] = ai_clamp(m->want, lo, hi);
     tried[tries++] = ai_clamp(0, lo, hi);
     tried[tries++] = ai_clamp(m->offset, lo, hi);
+    if (pit_soon)
+        tried[tries++] = pit_at;
     if (yield_side != 0)
         tried[tries++] = yield_target;
     if (yield_car >= 0)
@@ -518,28 +606,32 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
         {
             const AiSeen *o = cars + near[k];
             const float keep = c->half + o->half + (o->human ? AI_BESIDE_HUMAN : AI_BESIDE) + slip + .1f, at = ai_later(o, 1);
-            if (at - keep >= lo && at - keep <= hi)
-                tried[tries++] = at - keep;
-            if (at + keep >= lo && at + keep <= hi)
-                tried[tries++] = at + keep;
+            const float least = o->human && o->vs > 5 ? c->half + o->half + .6f + slip : keep; /* (closer to it where the road leaves no more) */
+            if (!(pit_soon && l->pit_side > 0) && at - least >= lo && at - keep <= hi)
+                tried[tries++] = ai_max(at - keep, lo);
+            if (!(pit_soon && l->pit_side < 0) && at + least <= hi && at + keep >= lo)
+                tried[tries++] = ai_min(at + keep, hi);
         }
     fast = ai_min(free, v + 12);
     for (i = 0; i < tries; i++)
     {
         const float at = tried[i];
         float score = 0, gain = 0, effort = 0;
+        int attack = 0, inside = 0; /* it goes on with a pass */
         for (k = 0; k < n; k++)
         {
             const AiSeen *o = cars + near[k];
             const float need = c->half + o->half + (o->human ? .5f : .3f);
+            int him; /* the player, and driving: that one it is keen to get by */
             float t, there, want;
             if (gap[k] <= -1)
             {
-                /* a car a lap ahead comes from behind: out of its way */
-                if (o->progress - c->progress > l->length * .5f && back[k] > 0 && back[k] < 60 && o->vs > v - 1 && ai_abs(at - ai_clamp(o->d, -1.5f, 1.5f)) < need + .3f)
+                /* a car a lap ahead comes from behind: out of its way (unless we are lining up for the pits) */
+                if (!pit_soon && o->progress - c->progress > l->length * .5f && back[k] > 0 && back[k] < 60 && o->vs > v - 1 && ai_abs(at - ai_clamp(o->d, -1.5f, 1.5f)) < need + .3f)
                     score -= 4;
                 continue;
             }
+            him = o->human && o->vs > 5;
             t = ai_clamp(gap[k] / ai_max(ai_max(v, fast - 4) - o->vs, .8f), 0, 5);
             there = ai_later(o, t);
             if (ai_abs(at - there) >= need && !(near[k] == m->dull && m->tired > 0 && gap[k] > 0) && !(o->human && o->vs > 5 && t > 1.2f && ai_abs(bend) > .004f && ai_abs(at - there * .4f) < need))
@@ -547,29 +639,44 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
                 /* past it: worth it when the road is wide enough for long enough. It stays on the side it has chosen */
                 const float quicker = ai_max(v - o->vs, 1.2f + ai_max(m->held, 0) * .5f);
                 const float reach = v * ai_max(gap[k], 0) / quicker, takes = ai_min(v * (gap[k] + c->front + c->rear + o->front + o->rear + 3) / quicker, 220);
-                const float holds = ai_holds(l, c->s, c->half, at, takes);
+                const float holds = ai_max(ai_holds(l, c->s, c->half, at, takes), !him ? 0 : ai_beside(l, c->s, c->half, there, need, at > there ? 1 : -1, takes));
                 /* on its other side from here: is there the time to cross behind it? */
                 const int late = (c->d - there) * (at - there) < 0 && v > 8 && v - o->vs > 1 && ai_abs(at - c->d) / swing + .4f > 1.5f * gap[k] / (v - o->vs); /* (it brakes meanwhile) */
                 /* and one that stands: is the gap long enough to turn out to that side? */
                 const int cramped = o->still > 0 && v < 8 && gap[k] > 0 && need - (at > there ? c->d - there : there - c->d) > gap[k] * .38f;
                 /* do not dive-bomb the player from behind into a sharp corner without a real speed advantage */
                 const int divebomb = o->human && gap[k] > 1.5f && gap[k] < 14.0f && o->vs > 10.0f && v - o->vs < 4.5f && ai_abs(bend) > .012f && bend * at < 0;
-                if (holds >= ai_min(reach, 180) && !late && !cramped)
+                /* and is there a road on that side of it at all? */
+                const AiStation *os = l->at + ai_station(l, o->s);
+                const int walled = o->still > 0 && ai_abs(ai_clamp(at, ai_min(-(os->minus - c->half - AI_EDGE), 0), ai_max(os->plus - c->half - AI_EDGE, 0)) - there) < need;
+                /* (when it has waited for long enough it goes for any room there is for the next seconds: it can still fall in again) */
+                const float enough = him && (m->held > 1.5f / m->bold || near[k] == m->prey) ? ai_min(reach, v * 1.8f) : ai_min(reach, 180);
+                if (holds >= enough && !late && !cramped && !walled)
                 {
                     effort = ai_max(effort, 1.6f * (1 - holds / ai_max(takes, 1)));
                     if (near[k] == m->prey && (at > there ? 1 : -1) != m->side)
                         effort += 1.5f;
                     if (divebomb)
-                        effort += 2.0f;
+                        effort += m->held > 2 ? .5f : 2;
+                    attack |= him && near[k] == m->prey;
+                    if (him && gap[k] < 25 && m->held > 1.5f / m->bold)
+                        inside |= (at > there ? 1 : -1) == next;
                     continue;
                 }
-                if (late || cramped)
+                if (late || cramped || walled)
                     effort += 2;
             }
             /* behind it: what that costs, less the further away it is */
             want = ai_max(v - o->vs, ai_min(fast - o->vs, (m->held - .8f / m->bold) * 1.6f * m->bold));
             want = ai_max(want, 0) * (1 - ai_clamp(gap[k] / look, 0, 1) * .8f);
             gain = ai_max(gain, want);
+        }
+        if (pit_soon)
+        {
+            const float away = (at - pit_at) * -l->pit_side;
+            const float close = 1.0f - ai_clamp(to_pit / pit_zone, 0, 1);
+            if (away > .1f)
+                score -= away * (3.0f + 6.0f * close);
         }
         if (yield_side != 0)
         {
@@ -580,16 +687,17 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
                 score -= 2.5f;
         }
         score -= gain + effort;
-        score -= ai_abs(at) * (.22f + 10 * ai_abs(bend)) ;
+        score -= ai_abs(at) * (.22f + 10 * ai_abs(bend)) * (attack ? .4f : 1);
         if (bend * at < 0) /* the inside: the shorter way */
             score += ai_min(ai_abs(at), 3) * 6 * ai_abs(bend);
+        score += inside * .9f; /* it gets by where the other one has to go the longer way */
         score -= ai_abs(at - m->want) * .12f;
         if (i == 0)
             stay = score;
         if (score > best_score)
             best_score = score, best = at;
     }
-    m->want = best_score > stay + (best == tried[1] ? .05f : .35f) ? best : tried[0]; /* (back to the line whenever it can) */
+    m->want = best_score > stay + (best == tried[1] || (pit_soon && best == pit_at) ? .05f : .35f) ? best : tried[0]; /* (back to the line whenever it can) */
 
     /* the car it is passing now: the nearest one ahead that it drives beside of. No nearer for seconds: it falls in behind and waits */
     {
@@ -598,6 +706,9 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
         for (k = 0; k < n; k++)
             if (gap[k] > -(cars[near[k]].front + cars[near[k]].rear + c->front + c->rear) && gap[k] < 25 && ai_abs(m->want - ai_later(cars + near[k], 1)) >= c->half + cars[near[k]].half && (prey < 0 || gap[k] < nearest) && back[k] < 0)
                 prey = near[k], nearest = gap[k];
+        m->since = ai_max(m->since - dt, 0);
+        if (prey != m->prey && m->prey >= 0 && ai_gap(c->s, cars[m->prey].s, l->length) < 0)
+            m->passed = m->prey, m->since = 15;
         if (prey != m->prey)
         {
             m->prey = prey;
@@ -619,7 +730,7 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
     {
         const int urgent = (side || near_side) && ((cars_lo > -25 && m->offset < cars_lo - .1f) || (cars_hi < 25 && m->offset > cars_hi + .1f));
         const float most = urgent ? swing * 1.4f : swing;
-        const float keen = urgent ? 3.5f : yield_side != 0 ? 2.0f : !passing && (m->offset < road_lo - .6f || m->offset > road_hi + .6f) ? 2.0f : 1.4f;
+        const float keen = urgent ? 3.5f : yield_side != 0 || pit_soon ? 2.0f : !passing && (m->offset < road_lo - .6f || m->offset > road_hi + .6f) ? 2.0f : 1.4f;
         float to, pull;
         int braking_rate;
         p->avoiding = side || near_side || urgent;
@@ -634,11 +745,16 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
         }
         to = ai_clamp((m->want - m->offset) * keen, -most, most);
         braking_rate = (m->want - m->offset) * m->rate < 0 || (ai_abs(m->rate) > swing && ai_abs(m->want - m->offset) < .8f);
-        pull = (urgent || braking_rate ? 9.5f : yield_side != 0 ? 4.8f : 3.2f) * grip;
+        pull = (urgent || braking_rate ? 9.5f : yield_side != 0 || pit_soon ? 4.8f : 3.2f) * grip;
         m->rate += ai_clamp(to - m->rate, -pull * dt, pull * dt);
         m->offset += m->rate * dt;
-        if (!urgent && ai_abs(c->d - m->offset) > 2.5f) /* it was pushed off its way */
+        if (!urgent && ai_abs(c->d - m->offset) > 2.5f && !(pit_soon && (c->d - m->offset) * l->pit_side < 0)) /* it was pushed off its way */
             m->offset += ai_clamp(c->d - m->offset, -4 * dt, 4 * dt);
+        /* and whatever for, it stays on the road */
+        if (m->offset < edge_lo)
+            m->offset = ai_min(edge_lo, m->offset + 4 * dt), m->rate = ai_max(m->rate, 0);
+        else if (m->offset > edge_hi)
+            m->offset = ai_max(edge_hi, m->offset - 4 * dt), m->rate = ai_min(m->rate, 0);
     }
 
     /* and it never drives into the car before it, wherever it wants to go */
@@ -660,12 +776,13 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
         other_lo = ai_min(o->d, there);
         other_hi = ai_max(o->d, there);
         const float room = 1 + .012f * v + (o->human ? .8f : 0) + ai_clamp(4 - o->vs, 0, 4) * 2.8f * ai_min(o->still, 1); /* (room to drive round one that stands) */
+        const float keen = o->human && o->vs > 5 && free > o->vs + 1 ? ai_clamp(m->held * .5f, 0, 1) : 0; /* it is quicker, and was held up for long enough */
         float cap;
         if (gap[k] < -(c->front + o->rear) * .5f || other_hi < mine_lo || other_lo > mine_hi)
             continue;
         if (gap[k] < 0 && ai_abs(o->d - c->d) > (c->half + o->half) * .9f)
             continue; /* (beside it already: that is a matter of room) */
-        cap = ai_follow(gap[k] - room, o->vs, brake, grip, o->human);
+        cap = ai_chase(gap[k] - room * (1 - .4f * keen * ai_min(grip, 1)), o->vs, brake, grip, o->human, keen);
         /* round one that hardly moves, slowly: the gap is long enough to turn out of it */
         if (o->still > 0 && gap[k] > .5f && ai_abs(aim_d - there) >= need && need - ai_abs(there - c->d) < gap[k] * .42f)
             cap = ai_max(cap, 3 + ai_max(o->vs, 0));
@@ -673,10 +790,33 @@ static inline void ai_plan(const AiLine *l, const AiSeen *cars, int count, int m
             p->speed = cap, m->rival = near[k];
     }
     limited = p->speed < free - .5f && m->rival >= 0;
+    if (pit_soon)
+    {
+        /* blocked on the pit side by another car alongside: ease just below its speed so it clears ahead and we can tuck in behind it */
+        if (pit_block < AI_FAST && (l->pit_side < 0 ? cars_lo > l->pit_d + .5f : cars_hi < l->pit_d - .5f))
+            p->speed = ai_min(p->speed, ai_max(pit_block - 3.5f, lift));
+        /* carried wide away from the pit-entry side in a fast bend: ease off so the tyres can pull down to the entry line */
+        if (v > 18.0f)
+        {
+            const float wide_pit = (c->d + c->vd * .4f - pit_at) * -l->pit_side;
+            const float tol = p->avoiding ? .8f : 1.2f;
+            if (wide_pit > tol)
+            {
+                const float ease = ai_clamp(1.0f - (wide_pit - tol) * .035f, .76f, .96f);
+                p->speed = ai_min(p->speed, ai_max(free * ease, 18.0f));
+            }
+        }
+    }
+    if (v > 8) /* carried over the road's edge: off the throttle until it comes no further. (Sliding along it, as on dirt, costs nothing) */
+    {
+        const float wide = ai_over(l, c->s + v * .35f, c->half, c->d + c->vd * .35f);
+        if (wide * c->vd > 0 && ai_abs(c->vd) > .5f && ai_abs(wide) > (wide * curve_now > 0 ? .2f : .5f))
+            p->speed = ai_min(p->speed, v - ai_min(ai_abs(wide), .7f));
+    }
     if (limited)
         m->held = ai_min(m->held + dt, 6);
     else
-        m->held = m->held < 0 ? m->held + dt * .5f : ai_max(m->held - dt * (side ? .1f : .5f), 0);
+        m->held = m->held < 0 ? m->held + dt * .5f : ai_max(m->held - dt * (m->prey >= 0 && cars[m->prey].human && cars[m->prey].vs > 5 ? 0 : side ? .1f : .5f), 0);
     for (k = 0; k < n; k++) /* a car that laps it goes by (only once off-line or already alongside, never brake-checking on the line) */
         if (cars[near[k]].progress - c->progress > l->length * .5f && back[k] < 16 && gap[k] < 2 && cars[near[k]].vs > v - 2 && (ai_abs(c->d - cars[near[k]].d) > c->half + cars[near[k]].half || back[k] < 2))
             p->easy = .7f;

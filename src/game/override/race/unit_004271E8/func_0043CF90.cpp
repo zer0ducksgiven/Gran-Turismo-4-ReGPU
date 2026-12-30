@@ -58,8 +58,10 @@ static void linear_pressures(char *cfg, void *state, char *words, int mode) {
 extern "C" void func_00438870(void *, int, int);
 extern "C" int gt4_wheel_handbrake(void);
 extern "C" int gt4_wheel_shift(void);
+extern "C" int gt4_gearbox_takes_lever(void); /* runtime/gearbox.c */
 static void wheel_extras(void *out) {
     if (gt4_wheel_handbrake()) func_00438870(out, 6, 1);
+    if (gt4_gearbox_takes_lever()) return;
     const int id = gt4_wheel_shift();
     if (id >= 0) func_00438870(out, id, 1);
 }

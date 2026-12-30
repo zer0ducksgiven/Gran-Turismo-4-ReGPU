@@ -44,9 +44,10 @@ function of a native address (a crash in `gt4.log`).
 | Start, memory map | `src/main.cpp`, `src/hal/memory.cpp`, `game.cpp`, `game_host.cpp`, `low_memory.cpp` |
 | Settings (`gt4.ini`) | `src/host/settings.cpp`; described in `gt4.ini.example`; in the game's Options `src/hal/regpu_menu.cpp`, `src/game/runtime/regpu_options.c` |
 | Window, frames, device loss, screenshots | `src/host/presenter.cpp` |
+| What the GPU still uses, followed (`GT4_GPU_LIFETIME`) | `src/host/gpu_lifetime.cpp` |
 | Drawing | `src/hal/gif.cpp` → `gs.cpp` (the PS2's GS) → `src/host/gs_renderer.cpp` (Direct3D 12, the shaders too: 9,000 lines, search it). Meshes without the VU1 programs: `src/native/shape.cpp`. [NATIVE-RENDERER.md](NATIVE-RENDERER.md) |
 | VU0, VU1 | `src/hal/vu0.cpp`, `vu1.cpp`, `vu1_rt.h`; the translated programs `vu1_gen.cpp`, `vu1_fast.cpp`, `vu0_gen.cpp` are written by `tools/vu1_translate.py`, `vu1_optimize.py` |
-| Light, night, weather, tone | `src/host/envlight.cpp`, `castshadow.cpp` (the sun's shadows; what throws them: `src/hal/rygar/casters.h`), `src/hal/rygar/lamp_heads.h` (where the lamps beside a course are, and their glass), `lamp_models.h` (the ones that are flat on the disc get a body), `car_lamps.h` (which shapes of a car are its lit lamps), `sslight.cpp`, `tonemap.cpp` |
+| Light, night, weather, tone | `src/host/envlight.cpp`, `castshadow.cpp` (the sun's shadows; what throws them: `src/hal/rygar/casters.h`; what stands before the sun, for the disc, the rays and the cars, and what is a tunnel: `sunlight.h`), `src/hal/rygar/day_paint.h` (a course painted as a night, by day), `src/hal/rygar/lamp_heads.h` (where the lamps beside a course are, and their glass), `lamp_models.h` (the ones that are flat on the disc get a body), `car_lamps.h` (which shapes of a car are its lit lamps), `renderer/car_normals.inl` (which way the cars' surfaces face, for the lamps' and the moon's light), `sslight.cpp`, `tonemap.cpp` |
 | Sound | `src/hal/spu2.cpp`, `iop_sound.cpp`, `iop_bgm.cpp`, `src/host/audio.cpp` |
 | Pads, wheels, keyboard | `src/hal/iop_pad.cpp`, `src/host/ps_pad.cpp`, `wheel.cpp` ([WHEELS.md](WHEELS.md)); no press is lost between two frames: `src/host/pad_latch.h` |
 | Cameras | `src/hal/chase_camera.cpp`, `look_camera.cpp` |
@@ -58,6 +59,7 @@ function of a native address (a crash in `gt4.log`).
 | Installed mods | `src/hal/mod_events.cpp`, `mod_cars.cpp`, `mod_mesh.cpp`, `data_mods.cpp`, `data_patches.cpp`, `paints.cpp`, `texpack.cpp` ([MODS.md](MODS.md)) |
 | Z-tune ("vspec" in the source) | `src/hal/vspec*.cpp`, `backfire.cpp`, `used_lots.cpp`, `src/game/runtime/vspec_car.c` ([VSPEC-PLAN.md](VSPEC-PLAN.md)) |
 | Rygar Edition | `src/hal/rygar` (the host's side), `src/game/runtime/rygar_*.c` (the race's), `src/game/include/rygar*.h` between them ([RYGAR-EDITION-PLAN.md](RYGAR-EDITION-PLAN.md)) |
+| Its real gearboxes: clutch, H-shifter, stalling | `src/game/include/gearbox.h`, `src/game/runtime/gearbox.c`, `src/hal/rygar/gearbox*` ([GEARBOX.md](GEARBOX.md)) |
 | The computer's drivers | `src/game/include/ai_driver.h`, `src/game/runtime/ai_driver.c`, `src/hal/ai_road.cpp` ([AI-DRIVERS.md](AI-DRIVERS.md)) |
 | Which built-in mod is on, their switches | `src/hal/modules.cpp` |
 | Car damage | `src/game/runtime/damage.c`, `damage_model.c`; scratches: `src/host/scratches.cpp`, `Scratches` in `src/host/renderer/gs.hlsl` |
