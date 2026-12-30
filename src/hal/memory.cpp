@@ -134,6 +134,9 @@ uint32_t GuestRamSizeInit()
         // 1 MB), so a little the menus still hold when a race loads hangs the load for good (issue 96).
         // 16 MB more costs nothing and the game never minds where its blocks are.
         more = std::max(more, 16u);
+        // And 16 MB for making a photo's file: on the PS2 it takes the course's memory, which stays put here
+        // (src/game/override/race/unit_00330800/func_00335558.cpp).
+        more += 16;
         if (RygarRoom(settings))
             more += 16;
 #endif
