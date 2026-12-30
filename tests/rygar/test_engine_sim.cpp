@@ -1,9 +1,11 @@
 // The engine simulator (src/hal/enginesim): every car the disc has, with every part GT4 sells for its engine, is drawn and heard.
 //   tests/rygar/run_unit.sh builds and runs it
+#include "hal/engine_wide.h"
 #include "hal/enginesim/blueprint.h"
 #include "hal/enginesim/listen.h"
 #include "hal/enginesim/tables.h"
 
+#include <array>
 #include <atomic>
 #include <complex>
 #include <cstdio>
@@ -519,9 +521,61 @@ static void Twins()
     }
 }
 
+// Between the speakers, its bass is in the middle and its treble about it, as recorded cars' are (0.9 and 0.55 alike, GT7's), and in one speaker it is as before
+static void Sides()
+{
+    const char* cars[] = { "supra_rz_97", "mugen_s2000_00", "camaro_z28_302_69", "impreza_wrc_03" };
+    std::vector<std::array<double, 3>> are(std::size(cars));
+    Each(std::size(cars), [&](size_t i) {
+        for (const CarFacts& c : kCarFacts)
+        {
+            if (std::string_view(c.label) != cars[i])
+                continue;
+            const Blueprint b = Draw(*Facts(c.engine), &c, Tell(c), {});
+            Engine e(b);
+            Listener ears(b);
+            ears.Balance(b), e.Hold(0.75 * b.top, 1, 0);
+            auto wide = std::make_unique<hal::Wide>();
+            double low[2]{}, high[2]{}, higher[2]{}, sums[2][3]{}, was = 0, is = 0;
+            for (int block = 0; block < 400; block++)
+            {
+                float out[480], front[240];
+                double before = 0;
+                for (int k = 0; k < 240; k++)
+                {
+                    const Heard48 h = ears.Next(e);
+                    out[k * 2] = float(h.left), out[k * 2 + 1] = float(h.right), front[k] = float(h.front);
+                    before += 0.25 * (h.left + h.right) * (h.left + h.right);
+                }
+                wide->Run(out, 240, true, front), wide->Same(front, 240);
+                for (int k = 0; block >= 100 && k < 240; k++)
+                {
+                    const double x[2] = { out[k * 2] + front[k], out[k * 2 + 1] + front[k] };
+                    double part[2][2];
+                    for (int s = 0; s < 2; s++)
+                        low[s] += 0.03 * (x[s] - low[s]), high[s] += 0.41 * (x[s] - high[s]), part[0][s] = low[s], higher[s] += 0.41 * (x[s] - high[s] - higher[s]), part[1][s] = x[s] - high[s] - higher[s]; // (240 Hz, 4 kHz)
+                    for (int p = 0; p < 2; p++)
+                        sums[p][0] += part[p][0] * part[p][1], sums[p][1] += part[p][0] * part[p][0], sums[p][2] += part[p][1] * part[p][1];
+                    is += 0.25 * (out[k * 2] + out[k * 2 + 1]) * (out[k * 2] + out[k * 2 + 1]);
+                }
+                was += block >= 100 ? before : 0;
+            }
+            for (size_t p = 0; p < 2; p++)
+                are[i][p] = sums[p][0] / std::sqrt(sums[p][1] * sums[p][2] + 1e-30);
+            are[i][2] = 10 * std::log10(is / was);
+        }
+    });
+    for (size_t i = 0; i < std::size(cars); i++)
+    {
+        CHECK(are[i][0] > 0.8, "%s: its bass is %.2f alike", cars[i], are[i][0]);
+        CHECK(are[i][1] > 0.3 && are[i][1] < 0.9, "%s: its treble is %.2f alike", cars[i], are[i][1]);
+        CHECK(std::abs(are[i][2]) < 0.5, "%s: %.1f dB louder in one speaker", cars[i], are[i][2]);
+    }
+}
+
 int main()
 {
-    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Bangs(), Breathing(), Cycles(), Spreads(), Twins(), Sounds();
+    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Bangs(), Breathing(), Cycles(), Spreads(), Twins(), Sides(), Sounds();
     std::printf("engine simulator: %d checks, %d failed\n", int(g_done), int(g_bad));
     return g_bad != 0;
 }

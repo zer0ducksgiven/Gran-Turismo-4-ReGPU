@@ -100,7 +100,7 @@ private:
         if (!live)
             return Play(big ? bangs.big[rng() % 6] : bangs.small[rng() % 8], loud, step);
         float in = 0;
-        loud *= 0.8f; // (they burn for a ms or two: shorter, as they were, they snapped, dry and by themselves)
+        loud *= big ? 0.7f : 0.5f; // (GT7's are all but under the engine. They burn for a ms or two: shorter, as they were, they snapped, dry and by themselves)
         if (big)
             lit.push_back({ in, { loud, Rnd(0.0009f, 0.0022f) } });
         for (int k = big ? 4 + int(rng() % 5) : 1 + int(rng() % 3), n = 0; n < k; n++)
@@ -228,7 +228,7 @@ public:
         if (gas < 0.15f && coast < 1.6f && revs > 0.35f && wait <= 0 && crackle > 0.02f)
         {
             const float fresh = 1 - coast / 1.6f;
-            if (Rnd(0, 1) < crackle * (0.35f + 0.5f * fresh))
+            if (Rnd(0, 1) < crackle * (0.25f + 0.4f * fresh))
                 Pop(false, soft * std::pow(10.0f, -Rnd(0, 0.9f)) * (0.5f + 0.5f * crackle), Rnd(0.8f, 1.25f)); // (most are small)
             wait = (0.012f - 0.07f * std::log(Rnd(0.02f, 1))) / (0.3f + 0.7f * fresh); // (as rain falls: some close together, some a while apart)
         }

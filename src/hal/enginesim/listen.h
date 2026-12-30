@@ -25,7 +25,7 @@ struct Hearing
 struct Air
 {
     double lasts = 26, keeps = 0.75, another = 0.389;
-    double ways = 0.48, moves = 0.3, hz = 1.527, longer = 1.919, dull = 0.06;
+    double ways = 0.4, moves = 0.3, hz = 1.527, longer = 1.919, dull = 0.06;
 };
 
 struct Bell // a peak or a dip an octave wide
@@ -322,16 +322,16 @@ public:
             if (tone > 0)
             {
                 turn += size * (0.25 + 0.75 * std::sqrt(spin)) * (1 + 0.6 * wander) / 48000, turn -= std::floor(turn);
-                beat += (noise.Both() - beat) * 0.004;
-                h.wind += tone * spin * (0.4 + 6 * std::abs(beat)) * std::sin(2 * kPi * turn);
+                beat += (noise.Both() - beat) * 0.02;
+                h.wind += tone * spin * (0.2 + 5 * beat) * std::sin(2 * kPi * turn); // (a hiss about its note, more than a note)
             }
             if (lobes > 0)
             {
                 lobeDrift += (noise.Bell() - lobeDrift) * 0.002; // (its belt gives, and its gears are cut by people)
                 lobeTurn += e.Rpm() / 60 * 2.05 * 6 * (1 + 0.12 * lobeDrift) / 48000, lobeTurn -= std::floor(lobeTurn); // (a belt's: it does not wander)
-                lobeBeat += (noise.Both() - lobeBeat) * 0.003;
+                lobeBeat += (noise.Both() - lobeBeat) * 0.01;
                 const double w = 2 * kPi * lobeTurn;
-                h.wind += lobes * (0.15 + 0.85 * spin) * std::sqrt(std::min(1.0, flow)) * (0.6 + 5 * std::abs(lobeBeat)) * (0.6 * std::sin(w) + 0.3 * std::sin(2 * w) + 0.14 * std::sin(3 * w));
+                h.wind += lobes * (0.15 + 0.85 * spin) * std::sqrt(std::min(1.0, flow)) * (0.4 + 5 * lobeBeat) * (0.6 * std::sin(w) + 0.3 * std::sin(2 * w) + 0.14 * std::sin(3 * w));
                 h.wind += lobes * (0.15 + 0.85 * spin) * 2.5 * n * (1 + std::sin(w)); // (each parcel of air it lets go tears)
             }
         }
