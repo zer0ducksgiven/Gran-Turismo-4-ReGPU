@@ -54,21 +54,24 @@ struct Kind
             (c.race ? race : road) && Pace(c) > slow - 0.1 && Pace(c) < fast + 0.1 &&
             c.ps >= weak * 0.9 && c.ps <= strong * 1.1 && c.kg >= light * 0.9 && c.kg <= heavy * 1.1;
     }
-    // for an event of all sorts of cars (the Sunday Cup): about as fast, and no newer than an event of old ones has
-    bool Suits(const SynthCar& c, const hal::CarFacts& f) const
+    // for an event of all sorts of cars (the Sunday Cup): as strong and as heavy as its own to a fifth or a quarter (more), and no
+    // newer than an event of old ones has
+    bool Suits(const SynthCar& c, const hal::CarFacts& f, double more) const
     {
         const auto one = [](const std::set<int>& s, int v) { return s.size() > 1 || s.count(v); };
         return one(countries, f.country) && one(drives, f.drive) && one(asps, f.asp) && (to >= 1985 ? f.year >= from - 10 : f.year <= to) && (c.race ? race : road) &&
-            Pace(c) > slow - 0.25 && Pace(c) < fast + 0.25;
+            Pace(c) > slow - more * 0.75 && Pace(c) < fast + more * 0.75 &&
+            c.ps >= weak * (1 - more) && c.ps <= strong * (1 + more * 0.75) && c.kg >= light * (1 - more) && c.kg <= heavy * (1 + more * 0.75);
     }
 };
 }
 
+// mine: the player's car, if not among the labels (none of the others is another of it), or 0.
 // labels: the n cars there are (64 characters each; the first the player's when `loose`). Up to `want` others into `out`, and
 // their opponents' codes (ENEMY_CARS) into `codes` if asked. loose: any car, the same kind (road or race) first; else only what
 // the list's cars have in common (Kind), and none for one maker's event or a few models' (what else they have
 // in common, a model or a kind of engine, isn't in the list). Returns how many.
-extern "C" int GT4_GAME_ABI gt4_rivals(const char* labels, int n, int loose, unsigned seed, int want, char* out, long long* codes)
+extern "C" int GT4_GAME_ABI gt4_rivals(const char* labels, int n, const char* mine, int loose, unsigned seed, int want, char* out, long long* codes)
 {
     static std::map<std::string, uint32_t> enemies;
     if (codes && enemies.empty() && !hal::VspecNames("ENEMY_CARS", enemies))
@@ -84,6 +87,8 @@ extern "C" int GT4_GAME_ABI gt4_rivals(const char* labels, int n, int loose, uns
     }
     if (given.empty() || want <= 0)
         return 0;
+    if (mine && *mine)
+        taken.insert(mine);
     const auto& facts = hal::AllCarFacts();
     Kind kind;
     for (const SynthCar* c : given)
@@ -125,7 +130,8 @@ extern "C" int GT4_GAME_ABI gt4_rivals(const char* labels, int n, int loose, uns
         if (kind.makers.size() >= 8)
             pass([&](const SynthCar& c, const hal::CarFacts& f) { return kind.Keeps(c, f, true); });
         if (kind.makers.size() >= 12)
-            pass([&](const SynthCar& c, const hal::CarFacts& f) { return kind.Suits(c, f); });
+            for (const double more : { 0.12, 0.2, 0.25 }) // (the nearest first; past that a car races twice)
+                pass([&](const SynthCar& c, const hal::CarFacts& f) { return kind.Suits(c, f, more); });
     }
     std::shuffle(picked.begin(), picked.end(), dice);
     for (size_t i = 0; i < picked.size(); i++)

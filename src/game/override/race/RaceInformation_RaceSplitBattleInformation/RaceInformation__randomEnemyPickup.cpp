@@ -27,7 +27,7 @@ extern "C" const char *func_00445350(void *);
 extern "C" char *func_005A609C(char *, const char *);
 /* GT4 port: grid > 6 cars: other cars like the event's own, for a grid bigger than its list (src/hal/rivals.cpp) */
 static long long g_more[GT4_GRID_MAX];
-static s32 more_rivals(void *spec, s32 n, s32 want, unsigned seed) {
+static s32 more_rivals(void *spec, s32 n, void *mine, s32 want, unsigned seed) {
     static char have[GT4_GRID_MAX * 4][64], got[GT4_GRID_MAX][64];
     s32 record[96], k = 0;
     if (want > GT4_GRID_MAX) want = GT4_GRID_MAX;
@@ -37,7 +37,7 @@ static s32 more_rivals(void *spec, s32 n, s32 want, unsigned seed) {
         const char *label = func_00445350(record);
         if (label && *label) func_005A609C(have[k++], label);
     }
-    return k ? gt4_rivals(have[0], k, 0, seed, want, got[0], g_more) : 0;
+    return k ? gt4_rivals(have[0], k, mine ? func_00445350(mine) : 0, 0, seed, want, got[0], g_more) : 0;
 }
 extern "C" void func_0040AA48(Info *, void *);
 
@@ -66,8 +66,12 @@ extern "C" void RaceInformation__randomEnemyPickup(void *spec, Info *info, s32 *
                 /* GT4 port: grid > 6 cars: a grid bigger than the event's list goes round the list again,
                    so every car in it races before any races twice (instead of random repeats), and first
                    other cars like them, once each */
-                if (remaining == 0 && gt4_grid_on() && more < 0)
-                    more = more_rivals(spec, n, i, (unsigned)idx + 1u);
+                if (remaining == 0 && gt4_grid_on() && more < 0) {
+                    char *mine = info->sub->tab[0] ? info->sub->tab[0] + 0x20 : 0; /* the player's, unless it is one of these */
+                    for (s32 j = 0; j < count; j++)
+                        if (enemies[j] == 0) mine = 0;
+                    more = more_rivals(spec, n, mine, i, (unsigned)idx + 1u);
+                }
                 bool other = false;
                 while (remaining == 0 && taken < more && !other) {
                     const long long code = g_more[taken++];

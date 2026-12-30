@@ -157,7 +157,7 @@ static char g_given[GT4_GRID_MAX * 2][64];
 static void fill_up(s32 have, s32 want, unsigned seed) {
     s32 record[96];
     if (want > GT4_GRID_MAX - g_extraCount) want = GT4_GRID_MAX - g_extraCount;
-    s32 got = gt4_rivals(g_given[0], have, 1, seed, want, g_extraLabel[g_extraCount], 0);
+    s32 got = gt4_rivals(g_given[0], have, 0, 1, seed, want, g_extraLabel[g_extraCount], 0);
     for (; got > 0; --got, ++g_extraCount) {
         func_00444190(record);
         func_004443A8(record, g_extraLabel[g_extraCount]);
