@@ -227,10 +227,13 @@ void StripPart(uint box, inout float from, inout float to) {
 // white line at the other end of Suzuka's asphalt, the next graffito on the Nordschleife's sheet. The GS reads a texel
 // or two there and shows none of it. So the footprint is cut to the strip's own part, and to what CLAMP holds (from, to).
 float4 SharpGrad(float2 uv, float2 gx, float2 gy, float2 from, float2 to) {
+    // (uv may lie outside: a line's strip runs on past its picture, and CLAMP shows the picture's last texel there. A strip
+    // wholly out there keeps that texel for its part: cut to nothing, it read the picture's other side, a hole in a bonnet)
+    const float2 size = m1.xy, first = from + 1.0 / size, last = to - 1.0 / size;
     StripPart(g_box & 0xFFFFu, from.x, to.x);
     StripPart(g_box >> 16, from.y, to.y);
-    // (uv may lie outside: a line's strip runs on past its picture, and CLAMP shows the picture's last texel there)
-    const float2 size = m1.xy, reach = 0.5 * (abs(gx) + abs(gy));
+    from = min(from, last), to = max(to, first);
+    const float2 reach = 0.5 * (abs(gx) + abs(gy));
     const float2 a = clamp(uv - reach, from, to), b = clamp(uv + reach, from, to);
     const bool2 cut = uv - reach < from || uv + reach > to;
     const float2 k = cut ? (b - a) / max(2.0 * reach, 1e-9) : 1.0;

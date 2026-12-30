@@ -200,6 +200,16 @@ int main()
         assert(shows(r.from, r.to, -9.0f, 9.0f)); // it repeats inside the strip, or is far off
     const float nan2[2] = { NAN, NAN };
     assert(native::StripBox(nan2, nan2) == 0);
+    // ... and cut to what CLAMP holds, as gs.hlsl's SharpGrad does it: a strip wholly outside the picture shows its edge's texel, never
+    // the other side's (a Clio's bonnet had a hole)
+    const auto clamped = [&](float lo, float hi, float texel) {
+        const float l[2] = { lo, 0.0f }, h[2] = { hi, 5.0f };
+        const Part strip = part(native::StripBox(l, h), 0);
+        return Part{ (std::min)((std::max)(strip.from, 0.0f), 1.0f - texel), (std::max)((std::min)(strip.to, 1.0f), texel) };
+    };
+    const auto is = [](Part p, float from, float to) { return p.from == from && p.to == to; };
+    assert(is(clamped(-0.25f, -0.125f, 1 / 64.0f), 0.0f, 1 / 64.0f) && is(clamped(1.25f, 1.5f, 1 / 64.0f), 63 / 64.0f, 1.0f));
+    assert(is(clamped(2.0f, 2.5f, 1 / 64.0f), 63 / 64.0f, 1.0f) && is(clamped(0.25f, 0.5f, 1 / 64.0f), 0.25f, 0.5f));
 
     // 9. Each vertex carries its own strip's part, in the texture slot's third word, for all shapes whose texture slot holds
     //    the coordinates: as floats (no prefix) and as whole numbers, 4096 to a tile (the most of a course's shapes).
