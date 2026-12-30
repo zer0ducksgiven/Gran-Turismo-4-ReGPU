@@ -12660,6 +12660,7 @@ int gr_00359238_520(int a0, int a1, int a2, int a3, int t0, int t1, int t2, int 
     if (gt4_recomp_tracing) gt4_recomp_enter("DynamicsConductor__ReportTimeDifference_Race");
     char fr[112] __attribute__((aligned(16)));
 L_00359238:;
+    { extern int gt4_grid_cars(void); extern void gt4_grid_report_time_diff(void *); if (gt4_grid_cars() > 6) { gt4_grid_report_time_diff((void *)a0); return 0; } }
     sp = (int)fr;
     v0 = 0 | 52704;
     *(int *)(sp + 56) = s3;

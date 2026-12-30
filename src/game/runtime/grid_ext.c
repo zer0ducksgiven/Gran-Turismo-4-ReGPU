@@ -127,9 +127,164 @@ void *gt4_grid_pair(void *base, unsigned off, unsigned elem, int a, int b)
     return r ? r + ((unsigned)a * GT4_GRID_MAX + (unsigned)b) * elem : (unsigned char *)base + off;
 }
 
+static unsigned g_diff_next;
+
 void gt4_grid_reset(void)
 {
     __builtin_memset(g_pool, 0, g_used);
+    g_diff_next = 0;
+}
+
+unsigned *gt4_grid_gate_time(void *conductor, int gate, int pos)
+{
+    unsigned char *r;
+    if (!gt4_grid_on())
+        return (unsigned *)((unsigned char *)conductor + 0xCDEC) + gate * GT4_GRID_GAME + pos;
+    if ((unsigned)gate >= 64u) gate = 63;
+    if ((unsigned)pos >= GT4_GRID_MAX) pos = GT4_GRID_MAX - 1;
+    r = region(0x40000000u | 0xCDECu, 64u * GT4_GRID_MAX * 4u);
+    return r ? (unsigned *)r + (unsigned)gate * GT4_GRID_MAX + (unsigned)pos
+             : (unsigned *)((unsigned char *)conductor + 0xCDEC);
+}
+
+unsigned char *gt4_grid_gate_car(void *conductor, int gate, int pos)
+{
+    unsigned char *r;
+    if (!gt4_grid_on())
+        return (unsigned char *)conductor + 0xD48C + gate * GT4_GRID_GAME + pos;
+    if ((unsigned)gate >= 64u) gate = 63;
+    if ((unsigned)pos >= GT4_GRID_MAX) pos = GT4_GRID_MAX - 1;
+    r = region(0x40000000u | 0xD48Cu, 64u * GT4_GRID_MAX);
+    return r ? r + (unsigned)gate * GT4_GRID_MAX + (unsigned)pos
+             : (unsigned char *)conductor + 0xD48C;
+}
+
+typedef struct { short delta, index; int (*fn)(void *); } Gt4GridVEnt;
+extern void *func_0034C190(void *conductor, int car);
+extern void RaceDisplayTimeDiffEvent__structor_0(void *org, int car, int diff);
+
+static int grid_num_splits(unsigned char *p)
+{
+    Gt4GridVEnt *e = (Gt4GridVEnt *)(*(char **)(p + 0x10140) + 0x150);
+    return e->fn(p + e->delta);
+}
+
+void gt4_grid_report_time_diff(void *conductor)
+{
+    unsigned char *p = (unsigned char *)conductor;
+    void *org = *(void **)conductor;
+    int k;
+    for (k = 0; k < grid_num_splits(p); k++) {
+        int g, f, s2;
+        if (k >= 64)
+            continue;
+        g = p[0xD44C + k]; /* unsigned char G[k] */
+        f = p[0xD40C + k]; /* unsigned char F[k] */
+        if (f > GT4_GRID_MAX)
+            f = GT4_GRID_MAX;
+        if (g == f)
+            continue;
+        for (s2 = g; s2 < f; s2++) {
+            int car_idx = *gt4_grid_gate_car(conductor, k, s2);
+            if (s2 == 0)
+                continue;
+            {
+                unsigned t = *gt4_grid_gate_time(conductor, k, s2);
+                unsigned t0 = *gt4_grid_gate_time(conductor, k, 0);
+                unsigned char *car = (unsigned char *)func_0034C190(conductor, car_idx);
+                int rank = car ? car[0x5B3] : 0; /* unsigned char: 1..128 */
+                if (!(s2 + 1 < rank))
+                    RaceDisplayTimeDiffEvent__structor_0(org, car_idx, (int)(t - t0));
+                if (s2 == 1 && rank == 2) {
+                    int leader_idx = *gt4_grid_gate_car(conductor, k, 0);
+                    RaceDisplayTimeDiffEvent__structor_0(org, leader_idx, (int)(t0 - t));
+                }
+            }
+        }
+        p[0xD44C + k] = (unsigned char)f;
+    }
+}
+
+static int grid_gate_gap(void *conductor, int gate, int car_a, int car_b, int *out_diff)
+{
+    unsigned char *p = (unsigned char *)conductor;
+    unsigned t_a = 0x157529FFu, t_b = 0x157529FFu;
+    int f, i;
+    if ((unsigned)gate >= 64u)
+        return 0;
+    f = p[0xD40C + gate];
+    if (f > GT4_GRID_MAX)
+        f = GT4_GRID_MAX;
+    for (i = 0; i < f; i++) {
+        int c = *gt4_grid_gate_car(conductor, gate, i);
+        if (c == car_a)
+            t_a = *gt4_grid_gate_time(conductor, gate, i);
+        else if (c == car_b)
+            t_b = *gt4_grid_gate_time(conductor, gate, i);
+    }
+    if (t_a == 0x157529FFu || t_b == 0x157529FFu)
+        return 0;
+    *out_diff = (int)(t_a - t_b);
+    return 1;
+}
+
+int gt4_grid_car_closing(void *conductor, int car_a, int car_b)
+{
+    unsigned char *p = (unsigned char *)conductor;
+    unsigned char *ca = (unsigned char *)func_0034C190(conductor, car_a);
+    unsigned char *s0;
+    int num_splits, g1, g2, d1, d2;
+    if (!ca)
+        return 0;
+    s0 = ca + 0x104;
+    if (*(short *)(s0 + 0x4AC) == 0)
+        return 0;
+    if ((*(unsigned *)(s0 + 0x4AC) & 0x00FFFFFFu) == 1u)
+        return 0;
+    num_splits = grid_num_splits(p);
+    if (num_splits <= 0)
+        return 0;
+    g1 = (int)s0[0x4AE] - 1;
+    if (g1 < 0)
+        g1 = num_splits - 1;
+    if (!grid_gate_gap(conductor, g1, car_a, car_b, &d1) || d1 <= 0)
+        return 0;
+    g2 = g1 - 1;
+    if (g2 < 0)
+        g2 = num_splits - 1;
+    if (!grid_gate_gap(conductor, g2, car_a, car_b, &d2))
+        return 0;
+    return d2 > 0 && d1 < d2 ? 1 : 0;
+}
+
+#define GT4_DIFF_RING 512u
+typedef struct { int car, kind, value; } Gt4DiffSlot;
+
+unsigned gt4_grid_diff_encode(int car, int kind, int value)
+{
+    Gt4DiffSlot *ring = (Gt4DiffSlot *)region(0x40000000u | 0x3A3520u, GT4_DIFF_RING * sizeof(Gt4DiffSlot));
+    unsigned slot = g_diff_next++ & (GT4_DIFF_RING - 1u);
+    if (ring) {
+        ring[slot].car = car;
+        ring[slot].kind = kind;
+        ring[slot].value = value;
+    }
+    return slot;
+}
+
+void gt4_grid_diff_decode(unsigned word, int *car, int *kind, int *value)
+{
+    Gt4DiffSlot *ring = (Gt4DiffSlot *)region(0x40000000u | 0x3A3520u, GT4_DIFF_RING * sizeof(Gt4DiffSlot));
+    unsigned slot = word & (GT4_DIFF_RING - 1u);
+    if (ring) {
+        *car = ring[slot].car;
+        *kind = ring[slot].kind;
+        *value = ring[slot].value;
+    } else {
+        *car = 0;
+        *kind = 0;
+        *value = 0;
+    }
 }
 
 void gt4_grid_snapshot_buf(void **ptr, unsigned *size)
