@@ -870,7 +870,7 @@ std::vector<hal::VspecVolumeFile> hal::RunVolume(const std::function<std::vector
     std::vector<VspecVolumeFile> files;
     std::vector<Picture> pack;
     for (Picture& p : Unpack(read(kMapPack)))
-        if (p.name.find("/2005map") != std::string::npos)
+        if (p.name.find("/2005map") != std::string::npos || p.name.ends_with("/home.mdl")) // (the house: what AddMapIcon makes ours from)
             pack.push_back(std::move(p));
         else if (p.name.ends_with("/car_old_timer.mdl"))
             pack.push_back({ "image/run/car.mdl", std::move(p.data) });
