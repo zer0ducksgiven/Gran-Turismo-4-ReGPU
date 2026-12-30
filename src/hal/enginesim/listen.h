@@ -145,7 +145,8 @@ template <int kSounds> class Ways
 
 public:
     Ways(double loud_, double moves_, double hz, double longer_, double dull_) : loud(loud_), moves(moves_), slow(2 * kPi * hz / 1000), longer(longer_), dull(dull_) {}
-    void Run(double (&x)[kSounds], Noise& noise)
+    // much: how much of them is heard, 0 to 1
+    void Run(double (&x)[kSounds], Noise& noise, double much = 1)
     {
         static constexpr double kLong[kMany] = { 26, 71, 163 }, kHow[kMany] = { 1, -0.7, 0.6 };
         for (int k = 0; k < kSounds; k++)
@@ -166,11 +167,11 @@ public:
             {
                 const float v = line[k][(at - n) & (kSize - 1)] * (1 - f) + line[k][(at - n - 1) & (kSize - 1)] * f;
                 low[k][w] += float(dull) * (v - low[k][w]);
-                x[k] += kHow[w] * loud * low[k][w];
+                x[k] += kHow[w] * loud * much * low[k][w];
             }
         }
         for (int k = 0; k < kSounds; k++)
-            x[k] /= std::sqrt(1 + 1.5 * loud * loud);
+            x[k] /= std::sqrt(1 + 1.5 * loud * loud * much * much);
         at++;
     }
 };
@@ -198,6 +199,10 @@ class Listener
     Smear smears[2]; // the exhaust, and the engine with its intake
     Ways<2> behind;
     Ways<1> ahead;
+    // Somebody on the car hears it before the road and the walls have smeared it, and with its edge
+    static constexpr double kDirect = 0.6, kRoad = 0.3; // (of its power, what comes straight; what is left of the ways by the road)
+    double nearby = 0, direct = 0, late = 1;
+    Shelf edge;
     bool bare = false; // (Balance: as it leaves the car. What swells would be taken for the engine's own)
     // the turbo or the blower
     Noise noise;
@@ -360,6 +365,14 @@ public:
         for (int k = 0; k < 5; k++)
             open[k].Set(kOpens, k < 2 ? up : more);
     }
+    // to: 0 from behind the car, 1 with the eye on it or in it. The front of it, the intake and the engine, is right there
+    void Near(double to)
+    {
+        if (std::abs(to - nearby) < 0.002 && to != 0 && to != 1)
+            return;
+        nearby = to, direct = std::sqrt(kDirect * to), late = std::sqrt(1 - kDirect * to);
+        edge.Set(1500, 3 * to);
+    }
     Heard48 Next(Engine& e)
     {
         double air = 0;
@@ -387,9 +400,9 @@ public:
         }
         if (bare)
             return { y[0], y[1], y[2] + y[3] + y[4], 0, y[2], y[3] + y[4] };
-        const double mid = smears[0].Run(0.5 * (y[0] + y[1])), side = 0.5 * (y[0] - y[1]);
-        double tail[2] = { mid + side, mid - side }, front[1] = { smears[1].Run(y[2] + y[3] + y[4]) };
-        behind.Run(tail, noise), ahead.Run(front, noise);
+        const double pipes = 0.5 * (y[0] + y[1]), motor = y[2] + y[3] + y[4], mid = late * smears[0].Run(pipes) + direct * pipes, side = 0.5 * (y[0] - y[1]), road = 1 - (1 - kRoad) * nearby;
+        double tail[2] = { mid + side, mid - side }, front[1] = { edge.Run(late * smears[1].Run(motor) + direct * motor) };
+        behind.Run(tail, noise, road), ahead.Run(front, noise, road);
         // Recorded cars' notes from 500 to 2,000 Hz fall less than the rest as they lift, and what is under them more
         for (int k = 0; k < 3; k++)
         {

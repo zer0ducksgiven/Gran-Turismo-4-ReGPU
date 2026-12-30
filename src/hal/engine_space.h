@@ -38,7 +38,7 @@ inline Aim AimOf(const Where& w, Part part)
     const float d = p.Far(), inside = Inside(w), front = Fronted(w, p);
     Aim a;
     // Each end is loudest from its own side
-    float db = part == kFromExhaust ? -(4.5f - 3 * inside) * front : part == kFromEngine ? std::min(8.0f, (8 - 5 * inside) * front + 2 * inside) : part == kFromTurbo ? std::min(3.0f, 3 * front + inside) : 0;
+    float db = part == kFromExhaust ? -(4.5f - 3 * inside) * front - 2 * inside : part == kFromEngine ? std::min(8.0f, (8 - 5 * inside) * front + 4 * inside) : part == kFromTurbo ? std::min(3.0f, 3 * front + inside) : 0;
     db += (1 - inside) * std::clamp(20 * std::log10((w.car.Far() + 1.5f) / (d + 1.5f)), -4.0f, 4.0f);
     a.loud = std::pow(10.0f, db / 20);
     const float side = std::clamp(p.x / std::max(d, 2.5f), -1.0f, 1.0f), turn = (1 + 0.8f * side) * 0.785398f;

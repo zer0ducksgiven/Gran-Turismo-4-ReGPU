@@ -202,8 +202,9 @@ using hal::Heard;
 // 10 dB apart from car to car, and loudest on the grid: all engines here have one loudness and one way of rising with the revs
 // and the throttle, and the parts add to that (g_louder). It is about as loud as the middle of GT4's: the tyres, the
 // wind, the rain and the other cars are mixed for those, and they have more over 2 kHz to be heard by than these (hal::Edge). On
-// the car (bumper, bonnet) all of that is 8 dB louder than from behind, and GT4's engine is louder too.
-constexpr float kLoudFar = -13.5f, kLoudNear = -12.5f, kView = 0.359f; // (kView: GT4's gain in those views)
+// the car (bumper, bonnet) all of that is 8 to 12 dB louder than from behind: as loud as the engine in front of one, which seemed
+// far away under it. There it is turned down (kRestNear), and the engine up.
+constexpr float kLoudFar = -11.5f, kLoudNear = -9.5f, kView = 0.359f, kRestNear = 0.5f; // (kView: GT4's gain in those views)
 float Fall(float revs, float gas) { return -7 * (1 - std::clamp(revs, 0.0f, 1.0f)) - 4.5f * (1 - gas); } // dB
 // 1 with the eye in or on the car, 0 from behind it
 float Nearness() { return std::clamp((4.2f - g_away.load()) / 1.2f, 0.0f, 1.0f); }
@@ -424,6 +425,7 @@ void Work()
             float wind[kBlock];
             front.resize(kBlock);
             extras.Lit(int(kBlock), [&](const hal::Extras::Pocket& p, float in) { sim->Bang(p.size / g_lifted, p.lasts, in), g_popped = Now(); });
+            sim->Near(inside);
             sim->Run(car.rpm, filled, out, front.data(), wind, int(kBlock));
             blower.assign(wind, wind + kBlock);
             for (float& x : blower) // (Extras plays it 0.35 as loud)
@@ -597,7 +599,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         simPow = simPow <= 0 ? ps * inv : simPow + ease(ps * inv > simPow ? (popped ? 0.6f : 0.08f) : gas < 0.3f && revs > 0.35f ? 0.09f : 0.35f) * (ps * inv - simPow);
     if (pl + pr > 1.0f * float(n))
         sideL += ease(0.05f) * (std::sqrt(2 * pl / (pl + pr)) - sideL), sideR += ease(0.05f) * (std::sqrt(2 * pr / (pl + pr)) - sideR);
-    constexpr float kCeiling = 20000; // (-4 dB: the tyres, the wind and the other cars go on top)
+    constexpr float kCeiling = 25000; // (the tyres, the wind and the other cars go on top)
     {
         std::lock_guard lock(g_m);
         const Car& car = g_past[0];
@@ -606,7 +608,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     near += ease(0.05f) * (Nearness() - near), beside += ease(0.05f) * (Trackside() - beside);
     // (GT4's gain also has the sound settings and the fades in it. And if its engine is silent for some other reason, so is this.)
     const auto amp = [](float db) { return 32768 * std::pow(10.0f, db / 20); };
-    const float gain = std::min(std::max(g_near[0], g_near[1]) / kView, 1.6f), full = amp(kLoudFar + (kLoudNear - kLoudFar) * near + 3 * beside) * gain * g_louder;
+    const float gain = std::min(std::max(g_near[0], g_near[1]) / kView, 1.6f), full = amp(kLoudFar + (kLoudNear - kLoudFar) * near + beside) * gain * g_louder;
     float want = full * std::pow(10.0f, Fall(revs, gas) / 20);
     const float there = std::min(1.0f, 30 * std::sqrt(refPow) / (want + 1));
     want *= there;
@@ -670,6 +672,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
     static int64_t before = 0;
     if (const int64_t now = Now(); now - std::exchange(before, now) > 250) // (another race's)
         tunnel.Clear();
+    hal::spu2::SetRest(1 + (kRestNear - 1) * near * known);
     hal::spu2::SetHall(1 + 2 * roofed); // (the other cars, the tyres and the rest)
     // The bangs and the turbo keep to the engine's loudness under power, whatever the throttle
     static float extraGain = 0;
@@ -729,7 +732,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         const auto fit = [](float s) { return std::abs(s) > 20000 ? std::copysign(20000 + 9000 * std::tanh((std::abs(s) - 20000) / 9000), s) : s; };
         float back[2], deep[2]; // of its surroundings, and of a tunnel
         const float all = 0.5f * (x + y) * blend;
-        surroundings.Run(all, weight, back[0], back[1]), tunnel.Run(all, roofed, deep[0], deep[1]);
+        surroundings.Run(all * (1 - 0.6f * near), weight, back[0], back[1]), tunnel.Run(all, roofed, deep[0], deep[1]);
         const auto both = [&](float gt4, float ours) { return blend > 0 || ours != 0 ? fit(gt4 * (1 - blend) + ours) : gt4; };
         const float u = both(a, x * blend + back[0] + deep[0]), v = both(b, y * blend + back[1] + deep[1]);
         if (log)

@@ -38,6 +38,7 @@ void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, in
 
 // sound RAM (2 MB), byte addresses
 void SetHall(float times); // ... and this again: a race in a tunnel
+void SetRest(float times); // all that is heard with the engine that SetEngine plays, but for the music: tyres, wind, other cars
 void SetRoom(float times); // the echo of the game's sound, times what the game asks for
 void WriteRam(uint32_t byteAddr, const void* src, uint32_t bytes);
 void ReadRam(uint32_t byteAddr, void* dst, uint32_t bytes);

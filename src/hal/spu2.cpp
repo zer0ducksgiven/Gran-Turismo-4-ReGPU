@@ -804,6 +804,11 @@ void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, in
 
 std::atomic<float> g_room{ 1.0f };
 std::atomic<float> g_hall{ 1.0f };
+std::atomic<float> g_rest{ 1.0f };
+void SetRest(float times)
+{
+    g_rest = times;
+}
 void SetHall(float times)
 {
     g_hall = times;
@@ -909,11 +914,26 @@ void Mix(int16_t* out, uint32_t frames)
         static Apart engine;
         const bool swap = g_engineSwap && g_engineFor > 0;
         if (!swap)
-            g_hall = 1;
+            g_hall = 1, g_rest = 1;
         if (swap)
             memset(&engine, 0, sizeof engine);
         MixCoreVoices(0, n, clear, sinc, logVoices, dryL[0], dryR[0], wetL[0], wetR[0], swap ? g_engineVoices[0] : 0, engine);
         MixCoreVoices(1, n, clear, sinc, logVoices, dryL[1], dryR[1], wetL[1], wetR[1], swap ? g_engineVoices[1] : 0, engine);
+        static float rest = 1; // (what is heard with the car's engine: SetRest)
+        if (const float to = g_rest.load(std::memory_order_relaxed); rest != 1 || to != 1)
+        {
+            const float from = rest;
+            rest += (to - rest) * std::min(1.0f, float(n) / 4800);
+            if (std::abs(to - rest) < 0.0005f)
+                rest = to;
+            for (uint32_t f = 0; f < n; f++)
+            {
+                const float t = from + (rest - from) * float(f + 1) / float(n);
+                for (int ci = 0; ci < 2; ci++)
+                    for (int32_t* x : { dryL[ci], dryR[ci], wetL[ci], wetR[ci] })
+                        x[f] = int32_t(float(x[f]) * t);
+            }
+        }
         if (swap)
         {
             g_engineFor -= int32_t(n);

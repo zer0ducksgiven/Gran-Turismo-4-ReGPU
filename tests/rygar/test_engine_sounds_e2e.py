@@ -17,7 +17,7 @@ from pathlib import Path
 from common import gt4_auto, race
 
 SECOND = re.compile(r"GT4's (-[\d.]+) dB peak.*?played (-[\d.]+) dB.* turned down (\d+),.* gas ([\d.]+) rpm (\d+), bangs (\d+), pops (\d+).* eye ([\d.]+) m(?:.* played (-[\d.]+) dB of the whole)?")
-BUMPER, CHASE = 0, 2
+BUMPER, BONNET, CHASE = 0, 1, 2
 # Over 2 kHz, dB of the whole: 33 cars of Gran Turismo 7 have -20.2 (this Supra) to -9.7 as sold, from behind and under power
 DULL, SHARP = -21, -8
 # A V12, a small four, a turbocharged six and a race car: GT4's recordings are up to 10 dB apart from car to car, so it is their middle that counts
@@ -27,11 +27,13 @@ CARS = "zonda_c12s_gmv_02", "civic_sir2_95", "supra_rz_97", "impreza_wrc_03"
 FAMILY_CARS = {"supra_30gt_turbo_a_88": 0, "lancer_evo8_mr_gsr_04": 0, "camaro_z28_302_69": -4.5, "m3_04": 4.6, "zonda_c12s_gmv_02": 7.5, "civic_sir2_95": -2}
 
 
-def drive(car, view, parts=None, seconds=18, dump=None, log=None):
+def drive(car, view, parts=None, seconds=18, dump=None, log=None, wav=None):
     """[(GT4's dB, what is played, the throttle, the eye's distance, what of it is over 2 kHz, dB)], a second each, without those with a bang in them"""
     env = {"GT4_ENGINE_LOG": "1", "GT4_ENGINE_ANY": "1", **({"GT4_ENGINE_PARTS": str(parts)} if parts is not None else {})}
     if dump:
         env.update(GT4_ENGINE_DUMP=gt4_auto.to_wine_path(dump), GT4_ENGINE_DUMP_EXTRAS="1")
+    if wav:
+        env.update(GT4_AUDIO_WAV=gt4_auto.to_wine_path(wav), GT4_NO_MUSIC="1")
     inst = race(course="tsukuba", car=car, cars=1, ini=("rygar = true", "vspec = true", "evo_on = engine_sounds"), env=env, speed=1.0, camera=view, laps=3)
     with inst as g:
         g.wait_for_race(timeout=60, min_cars=1)
@@ -61,13 +63,39 @@ class Heard:
         print("louder, dB:", {k: round(v, 1) for k, v in apart.items()}, "over 2 kHz, dB:", {k: round(v, 1) for k, v in over.items()}, flush=True)
         self.assertEqual(len(apart), len(CARS))
         for car in CARS:
-            self.assertTrue(-2 < apart[car] < 6, f"{car}: {apart[car]:.1f} dB louder than GT4's own")
+            self.assertTrue(0 < apart[car] < 8.5, f"{car}: {apart[car]:.1f} dB louder than GT4's own")
             self.assertTrue(DULL < over[car] < SHARP, f"{car}: {over[car]:.1f} dB of it is over 2 kHz")
-        self.assertTrue(0.5 < sum(apart.values()) / len(apart) < 4, f"dB louder than GT4's own, all cars together: {apart}")
+        self.assertTrue(2 < sum(apart.values()) / len(apart) < 6, f"dB louder than GT4's own, all cars together: {apart}")
 
 
 class TestOnTheCar(Heard, unittest.TestCase):
     VIEW = BUMPER
+
+    def test_over_the_rest(self):
+        """The tyres and the wind are loud on the car: as loud as its engine (0 and 1 dB under it), it seemed far away"""
+        import numpy as np
+
+        def db(x):
+            return 10 * np.log10((x.astype(np.float64) ** 2).mean() + 1e-9)
+
+        with tempfile.TemporaryDirectory() as folder:
+            for view in (BONNET, BUMPER):
+                with self.subTest(view=view):
+                    dump, wav = Path(folder) / f"{view}.raw", Path(folder) / f"{view}.wav"
+                    drive("supra_rz_97", view, parts=0, seconds=25, dump=dump, wav=wav)
+                    raw, mix = np.fromfile(dump, dtype="<i2"), np.frombuffer(wav.read_bytes()[44:], dtype="<i2")
+                    raw, mix = raw[:len(raw) // 4 * 4].reshape(-1, 4), mix[:len(mix) // 2 * 2].reshape(-1, 2)[-18 * 48000:].mean(axis=1)
+                    engine, power = raw[:, 2:].mean(axis=1), raw[:, 0] > 27000
+                    # where in the engine's own the mix's middle is
+                    piece, size = mix[8 * 48000:8 * 48000 + 65536], 1 << (len(engine) + 65536).bit_length()
+                    at = int(np.fft.irfft(np.fft.rfft(engine, size) * np.conj(np.fft.rfft(piece, size)), size)[:len(engine)].argmax()) - 8 * 48000
+                    self.assertGreaterEqual(at, 0, "the engine in the mix")
+                    n = min(len(mix), len(engine) - at)
+                    engine, power, mix = engine[at:at + n], power[at:at + n], mix[:n]
+                    self.assertGreater(power.sum(), 4 * 48000, "seconds under power")
+                    over = db(engine[power]) - db((mix - engine)[power])
+                    print(f"view {view}: the engine is {over:.1f} dB over the rest", flush=True)
+                    self.assertGreater(over, 3.5)
 
 
 class TestFromBehind(Heard, unittest.TestCase):

@@ -646,6 +646,45 @@ static void Sides()
     }
 }
 
+// With the eye on the car its pulses come straight, before the road has smeared them: sharper by the ear's edge, and not louder by itself
+static void Nearby()
+{
+    const char* cars[] = { "supra_rz_97", "r34_skyline_gtr_00", "civic_sir2_95", "zonda_c12s_gmv_02" };
+    std::vector<std::array<double, 4>> is(std::size(cars)); // from behind and on it: how loud its front is, dB, and what of that is high
+    Each(std::size(cars), [&](size_t i) {
+        for (const CarFacts& c : kCarFacts)
+        {
+            if (std::string_view(c.label) != cars[i])
+                continue;
+            const Blueprint b = Draw(*Facts(c.engine), &c, Tell(c), {});
+            Listener balanced(b);
+            balanced.Balance(b);
+            for (size_t on = 0; on < 2; on++)
+            {
+                Engine e(b);
+                Listener ears = balanced;
+                ears.Near(double(on)), e.Hold(0.75 * b.top, 1, 0);
+                Ear ear;
+                Cut high(1500);
+                double all = 0, top = 0;
+                for (int k = 0; k < 72000; k++)
+                {
+                    const double x = ear.Run(ears.Next(e).front), t = high.Run(x);
+                    if (k >= 24000)
+                        all += x * x, top += t * t;
+                }
+                is[i][on * 2] = 10 * std::log10(all), is[i][on * 2 + 1] = 10 * std::log10(top / all);
+            }
+        }
+    });
+    for (size_t i = 0; i < std::size(cars); i++)
+    {
+        const double louder = is[i][2] - is[i][0], sharper = is[i][3] - is[i][1];
+        CHECK(louder > -2 && louder < 3.5, "%s: on the car its engine is %.1f dB louder by itself", cars[i], louder);
+        CHECK(sharper > 0.7 && sharper < 5, "%s: on the car %.1f dB more of it is high", cars[i], sharper);
+    }
+}
+
 // A freer exhaust is louder against the engine, by what it is to be, and brighter than what the car was sold with (a few cars, at some revs, a little
 // duller: up to 6 dB before this was looked at)
 static void Opens()
@@ -694,7 +733,7 @@ static void Opens()
 
 int main()
 {
-    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Bangs(), Breathing(), Cycles(), Spreads(), Twins(), Recorded(), Sides(), Opens(), Sounds();
+    Tables(), Parts_(), Pipes(), Evenly(), Shuts(), Bangs(), Breathing(), Cycles(), Spreads(), Twins(), Recorded(), Sides(), Nearby(), Opens(), Sounds();
     std::printf("engine simulator: %d checks, %d failed\n", int(g_done), int(g_bad));
     return g_bad != 0;
 }
