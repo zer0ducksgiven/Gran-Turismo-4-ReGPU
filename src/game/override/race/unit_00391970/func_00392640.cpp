@@ -212,10 +212,14 @@ static void hush(SePlayer &player)
  * players (D_0088F2C0) are played, the ones from index 3 on with the same smoothing. Last, every
  * trigger whose level reaches the threshold D_006213E4 fires func_00392EB8 on its channel.
  */
-extern "C" void gt4_backfire_play(void *self, f32 gain, f32 x, f32 y); /* src/game/runtime/backfire.c */
+extern "C" void gt4_backfire_play(void *self, f32 gain, f32 x, f32 y, int simulated); /* src/game/runtime/backfire.c */
+extern "C" void gt4_engine_voices(void *first, void *second, void *exhaust, const f32 *gain); /* src/game/runtime/engine_synth.c */
+extern "C" int gt4_engine_simulated(void);
+extern "C" void gt4_engine_bang(int size);
 extern "C" f32 gt4_gearbox_play(f32 gain, f32 x, f32 y); /* src/game/runtime/gearbox.c: how much of the engine is heard */
 extern "C" void func_00392640(Self *self, Info *info) {
-    f32 px[3], py[3], atten[3], gain[3];
+    const int simulated = gt4_engine_simulated(); /* GT4 port: this car's engine is */
+    f32 px[3], py[3], atten[3], gain[4];
     f32 amp;
     s32 key = info->key;
     f32 master = RaceCarSound__getMasterVolume(self, info) * RaceCarSound__external_volume_;
@@ -259,7 +263,7 @@ extern "C" void func_00392640(Self *self, Info *info) {
     for (int i = 0; i < 2; i++) {
         const PlayerParam &param = info->players[i];
         SePlayer &player = self->players[i];
-        amp = chanGain * param.volume * alive;
+        amp = simulated ? 0.0f : chanGain * param.volume * alive; /* (the turbo's and the supercharger's loops; the simulated engine has its own) */
         SePlayer__Play(&player, toVolume(amp), key, 0x40, chanX * amp, chanY * amp, param.pitch);
     }
     chanGain = gain[2]; chanX = px[2]; chanY = py[2];
@@ -317,7 +321,11 @@ extern "C" void func_00392640(Self *self, Info *info) {
         s32 c = t->channel;
         chanGain = gain[c]; chanX = px[c]; chanY = py[c];
         s32 fire = D_006213E4 <= level;
+        if (fire && simulated && (t->id == 49 || t->id == 68)) { gt4_engine_bang((int)(level * 1000)); continue; } /* (GT4's backfires) */
         if (fire) func_00392EB8(self, t->id, level, chanGain, chanX, chanY);
     }
-    gt4_backfire_play(self, gain[2], px[2], py[2]); /* GT4 port: Z-tune's, at the exhaust */
+    gain[3] = __builtin_sqrtf(pos[src0].x * pos[src0].x + pos[src0].y * pos[src0].y + pos[src0].z * pos[src0].z);
+    const f32 running[4] = {gain[0] * alive, gain[1], gain[2] * alive, gain[3]};
+    gt4_engine_voices(self->voices[0], self->voices[1], self->voice2, running); /* GT4 port: the simulated engine */
+    gt4_backfire_play(self, gain[2], px[2], py[2], simulated); /* GT4 port: Z-tune's, at the exhaust */
 }
