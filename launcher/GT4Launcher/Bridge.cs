@@ -214,6 +214,44 @@ public sealed class Bridge
                     Platform.OpenUrl(url);
                     return null;
                 }
+            // ---- campaigns (Campaigns.cs)
+            case "campaign.editor": // a request of the helper's: { cmd, ... }
+                return await Campaigns.Ask(a as JsonObject ?? throw new ArgumentException("No request."));
+            case "campaign.list": return await Campaigns.List();
+            case "campaign.play": // { id, slot|null }; no id: the disc's own GT Mode
+                {
+                    var wasWatching = _watching;
+                    _watch.Stop();
+                    _watching = false;
+                    if (a?["settings"] is not null) GameSettings.FromPage(a, Json).Save(); // (as for "launch")
+                    try { await Campaigns.Play(a?["id"]?.GetValue<string>(), a?["slot"]?.GetValue<string>(), a?["mode"]?.GetValue<string>() ?? "normal"); }
+                    catch { if (wasWatching) try { _watch.Start(); _watching = true; } catch { } throw; }
+                    return await Campaigns.List(ask: false); // (the helper ended for the game)
+                }
+            case "campaign.deleteSave":
+                Campaigns.DeleteSave(Str(a, "id"), Str(a, "slot"));
+                return await Campaigns.List();
+            case "campaign.pickFile": // { mode: "save"|"open", name, filters: [[name, "ext;ext"]] }; null: cancelled
+                {
+                    var name = a?["name"]?.GetValue<string>() ?? "";
+                    var filters = (a?["filters"] as JsonArray ?? []).Select(f => (Name: f![0]!.GetValue<string>(),
+                        Extensions: f[1]!.GetValue<string>().Split(';', StringSplitOptions.RemoveEmptyEntries).Select(e => "*." + e).ToArray())).ToArray();
+                    var file = a?["mode"]?.GetValue<string>() == "save"
+                        ? await SaveFile("Save the file", name, filters)
+                        : (await OpenFiles("Choose a file", null, false, filters)).FirstOrDefault();
+                    // (in the form the helper opens it: under Proton a path of the game's)
+                    return string.IsNullOrEmpty(file) ? null : Platform.WinePath(file);
+                }
+            case "campaign.test": // { campaign, folder }: the editor's "launch"
+                {
+                    var wasWatching = _watching;
+                    _watch.Stop();
+                    _watching = false;
+                    var id = Str(a, "campaign");
+                    try { await Campaigns.Test(id, Str(a, "folder"), () => Push("campaign", new { test = "ended", campaign = id })); }
+                    catch { if (wasWatching) try { _watch.Start(); _watching = true; } catch { } throw; }
+                    return null;
+                }
             // ---- the menus' sounds, songs and garage, all out of the player's disc (DiscSound.cs, MenuMusic.cs, Garage.cs)
             case "sound.menu":
                 {
@@ -248,6 +286,7 @@ public sealed class Bridge
             case "exit":
                 _watch.Stop();
                 _watching = false;
+                Campaigns.Stop();
                 _ = Garage.Stop().ContinueWith(_ => _window.Invoke(_window.Close));
                 return null;
             case "garage.state": return Garage.State();
@@ -262,6 +301,7 @@ public sealed class Bridge
                     // (the patch is the Windows install's files; a Mac gets its own zip, Updater.ApplyMac)
                     if (Platform.Linux) throw new InvalidOperationException("On Linux, download GT4-ReGPU-Linux from the release page and unpack it over this folder.");
                     _latest ??= await Updater.LatestAsync();
+                    using var hold = Campaigns.Hold(); // a running helper would lock gt4pc.exe
                     var applied = await Updater.DownloadAndApplyAsync(_latest, (p, text) => Push("progress", new { p, text }));
                     return new { applied.Files, applied.LauncherChanged, update = UpdateInfo(), state = State() };
                 }
@@ -384,6 +424,7 @@ public sealed class Bridge
                     return null;
                 }
             case "restart":
+                Campaigns.Stop();
                 Platform.StartLauncher();
                 _window.Invoke(_window.Close);
                 return null;

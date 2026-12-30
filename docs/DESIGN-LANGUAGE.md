@@ -28,7 +28,7 @@ layout. It has to be read at 960 × 540 and from the sofa: no text under 1.7 rem
 | --- | --- | --- |
 | Head | 9.8 | The page's name in Tinos, on the red of GT Mode fading to black. At its right: on Home the car, credits and date; elsewhere the experience |
 | Page | the rest | On Home the garage; elsewhere grey checkers with dialogs on them |
-| Bar | 19.6 | Eight tiles, the garage first and Exit last: Graphics, Sound and all else that is set once are groups of Options. Report a bug has a tile, so that it is found; Controls are in Options. The bar is only on Play and Update: a page with much to show has the whole screen instead, with a round back button before its name |
+| Bar | 19.6 | Nine tiles, the garage first and Exit last: Graphics, Sound and all else that is set once are groups of Options. Report a bug has a tile, so that it is found; Controls are in Options; Campaigns has a tile after Z-tune. The bar is only on Play and Update: a page with much to show has the whole screen instead, with a round back button before its name |
 | Help | 9.4 | Black. What the pointed thing is in one line, the music at its left, the buttons that work here at its right |
 
 A page of settings has three columns: its groups (34), the settings, and at the right the help on the one pointed at (54).
@@ -102,6 +102,7 @@ Both are free (`wwwroot/fonts/README.md`) and shipped, so nothing is fetched.
 | Select | Cross | A | Enter |
 | Back | Circle | B | Esc |
 | The group before, after | L1, R1 | LB, RB | Q, E |
+| The other thing a row does (its "…" button; the Campaign creator) | Square | X | X |
 | Look about in a page | right stick | right stick | Page Up, Page Down |
 | Music | L3 | LS | M |
 
@@ -159,6 +160,17 @@ on it. Going back is always possible, and nothing chosen is lost.
 
 These are questions for a new player. Someone who has a save, or settings from any earlier version, goes to the garage; if
 their disc isn't where it was, that alone is asked. Choosing what they have already never resets anything.
+
+## Campaigns
+
+The first page lists what can be played (GT4's own GT Mode first, so that one can get back to it) and, at the right, the
+chosen one's New game, saved games and Delete. The button to the Campaign creator stays under the list.
+
+The creator is GT4 Revisited's: its pages, words and limits come from the game's helper, and the launcher only draws them
+(campaign.js). Rows at the left, with headings, values and chevrons; a dark panel at the right that tells of the row pointed
+at; the message and the pinned button under the rows. These lists are long (every car of a maker, every event of a hall), so
+here the rows do scroll: the message and the button stay, and a page comes back to where it was. Back walks one page at a
+time. A slider's row counts as a whole when going up and down.
 
 ## Before a new page is done
 

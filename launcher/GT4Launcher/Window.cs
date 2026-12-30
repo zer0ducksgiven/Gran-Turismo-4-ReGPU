@@ -98,6 +98,7 @@ public static class Web
         };
         if (rel == "song.wav") return Song is { } song ? new MemoryStream(song) : null;
         if (rel.StartsWith("disc/", StringComparison.Ordinal)) (root, rel) = (Garage.Cache, rel[5..]); // what was made from the player's disc
+        if (rel.StartsWith("courses/", StringComparison.Ordinal)) (root, rel) = (Path.Combine(Paths.GameDir, "courses"), rel[8..]); // the campaign creator's course photos
         var full = Path.GetFullPath(Path.Combine(root, rel));
         if (!full.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return null;
         try { return contentType == "text/html" ? Stamped(full, root) : File.OpenRead(full); } catch { return null; }

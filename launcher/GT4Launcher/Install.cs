@@ -81,6 +81,8 @@ public sealed class GameSettings
     // The game's defaults (src/host/settings.h) when a key isn't in the file.
     public string Profile { get; set; } = "enhanced";
     public bool LookCamera { get; set; } = true;
+    /// <summary>The career Play starts: "campaign id/slot", or "" for the disc's GT Mode (last_campaign; Campaigns.cs).</summary>
+    public string LastCampaign { get; set; } = "";
     public bool NativeLines { get; set; } = true;
     public bool SharpTextures { get; set; }
     public int Msaa { get; set; }
@@ -304,6 +306,7 @@ public sealed class GameSettings
         var s = settings.Deserialize<GameSettings>(json) ?? throw new ArgumentException("No settings.");
         s.Disc = on.Disc; // picked with disc.pick only
         s.MemoryCard = on.MemoryCard; // picked on the Saves page only
+        s.LastCampaign = on.LastCampaign; // picked on the Campaigns page only
         s.SettingsReset = on.SettingsReset; // ResetOnce's only
         return s;
     }
@@ -457,6 +460,7 @@ public sealed class GameSettings
                 case "vr_hud_size": s.VrHudSize = Num(v, 15, 100, 50); break;
                 case "disc": s.Disc = DiscFrom(v, file ?? Paths.SettingsFile); break;
                 case "memory_card": s.MemoryCard = v; break;
+                case "last_campaign": s.LastCampaign = v; break;
             }
         // before settings_version 2 the defaults were 60 Hz physics with high frame rate races (written out
         // by the launcher): such a file takes the new defaults, 360 Hz and uncapped races (as the game does)
@@ -482,6 +486,7 @@ public sealed class GameSettings
         var values = new List<(string Key, string Value)>
         {
             ("settings_version", "4"),
+            ("last_campaign", Campaigns.Last(LastCampaign) is null ? "" : LastCampaign),
             ("profile", Profile is "original" or "original_hd" ? Profile : "enhanced"),
             ("look_camera", B(LookCamera)),
             ("native_lines", B(NativeLines)),
@@ -1081,8 +1086,9 @@ public static class Game
     static bool SameDir(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
 
-    // The helper runs the launcher starts (the wheel's inputs, the mods' disc lists, the garage's picture): not a game.
-    static readonly string[] HelperArgs = ["--wheel-watch", "--wheel-probe", "--wheel-pull", "--list-files", "--get-files", Garage.Mark];
+    // The helper runs the launcher starts (the wheel's inputs, the mods' disc lists, the garage's picture, the campaign
+    // editor): not a game.
+    static readonly string[] HelperArgs = ["--wheel-watch", "--wheel-probe", "--wheel-pull", "--list-files", "--get-files", Campaigns.HelperArg, Garage.Mark];
 
     /// <summary>Linux: the port's processes under Wine or Proton. Each is a wine process whose command line starts with
     /// the exe (a Z:\ or unix path); the 64-bit game is two of them (it starts itself again with the PS2's memory).</summary>
@@ -1224,9 +1230,9 @@ public static class Game
     /// Proton ("proton run", the prefix in Paths.CompatData) or else Wine, with Microsoft's shader compiler beside the
     /// exe preferred (Wine's own can't compile the renderer's shaders). File paths among the arguments must already be
     /// in the game's form (Platform.WinePath). <paramref name="output"/>: where Proton's or Wine's own output goes
-    /// (null: to standard output, for a caller that reads it).
+    /// (null: to standard output, for a caller that reads it). <paramref name="input"/>: the program reads our pipe.
     /// </summary>
-    public static ProcessStartInfo Command(string exe, IEnumerable<string> args, Dictionary<string, string>? env = null, string? output = "/dev/null")
+    public static ProcessStartInfo Command(string exe, IEnumerable<string> args, Dictionary<string, string>? env = null, string? output = "/dev/null", bool input = false)
     {
         ProcessStartInfo psi;
         if (!Platform.Linux)
@@ -1243,9 +1249,10 @@ public static class Game
             // exec "proton" run "exe" args... (or "wine" "exe" args...), Proton's own lines to a file of their own
             psi = new ProcessStartInfo("sh");
             psi.ArgumentList.Add("-c");
-            psi.ArgumentList.Add(output is null ? "exec \"$@\" 2>/dev/null </dev/null" : "out=$1; shift; exec \"$@\" >\"$out\" 2>&1 </dev/null");
+            psi.ArgumentList.Add(input ? "exec \"$@\"" // (a helper spoken to: its pipes are the caller's)
+                : output is null ? "exec \"$@\" 2>/dev/null </dev/null" : "out=$1; shift; exec \"$@\" >\"$out\" 2>&1 </dev/null");
             psi.ArgumentList.Add("sh");
-            if (output is not null) psi.ArgumentList.Add(output);
+            if (output is not null && !input) psi.ArgumentList.Add(output);
             if (proton is not null) { psi.ArgumentList.Add(proton); psi.ArgumentList.Add("run"); }
             else psi.ArgumentList.Add(wine!);
             psi.ArgumentList.Add(exe);
@@ -1303,14 +1310,16 @@ public static class Game
     public static async Task Launch(string mode = "normal")
     {
         await Garage.Stop();
+        Campaigns.Stop();
         if (!File.Exists(Paths.Exe)) throw new InvalidOperationException(Platform.Mac
             ? "The game isn't beside the launcher. Keep GT4 ReGPU inside the GT4-ReGPU-Mac folder, with gt4pc and the rest."
             : $"gt4pc.exe isn't at {Paths.Exe}. If your antivirus quarantined it, restore it and allow it.");
         OnlyOne();
         var disc = GameSettings.Load().Disc;
         if (!File.Exists(disc)) throw new InvalidOperationException("Pick your Gran Turismo 4 disc image first (Options, Disc).");
+        // the last career, when it is a campaign's: which one, and its saved game
+        var env = Campaigns.PlayEnvironment();
         // mode: the garage's normal run, or a Triple screens or VR run (that mode and its window for this run only)
-        var env = new Dictionary<string, string>();
         if (mode is "triple" or "vr")
         {
             var s = GameSettings.Load();
@@ -1324,7 +1333,7 @@ public static class Game
 
     /// <summary>Starts an exe of the port with --boot disc, in its own folder (its gt4.ini, gt4.log and memory card
     /// are beside it): gt4pc.exe, or Spec II's gt4pc-specii.exe (SpecII.Launch).</summary>
-    public static async Task Start(string exe, string disc, string log, string game = "The game", Dictionary<string, string>? env = null, bool fallback = false)
+    public static async Task Start(string exe, string disc, string log, string game = "The game", Dictionary<string, string>? env = null, bool fallback = false, Action<Process>? running = null)
     {
         var name = Path.GetFileName(exe);
         // (Linux: without Microsoft's shader compiler the game starts and draws wrong: ShaderCompiler)
@@ -1358,7 +1367,7 @@ public static class Game
         {
             LauncherLog.Note($"launch: started, pid {p.Id}");
             var exited = await Task.Run(() => p.WaitForExit(5000));
-            if (!exited) return;
+            if (!exited) { running?.Invoke(p); return; }
             var code = unchecked((uint)p.ExitCode);
             var fatal = LastFatal(log, started);
             LauncherLog.Note($"launch: the game closed after {(DateTime.Now - started).TotalSeconds:0.0} s, exit code 0x{code:X8}{(fatal is null ? "" : ", " + fatal)}");

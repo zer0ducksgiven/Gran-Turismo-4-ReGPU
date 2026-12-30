@@ -53,6 +53,7 @@
 #include "host/gs_renderer.h"
 #include "hal/mod_car4.h"
 #include "hal/disc_volume.h"
+#include "hal/campaign/editor/server.h"
 #include "hal/chase_camera.h"
 #include "hal/dmac.h"
 #include "hal/gs.h"
@@ -1725,6 +1726,27 @@ int wmain(int argc, wchar_t** argv)
 {
     PrintToTerminal();
     signal(SIGABRT, AbortHandler);
+#ifndef GT4_SPECII
+    // --campaign-editor <disc image> <mods folder>: the launcher's campaign creator (hal/campaign/editor/server.h).
+    // No window and no game, so before the game's memory: its pipes stay this process's own.
+    if (argc > 1 && wcscmp(argv[1], L"--campaign-editor") == 0)
+    {
+        int rc = 1;
+        if (argc < 4)
+            Log("usage: gt4pc --campaign-editor <disc image> <mods folder>");
+        else
+        {
+            const auto utf8 = [](const wchar_t* w) {
+                const std::u8string s = std::filesystem::path(w).u8string();
+                return std::string(s.begin(), s.end());
+            };
+            rc = CampaignEditorMain(utf8(argv[2]), utf8(argv[3]));
+        }
+        LogFlush();
+        TerminateProcess(GetCurrentProcess(), UINT(rc)); // (as the other questions, below)
+        return rc;
+    }
+#endif
     // The game's threads, the device threads and the renderer hand work to one another many times a
     // frame; on a busy machine each hand-over would wait behind other programs for a time slice (the
     // intro movie drops to two thirds speed with the processors loaded). Run ahead of normal work.

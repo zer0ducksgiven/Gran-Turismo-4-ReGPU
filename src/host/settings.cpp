@@ -379,7 +379,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "triple_angle_right") s.triple.angleRight = ParseFloat(value, 0.0f, 89.0f, s.triple.angleRight);
         else if (key == "triple_resolution" || key == "triple_fullscreen" || key == "vr_resolution" || key == "vr_mode") {} // the launcher's (a Triple screens / VR run's window: GT4_RESOLUTION, GT4_FULLSCREEN)
         else if (key == "settings_reset" || key == "launcher_notice") {} // the launcher's: its reset of everyone's settings (GameSettings.ResetOnce)
-        else if (key == "legacy_specii" || key == "use_specii_image") {} // the launcher's: its Spec II tab (legacy), its Spec II content switch (it writes specii_image)
+        else if (key == "legacy_specii" || key == "use_specii_image" || key == "last_campaign") {} // the launcher's: Spec II tab and content switch, the career Play starts
         else if (key == "aspect")
             s.aspect = value == "16:9" ? AspectMode::Wide : value == "4:3" ? AspectMode::Classic : AspectMode::Native;
         else
