@@ -184,7 +184,7 @@ class Listener
     Bell bells[5][8]; // exhaust left, right, intake, engine, and its manifold
     double loud[5]{};
     static constexpr size_t kRevs = 11;
-    static constexpr double kLowest = 0.3, kApart = 0.07, kSwing = 2.5, kFalls = 4, kHigh = 1500, kOpens = 900; // (of its top revs; dB; Hz)
+    static constexpr double kLowest = 0.3, kApart = 0.07, kSwing = 2.5, kFalls = 4, kHigh = 1500, kOpens = 900, kNearTop = 0.72; // (of its top revs; dB; Hz; and of its top revs: from where a race is driven up)
     std::array<double, kRevs> level{}, shut{}; // what the exhaust is brought up or down by along its revs, and more so off the throttle, dB
     std::pair<size_t, double> Place(double revs) const // (which of those it is between, and how far on)
     {
@@ -344,7 +344,7 @@ public:
             const double x[3] = { ears[0].Run(h.left), ears[1].Run(h.right), ears[2].Run(h.front) }, y[3] = { highs[0].Run(x[0]), highs[1].Run(x[1]), highs[2].Run(x[2]) };
             if (i < 14400)
                 continue;
-            double* sum = sums[revs < 0.82];
+            double* sum = sums[revs < kNearTop];
             sum[0] += 0.5 * (x[0] * x[0] + x[1] * x[1]), sum[1] += x[2] * x[2], sum[2] += 0.5 * (y[0] * y[0] + y[1] * y[1]), sum[3] += y[2] * y[2];
         }
         gets = std::pow(10, std::clamp(b.exhaustOver - 10 * std::log10(sums[0][0] / sums[0][1]), -6.0, 6.0) / 10), loud[0] *= std::sqrt(gets), loud[1] *= std::sqrt(gets);
