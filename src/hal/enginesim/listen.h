@@ -25,7 +25,7 @@ struct Hearing
 struct Air
 {
     double lasts = 26, keeps = 0.75, another = 0.389;
-    double ways = 0.4, moves = 0.275, hz = 1.527, longer = 1.919, dull = 0.06;
+    double ways = 0.48, moves = 0.3, hz = 1.527, longer = 1.919, dull = 0.06;
 };
 
 struct Bell // a peak or a dip an octave wide
@@ -163,7 +163,7 @@ class Listener
     bool bare = false; // (Balance: as it leaves the car. What swells would be taken for the engine's own)
     // the turbo or the blower
     Noise noise;
-    double wander = 0, turn = 0, lobeTurn = 0, lobeBeat = 0, lobes = 0, rushes = 0, tone = 0, size = 1, flow = 0, beat = 0;
+    double wander = 0, turn = 0, lobeTurn = 0, lobeBeat = 0, lobeDrift = 0, lobes = 0, rushes = 0, tone = 0, size = 1, flow = 0, beat = 0;
     Low high1, high2, low1, low2, beats;
 
 public:
@@ -327,10 +327,12 @@ public:
             }
             if (lobes > 0)
             {
-                lobeTurn += e.Rpm() / 60 * 2.05 * 6 / 48000, lobeTurn -= std::floor(lobeTurn); // (a belt's: it does not wander)
+                lobeDrift += (noise.Bell() - lobeDrift) * 0.002; // (its belt gives, and its gears are cut by people)
+                lobeTurn += e.Rpm() / 60 * 2.05 * 6 * (1 + 0.12 * lobeDrift) / 48000, lobeTurn -= std::floor(lobeTurn); // (a belt's: it does not wander)
                 lobeBeat += (noise.Both() - lobeBeat) * 0.003;
                 const double w = 2 * kPi * lobeTurn;
-                h.wind += lobes * (0.15 + 0.85 * spin) * std::sqrt(std::min(1.0, flow)) * (0.6 + 5 * std::abs(lobeBeat)) * (std::sin(w) + 0.35 * std::sin(2 * w) + 0.14 * std::sin(3 * w));
+                h.wind += lobes * (0.15 + 0.85 * spin) * std::sqrt(std::min(1.0, flow)) * (0.6 + 5 * std::abs(lobeBeat)) * (0.6 * std::sin(w) + 0.3 * std::sin(2 * w) + 0.14 * std::sin(3 * w));
+                h.wind += lobes * (0.15 + 0.85 * spin) * 2.5 * n * (1 + std::sin(w)); // (each parcel of air it lets go tears)
             }
         }
         return h;

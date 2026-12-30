@@ -206,7 +206,7 @@ public:
         {
             bar = rated * charge;
             const float released = rated > 0 ? std::clamp(Flows(bar) / Flows(1.0f) * (0.5f + 0.5f * closing), 0.0f, 1.3f) : charge;
-            const float loud = kind == kFactory ? 0.07f + 0.17f * released : 0.22f + 0.36f * released; // (heard, and under the exhaust)
+            const float loud = kind == kFactory ? 0.04f + 0.09f * released : 0.22f + 0.36f * released; // (heard, and under the exhaust)
             last = (last + 1 + int(rng() % (kVariations - 1))) % kVariations; // (never the same one twice running)
             if (kind == kFactory)
                 Play(bangs.flutter[last], loud, Rnd(0.92f, 1.08f), true);
@@ -214,7 +214,7 @@ public:
                 Play(bangs.rush[rng() % 8], RushOf(kind) * loud * Rnd(0.8f, 1.15f), Rnd(0.86f, 1.14f), true);
             if (kind >= kSoft && kind != kFactory)
                 Play(bangs.flutter[last], 0.85f * loud, Rnd(0.96f, 1.04f), true);
-            blows++, rest = rated > 0 ? 0.18f + 0.18f * released : 0.6f, most = gas, charge *= 0.35f;
+            blows++, rest = rated <= 0 ? 0.6f : kind == kFactory ? 1.0f : 0.25f + 0.25f * released, most = gas, charge *= 0.35f;
         }
         // Off the throttle with the revs up it crackles for a second or so, less and less
         if (gasWas > 0.5f && gas < 0.15f && revs > 0.5f)
@@ -229,8 +229,8 @@ public:
         {
             const float fresh = 1 - coast / 1.6f;
             if (Rnd(0, 1) < crackle * (0.35f + 0.5f * fresh))
-                Pop(false, soft * Rnd(0.35f, 0.95f) * (0.5f + 0.5f * crackle), Rnd(0.8f, 1.25f));
-            wait = Rnd(0.03f, 0.13f) / (0.3f + 0.7f * fresh);
+                Pop(false, soft * std::pow(10.0f, -Rnd(0, 0.9f)) * (0.5f + 0.5f * crackle), Rnd(0.8f, 1.25f)); // (most are small)
+            wait = (0.012f - 0.07f * std::log(Rnd(0.02f, 1))) / (0.3f + 0.7f * fresh); // (as rain falls: some close together, some a while apart)
         }
         for (int i = 0; i < frames; i++)
         {
