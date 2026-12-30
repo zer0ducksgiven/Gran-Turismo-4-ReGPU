@@ -60,7 +60,7 @@ struct Blueprint
 // What is the same for all of them, and was found by comparing with recordings (tools/engine-sim)
 struct Nature
 {
-    double wall = 0.8, packing = 2.26, turbulence = 0.7, jet = 0.8, differ = 2.5, block = 1, intake = 1, lean = 2, chamberWall = 2.56, cat = 0.938, turbine = 0.592, room = 0.4, rush = 0.637, rushHz = 500, rushLow = 84.4, lose = 0.45, blockLow = 25, unlike = 4, leak = 2.5, merge = 0.302, mergeHz = 2500, shell = 20, raced = 1.89, apart = 0.6, uneven = 3, coast = 1.3, fuel = 0.6, modal = 0.675, local = 0.5, higher = 0.1, walls = 0.6, paths = 150, burn = 0.8, ring = 0.24;
+    double wall = 0.8, packing = 1.71, turbulence = 0.7, jet = 1.28, differ = 2.5, block = 1, intake = 1, lean = 2, chamberWall = 2.56, cat = 0.938, turbine = 0.592, room = 0.4, rush = 0.637, rushHz = 500, climb = 0.8, rushLow = 84.4, lose = 0.542, blockLow = 25, unlike = 5.07, leak = 2.5, merge = 0.302, mergeHz = 2500, shell = 20, raced = 1.89, apart = 0.6, uneven = 3, coast = 1.3, fuel = 0.6, modal = 0.675, local = 0.54, higher = 0.1, walls = 0.6, paths = 150, burn = 0.8, ring = 0.181;
 };
 
 class Engine
@@ -159,6 +159,14 @@ class Engine
         else
             c.P -= 1.33 * kGas * kelvin * dm / c.V, c.m -= dm, c.fresh -= dm * fresh;
         c.P = std::max(c.P, 3000.0), c.T = c.P * c.V / (c.m * kGas);
+    }
+    // The gas tears at a pitch as high as it is fast and the gap it squeezes through is narrow: a rotary's port has no valve in it
+    void Tear()
+    {
+        const double hz = nature.rushHz * std::pow(std::clamp(Rpm() / b.top, 0.15, 1.1) / 0.75, nature.climb) * 0.086 / (b.rotary ? std::cbrt(4 * swept / kPi) : b.bore) * (b.rotary ? 0.45 : 1);
+        for (Cylinder& c : cylinders)
+            c.eddy.Set(hz), c.eddy2.Set(hz);
+        eddies = 0.30 * 1.732 * std::sqrt(kRate / (hz * kPi)) * 1.4; // (rms 0.3 of what flows)
     }
     // Once a cycle: what this charge will give, and when. No two are alike
     void Arm(Cylinder& c)
@@ -609,11 +617,9 @@ public:
             w.loud = (1 + nature.walls * noise.Both()) / std::sqrt(double(walls.size()) / 4), w.late = size_t(noise.One() * nature.paths), w.low.Set(500);
         for (auto& l : mergeLow)
             l.Set(nature.mergeHz);
-        // (as high as the gap it squeezes through is narrow: a rotary's port has no valve in it)
-        const double tears = nature.rushHz * 0.086 / bore * (b.rotary ? 0.45 : 1);
         for (Cylinder& c : cylinders)
-            c.eddy.Set(tears), c.eddy2.Set(tears), c.eddySlow.Set(nature.rushLow);
-        eddies = 0.30 * 1.732 * std::sqrt(kRate / (tears * kPi)) * 1.4; // (rms 0.3 of what flows)
+            c.eddySlow.Set(nature.rushLow);
+        Tear();
         Hold(b.idle, 0, 0);
         for (size_t i = 0; i < hot.size(); i++)
             Warm(int(i));
@@ -665,6 +671,8 @@ public:
             const double to = gas * there * there * (3 - 2 * there);
             spin += (to - spin) * kStep * (b.blower ? 25 : to > spin ? 3.2 : 4.5);
         }
+        if (warmed % 480 == 0)
+            Tear();
         if (++warmed % 48 == 0 && !hot.empty())
             Warm(warmed / 48 % int(hot.size()));
 

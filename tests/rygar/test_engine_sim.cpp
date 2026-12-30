@@ -154,12 +154,20 @@ static Heard Listen(const Blueprint& b)
     const double revs = 0.7 * b.top;
     run(b.idle, 0, 1.0), run(revs, 1, 1.0), run(revs, 0, 0.7);
     h.idles = level(0.7, 1.0), h.loud = level(1.5, 2.0), h.coasts = level(2.4, 2.7); // (its boost and the air in its plenum have gone by then)
-    // how much of it is over 6 kHz
-    double low = 0, low2 = 0, all = 0, over = 0;
-    for (size_t i = 72000; i < 96000; i++)
+    // how much of it is over 6 kHz (cars in recordings: -26 dB at the most, by a filter as steep as this one)
+    double all = 0, over = 0;
+    struct { double x1 = 0, x2 = 0, y1 = 0, y2 = 0; } z[4];
+    for (size_t i = 67200; i < 96000; i++)
     {
-        low += 0.545 * (mono[i] - low), low2 += 0.545 * (low - low2);
-        all += mono[i] * mono[i], over += (mono[i] - low2) * (mono[i] - low2);
+        double x = mono[i];
+        all += i >= 72000 ? x * x : 0;
+        for (int k = 0; k < 4; k++)
+        {
+            const double w = 2 * kPi * 6000 / 48000, al = std::sin(w) * std::cos(kPi * (2 * k + 1) / 16), c = std::cos(w), a0 = 1 + al;
+            const double y = ((1 + c) / 2 * (x - 2 * z[k].x1 + z[k].x2) + 2 * c * z[k].y1 - (1 - al) * z[k].y2) / a0;
+            z[k] = { x, z[k].x1, y, z[k].y1 }, x = y;
+        }
+        over += i >= 72000 ? x * x : 0;
     }
     h.fizz = 10 * std::log10(over / all + 1e-20);
     // its firing, or half of it, is among what is loudest under 1 kHz
@@ -207,7 +215,7 @@ static void Sounds()
     std::vector<Heard> h(all.size());
     Each(all.size(), [&](size_t i) { h[i] = Listen(Draw(*Facts(all[i].car->engine), all[i].car, Tell(*all[i].car), all[i].parts)); });
     int fires = 0;
-    std::vector<double> falls;
+    std::vector<double> falls, highs;
     for (size_t i = 0; i < all.size(); i++)
     {
         const Parts& p = all[i].parts;
@@ -215,12 +223,12 @@ static void Sounds()
         CHECK(h[i].finite, "%s %d%d%d%d", l, p.exhaust, p.turbo, p.na, p.blower);
         CHECK(h[i].loud > h[i].idles + 6 && h[i].loud < h[i].idles + 60, "%s %d%d%d%d: idles at %.1f dB, %.1f under power", l, p.exhaust, p.turbo, p.na, p.blower, h[i].idles, h[i].loud);
         CHECK(h[i].coasts < h[i].loud, "%s %d%d%d%d: coasts %.1f dB louder", l, p.exhaust, p.turbo, p.na, p.blower, h[i].coasts - h[i].loud);
-        CHECK(h[i].fizz < -14, "%s %d%d%d%d: %.1f dB of it over 6 kHz", l, p.exhaust, p.turbo, p.na, p.blower, h[i].fizz);
+        CHECK(h[i].fizz < -20, "%s %d%d%d%d: %.1f dB of it over 6 kHz", l, p.exhaust, p.turbo, p.na, p.blower, h[i].fizz);
         CHECK(h[i].jump < 6, "%s %d%d%d%d: 10 ms of it %.1f dB over the rest", l, p.exhaust, p.turbo, p.na, p.blower, h[i].jump);
-        fires += h[i].firing > -9, falls.push_back(h[i].loud - h[i].coasts);
+        fires += h[i].firing > -9, falls.push_back(h[i].loud - h[i].coasts), highs.push_back(h[i].fizz);
     }
-    std::sort(falls.begin(), falls.end());
-    std::printf("%zu sounds: %d with their firing among the loudest, off the throttle %.1f dB down (%.1f to %.1f)\n", all.size(), fires, falls[falls.size() / 2], falls[falls.size() / 20], falls[falls.size() * 19 / 20]);
+    std::sort(falls.begin(), falls.end()), std::sort(highs.begin(), highs.end());
+    std::printf("%zu sounds: %d with their firing among the loudest, off the throttle %.1f dB down (%.1f to %.1f), %.1f dB of it over 6 kHz\n", all.size(), fires, falls[falls.size() / 2], falls[falls.size() / 20], falls[falls.size() * 19 / 20], highs[highs.size() / 2]);
     CHECK(fires > int(all.size()) * 85 / 100, "%d", fires);
     // (an engine falls by 10 to 20 dB; the game evens that out as recordings are, engine_space.h)
     CHECK(falls[falls.size() / 2] > 5 && falls[falls.size() / 2] < 16, "%.1f dB", falls[falls.size() / 2]);
