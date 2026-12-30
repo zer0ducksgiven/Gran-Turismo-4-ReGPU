@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <random>
+#include <string>
 #include <string_view>
 
 namespace hal
@@ -29,6 +30,10 @@ inline float GearWhine(std::string_view car, bool race)
         return 0.7f;
     return 1;
 }
+
+// ... and a car's with the gearbox fitted: 0 as sold, 1 close, 2 super close, 3 full custom. The first ones' teeth are slanted, as in the car they
+// come from, and next to nothing is heard of them; a full custom one is a race car's
+inline float GearboxWhine(float sold, int box) { constexpr float kBoxes[4] = { 0, 0.10f, 0.22f, 0.75f }; return std::max(sold, kBoxes[std::clamp(box, 0, 3)]); }
 
 class Gears
 {
@@ -53,6 +58,22 @@ public:
             orders[i] = kOrders[i] * scale * some(0.02f);
         perMetre = 29 * some(0.12f);
         gear = 0, hold = 0;
+    }
+    // ratios: the gearbox's own ("3.72,2.25,..."), and its final drive's. In a box of straight teeth the engine's shaft carries as many as the ratio leaves
+    // of the pair's, 46 or so; the final drive's big wheel has about 40, and turns with the road wheels
+    void Box(std::string_view ratios, double final_)
+    {
+        int i = 1;
+        while (!ratios.empty() && i < 8)
+        {
+            const double r = std::atof(std::string(ratios.substr(0, ratios.find(','))).c_str());
+            if (r > 0.2 && r < 9)
+                orders[i++] = std::round((44 + float(i & 1) * 3) / float(1 + r)) * (r < 1 ? 0.97f : 1.0f);
+            const size_t next = ratios.find(',');
+            ratios = next == std::string_view::npos ? std::string_view() : ratios.substr(next + 1);
+        }
+        if (final_ > 1)
+            perMetre = float(std::round(std::clamp(final_, 2.2, 6.5) * std::clamp(38 / final_, 7.0, 15.0)) / 1.95);
     }
     bool On() const { return much > 0; }
     // How far it has grown, 0.45 to 1: with the speed, and so with the gears; less for a car with less of it

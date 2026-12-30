@@ -1,29 +1,61 @@
 #pragma once
 // What is heard over a simulated engine: the bangs and crackles in its exhaust, the turbo's whistle, blow-off valve and flutter.
-// The bangs are lit in Firing Order's exhaust pipes, the car's own, with the engine all but still, ahead of time; the whistle is
+// The bangs are lit in the simulated exhaust, the car's own (Firing Order's or the simulator's), with the engine all but still, ahead of time; the whistle is
 // the running engine's; the valve and the flutter are made here. Kept apart from the engine, because that is held
 // to the loudness of GT4's, which falls by 10 to 20 dB off the throttle, just when these are heard. Their loudness here: 1 is
 // the engine's under power. Include after firing-order.cpp.
 #include <atomic>
 #include <cmath>
 #include <future>
+#include <memory>
+#include <optional>
 #include <random>
 #include <vector>
 
 #include "hal/engine_air.h"
+#include "hal/enginesim/listen.h"
 
 namespace hal
 {
 struct Bangs { std::vector<float> small[8], big[6], rush[3], flutter[kVariations]; }; // (flutter: the factory valve too)
 
 // valve: 0 none, 1 a blow-off, a Flutter
-inline Bangs MakeBangs(EngineSpec spec, int valve)
+inline Bangs MakeBangs(EngineSpec spec, int valve, const sim::Blueprint* plan = nullptr)
 {
     flushDenormals();
     spec.crackle = 0, spec.catalyst = 0;
     Bangs all;
     std::minstd_rand rng{ 11 };
     const auto rnd = [&](double a, double b) { return a + (b - a) * double(rng() % 10000) / 9999; };
+    if (plan)
+    {
+        auto e = std::make_unique<sim::Engine>(*plan);
+        sim::Listener ears(*plan);
+        e->Hold(plan->idle, 0, 0);
+        const auto render = [&](std::vector<float>* to, int ms) {
+            for (int i = 0; i < ms * 48; i++)
+            {
+                const sim::Heard48 h = ears.Next(*e);
+                if (to)
+                    to->push_back(float(0.5 * (h.left + h.right)));
+            }
+        };
+        e->Still(), render(nullptr, 300);
+        for (auto& s : all.small)
+        {
+            for (int k = 1 + int(rng() % 3); k > 0; k--)
+                e->Bang(rnd(0.3, 0.8), rnd(0.00012, 0.0004)), render(&s, 2 + int(rng() % 9));
+            render(&s, 110), Level(s, 960, 110);
+        }
+        for (auto& s : all.big)
+        {
+            e->Bang(1, rnd(0.0003, 0.0007)), render(&s, 3 + int(rng() % 4));
+            for (int k = 4 + int(rng() % 5), n = 0; n < k; n++)
+                e->Bang(rnd(0.35, 0.95) * (1 - 0.6 * n / k), rnd(0.00012, 0.0005)), render(&s, 3 + int(rng() % 11));
+            render(&s, 220), Level(s, 1920, 90);
+        }
+    }
+    else
     {
         Engine e(spec);
         e.warmStart();
@@ -99,7 +131,7 @@ public:
     // flutter: how its turbo does; kFactory: it does not
     int ValveKind() const { return kind; } // 0 none, 1 a blow-off, a Flutter
     // silenced: its exhaust is as sold, and what crackles in it is heard through the silencer
-    void Set(EngineSpec& engine, int flutter, bool silenced = false)
+    void Set(EngineSpec& engine, int flutter, bool silenced = false, const sim::Blueprint* plan = nullptr)
     {
         soft = silenced ? 0.5f : 1;
         crackle = float(engine.crackle), kind = engine.blown != Blown::Turbo || engine.bov == Valve::None ? 0 : flutter == kFactory ? kFactory : engine.bov == Valve::Flutter ? flutter : int(engine.bov);
@@ -107,9 +139,9 @@ public:
         engine.crackle = 0, engine.bov = Valve::None;
         if (next.valid())
             next.wait();
-        next = std::async(std::launch::async, [spec, valve = kind] {
+        next = std::async(std::launch::async, [spec, valve = kind, own = plan ? std::optional(*plan) : std::nullopt] {
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-            Bangs b = MakeBangs(spec, valve);
+            Bangs b = MakeBangs(spec, valve, own ? &*own : nullptr);
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
             return b;
         });

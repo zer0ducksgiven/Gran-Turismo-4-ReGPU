@@ -24,6 +24,25 @@ extern int func_00446660(void *setup); /* computer */
 extern int func_004465A0(void *setup); /* port polish */
 extern int func_004465E0(void *setup); /* balancing */
 
+/* The gearbox: 0 as sold, 1 close, 2 super close, 3 full custom. The set-up's ids have their tables' numbers in their upper halves: gears are 11 */
+static int gearbox_stage(const long long *q)
+{
+    static long long last = -1;
+    static int stage;
+    long long row[32];
+    int i;
+    for (i = 1; i < 34; i++)
+        if ((int)(q[i] >> 32) == 11 && (unsigned)q[i] != 0xFFFFFFFFu) {
+            if (q[i] != last) {
+                SPEC_DATABASE__DatabaseStorage__getRow(D_006235A8, last = q[i], row);
+                stage = ((const u8 *)row)[34];
+                if (stage > 3) stage = 0;
+            }
+            return stage;
+        }
+    return 0;
+}
+
 /* ... as one number, hal::EngineParts' (src/hal/engine_tune.h). Looked up when the parts change: each is a row of a table. */
 static int engine_parts(char *setup)
 {
@@ -148,7 +167,7 @@ void gt4_engine_voices(char *first, char *second, char *exhaust, const float *ga
     const u8 *data;
     unsigned entries[3];
     long long id;
-    float v[11];
+    float v[12];
     g_engine_car = 0;
     if (!car || !gt4_engine_on() || !(source = *(char **)(car + 0x2894)))
         return;
@@ -181,6 +200,6 @@ void gt4_engine_voices(char *first, char *second, char *exhaust, const float *ga
     v[4] = (float)*(const u16 *)(data + 0x202), v[5] = (float)*(const u16 *)(data + 0x200);
     v[6] = (float)engine_parts(car + 0x20);
     v[7] = gain[0] < 0 ? -gain[0] : gain[0], v[8] = gain[2] < 0 ? -gain[2] : gain[2];
-    v[9] = F(source, 0x640), v[10] = gain[3];
+    v[9] = F(source, 0x640), v[10] = gain[3], v[11] = (float)gearbox_stage((const long long *)(car + 0x20));
     gt4_engine_set(entries, v);
 }

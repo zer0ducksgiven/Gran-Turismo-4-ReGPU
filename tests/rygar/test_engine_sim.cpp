@@ -1,0 +1,234 @@
+// The engine simulator (src/hal/enginesim): every car the disc has, with every part GT4 sells for its engine, is drawn and heard.
+//   tests/rygar/run_unit.sh builds and runs it
+#include "hal/enginesim/blueprint.h"
+#include "hal/enginesim/listen.h"
+#include "hal/enginesim/tables.h"
+
+#include <atomic>
+#include <complex>
+#include <cstdio>
+#include <map>
+#include <mutex>
+#include <set>
+#include <thread>
+
+using namespace hal::sim;
+static std::atomic<int> g_bad{ 0 }, g_done{ 0 };
+static std::mutex g_m;
+#define CHECK(x, ...) (g_done++, (x) ? void() : Fail(__LINE__, #x, __VA_ARGS__))
+template <class... A> static void Fail(int line, const char* what, const char* format, A... a)
+{
+    std::lock_guard lock(g_m);
+    if (g_bad++ < 40)
+        std::printf("%s:%d: %s: ", __FILE__, line, what), std::printf(format, a...), std::puts("");
+}
+static const EngineFacts* Facts(const char* key)
+{
+    for (const EngineFacts& f : kEngineFacts)
+        if (!std::strcmp(f.key, key))
+            return &f;
+    return nullptr;
+}
+static Told Tell(const CarFacts& c)
+{
+    Told t;
+    t.idle = 800, t.top = std::clamp(1.35 * c.there, 5500.0, 11000.0), t.race = c.kind == 1, t.tuner = c.kind == 2;
+    for (const char* p = c.label; *p; p++)
+        t.seed = t.seed * 31 + unsigned(*p);
+    return t;
+}
+template <class F> static void Each(size_t n, F f) // on all the processor's cores
+{
+    std::atomic<size_t> next{ 0 };
+    std::vector<std::thread> crew;
+    for (unsigned t = 0; t < std::max(1u, std::thread::hardware_concurrency()); t++)
+        crew.emplace_back([&] {
+            for (size_t i; (i = next++) < n;)
+                f(i);
+        });
+    for (std::thread& t : crew)
+        t.join();
+}
+
+static void Tables()
+{
+    std::set<std::string> keys, cars;
+    for (const EngineFacts& f : kEngineFacts)
+    {
+        CHECK(keys.insert(f.key).second, "%s is there twice", f.key);
+        if (f.litres <= 0)
+            continue;
+        double cycle = 0;
+        int burns = 0;
+        for (const char* p = f.firing; *p; burns++)
+        {
+            char* end;
+            cycle += std::strtod(p, &end), p = *end == ',' ? end + 1 : end;
+        }
+        CHECK(std::abs(cycle - 360) < 1 || std::abs(cycle - 720) < 1 || std::abs(cycle - 1080) < 1, "%s: its burns make %.0f degrees", f.key, cycle);
+        CHECK(f.banks[0] == 0 || int(std::strlen(f.banks)) == burns, "%s: %d burns, banks %s", f.key, burns, f.banks);
+    }
+    int burn = 0;
+    for (const CarFacts& c : kCarFacts)
+    {
+        CHECK(cars.insert(c.label).second, "%s is there twice", c.label);
+        const EngineFacts* f = Facts(c.engine);
+        CHECK(f, "%s has no engine %s", c.label, c.engine);
+        burn += f && f->litres > 0;
+    }
+    CHECK(cars.size() == 722 && burn == 720, "%zu cars, %d burn something", cars.size(), burn);
+}
+
+// Every car with every part: pipes of a length there can be, and each stage of exhaust wider and with less in its silencer
+static void Parts_()
+{
+    for (const CarFacts& c : kCarFacts)
+    {
+        const EngineFacts* f = Facts(c.engine);
+        if (!f || f->litres <= 0)
+            continue;
+        const Told told = Tell(c);
+        for (int turbo = 0; turbo <= 5; turbo++)
+            for (int na = 0; na <= (turbo ? 0 : 3); na++)
+                for (int blower = 0; blower <= (turbo ? 0 : 1); blower++)
+                {
+                    double pipe = 0, litres = 1e9;
+                    for (int exhaust = 0; exhaust < 4; exhaust++)
+                    {
+                        const Blueprint b = Draw(*f, &c, told, { exhaust, turbo, na, blower, 0 });
+                        const double lengths[] = { b.primary, b.front, b.middle, b.tail, b.runner, b.duct, b.snorkel };
+                        for (double l : lengths)
+                            CHECK(l > 0.02 && l < 6, "%s %d%d%d%d: a pipe of %.3f m", c.label, exhaust, turbo, na, blower, l);
+                        CHECK(b.pipe > 0.015 && b.pipe < 0.16 && b.tailWide > 0.015, "%s: a pipe %.3f m wide", c.label, b.pipe);
+                        CHECK(b.fires.size() >= 1 && b.top > b.idle, "%s", c.label);
+                        CHECK(!(b.turbo && b.blower), "%s", c.label);
+                        CHECK(turbo == 0 || b.turbo, "%s has no turbo with stage %d", c.label, turbo);
+                        CHECK(!b.turbo || b.boost > 0.1, "%s: %.2f bar", c.label, b.boost);
+                        if (told.race || told.tuner) // (theirs is open already)
+                            continue;
+                        CHECK(b.pipe >= pipe, "%s: narrower with exhaust %d", c.label, exhaust);
+                        CHECK(b.last.kind == Box::None || b.last.litres < litres, "%s: a larger silencer with exhaust %d", c.label, exhaust);
+                        pipe = b.pipe, litres = b.last.litres;
+                    }
+                }
+    }
+}
+
+struct Heard { double loud = 0, coasts = 0, idles = 0, fizz = 0, firing = 0, jump = 0, apart = 0; bool finite = true; };
+// How loud it is at one pitch
+static double At(const std::vector<double>& x, size_t from, size_t n, double hz)
+{
+    std::complex<double> sum = 0, turn = std::polar(1.0, -2 * kPi * hz / 48000), at = 1;
+    for (size_t i = 0; i < n; i++)
+        sum += x[from + i] * (0.5 - 0.5 * std::cos(2 * kPi * double(i) / double(n))) * at, at *= turn;
+    return std::abs(sum) / double(n) * 4;
+}
+// It idles, is opened up at 70% of its revs, and lifted off
+static Heard Listen(const Blueprint& b)
+{
+    Engine e(b);
+    Listener ears(b);
+    ears.Balance(e, b);
+    Heard h;
+    std::vector<double> mono, difference;
+    const auto run = [&](double rpm, double gas, double seconds) {
+        e.Hold(rpm, gas, 0.04);
+        for (int i = 0; i < int(seconds * 48000); i++)
+        {
+            const Heard48 x = ears.Next(e);
+            h.finite = h.finite && std::isfinite(x.left + x.right + x.front + x.wind);
+            mono.push_back((x.left + x.right) / 2 + x.front), difference.push_back(x.left - x.right);
+        }
+    };
+    const auto level = [&](double from, double to) { // (as the ear has it: without what is under 100 Hz)
+        double s = 0, under = 0, under2 = 0;
+        for (size_t i = size_t(std::max(0.0, from - 0.05) * 48000); i < size_t(to * 48000); i++)
+        {
+            double x = mono[i];
+            under += 0.013 * (x - under), x -= under, under2 += 0.013 * (x - under2), x -= under2;
+            if (i >= size_t(from * 48000))
+                s += x * x;
+        }
+        return 10 * std::log10(s / ((to - from) * 48000) + 1e-20);
+    };
+    const double revs = 0.7 * b.top;
+    run(b.idle, 0, 1.0), run(revs, 1, 1.0), run(revs, 0, 0.7);
+    h.idles = level(0.7, 1.0), h.loud = level(1.5, 2.0), h.coasts = level(2.4, 2.7); // (its boost and the air in its plenum have gone by then)
+    // how much of it is over 6 kHz
+    double low = 0, low2 = 0, all = 0, over = 0;
+    for (size_t i = 72000; i < 96000; i++)
+    {
+        low += 0.545 * (mono[i] - low), low2 += 0.545 * (low - low2);
+        all += mono[i] * mono[i], over += (mono[i] - low2) * (mono[i] - low2);
+    }
+    h.fizz = 10 * std::log10(over / all + 1e-20);
+    // its firing, or half of it, is among what is loudest under 1 kHz
+    const double fire = revs / 60 * double(b.fires.size()) * 360 / b.cycle, turn = revs / 60 / 2;
+    double most = 0, mine = 0;
+    for (double f = turn; f < std::max(1000.0, 1.2 * fire); f += turn)
+    {
+        const double a = At(mono, 72000, 24000, f);
+        most = std::max(most, a);
+        if (std::abs(f - fire) < turn / 2 || std::abs(f - fire / 2) < turn / 2 || std::abs(f - 1.5 * fire) < turn / 2 || std::abs(f - 2 * fire) < turn / 2)
+            mine = std::max(mine, a);
+    }
+    h.firing = 20 * std::log10(mine / most + 1e-20);
+    // 10 ms that jump out of steady running (or two burns of it, if those take longer: one cylinder is all jumps)
+    const size_t some = size_t(std::max(480.0, 96000 / fire));
+    for (size_t at = 72000; at + some <= 96000; at += some)
+        h.jump = std::max(h.jump, level(double(at) / 48000, double(at + some) / 48000) - h.loud);
+    return h;
+}
+
+static void Sounds()
+{
+    // Every car as sold, and one of each engine with each part there is for it
+    struct One { const CarFacts* car; Parts parts; };
+    std::vector<One> all;
+    std::set<std::string_view> seen;
+    size_t n = 0;
+    for (const CarFacts& c : kCarFacts)
+    {
+        const EngineFacts* f = Facts(c.engine);
+        if (!f || f->litres <= 0)
+            continue;
+        all.push_back({ &c, {} });
+        if (seen.insert(c.engine).second && c.kind == 0)
+        {
+            static constexpr Parts kits[8] = { { 1, 0, 0, 0, 0 }, { 2, 0, 1, 0, 0 }, { 3, 0, 3, 0, 0 }, { 3, 5, 0, 0, 0 }, { 0, 1, 0, 0, 0 }, { 2, 3, 0, 0, 0 }, { 0, 0, 0, 1, 0 }, { 3, 0, 2, 1, 0 } };
+            all.push_back({ &c, kits[n++ % 8] }), all.push_back({ &c, kits[(n + 3) % 8] });
+        }
+    }
+#ifdef FEW
+    for (size_t i = 0; i < 24; i++)
+        all[i] = all[i * all.size() / 24];
+    all.resize(24);
+#endif
+    std::vector<Heard> h(all.size());
+    Each(all.size(), [&](size_t i) { h[i] = Listen(Draw(*Facts(all[i].car->engine), all[i].car, Tell(*all[i].car), all[i].parts)); });
+    int fires = 0;
+    std::vector<double> falls;
+    for (size_t i = 0; i < all.size(); i++)
+    {
+        const Parts& p = all[i].parts;
+        const char* l = all[i].car->label;
+        CHECK(h[i].finite, "%s %d%d%d%d", l, p.exhaust, p.turbo, p.na, p.blower);
+        CHECK(h[i].loud > h[i].idles + 6 && h[i].loud < h[i].idles + 60, "%s %d%d%d%d: idles at %.1f dB, %.1f under power", l, p.exhaust, p.turbo, p.na, p.blower, h[i].idles, h[i].loud);
+        CHECK(h[i].coasts < h[i].loud, "%s %d%d%d%d: coasts %.1f dB louder", l, p.exhaust, p.turbo, p.na, p.blower, h[i].coasts - h[i].loud);
+        CHECK(h[i].fizz < -14, "%s %d%d%d%d: %.1f dB of it over 6 kHz", l, p.exhaust, p.turbo, p.na, p.blower, h[i].fizz);
+        CHECK(h[i].jump < 6, "%s %d%d%d%d: 10 ms of it %.1f dB over the rest", l, p.exhaust, p.turbo, p.na, p.blower, h[i].jump);
+        fires += h[i].firing > -9, falls.push_back(h[i].loud - h[i].coasts);
+    }
+    std::sort(falls.begin(), falls.end());
+    std::printf("%zu sounds: %d with their firing among the loudest, off the throttle %.1f dB down (%.1f to %.1f)\n", all.size(), fires, falls[falls.size() / 2], falls[falls.size() / 20], falls[falls.size() * 19 / 20]);
+    CHECK(fires > int(all.size()) * 85 / 100, "%d", fires);
+    // (an engine falls by 10 to 20 dB; the game evens that out as recordings are, engine_space.h)
+    CHECK(falls[falls.size() / 2] > 5 && falls[falls.size() / 2] < 16, "%.1f dB", falls[falls.size() / 2]);
+}
+
+int main()
+{
+    Tables(), Parts_(), Sounds();
+    std::printf("engine simulator: %d checks, %d failed\n", int(g_done), int(g_bad));
+    return g_bad != 0;
+}

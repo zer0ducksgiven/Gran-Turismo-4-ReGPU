@@ -5,6 +5,7 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | Run | Tests | Needs |
 | --- | --- | --- |
 | `run_unit.sh <GT4.iso>` | The rules without the game: penalties, payouts, plans of the weather, circuits, medals, models, what throws shadows, a mod's switches | clang++ or podman; the disc is optional |
+| `run_engine_sim.sh` | The simulated engines without the game: their tables, and how every car sounds with every kind of part | clang++ or podman |
 | `check_build.py` | That every override of GT4's code is in the build | a build |
 | `check_clean_laps.py` | GT4's own driver laps each course without a penalty for leaving the track | a build, the disc |
 | `test_race_e2e.py` | Penalties, disqualification, fuel, in races set up directly | a build, the disc |

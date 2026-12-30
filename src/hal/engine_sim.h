@@ -1,0 +1,116 @@
+#pragma once
+// The engine simulator (enginesim/) as the game's sound uses it: which engine and car it is, its sound at 48 kHz, its exhaust apart from what is heard
+// of the engine itself, and what its turbo, blower and gearbox add. Include after engine_match.h and engine_tune.h.
+#include <array>
+#include <cmath>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+#include "hal/enginesim/blueprint.h"
+#include "hal/enginesim/listen.h"
+#include "hal/enginesim/tables.h"
+
+namespace hal
+{
+inline const sim::CarFacts* CarFactsOf(std::string_view label)
+{
+    for (const sim::CarFacts& c : sim::kCarFacts)
+        if (label == c.label)
+            return &c;
+    return nullptr;
+}
+inline const sim::EngineFacts* EngineFactsOf(std::string_view key)
+{
+    for (const sim::EngineFacts& f : sim::kEngineFacts)
+        if (key == f.key)
+            return &f;
+    return nullptr;
+}
+// A car added to the game, or given another engine: the known engine most like it
+inline sim::EngineFacts Like(const EngineChoice& c, std::string_view layout, double litres, bool turbo, bool blower)
+{
+    const auto shape = [](std::string_view l) -> std::pair<char, int> {
+        const size_t digit = l.find_first_of("0123456789");
+        const int n = digit == std::string_view::npos ? 4 : std::atoi(l.data() + digit);
+        const char k = l.empty() ? 'I' : l[0];
+        return { k == 'L' || k == '-' ? 'I' : k, n };
+    };
+    const auto is = shape(layout);
+    const sim::EngineFacts* best = nullptr;
+    double least = 1e9;
+    for (const sim::EngineFacts& f : sim::kEngineFacts)
+    {
+        if (f.litres <= 0)
+            continue;
+        const auto has = shape(f.layout[0] == 'D' ? f.layout + 2 : f.layout);
+        const bool raced = std::string_view(f.key).ends_with("@race");
+        const double cost = (has.first != is.first ? 3 : 0) + (has.second != is.second ? 5 : 0) + 2 * std::abs(std::log(std::max(0.05, litres) / f.litres)) + (turbo != (f.air == 1 || f.air == 2 || f.air == 4)) + (blower != (f.air == 3)) + (raced != c.race ? 0.5 : 0);
+        if (cost < least)
+            least = cost, best = &f;
+    }
+    sim::EngineFacts f = *best;
+    const double k = std::cbrt(litres / f.litres);
+    f.litres = litres, f.bore *= k, f.stroke *= k, f.primaryWide *= k, f.pipe *= std::sqrt(k), f.plenum *= k * k * k;
+    f.air = turbo ? (f.air == 2 ? 2 : 1) : blower ? 3 : 0;
+    if ((turbo || blower) && f.boost <= 0)
+        f.boost = 0.6;
+    return f;
+}
+
+class SimVoice
+{
+    std::unique_ptr<sim::Engine> engine;
+    std::unique_ptr<sim::Listener> ears;
+    sim::Blueprint plan;
+    double scale = 1;
+
+public:
+    const sim::Blueprint& Plan() const { return plan; }
+    // parts: as fitted (EngineParts, before RaceExhaust and the like). Returns none if nothing burns in it
+    static std::unique_ptr<SimVoice> Make(std::string_view label, const EngineChoice& c, std::string_view layout, double litres, bool turbo, bool blower, int idle, int top, int number)
+    {
+        const EngineParts fitted(number);
+        const sim::CarFacts* car = CarFactsOf(label);
+        const sim::EngineFacts* known = car ? EngineFactsOf(car->engine) : nullptr;
+        if (known && known->litres <= 0)
+            return nullptr;
+        sim::EngineFacts facts;
+        if (known && (litres <= 0 || std::abs(std::log(litres / known->litres)) < 0.13 || known->layout[0] == 'R'))
+            facts = *known;
+        else if (litres > 0.02)
+            facts = Like(c, layout, litres, turbo, blower);
+        else
+            return nullptr;
+        sim::Told told;
+        told.idle = idle, told.top = top, told.race = c.race || c.open, told.tuner = c.tuned, told.seed = c.seed;
+        auto v = std::make_unique<SimVoice>();
+        v->plan = sim::Draw(facts, car, told, { fitted.exhaust, fitted.turbo, fitted.na, fitted.blower, fitted.extras });
+        v->engine = std::make_unique<sim::Engine>(v->plan), v->ears = std::make_unique<sim::Listener>(v->plan);
+        // It warms up, and says how loud it is under power
+        v->ears->Balance(*v->engine, v->plan);
+        std::vector<float> out(480 * 2), front(480), wind(480);
+        double sum = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            v->Run(0.8 * v->plan.top, 1, out.data(), front.data(), wind.data(), 480);
+            for (int k = 0; i >= 15 && k < 480; k++)
+                sum += 0.5 * (std::pow(out[size_t(k) * 2] + front[size_t(k)], 2) + std::pow(out[size_t(k) * 2 + 1] + front[size_t(k)], 2));
+        }
+        v->scale = 0.12 / std::max(1e-9, std::sqrt(sum / (25 * 480)));
+        v->engine->Hold(v->plan.idle, 0, 0);
+        return v;
+    }
+    // out: the exhaust, two sides; front: the engine and its intake; wind: the turbo's or the blower's own, 1: as loud as the engine under power
+    void Run(double rpm, double gas, float* out, float* front, float* wind, int frames)
+    {
+        engine->Hold(rpm, gas, double(frames) / 48000);
+        for (int i = 0; i < frames; i++)
+        {
+            const sim::Heard48 h = ears->Next(*engine);
+            out[i * 2] = float(h.left * scale), out[i * 2 + 1] = float(h.right * scale), front[i] = float(h.front * scale), wind[i] = float(h.wind);
+        }
+    }
+};
+}

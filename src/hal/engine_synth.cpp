@@ -35,6 +35,7 @@
 #include "hal/vspec_engines.h"
 #include "hal/engine_match.h"
 #include "hal/engine_gears.h"
+#include "hal/engine_sim.h"
 #include "host/log.h"
 #include "host/settings.h"
 
@@ -44,6 +45,13 @@ namespace
 std::mutex g_choiceM;
 std::deque<hal::EngineChoice> g_choices;
 std::deque<std::string> g_labels; // and which cars they are
+struct Tables { std::string layout; double litres = 0; bool turbo = false, blower = false; }; // what GT4's say of its engine
+std::deque<Tables> g_tables;
+Tables TablesOf(int n)
+{
+    std::lock_guard lock(g_choiceM);
+    return n > 0 && size_t(n) <= g_tables.size() ? g_tables[size_t(n) - 1] : Tables{};
+}
 hal::EngineChoice ChoiceOf(int n)
 {
     std::lock_guard lock(g_choiceM);
@@ -59,7 +67,7 @@ std::string LabelOf(int n)
 struct Car
 {
     float rpm = 0, throttle = 0, speed = 0; // (speed: m/s)
-    int gear = 0, engine = 0, idle = 0, top = 0, parts = 0;
+    int gear = 0, engine = 0, idle = 0, top = 0, parts = 0, box = 0; // (box: the gearbox's stage)
     double at = 0; // when, s
 };
 std::mutex g_m;
@@ -104,6 +112,7 @@ std::atomic<uint32_t> g_engines{0}; // made so far
 std::atomic<bool> g_factory{false}; // its turbo is as the factory fitted it
 std::atomic<float> g_motorGoal{6}; // (hal::MotorGoal)
 std::atomic<float> g_mild{0};       // 1: its exhaust is (hal::MildExhaust)
+std::atomic<bool> g_exact{false};   // it is the simulator's (engine_sim.h), whose parts are as loud as they are
 std::atomic<bool> g_coasts{true};   // (hal::Coasting)
 float g_turbo[kRing], g_valve[kRing], g_bangs_[kRing], g_gears[kRing]; // over it (engine_extras.h, engine_gears.h), 1: as loud as the engine under power
 std::atomic<uint32_t> g_wrote{ 0 }, g_read{ 0 };
@@ -208,8 +217,10 @@ void Work()
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     flushDenormals();
     const std::vector<EngineSpec> specs = makeEngines();
-    std::unique_ptr<Engine> engine;
+    std::unique_ptr<Engine> engine; // (Firing Order's: the sound lab's, and a test's with GT4_ENGINE_OLD=1)
     std::unique_ptr<Studio> studio;
+    std::unique_ptr<hal::SimVoice> sim;
+    static const bool old = [] { const char* e = getenv("GT4_ENGINE_OLD"); return e && *e == '1'; }();
     Lab lab;
     bool shaped = false, restOn = false, coasts = true;
     float filled = 0; // the throttle, as the engine has it (hal::Filled)
@@ -248,10 +259,11 @@ void Work()
             clock = due;
         Car car = At(clock);
         lab.Look();
-        if (!engine || car.engine != made.engine)
+        const bool any = engine || sim;
+        if (!any || car.engine != made.engine)
             match = ChoiceOf(car.engine);
         const bool wanted = match.engine == 8;
-        if (!engine || choices != hal::g_turboSoundsChanged || wanted != shaped || car.engine != made.engine || car.idle != made.idle || car.top != made.top || car.parts != made.parts)
+        if (!any || choices != hal::g_turboSoundsChanged || wanted != shaped || car.engine != made.engine || car.idle != made.idle || car.top != made.top || car.parts != made.parts || car.box != made.box || (sim && lab.on))
         {
             g_ready = false;
             choices = hal::g_turboSoundsChanged;
@@ -298,19 +310,37 @@ void Work()
             flutter = factory ? int(hal::kFactory) : FlutterBySize(car.parts / 10 % 10);
             turboSound = factory ? int(hal::kTurboAuto) : hal::TurboSoundOf(LabelOf(car.engine)); // (a kit taken off again: the choice waits for the next)
             Chosen(spec, turboSound, flutter);
-            extras.Set(spec, flutter, sold && coasts);
-            gears.Set(match.gears, car.top, match.seed);
-            hal::MadeEngine m = hal::MakeEngine(spec);
-            engine = std::move(m.engine), studio = std::move(m.studio);
+            const hal::sim::CarFacts* facts = hal::CarFactsOf(LabelOf(car.engine));
+            gears.Set(hal::GearboxWhine(match.gears, car.box), car.top, match.seed);
+            if (facts && gears.On())
+            {
+                const int box = facts->gears[std::clamp(car.box, 0, 3)][0] ? std::clamp(car.box, 0, 3) : 0;
+                gears.Box(facts->gears[box], facts->final_[box]);
+            }
+            sim.reset(), engine.reset(), studio.reset();
+            if (!old && !lab.on)
+            {
+                const Tables t = TablesOf(car.engine);
+                sim = hal::SimVoice::Make(LabelOf(car.engine), match, t.layout, t.litres, t.turbo, t.blower, car.idle, car.top, car.parts);
+            }
+            extras.Set(spec, flutter, sold && coasts, sim ? &sim->Plan() : nullptr); // (takes the crackles and the valve over)
+            if (!sim)
+            {
+                hal::MadeEngine m = hal::MakeEngine(spec);
+                engine = std::move(m.engine), studio = std::move(m.studio);
+            }
+            g_exact = sim != nullptr;
+            if (sim)
+                g_mild = 0.0f, g_coasts = coasts = true;
             body = {}, edge.Reset(), g_engines++;
             if (!racer && (blown || aspirated))
                 body.SetFamilyTone(match.engine, blown, match.code, exhaust, float(car.top));
             if (factory)
                 body.SetSixTone(match.code, exhaust), body.SetAirflow(exhaust, float(car.top));
             made = car, gear = car.gear, clock = Seconds() - kBehind;
-            Log("engine synth: %s, %.1f l%s%s, idle %d, top %d rpm, parts %05d (%+.1f dB), made in %d ms, valve %d", spec.name.c_str(), spec.litres, match.race ? ", race" : "", factory ? ", factory turbo" : "", car.idle, car.top, car.parts, louder, int(Now() - t0), extras.ValveKind());
+            Log("engine synth: %s, %.1f l%s%s, idle %d, top %d rpm, parts %05d box %d (%+.1f dB), made in %d ms, valve %d", sim ? sim->Plan().name.c_str() : spec.name.c_str(), sim ? sim->Plan().litres : spec.litres, match.race ? ", race" : "", factory ? ", factory turbo" : "", car.idle, car.top, car.parts, car.box, louder, int(Now() - t0), extras.ValveKind());
         }
-        if (shaped)
+        if (shaped && !sim)
         {
             const hal::Shaping& now = lab.sheet.For(exhaust);
             const bool same = hal::SameEngine(now, shape) && restOn == !lab.sheet.follow;
@@ -338,7 +368,11 @@ void Work()
             continue;
         }
         if (car.gear != gear)
-            gear = car.gear, engine->click();
+        {
+            gear = car.gear;
+            if (engine)
+                engine->click();
+        }
         if (const int size = g_bang.exchange(0))
             extras.Bang(float(size) / 1000), g_bangs++;
         {
@@ -357,14 +391,26 @@ void Work()
         // (blocks are made in pairs as the sound card asks: each has its own time, and that keeps with the real one slowly)
         clock += double(kBlock) / 48000 + (due - clock) * 0.02;
         filled = coasts ? hal::Filled(filled, car.throttle, float(kBlock) / 48000) : car.throttle;
-        engine->hold(car.rpm, filled, false, true, double(kBlock) / 48000);
         float out[kBlock * 2];
         const auto t0 = std::chrono::steady_clock::now();
-        blower.clear(), engine->blowerTo = &blower;
-        front.clear(), studio->frontTo = &front;
-        studio->render(*engine, out, int(kBlock));
+        if (sim)
+        {
+            float wind[kBlock];
+            front.resize(kBlock);
+            sim->Run(car.rpm, filled, out, front.data(), wind, int(kBlock));
+            blower.assign(wind, wind + kBlock);
+            for (float& x : blower) // (Extras plays it 0.35 as loud)
+                x /= 0.35f;
+        }
+        else
+        {
+            engine->hold(car.rpm, filled, false, true, double(kBlock) / 48000);
+            blower.clear(), engine->blowerTo = &blower;
+            front.clear(), studio->frontTo = &front;
+            studio->render(*engine, out, int(kBlock));
+        }
         float extra[kBlock], valve[kBlock], bangs[kBlock], whine[kBlock]{}; // (the turbo's, its valve's, the exhaust's, the gears')
-        extras.Run(hal::Frames(blower, int(kBlock)), 1 / 0.2f, car.throttle, car.top > 0 ? car.rpm / float(car.top) : 0, car.gear, extra, bangs, valve, int(kBlock));
+        extras.Run(hal::Frames(blower, int(kBlock)), sim ? 1.0f : 1 / 0.2f, car.throttle, car.top > 0 ? car.rpm / float(car.top) : 0, car.gear, extra, bangs, valve, int(kBlock));
         if (g_factory) // the recirculating valve behind the air box, about 4 dB down on lift-off
             for (float& x : valve)
                 x *= 0.63f;
@@ -405,27 +451,31 @@ void Work()
                 front[i] += (front2[i] - front[i]) * float(i) / float(kBlock);
             engine = std::move(m.engine), studio = std::move(m.studio);
         }
-        // All of it goes through the tone controls and the limit as one, and what they do to the engine's part of it is done to that
-        // alone too: the exhaust's is what is left, and the two together are as they were
-        for (uint32_t i = 0; i < kBlock; i++)
-            out[i * 2] += front[i], out[i * 2 + 1] += front[i];
-        if (shaped || silenced > 0)
-            tone.Run(out, int(kBlock)), tone.Same(front.data(), int(kBlock));
-        for (float& x : out)
-            if (!std::isfinite(x))
-                x = 0;
-        for (float& x : front)
-            if (!std::isfinite(x))
-                x = 0;
-        body.Run(out, int(kBlock), front.data(), car.rpm);
-        edge.Run(out, int(kBlock), car.throttle, front.data());
-        g_edge = edge.Added();
-        soft.Run(out, int(kBlock), front.data()); // (last: no edge is to hurt)
-        for (uint32_t i = 0; i < kBlock; i++)
-            out[i * 2] -= front[i], out[i * 2 + 1] -= front[i];
-        wide.Run(out, int(kBlock)), wide.Same(front.data(), int(kBlock));
-        body.Together(out, int(kBlock), front.data()), body.Bare(front.data(), int(kBlock));
-        body.Balance(out, front.data(), int(kBlock), car.rpm);
+        const auto finite = [](auto& xs) { for (float& x : xs) if (!std::isfinite(x)) x = 0; };
+        if (sim)
+        {
+            finite(out), finite(front);
+            wide.Run(out, int(kBlock)), wide.Same(front.data(), int(kBlock));
+        }
+        else
+        {
+            // All of it goes through the tone controls and the limit as one, and what they do to the engine's part of it is done to that
+            // alone too: the exhaust's is what is left, and the two together are as they were
+            for (uint32_t i = 0; i < kBlock; i++)
+                out[i * 2] += front[i], out[i * 2 + 1] += front[i];
+            if (shaped || silenced > 0)
+                tone.Run(out, int(kBlock)), tone.Same(front.data(), int(kBlock));
+            finite(out), finite(front);
+            body.Run(out, int(kBlock), front.data(), car.rpm);
+            edge.Run(out, int(kBlock), car.throttle, front.data());
+            g_edge = edge.Added();
+            soft.Run(out, int(kBlock), front.data()); // (last: no edge is to hurt)
+            for (uint32_t i = 0; i < kBlock; i++)
+                out[i * 2] -= front[i], out[i * 2 + 1] -= front[i];
+            wide.Run(out, int(kBlock)), wide.Same(front.data(), int(kBlock));
+            body.Together(out, int(kBlock), front.data()), body.Bare(front.data(), int(kBlock));
+            body.Balance(out, front.data(), int(kBlock), car.rpm);
+        }
         const int us = int(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
         if (us > g_slow)
             g_slow = us;
@@ -566,10 +616,10 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
             const float q = exhaustNow > 0 ? ease(0.1f) : 1.0f;
             engineNow += q * (pf * inv - engineNow), exhaustNow += q * (px * inv - exhaustNow), muffledNow += q * (pm * inv - muffledNow);
             const bool open = g_motorGoal < 0;
-            if (gas > 0.9f && revs > 0.8f)
+            if (gas > 0.9f && revs > 0.8f && !g_exact)
                 motorGain.Learn(open ? engineNow : engineSlow, open ? exhaustNow : exhaustSlow, open ? muffledNow : muffledSlow, g_motorGoal, g_factory, hal::EngineBack(w), dt);
         }
-        if (exhaustSlow > 1)
+        if (exhaustSlow > 1 && !g_exact)
             aims[hal::kFromEngine].loud *= std::pow(10.0f, hal::EngineLift(w, engineSlow / exhaustSlow, g_factory) / 20);
         wantWhistle = g_factory ? 1.0f : std::pow(10.0f, hal::WhistleLift(w, gas) / 20);
         for (int i = 0; i < hal::kParts; i++)
@@ -585,7 +635,7 @@ void Pull(int32_t* l, int32_t* r, uint32_t n)
         made += ease(0.08f) * (to - made);
     }
     // Keep the motor lift out of the shared normalization so the exhaust stays put.
-    const float motor = made * std::pow(10.0f, motorGain.Db() / 20);
+    const float motor = made * (g_exact ? 1.0f : std::pow(10.0f, motorGain.Db() / 20));
     heardMotor = motor * aims[hal::kFromEngine].loud, heardExhaust = made * aims[hal::kFromExhaust].loud * (1 - 0.29f * g_mild); // (hal::MildExhaust)
     weight = g_weight;
     const float roofed = seen ? g_roofed.load() : 0.0f;
@@ -738,20 +788,23 @@ extern "C" int GT4_GAME_ABI gt4_engine_for(const char* car, const char* layout, 
     if (!c.engine)
         return 0;
     std::lock_guard lock(g_choiceM);
+    const std::string air = text(breath);
     g_choices.push_back(c), g_labels.push_back(text(car));
+    g_tables.push_back({ text(layout), std::atof(text(size).c_str()) / 1000 * (text(layout).rfind("Rot", 0) == 0 ? 2 : 1), air.rfind("TU", 0) == 0, air.rfind("Super", 0) == 0 });
     return int(g_choices.size());
 }
 // Once a frame: the three entries of GT4's sound pool the car's engine plays on (game addresses), and what the engine is doing
 extern "C" void GT4_GAME_ABI gt4_engine_set(const unsigned* entries, const float* v)
 {
     static const int parts = [] { const char* e = getenv("GT4_ENGINE_PARTS"); return e && *e ? atoi(e) : -1; }(); // (a test: tuned like this, hal::EngineParts' number)
+    static const int box = [] { const char* e = getenv("GT4_ENGINE_BOX"); return e && *e ? atoi(e) : -1; }(); // (a test: with this gearbox)
     for (int i = 0; i < 3; i++)
         g_entries[i] = entries[i];
     {
         std::lock_guard lock(g_m);
         for (int i = kPast - 1; i > 0; i--)
             g_past[i] = g_past[i - 1];
-        g_past[0] = { v[0], std::clamp(v[1], 0.0f, 1.0f), std::isfinite(v[9]) ? v[9] : 0.0f, int(v[2]), int(v[3]), int(v[4]), int(v[5]), parts >= 0 ? parts : int(v[6]), Seconds() };
+        g_past[0] = { v[0], std::clamp(v[1], 0.0f, 1.0f), std::isfinite(v[9]) ? v[9] : 0.0f, int(v[2]), int(v[3]), int(v[4]), int(v[5]), parts >= 0 ? parts : int(v[6]), box >= 0 ? box : int(v[11]), Seconds() };
     }
     g_near[0] = v[7], g_near[1] = v[8], g_away = std::isfinite(v[10]) ? v[10] : 9.0f;
     g_told = Now();
