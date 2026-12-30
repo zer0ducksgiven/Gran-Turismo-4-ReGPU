@@ -10,7 +10,7 @@ overhaul of GT Mode.
 
 **Latest release: [0.11.6 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.6-beta)**
 (30 December 2026), which adds track mods, makes saved photos work, and lets you choose a rolling or standing start for time trials.
-The cockpit view described below isn't finished and isn't in 0.11.6.
+The cockpit view described below isn't finished and isn't in 0.11.6. Its Extended Grid goes up to 64 cars; 128 comes in the next release.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
