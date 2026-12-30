@@ -148,6 +148,11 @@ gt4_ipu_wr128
 gt4_irq_gfx
 gt4_irq_take
 gt4_item_near
+gt4_near_mask
+gt4_near_take
+gt4_nearest_of
+gt4_step_mark
+gt4_step_times
 gt4_jmpbuf
 gt4_key_functions
 gt4_lap_percent_host

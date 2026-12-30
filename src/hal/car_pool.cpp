@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <emmintrin.h>
+#include <string>
 #include <thread>
 
 extern "C" void gt4_fpe_thread_init();
@@ -51,12 +52,16 @@ bool TakeCar()
     uint64_t c = g_cars.load(std::memory_order_acquire);
     if (uint32_t(c) >= uint32_t(c >> 32))
         return false;
-    c = g_cars.fetch_add(1, std::memory_order_acq_rel);
-    if (uint32_t(c) >= uint32_t(c >> 32))
+    // (a big field a few at a time: most passes are short, and the threads would mostly wait for this one number)
+    const uint32_t end = uint32_t(c >> 32), few = end >= 96 ? 4 : end >= 48 ? 2 : 1;
+    c = g_cars.fetch_add(few, std::memory_order_acq_rel);
+    const uint32_t from = uint32_t(c), to = std::min(from + few, uint32_t(c >> 32));
+    if (from >= to)
         return false;
     const Job job = g_job;
-    job.body(job.arg, int(uint32_t(c)));
-    g_left.fetch_sub(1, std::memory_order_acq_rel);
+    for (uint32_t i = from; i < to; i++)
+        job.body(job.arg, int(i));
+    g_left.fetch_sub(int(to - from), std::memory_order_acq_rel);
     return true;
 }
 
@@ -122,10 +127,11 @@ extern "C" void GT4_GAME_ABI gt4_cars_awake(int on)
 #endif
 }
 
-// Which passes of func_0034DB30 run so: a bit each, by the number it gives them (0: the collisions only)
+// Which passes of func_0034DB30 run so: a bit each, by the number it gives them (0: the collisions only); 25 to 27: func_003F4638,
+// func_00365E80 and func_004146E8, over the pairs of cars
 extern "C" unsigned GT4_GAME_ABI gt4_cars_passes(void)
 {
-    static const unsigned mask = getenv("GT4_PHYS_PASSES") ? unsigned(strtoul(getenv("GT4_PHYS_PASSES"), nullptr, 16)) : 0x1A5FFF8;
+    static const unsigned mask = getenv("GT4_PHYS_PASSES") ? unsigned(strtoul(getenv("GT4_PHYS_PASSES"), nullptr, 16)) : 0xFA5FFFC;
     return mask;
 }
 
@@ -198,4 +204,139 @@ extern "C" int GT4_GAME_ABI gt4_item_near(const uint32_t* items, const float* re
         return j;
     }
     return n;
+}
+
+// The same for all of a car's others at once, from a copy of where they are that the game's thread takes before the pass:
+// 128 cars are 16,000 pairs a test, six ticks a step. What gt4_near_mask leaves out gt4_item_near would too.
+namespace
+{
+constexpr int kNear = 128; // (GT4_GRID_MAX)
+struct NearCars
+{
+    int n = 0, swept = 0;
+    alignas(16) uint32_t alive[kNear];
+    alignas(16) float z[kNear], a[6][kNear]; // (centres: x y; swept: low x y, high x y, size x y)
+} g_near;
+}
+
+extern "C" void GT4_GAME_ABI gt4_near_take(const uint32_t* items, int n, int swept)
+{
+    static const uint32_t kSwept[6] = { 0x3D4, 0x3D8, 0x3DC, 0x3E0, 0x3E4, 0x3E8 }, kCentre[2] = { 0x390, 0x394 };
+    g_near.n = n = std::clamp(n, 0, kNear), g_near.swept = swept;
+    for (int j = 0; j < n; j++)
+    {
+        const uint8_t* const o = reinterpret_cast<const uint8_t*>(hal::Ptr(items[j]));
+        g_near.alive[j] = *reinterpret_cast<const int*>(o + 0x430) ? ~0u : 0;
+        g_near.z[j] = *reinterpret_cast<const float*>(o + 0x398);
+        for (int k = 0; k < (swept ? 6 : 2); k++)
+            g_near.a[k][j] = *reinterpret_cast<const float*>(o + (swept ? kSwept[k] : kCentre[k]));
+    }
+    for (int j = n; j < kNear && (j & 3); j++)
+        g_near.alive[j] = 0;
+}
+
+extern "C" void GT4_GAME_ABI gt4_near_mask(const float* reach, int i, unsigned long long* out, int words)
+{
+    const NearCars& c = g_near;
+    for (int w = 0; w < words; w++)
+        out[w] = 0;
+    if (!c.alive[i])
+        return;
+    const auto all = [](float f) { return _mm_set1_ps(f); };
+    const __m128 z = all(c.z[i]), off = all(4.1f), unsign = _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF));
+    for (int j = 0; j < c.n; j += 4)
+    {
+        // ("not beyond", as there: a number that is none leaves the pair in)
+        __m128 in = _mm_and_ps(_mm_load_ps(reinterpret_cast<const float*>(c.alive + j)), _mm_cmpngt_ps(_mm_and_ps(_mm_sub_ps(_mm_load_ps(c.z + j), z), unsign), off));
+        if (c.swept)
+        {
+            const __m128 edge = all(-0.1f);
+            const __m128 dx = _mm_sub_ps(_mm_load_ps(c.a[2] + j), all(c.a[0][i])), dy = _mm_sub_ps(_mm_load_ps(c.a[3] + j), all(c.a[1][i]));
+            in = _mm_and_ps(in, _mm_and_ps(_mm_cmpnlt_ps(dx, edge), _mm_cmpnlt_ps(dy, edge)));
+            in = _mm_and_ps(in, _mm_cmpnlt_ps(_mm_add_ps(_mm_load_ps(c.a[4] + j), all(c.a[4][i])), _mm_add_ps(dx, edge)));
+            in = _mm_and_ps(in, _mm_cmpnlt_ps(_mm_add_ps(_mm_load_ps(c.a[5] + j), all(c.a[5][i])), _mm_add_ps(dy, edge)));
+        }
+        else
+        {
+            const __m128 dx = _mm_sub_ps(_mm_load_ps(c.a[0] + j), all(c.a[0][i])), dy = _mm_sub_ps(_mm_load_ps(c.a[1] + j), all(c.a[1][i]));
+            const __m128 far2 = _mm_add_ps(_mm_mul_ps(_mm_loadu_ps(reach + j), all(1.02f)), all(0.5f));
+            in = _mm_and_ps(in, _mm_cmpngt_ps(_mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy)), far2));
+        }
+        if (const unsigned long long m = unsigned(_mm_movemask_ps(in)); m && j / 64 < words)
+            out[j / 64] |= m << (j & 63);
+    }
+    if (i / 64 < words)
+        out[i / 64] &= ~(1ull << (i & 63));
+}
+
+// Which of n points may be the nearest to (x, y, z), in order, into out (at least n long): those whose distance is within 5 cm
+// of the least (host floats: the caller settles it with the EE's). ids: the caller's own number is left out; out[j]: so is j.
+extern "C" int GT4_GAME_ABI gt4_nearest_of(const float* at, const unsigned char* ids, const unsigned char* left_out, int n, int me, const float* from, unsigned char* out)
+{
+    float d2[kNear], least = 1e30f;
+    n = std::clamp(n, 0, kNear);
+    const float *px = at, *py = at + kNear, *pz = at + 2 * kNear; // (GT4_GRID_MAX apart)
+    for (int j = 0; j < n; j++)
+    {
+        const float dx = px[j] - from[0], dy = py[j] - from[1], dz = pz[j] - from[2], d = dx * dx + dy * dy + dz * dz;
+        // (a number that is none, or too large: the caller looks at all of them)
+        if (!(d < 1e12f) && ids[j] != me && !left_out[j])
+            return -1;
+        d2[j] = ids[j] == me || left_out[j] ? 1e30f : d;
+        least = std::min(least, d2[j]);
+    }
+    if (least >= 1e29f)
+        return 0;
+    const float r = std::sqrt(least) + 0.05f, most = r * r * 1.0001f;
+    int found = 0;
+    for (int j = 0; j < n; j++)
+        if (d2[j] <= most)
+            out[found++] = static_cast<unsigned char>(j);
+    return found;
+}
+
+// GT4_STEP_TIMES=1: where a race step's time on the game's thread goes, a line every 600 steps. Each mark has the time since the
+// one before: 0 to 31 the passes of func_0034DB30 by number, from 40 on as named here (47 ends a step).
+extern "C" int GT4_GAME_ABI gt4_step_times(void)
+{
+    static const bool on = getenv("GT4_STEP_TIMES") != nullptr;
+    return on;
+}
+extern "C" void GT4_GAME_ABI gt4_step_mark(int id)
+{
+    static uint64_t last = 0, spent[64], steps = 0, first = 0;
+    static LARGE_INTEGER began;
+    if (hal::t_carHelper)
+        return;
+    const uint64_t now = __rdtsc();
+    if (last)
+        spent[id & 63] += now - last;
+    else
+        first = now, QueryPerformanceCounter(&began);
+    last = now;
+    if (id != 47 || ++steps % 600)
+        return;
+    LARGE_INTEGER t, hz;
+    QueryPerformanceCounter(&t), QueryPerformanceFrequency(&hz);
+    const double us = double(t.QuadPart - began.QuadPart) * 1e6 / double(hz.QuadPart) / double(now - first) / 600.0;
+    static const char* const names[] = { "outside", "rest", "collisions", "car pairs", "order", "gap table", "gaps", "overtaking" };
+    std::string line;
+    char one[64];
+    int order[64];
+    for (int i = 0; i < 64; i++)
+        order[i] = i;
+    std::sort(order, order + 64, [&](int a, int b) { return spent[a] > spent[b]; });
+    for (const int i : order)
+        if (double(spent[i]) * us >= 5)
+        {
+            if (i >= 40 && i <= 47)
+                snprintf(one, sizeof one, " %s %.0f", names[i - 40], double(spent[i]) * us);
+            else
+                snprintf(one, sizeof one, " p%d %.0f", i, double(spent[i]) * us);
+            line += one;
+        }
+    Log("step times (us a step):%s", line.c_str());
+    for (uint64_t& s : spent)
+        s = 0;
+    first = last = __rdtsc(), QueryPerformanceCounter(&began);
 }

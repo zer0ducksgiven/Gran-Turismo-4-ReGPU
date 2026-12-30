@@ -170,6 +170,8 @@ def scan_variadic():
 # runtime/ too: its vector helpers (func_005F5268 subtracts two, for the car code) ran on the same FPU.
 # A ".ee" file beside the object marks it, so changing the list rebuilds just what moved.
 EE_FLOAT_DIRS = tuple(x for x in os.environ.get("GT4_EE_FLOAT_DIRS", "race/,engine/,libstream/unit_0057A128/,runtime/").split(",") if x)
+# Sources under them that nothing of a race depends on, left to the host's own floats: what a car is heard at
+EE_FLOAT_HOST = {"race/unit_00391970/func_00391AF0.cpp"}
 # no LLVM passes before the rewrite: -O2 would reorder fmul operands (constants to the right), and
 # the EE multiplier is not commutative (the Booth tree recodes ft); the IR is optimised after it
 # -frounding-math: clang folds constant float expressions (180.0f * (1.0f / 3.6f)) with IEEE rounding,
@@ -426,7 +428,7 @@ def stale_by_header(jobs):
 def compile_one(src):
     rel = src.relative_to(SRC).as_posix()
     obj = OBJ / (rel.rsplit(".", 1)[0] + ".o")
-    ee = rel.startswith(EE_FLOAT_DIRS)
+    ee = rel.startswith(EE_FLOAT_DIRS) and rel not in EE_FLOAT_HOST
     mark = obj.with_suffix(".ee")
     # (an EE-exact object is also out of date when the inlined operations changed)
     newer = max(src.stat().st_mtime, HEADER_TIME.get(src, 0.0), EE_INLINE_TIME if ee else 0.0)

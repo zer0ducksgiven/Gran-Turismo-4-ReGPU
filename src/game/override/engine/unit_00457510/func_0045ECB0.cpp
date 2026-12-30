@@ -70,7 +70,9 @@ static inline Obj *gt4_item(Obj *base, int i)
 extern "C" float func_0057D2B8(float) throw();
 extern "C" float func_0057D1F0(float);
 
-extern "C" int func_0045ECB0(Obj *self, int index)
+/* port: the car's own turn, the same against every other car: worked out at the first that needs it (func_0045BB60's pass) */
+struct OwnTurn { int known; float s0, c0, s1, c1; };
+extern "C" int gt4_item_sweep(Obj *self, int index, OwnTurn *own)
 {
     if (!self->active) return 0;
     Obj *other = gt4_item(self->objects, index);
@@ -100,10 +102,14 @@ extern "C" int func_0045ECB0(Obj *self, int index)
     d.y = other->npos.y - self->npos.y;
     float angle = other->angle - self->angle;
     float nangle = other->nangle - self->nangle;
-    float s0 = func_0057D2B8(-self->angle);
-    float c0 = func_0057D1F0(-self->angle);
-    float s1 = func_0057D2B8(-self->nangle);
-    float c1 = func_0057D1F0(-self->nangle);
+    if (!own->known) {
+        own->s0 = func_0057D2B8(-self->angle);
+        own->c0 = func_0057D1F0(-self->angle);
+        own->s1 = func_0057D2B8(-self->nangle);
+        own->c1 = func_0057D1F0(-self->nangle);
+        own->known = 1;
+    }
+    const float s0 = own->s0, c0 = own->c0, s1 = own->s1, c1 = own->c1;
     e.x = c0 * a.x - s0 * a.y;
     f.x = c1 * d.x - s1 * d.y;
     e.y = s0 * a.x + c0 * a.y;
@@ -164,4 +170,11 @@ extern "C" int func_0045ECB0(Obj *self, int index)
     if (self->vertex < 4) other->front = 1;
     else other->back = 1;
     return 1;
+}
+
+extern "C" int func_0045ECB0(Obj *self, int index)
+{
+    OwnTurn own;
+    own.known = 0;
+    return gt4_item_sweep(self, index, &own);
 }

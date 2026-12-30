@@ -3,6 +3,7 @@
    reads (RaceDisplay::update and the Automobile getters) and the physics' (checked on a recorded race: the
    velocities against the position's differences, the rates against the angles'). */
 #include "../include/telemetry.h"
+#include "../include/grid_ext.h"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -21,12 +22,12 @@ extern int gt4_livery_wanted(void);
 extern void gt4_livery_places(const float (*places)[3], int count, int player);
 void gt4_livery_step(char *conductor)
 {
-    static float at[32][3];
+    static float at[GT4_GRID_MAX][3]; /* (livery::kMaxCars) */
     int i, k, count, player = -1;
     if (!conductor || !gt4_livery_wanted() || (count = I(conductor, 0xF8A0)) <= 0)
         return;
-    if (count > 32)
-        count = 32;
+    if (count > GT4_GRID_MAX)
+        count = GT4_GRID_MAX;
     for (i = 0; i < count; i++) {
         const u8 *c = (const u8 *)gt4_grid_slot(conductor, 0x6698, 0x10A0, i);
         if (c[0x56A] == 0 && player < 0)
