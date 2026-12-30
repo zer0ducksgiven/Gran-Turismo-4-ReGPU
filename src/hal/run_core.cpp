@@ -1,0 +1,207 @@
+#include "hal/run_core.h"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+
+namespace run
+{
+Dice::Dice(uint32_t seed, int stage, int step, int lane, int what)
+    : m_state(uint64_t(seed) << 32 | uint32_t(stage & 0xFF) << 24 | uint32_t(step & 0xFF) << 16 | uint32_t(lane & 0xFF) << 8 | uint32_t(what & 0xFF))
+{
+    Next(), Next();
+}
+uint32_t Dice::Next() // splitmix64
+{
+    uint64_t z = m_state += 0x9E3779B97F4A7C15ull;
+    z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ z >> 27) * 0x94D049BB133111EBull;
+    return uint32_t((z ^ z >> 31) >> 32);
+}
+
+namespace
+{
+enum What { kMap, kRace, kLot, kStart, kBossOrder, kBossRace };
+constexpr int kMostKm = 180000;
+
+Limit LimitAt(uint32_t seed, int stage, int step, int lane)
+{
+    Dice d(seed, stage, step, lane, 0x40);
+    // the run's first race takes any car. At most one lane of a step has a limit (see MakeStage), so there is always a way on
+    if ((!stage && !step) || Dice(seed, stage, step, 0, 0x41).Below(kLanes) != lane || !d.Chance(55))
+        return Limit::None;
+    return Limit(1 + d.Below(int(Limit::Count) - 1));
+}
+}
+
+Stage MakeStage(uint32_t seed, int stage)
+{
+    Stage s;
+    Dice d(seed, stage, 0, 0, kMap);
+    // three steps are races on every lane, the first of them the stage's first; one is lots; two are anything
+    std::array<int, kSteps - 1> kind = { 0, 0, 1, 2, 2 };
+    for (int i = int(kind.size()) - 1; i > 0; i--)
+        std::swap(kind[i], kind[d.Below(i + 1)]);
+    for (int step = 0; step < kSteps; step++)
+    {
+        const int k = step ? kind[step - 1] : 0;
+        const int odd = d.Below(kLanes);
+        for (int lane = 0; lane < kLanes; lane++)
+        {
+            Stop& to = s.at[step][lane].stop;
+            if (k == 0)
+                to = step && lane == odd && d.Chance(60) ? Stop::Elite : Stop::Race;
+            else if (k == 1)
+                to = stage % 2 && lane == odd ? Stop::Auction : Stop::Lot;
+            else
+            {
+                const int r = d.Below(100);
+                to = r < 30 ? Stop::Mystery : r < 55 ? Stop::Mechanic : r < 70 && stage ? Stop::Scrapyard : r < 85 ? Stop::Race : Stop::Mystery;
+            }
+        }
+        // ways on: straight, and one lane over at times. Every stop can be reached, and every one leads to two lanes at least:
+        // with a limit on one lane of a step at most, a car is never shut out
+        for (int lane = 0; lane < kLanes; lane++)
+        {
+            uint8_t w = uint8_t(1 << lane);
+            w |= lane == 0 ? 2 : lane == 2 ? 2 : d.Chance(50) ? 1 : 4;
+            s.at[step][lane].ways = step + 1 < kSteps ? w : 1;
+        }
+    }
+    std::array<int, kStages> order{};
+    for (int i = 0; i < kStages; i++)
+        order[i] = i;
+    Dice b(seed, 0, 0, 0, kBossOrder);
+    for (int i = kStages - 1; i > 0; i--)
+        std::swap(order[i], order[b.Below(i + 1)]);
+    s.boss = order[stage];
+    return s;
+}
+
+Race MakeRace(uint32_t seed, int stage, int step, int lane, Stop stop, int courses, int typical)
+{
+    Dice d(seed, stage, step, lane, kRace);
+    Race r;
+    const bool elite = stop == Stop::Elite;
+    r.course = d.Below(std::max(courses, 1));
+    r.minutes = 3 + d.Below(4);
+    const bool first = !stage && !step; // a junker, and nothing to replace it with: third will do
+    const bool hard = elite || (d.Chance(35) && !first);
+    r.target = hard || first ? 3 : 1;
+    r.rival = elite ? 90 + d.Below(21) : hard ? 65 + d.Below(21) : 30 + d.Below(21);
+    r.limit = LimitAt(seed, stage, step, lane);
+    if ((stage || step) && d.Chance(50))
+        r.twist = Twist(1 + d.Below(int(Twist::Count) - 1));
+    int share = elite ? 50 : hard ? 40 : 25;
+    if (r.twist == Twist::Double)
+        share *= 2;
+    r.pay = std::max(500, typical * share / 100 / 100 * 100);
+    return r;
+}
+Race MakeBoss(uint32_t seed, int stage, int courses, int typical)
+{
+    Dice d(seed, stage, 0, 0, kBossRace);
+    Race r;
+    r.course = d.Below(std::max(courses, 1));
+    r.minutes = 6 + d.Below(5);
+    r.target = 0;
+    r.rival = 85;
+    r.pay = std::max(1000, typical * 80 / 100 / 100 * 100);
+    return r;
+}
+
+bool Fits(const Model& m, Limit l)
+{
+    switch (l) // (countries here: 1 Japan, 2 Europe, 3 America)
+    {
+    case Limit::Front: return m.drive == 1;
+    case Limit::Rear: return m.drive == 0 || m.drive >= 3;
+    case Limit::Four: return m.drive == 2;
+    case Limit::Japan: return m.country == 1;
+    case Limit::Europe: return m.country == 2;
+    case Limit::America: return m.country == 3;
+    case Limit::Old: return m.year < 1990;
+    case Limit::Light: return m.kg < 1000;
+    default: return true;
+    }
+}
+bool MayEnter(const Car& c, const Model& m, int stage, Limit l) { return c.hp <= kCap[std::min(stage, kStages - 1)] && Fits(m, l); }
+
+int UsedPrice(const Model& m, int km)
+{
+    const double worn = 0.75 - 0.5 * std::min(km, kMostKm) / kMostKm;
+    return std::max(500, int(m.price * worn) / 100 * 100);
+}
+namespace
+{
+bool ForStage(const Model& m, int stage, bool cheap) // a lot has cars from what the stage before allowed up to its own cap
+{
+    const int low = cheap ? 0 : stage ? kCap[stage - 1] * 7 / 10 : 60;
+    return m.price > 0 && m.hp >= low && m.hp <= kCap[stage];
+}
+}
+int Typical(const std::vector<Model>& models, int stage)
+{
+    std::vector<int> p;
+    for (const Model& m : models)
+        if (ForStage(m, stage, false))
+            p.push_back(UsedPrice(m, kMostKm / 2));
+    if (p.empty())
+        return 5000 * (stage + 1);
+    std::nth_element(p.begin(), p.begin() + p.size() / 2, p.end());
+    return p[p.size() / 2];
+}
+int RivalPower(int hp, int stage, int rival)
+{
+    const int cap = kCap[std::min(stage, kStages - 1)];
+    return hp + (cap - hp) * rival / 100;
+}
+
+Car MakeStarter(uint32_t seed, const std::vector<Model>& models)
+{
+    Dice d(seed, 0, 0, 0, kStart);
+    std::vector<int> any;
+    for (int i = 0; i < int(models.size()); i++)
+        if (models[i].hp >= 60 && models[i].hp <= 100 && models[i].price > 0 && models[i].price < 30000)
+            any.push_back(i);
+    Car c;
+    if (any.empty())
+        return c;
+    c.model = any[d.Below(int(any.size()))];
+    c.km = 90000 + d.Below(kMostKm - 90000);
+    c.hp = models[c.model].hp;
+    c.price = UsedPrice(models[c.model], c.km);
+    return c;
+}
+std::vector<Car> MakeLot(uint32_t seed, int stage, int step, int lane, const std::vector<Model>& models, int money, bool roadside)
+{
+    Dice d(seed, stage, step, lane, roadside ? 0x50 : kLot);
+    std::vector<int> any;
+    for (int i = 0; i < int(models.size()); i++)
+        if (ForStage(models[i], stage, roadside) && (!roadside || UsedPrice(models[i], kMostKm) <= money))
+            any.push_back(i);
+    std::vector<Car> lot;
+    while (int(lot.size()) < kLotCars && !any.empty())
+    {
+        const int at = d.Below(int(any.size()));
+        Car c;
+        c.model = any[at];
+        any.erase(any.begin() + at);
+        c.km = 10000 + d.Below(kMostKm - 10000);
+        if (roadside && UsedPrice(models[c.model], c.km) > money)
+            c.km = kMostKm;
+        c.hp = models[c.model].hp;
+        c.price = UsedPrice(models[c.model], c.km);
+        lot.push_back(c);
+    }
+    return lot;
+}
+int Cheapest(const std::vector<Model>& models, int stage)
+{
+    int least = INT32_MAX;
+    for (const Model& m : models)
+        if (ForStage(m, stage, true))
+            least = std::min(least, UsedPrice(m, kMostKm));
+    return least;
+}
+}
