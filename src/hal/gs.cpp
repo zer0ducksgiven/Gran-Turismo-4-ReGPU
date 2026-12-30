@@ -861,7 +861,15 @@ struct DecodePool
             const int automatic = cpus >= 12 ? 3 : cpus >= 8 ? 2 : cpus >= 6 ? 1 : 0;
             workers = e ? std::clamp(atoi(e), 0, 8) : std::min(automatic, hal::arch::Scheduling().textureWorkerLimit);
             for (int i = 0; i < workers; i++)
-                CloseHandle(hal::CreateGameThread(1u << 20, Thread, this));
+            {
+                const HANDLE h = hal::CreateGameThread(1u << 20, Thread, this);
+                if (!h)
+                {
+                    workers = i; // (with none the decodes are done here)
+                    break;
+                }
+                CloseHandle(h);
+            }
         }
         uint32_t n = 0;
         for (const uint64_t w : marked)
@@ -2637,7 +2645,7 @@ void GsFlushFront()
     if (!g_bq.started)
     {
         g_bq.started = true;
-        CloseHandle(hal::CreateGameThread(1u << 20, GsBackThread, nullptr));
+        CloseHandle(hal::NeedGameThread(1u << 20, GsBackThread, nullptr, "GS pictures"));
     }
     if (g_bq.bytes >= kBackLimit)
     {

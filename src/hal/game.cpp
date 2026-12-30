@@ -524,7 +524,7 @@ HANDLE g_thread = nullptr;
 
 bool StartGame()
 {
-    g_thread = CreateGameThread(16u << 20, GameThread, nullptr);
+    g_thread = NeedGameThread(16u << 20, GameThread, nullptr, "main");
 #if GT4_X64
     LogLowMemory("at the start");
 #endif

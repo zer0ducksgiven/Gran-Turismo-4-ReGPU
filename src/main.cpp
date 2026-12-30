@@ -1753,6 +1753,9 @@ int wmain(int argc, wchar_t** argv)
         LogFlush();
         return 3;
     }
+#if defined(_M_X64) && !GT4_MACOS
+    hal::HoldLowMemory();
+#endif
     WatchStart();
     ExecWatchStart();
 #if !GT4_MACOS
