@@ -62,10 +62,10 @@ struct Blueprint
 // What is the same for all of them, and was found by comparing with recordings (tools/engine-sim)
 struct Nature
 {
-    double wall = 0.8, packing = 3, turbulence = 0.456, jet = 2.21, differ = 2.5, block = 1, intake = 1, lean = 0.988, chamberWall = 3, cat = 3, turbine = 0.592, room = 1.3, rush = 0.971, rushHz = 611, climb = 0.8, shake = 0.117, rushLow = 122, lose = 0.6, unlike = 3.11, leak = 2.26, merge = 0.302, mergeHz = 2500, shell = 25.9, raced = 1.18, apart = 0.6, uneven = 2, coast = 2.2, fuel = 0.6, modal = 0.65, local = 0.8, higher = 0.0754, walls = 0.6, paths = 150, burn = 0.8, ring = 0.24;
+    double wall = 0.8, packing = 3, turbulence = 2, jet = 2.21, differ = 2.5, block = 1, intake = 1, lean = 0.988, chamberWall = 3, cat = 3, turbine = 0.592, room = 1.3, rush = 0.971, rushHz = 611, climb = 0.8, shake = 0.117, rushLow = 122, lose = 0.6, unlike = 3.11, leak = 2.26, merge = 0.302, mergeHz = 2500, shell = 25.9, raced = 1.18, apart = 0.6, uneven = 2, coast = 2.2, fuel = 0.6, modal = 0.65, local = 0.8, higher = 0.0754, walls = 0.6, paths = 150, burn = 0.8, ring = 0.24;
     // How a cylinder gives more for some cycles and then less, and lets more out: how much, and how much of that is new each cycle. And how much each
     // cycle differs from the one before by itself
-    double drifts = 0.13, sags = 0.04, renews = 0.2, jolts = 0.33;
+    double drifts = 0.25, sags = 0.04, renews = 0.3, jolts = 0.33;
 };
 
 class Engine

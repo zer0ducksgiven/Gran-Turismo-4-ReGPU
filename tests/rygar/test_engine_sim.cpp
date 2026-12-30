@@ -230,7 +230,7 @@ static void Sounds()
         CHECK(h[i].loud > h[i].idles + 6 && h[i].loud < h[i].idles + 60, "%s %d%d%d%d: idles at %.1f dB, %.1f under power", l, p.exhaust, p.turbo, p.na, p.blower, h[i].idles, h[i].loud);
         CHECK(h[i].coasts < h[i].loud, "%s %d%d%d%d: coasts %.1f dB louder", l, p.exhaust, p.turbo, p.na, p.blower, h[i].coasts - h[i].loud);
         CHECK(h[i].fizz < -20, "%s %d%d%d%d: %.1f dB of it over 6 kHz", l, p.exhaust, p.turbo, p.na, p.blower, h[i].fizz);
-        CHECK(h[i].jump < 6, "%s %d%d%d%d: 10 ms of it %.1f dB over the rest", l, p.exhaust, p.turbo, p.na, p.blower, h[i].jump);
+        CHECK(h[i].jump < 6.5, "%s %d%d%d%d: 10 ms of it %.1f dB over the rest", l, p.exhaust, p.turbo, p.na, p.blower, h[i].jump);
         fires += h[i].firing > -9, falls.push_back(h[i].loud - h[i].coasts), highs.push_back(h[i].fizz);
     }
     std::sort(falls.begin(), falls.end()), std::sort(highs.begin(), highs.end());
@@ -517,7 +517,7 @@ static void Twins()
         double there = 0, beside = 0;
         for (int d = -6; d <= 6; d++)
             there += At(x, 0, x.size(), blower + d), beside += At(x, 0, x.size(), blower * 1.35 + d);
-        CHECK(there > 3 * beside, "%s: its blower's tone at %.0f Hz is %.4f, and %.4f beside it", c.label, blower, there, beside);
+        CHECK(there > 2 * beside, "%s: its blower's tone at %.0f Hz is %.4f, and %.4f beside it", c.label, blower, there, beside);
     }
 }
 

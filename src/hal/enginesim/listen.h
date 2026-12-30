@@ -25,7 +25,7 @@ struct Hearing
 struct Air
 {
     double lasts = 26, keeps = 0.75, another = 0.389;
-    double ways = 0.4, moves = 0.3, hz = 1.527, longer = 1.919, dull = 0.06;
+    double ways = 0.5, moves = 0.3, hz = 4, longer = 1.919, dull = 0.06;
 };
 
 struct Bell // a peak or a dip an octave wide
