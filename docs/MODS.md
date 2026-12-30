@@ -85,6 +85,7 @@ one for each file left out with the reason.
 | `car …: its mod isn't there …: a stand-in …` | You had this car's mod before. See [New cars](#new-cars-makers-and-rims). |
 | `car …: its own model can't be used: …` | The car is there, with the body of the disc's car it is based on. |
 | `<file> is left out: <other> is used for the same file` | Another mod changes it too. |
+| `<file> is left out: it is not an engine sound the game can play` | It is damaged, or too big. A car that wants it keeps its donor's sound. |
 
 If the game crashes or a car or menu looks broken, switch your mods off and turn them on one at a time. The game
 trusts the files it's given: a damaged one, or one made for another version of GT4, can crash it.
@@ -126,7 +127,17 @@ real gearboxes on it also has the donor's kind: H-pattern, sequential, paddles o
 | `makers/*.ini` | `[maker]`: name, country, description, icon and logo |
 | `wheels/*.ini` | `[wheel]`: label, brand, model, picture, whether it is for sale; `[shape]` for a rim with a model of its own |
 | `mod.ini` | `priority`, and `discs`: a mod for other discs than SCUS-97328 is left out |
-| `files/…` | Replacements for the disc's own files, in GT4's folders |
+| `files/…` | Replacements for the disc's own files, in GT4's folders, and engine sounds of the mod's own (below) |
+
+**`[raw.…]` sections** in a car's `.ini` write numbers straight into the car's row of one of the game's tables, by their
+place in it: `[raw.LSD]`, `[raw.SUSPENSION]`, `[raw.RACINGMODIFY]` and others, with lines such as `0x08 = 7`. A part that is sold in
+stages has a row for each: plain `[raw.<table>]` is the car's as it is sold, `[raw.<table>.0]`, `.1` and so on one of them in turn, `[raw.<table>.all]` every one. A row the donor doesn't have is
+passed over, and the log says so.
+
+**An engine sound of its own** is a number no engine of the disc has: `sound_id` in `[powertrain]`, with `files/sound/engine/<number>`
+and the exhaust's four, `files/sound/normal0/<number>` to `normal3` (or `turbo0` to `turbo3`). They can have more and longer
+recordings than the disc's: a table of up to 4 KB and 512 KB of recordings in each file. One that is damaged or bigger is left
+out, and the car keeps its donor's sound.
 
 With a car mod installed, the game gets more memory than a PS2 has, so cars keep their models' triangles: up to 40,000,
 if the car's file stays under 2 MB in a race and 2.5 MB in the menus. Bigger ones are simplified until they fit. Textures
