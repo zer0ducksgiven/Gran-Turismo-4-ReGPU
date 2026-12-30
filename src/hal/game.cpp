@@ -9,6 +9,7 @@
 //    (gt4-decomp knowledge/architecture.md, section 1), run on a thread with a 16 MB stack.
 extern "C" void gt4_fpe_thread_init();
 extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<addr>@@start arms on the game thread at start-up
+#include "hal/run_play.h"
 #include "hal/data_patches.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
@@ -679,7 +680,7 @@ extern "C" int GT4_GAME_ABI gt4_start_type(void)
     return synth > 0 ? synth : RaceOption("GT4_START_TYPE", GetSettings().startType);
 }
 extern "C" int GT4_GAME_ABI gt4_skip_mission_wait(void) { return RaceOption("GT4_SKIP_MISSION_WAIT", GetSettings().skipMissionWait); }
-extern "C" int GT4_GAME_ABI gt4_driving_aids(void) { return RaceOption("GT4_DRIVING_AIDS", GetSettings().drivingAids); }
+extern "C" int GT4_GAME_ABI gt4_driving_aids(void) { return hal::RunNoAids() ? 2 : RaceOption("GT4_DRIVING_AIDS", GetSettings().drivingAids); }
 
 // How far race cars keep their detailed models (runtime/car_detail.c): gt4.ini car_detail or the game's own Options
 // screen, from the next picture; GT4_CAR_DETAIL for test runs.

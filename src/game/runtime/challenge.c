@@ -23,6 +23,8 @@ extern void gt4_dbg(const char *, ...);
 #define DIARY (CAREER + 0x220 + 8) /* its ring: next, first, count; loading adds to what is there (func_0042F658) */
 #define CREDITS 0x81E8   /* 8 bytes, scrambled */
 #define CHECK 0x81F0
+#define KEY 0x81CC
+#define SAVES 0x81E0
 #define OPTIONS 0x38CB0
 #define LAST 0x3A368
 #define ROOM 0x60000
@@ -60,6 +62,14 @@ void gt4_run_first_page(void)
 int gt4_run_career(int in)
 {
     if (!g_run_game) return 0;
+    if (in == 2) { /* another new one, the player's still aside */
+        /* its garage file's key, saves and check word stay, or that would be another card's (func_001CBA80) */
+        char *file = g_run_game + GARAGE;
+        s32 key = *(s32 *)(file + KEY), saves = *(s32 *)(file + SAVES), check = *(s32 *)(file + CHECK);
+        unpack(g_new, g_new_size);
+        *(s32 *)(file + KEY) = key, *(s32 *)(file + SAVES) = saves, *(s32 *)(file + CHECK) = check;
+        return 1;
+    }
     if (in) {
         if (g_new_size <= 0) return 0;
         g_own_size = pack(g_own);

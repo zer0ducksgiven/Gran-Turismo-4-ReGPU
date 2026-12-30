@@ -308,14 +308,15 @@ def preview(P, N, C, A, colours, path):
     Image.fromarray((full * 255).clip(0, 255).astype(np.uint8)).save(path)
 
 
-text = ("#pragma once\n// Our places' icons on the World Map, by tools/map_models.py: place, normal and texture place of each vertex, the triangles,\n"
+HEAD = ("#pragma once\n// Our places' icons on the World Map, by tools/map_models.py: place, normal and texture place of each vertex, the triangles,\n"
         "// the colours (a column of the texture each, dark to light), and the shadow's middle and width along x and z\n"
         "inline constexpr unsigned kMapModelSide = %d; // of the texture\n"
         "struct MapModel\n{\n    const float (*vertices)[8];\n    unsigned vertexCount;\n    const unsigned short* triangles;\n    unsigned numberCount;\n"
         "    const unsigned char (*colours)[3];\n    unsigned colourCount;\n    float shadow[4];\n};\n" % SIDE)
 number = lambda x: ("%gf" if "." in "%g" % x or "e" in "%g" % x else "%g") % x
-# the last number: the whole model's size, to match the map's own icons (its halls and the Jukebox) on the screen
-for name, make, size in (("Gavel", gavel, 0.88), ("Trophy", trophy, 0.76), ("Desk", desk, 0.78), ("Circuit", circuit, 0.80)):
+
+
+def emit(name, make, size):
     tris, colours, shadow = make()
     tris, shadow = moved(tris, np.eye(3) * size, np.zeros(3)), [x * size for x in shadow]
     P = np.array([[v[0] for v in tri] for tri in tris])
@@ -334,11 +335,18 @@ for name, make, size in (("Gavel", gavel, 0.88), ("Trophy", trophy, 0.76), ("Des
                 rows.append(v)
             numbers.append(index[v])
     print(name, len(rows), "vertices", len(numbers) // 3, "triangles", P.reshape(-1, 3).min(0).round(3), P.reshape(-1, 3).max(0).round(3))
-    text += ("inline constexpr float k%sVertices[][8] = {\n" % name + "\n".join("{" + ", ".join(map(number, v)) + "}," for v in rows) +
+    if len(sys.argv) > 1:
+        preview(P, N, C, A, colours, pathlib.Path(sys.argv[1]) / (name.lower() + ".png"))
+    return ("inline constexpr float k%sVertices[][8] = {\n" % name + "\n".join("{" + ", ".join(map(number, v)) + "}," for v in rows) +
              "\n};\ninline constexpr unsigned short k%sTriangles[] = {\n" % name + ",\n".join(", ".join(map(str, numbers[i:i + 30])) for i in range(0, len(numbers), 30)) +
              "\n};\ninline constexpr unsigned char k%sColours[][3] = { " % name + ", ".join("{ %d, %d, %d }" % c for c in colours) + " };\n" +
              "inline constexpr MapModel k%s{ k%sVertices, %d, k%sTriangles, %d, k%sColours, %d, { %s } };\n" %
              (name, name, len(rows), name, len(numbers), name, len(colours), ", ".join(map(number, shadow))))
-    if len(sys.argv) > 1:
-        preview(P, N, C, A, colours, pathlib.Path(sys.argv[1]) / (name.lower() + ".png"))
-(ROOT / "src/hal/map_models.h").write_text(text, encoding="utf-8", newline="\n")
+
+
+if __name__ == "__main__":
+    text = HEAD
+    # the last number: the whole model's size, to match the map's own icons (its halls and the Jukebox) on the screen
+    for one in (("Gavel", gavel, 0.88), ("Trophy", trophy, 0.76), ("Desk", desk, 0.78), ("Circuit", circuit, 0.80)):
+        text += emit(*one)
+    (ROOT / "src/hal/map_models.h").write_text(text, encoding="utf-8", newline="\n")

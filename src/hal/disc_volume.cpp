@@ -5,6 +5,7 @@
 // A contents page is raw deflate, then every byte XOR 0x55. Those with a 0 first hold
 //   { parent folder, big endian; name, with zeros to a multiple of 4 }, then 0 { folder } or 1 { page, time, size }
 //   or 2 { page, time, size, unpacked size }: a packed file, "C5 EE F7 FF", minus its unpacked size, raw deflate
+#include "hal/challenge.h"
 #include "hal/disc_volume.h"
 #include "hal/mod_events.h"
 #include "hal/pause_menu.h"
@@ -834,6 +835,9 @@ void PlaceFiles()
             at->bytes = std::move(f.bytes);
         else
             own.push_back({ f.path, std::move(f.bytes) });
+    for (hal::VspecVolumeFile& f : hal::RunVolume(readNow))
+        if (ours(f.path) == own.end())
+            own.push_back(std::move(f));
     if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
         own.push_back({ "menu/common/pause.strb", std::move(pause) });
     if (hal::VspecOn() && hal::SpecIIOn())

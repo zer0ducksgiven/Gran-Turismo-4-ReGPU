@@ -16,6 +16,7 @@
 // What stays out of the save: GT4 keeps a race's results by its place in the table, so ours are kept here and written to
 // modevents.ini beside the card's saves; the diary has the race as a run on its course, as GT4 notes races with no event.
 #include "hal/challenge.h"
+#include "hal/run_play.h"
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include "hal/mod_events.h"
@@ -402,6 +403,7 @@ void hal::ModEventsStartOnce()
 {
     SynthStart(); // (Vspec's own events, with or without files)
     ChampStart();
+    RunStart();
     for (const SpecIIEvent& e : SpecIIEvents()) // Spec II's, from the user's own image: Spec II's rows (vspec.cpp), its flyers
     {
         ModEventsOwn(e.series, e.title, e.about, e.series + "_0000", e.list, "", e.entry);
@@ -655,6 +657,8 @@ extern "C" int GT4_GAME_ABI gt4_modevent_pool(unsigned key, void* to)
     if (const int n = hal::SynthPool(key, to))
         return n;
     if (const int n = hal::ChampPool(key, to))
+        return n;
+    if (const int n = hal::RunPool(key, to))
         return n;
     if (const int n = hal::rygar::CircuitPool(key, to))
         return n;

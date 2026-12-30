@@ -11,9 +11,10 @@
 #include "hal/game_abi.h"
 #include "hal/ini_text.h"
 #include "hal/mod_events.h"
+#include "hal/run_play.h"
 #include "host/log.h"
 
-extern "C" int GT4_GAME_ABI gt4_run_career(int in); // 1: the player's career aside, a new one in its place; 0: back. 0 when it can't
+extern "C" int GT4_GAME_ABI gt4_run_career(int in); // 1: the player's career aside, a new one in its place; 2: a new one again; 0: back. 0 when it can't
 extern "C" void GT4_GAME_ABI gt4_run_options(void); // the options as they were before a run's save was loaded
 
 namespace
@@ -23,7 +24,7 @@ std::recursive_mutex g_lock;
 bool g_on = false;
 std::filesystem::path g_dir;
 std::map<std::string, std::string> g_run; // run.ini
-std::string g_naming;                     // the car the name screen is up for: its place in the garage
+std::string g_last;                       // the last answer to "p"
 
 std::string Get(const std::string& key)
 {
@@ -81,7 +82,8 @@ std::string Enter()
     if (saved)
         Read();
     else
-        g_run.clear();
+        g_run.clear(), hal::runplay::Begin(), Write();
+    hal::runplay::Entered();
     Log("run: %s, in %ls", saved ? "goes on" : "a new one", g_dir.c_str());
     if (Num("racing")) // the game stopped in the middle of a race (a power cut, a crash): it may be run again, once
     {
@@ -89,7 +91,7 @@ std::string Enter()
         Log("run: a race was cut off: %s", again ? "it may be run again" : "a loss, it was before too");
         Put("racing", "0"), Put("again", again ? "1" : "0");
         if (!again)
-            Put("lost", std::to_string(Num("lost") + 1));
+            Put("lost", std::to_string(Num("lost") + 1)), hal::runplay::Lost();
         Write();
     }
     return saved ? "load" : "new";
@@ -111,6 +113,7 @@ void Lose(const char* why)
 {
     Put("racing", "0"), Put("again", "0");
     Put("lost", std::to_string(Num("lost") + 1));
+    hal::runplay::Lost();
     Write();
     Log("run: a loss: %s (%d lost, %d finished)", why, Num("lost"), Num("finished"));
 }
@@ -123,8 +126,11 @@ bool hal::RunOn()
 }
 
 // "enter": "load" (it has a save), "new" or "" (it can't); "loaded": its save is in; "leave"; "on": "1" while one is played
-// "started|car": a new run's save is made; "name|place": the name screen is for the car in that place of the garage; "naming": "1"
-// while it is; "named|text": its answer; "car|place": that car's name, "" none
+// "renew": a new run; "p|...": its page's (run_play.cpp), "arg|n": a part of the last answer to that
+std::string hal::RunGet(const std::string& key) { return Get(key); }
+void hal::RunPut(const std::string& key, const std::string& value) { Put(key, value); }
+void hal::RunWrite() { Write(); }
+
 const char* hal::RunCommand(const std::string& w)
 {
     static std::string text;
@@ -141,21 +147,21 @@ const char* hal::RunCommand(const std::string& w)
     else if (!g_on)
         return text.c_str();
     else if (verb == "loaded")
-        gt4_run_options();
-    else if (verb == "started")
-        Put("started", "1"), Write();
-    else if (verb == "name")
-        g_naming = arg;
-    else if (verb == "naming")
-        text = g_naming.empty() ? "" : "1";
-    else if (verb == "named")
+        gt4_run_options(), hal::runplay::Entered();
+    else if (verb == "renew") // the run is over, a new one in its place
+        gt4_run_career(2), g_run.clear(), hal::runplay::Begin(), hal::runplay::Entered(), Write();
+    else if (verb == "p") // its page (run_play.cpp)
+        text = hal::runplay::Do(arg);
+    else if (verb == "arg") // a part of the last answer: "a|b|c", from 0
     {
-        Put("name." + g_naming, arg), Write();
-        Log("run: the car in place %s is called %s", g_naming.c_str(), arg.c_str());
-        g_naming.clear();
+        size_t at = 0;
+        for (int i = atoi(arg.c_str()); i > 0 && at != std::string::npos; i--)
+            at = g_last.find('|', at), at += at != std::string::npos;
+        text = at == std::string::npos ? "" : g_last.substr(at, g_last.find('|', at) - at);
+        return text.c_str();
     }
-    else if (verb == "car")
-        text = Get("name." + arg);
+    if (verb == "p")
+        g_last = text;
     return text.c_str();
 }
 
@@ -166,8 +172,9 @@ void hal::RunPlace(int place)
         return;
     Put("racing", "0"), Put("again", "0"), Put("place", std::to_string(place));
     Put("finished", std::to_string(Num("finished") + 1));
+    const bool met = hal::runplay::Placed(place);
     Write();
-    Log("run: the race is finished in place %d", place);
+    Log("run: the race is finished in place %d: %s", place, met ? "that will do" : "the target is missed");
 }
 
 extern "C" int GT4_GAME_ABI gt4_run_on(void) { return hal::RunOn(); }
