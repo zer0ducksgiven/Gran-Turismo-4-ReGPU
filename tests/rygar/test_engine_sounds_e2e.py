@@ -22,8 +22,9 @@ BUMPER, CHASE = 0, 2
 DULL, SHARP = -21, -8
 # A V12, a small four, a turbocharged six and a race car: GT4's recordings are up to 10 dB apart from car to car, so it is their middle that counts
 CARS = "zonda_c12s_gmv_02", "civic_sir2_95", "supra_rz_97", "impreza_wrc_03"
-# The most that each may have of 420 to 1,000 Hz over what is under that, dB: between what they had before their families had a tone and after
-FAMILY_CARS = {"supra_30gt_turbo_a_88": 0, "lancer_evo8_mr_gsr_04": 0, "camaro_z28_302_69": -7, "m3_04": 4.6, "zonda_c12s_gmv_02": 7.5, "civic_sir2_95": -2}
+# The most that each may have of 420 to 1,000 Hz over what is under that, dB: between what they had before their families had a tone and after (the
+# Camaro's: Gran Turismo 7's has -5.8)
+FAMILY_CARS = {"supra_30gt_turbo_a_88": 0, "lancer_evo8_mr_gsr_04": 0, "camaro_z28_302_69": -4.5, "m3_04": 4.6, "zonda_c12s_gmv_02": 7.5, "civic_sir2_95": -2}
 
 
 def drive(car, view, parts=None, seconds=18, dump=None, log=None):
