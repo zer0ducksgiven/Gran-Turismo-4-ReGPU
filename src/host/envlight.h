@@ -21,10 +21,12 @@ struct Target
     float sx = 1, sy = 1;           // target pixels a GS pixel
     UINT slot = 0;                  // the renderer's frame slot (its memory is used again once that comes round)
     uint64_t frame = 0;             // and the frame's number
+    ID3D12Resource* normals = nullptr; // which way the cars' surfaces face in the view, where alpha is 1 (R10G10B10A2, readable; car_normals.inl). Null: by the depths
 };
 bool On(); // there may be something to do: the feature is on
 void Warm(ID3D12Device* device); // its shaders are made: with the first pictures, or the first race's menu began in daylight
 bool Has(uint32_t picture); // this picture has weather to draw
+float Normals(uint32_t picture); // up to how many metres away its cars are lit by something that Target::normals counts for. 0: nothing does
 // Draws it. Sets its own descriptor heap, root signature and pipeline: the caller sets its own again. False: nothing was drawn
 void Note(uint32_t picture, bool drawn); // whether a world that is drawn got it: one that didn't flickers, the log says so
 struct Count { uint32_t lit = 0, unlit = 0, cars = 0; }; // worlds so far, and the cars whose lamps the last one had

@@ -36,11 +36,14 @@ void PresenterWaitIdle();
 uint64_t PresenterLastFence();
 void PresenterWaitFence(uint64_t value); // until the GPU has done the work signalled with that value
 bool PresenterFenceDone(uint64_t value);
+uint64_t PresenterDoneFence(); // the last value it has passed
 // Any fence of this device's, until it says value. A lost device, or a GPU that is stuck, ends the game with the log saying why
 void PresenterFenceWait(ID3D12Fence* fence, uint64_t value, const char* what);
 // Takes over a reference (ComPtr::Detach) to something the GPU may still use, also in the list being written: let go when it
 // has done all of that
 void PresenterRetire(ID3D12Object* object);
+// What a GPU page fault's log calls it (LogDred)
+template<class T> void PresenterName(const T& object, const wchar_t* name) { if (object) object->SetName(name); }
 // How many pictures a game frame (1/59.94 s) the screen can show: 0 when there is no limit
 // (vsync off: pictures tear in as they come), else its refresh over the PS2's, at least 1.
 unsigned PresenterPicturesPerFrame();

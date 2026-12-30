@@ -30,15 +30,14 @@ struct func_001553C0_arg0 {
 
 extern "C" void func_001553C0(s32 *arg0, void *arg1, s32 arg2) {
     s32 buf0[4 * 9]; /* one buffer: the decomp split it into 9 pieces */
-    s32 buf9[4];
-    s32 buf10[4];
+    s32 buf9[8]; /* the loaded file: one block of 32 bytes, its data at +0x10 */
     free(((struct func_001553C0_arg0 *)arg0)->unk89C);
     ((struct func_001553C0_arg0 *)arg0)->unk89C = 0;
     if (arg2 != 0) {
         func_005A609C(buf0, arg1);
         func_005A5DC8(buf0, &D_0068FD80);
         func_004AE230(buf9, buf0, 0x1);
-        ((struct func_001553C0_arg0 *)arg0)->unk89C = buf10[0];
-        func_00458238(buf10[0]);
+        ((struct func_001553C0_arg0 *)arg0)->unk89C = buf9[4];
+        func_00458238(buf9[4]);
     }
 }

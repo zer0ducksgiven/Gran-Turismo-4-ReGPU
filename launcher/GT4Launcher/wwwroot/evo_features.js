@@ -61,6 +61,7 @@ const EVO_FEATURES = [
   {"key": "synth", "group": "New races", "name": "Event Synthesizer", "about": "Make your own races."},
   {"key": "champ", "group": "New races", "name": "Championship Builder", "about": "Make your own championships."},
   {"key": "modern_pad", "group": "On track", "name": "Modern controller layout", "about": "Accelerate with R2 and brake with L2, shift up with Cross and down with Square. Buttons you set up yourself stay as they are."},
+  {"key": "solo_starts", "group": "On track", "name": "Rolling or standing time trials", "about": "Time trials and solo practice ask how you want to start: rolling, or standing on the grid."},
   {"key": "cockpits", "group": "On track", "name": "Cockpit view", "about": "Drive from the driver's seat: change view goes there after the bonnet. The 3D interiors download by themselves. Convertibles race with their roofs down. By braaap-stututu."},
   {"key": "backfires", "group": "On track", "name": "New exhaust flames", "about": "Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs."},
   {"key": "backfire_sounds", "group": "On track", "name": "New backfire sounds", "about": "A bang for every flash of the new exhaust flames, and a different one for each kind of car."},
