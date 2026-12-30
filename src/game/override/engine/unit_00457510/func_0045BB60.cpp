@@ -42,6 +42,7 @@ static inline Item *gt4_item(Obj *p, int i)
 void gt4_cars_run(int first,int n,void (*body)(void *,int),void *arg) throw(); /* src/hal/car_pool.cpp */
 int gt4_item_near(Item **items,const float *near,int i,int j,int n,int swept) throw();
 void gt4_near_take(Item **items,int n,int swept) throw(); /* car_pool.cpp: where they are now, for */
+void gt4_near_moved(Item **items,int j) throw(); /* item j is somewhere else since */
 void gt4_near_mask(const float *near,int i,unsigned long long *out,int words) throw(); /* all that gt4_item_near would give */
 void gt4_sift_outline(const void *item,int i) throw(); /* car_pool.cpp: for gt4_sift_sweep, in gt4_item_sweep */
 }
@@ -97,14 +98,21 @@ static void push_apart(Pass *s) {
  gt4_cars_run(0,s->count,pass_over,s);
  for(int i=0;i<s->count;i++) {
   if(!any && !s->over[i].any()) continue;
+  Items close; bool known=false; /* (those near it as things stand now) */
   for(int j=0;j<s->count;j++) {
    /* (a car not moved yet can only touch those it overlapped and those moved since) */
    if(!moved.has(i)) {
     j=s->over[i].next(moved,j,s->count);
     if(j>=s->count) break;
     if(gt4_item_near(s->item,s->near[i],i,j,j+1,0)!=j) continue;
-   } else if((j=gt4_item_near(s->item,s->near[i],i,j,s->count,0))>=s->count) break;
-   if(func_0045FAD0(s->item[i],j)) moved.add(i),moved.add(j),any=true;
+   } else {
+    if(!known) { gt4_near_mask(s->near[i],i,close.w,sizeof close.w/sizeof *close.w); known=true; }
+    if((j=close.next(close,j,s->count))>=s->count) break;
+   }
+   if(func_0045FAD0(s->item[i],j)) {
+    moved.add(i),moved.add(j),any=true;
+    gt4_near_moved(s->item,i); gt4_near_moved(s->item,j); known=false;
+   }
   }
  }
 }

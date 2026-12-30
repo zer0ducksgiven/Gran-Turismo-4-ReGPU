@@ -54,6 +54,11 @@ u32 gt4_ee_add(u32 a, u32 b)
 
 u32 gt4_ee_sub(u32 a, u32 b) { return gt4_ee_add(a, b ^ 0x80000000u); }
 
+/* Nonzero during a race step of more than 64 cars (race func_0034DB30): the products, quotients and roots are then the plain
+   truncated ones, without the EE's digits (which come out one lower or higher now and then) worked out. A PS2 never ran such a race,
+   so there is nothing to match; the same on every PC, as its replays need. */
+extern int gt4_ee_plain;
+
 /* game_native.c: the Booth-tree mantissa product */
 u64 gt4_ee_mul_mant(u32 a, u32 b);
 
@@ -62,7 +67,7 @@ u64 gt4_ee_mul_mant(u32 a, u32 b);
 static __attribute__((noinline)) u32 ee_mul_tree(u32 x, u32 y)
 {
     const u32 ex = EXP(x), ey = EXP(y), sign = (x ^ y) & 0x80000000u;
-    const u64 p = gt4_ee_mul_mant(MANT(x), MANT(y));
+    const u64 p = gt4_ee_plain ? (u64)MANT(x) * MANT(y) : gt4_ee_mul_mant(MANT(x), MANT(y));
     const u32 top = (u32)(p >> 47);
     const u32 e = ex + ey + top - 128;
     if (e > 254u) return (s32)e < 0 ? sign : sign | 0x7FFFFFFFu;
@@ -96,6 +101,7 @@ extern volatile unsigned gt4_irq_gfx;
 void gt4_irq_take(void);
 #define IRQ_POLL() do { if (gt4_irq_gfx) gt4_irq_take(); } while (0)
 #endif
+int gt4_ee_plain = 0;
 
 /* div.s: 25 digits of SRT, bit for bit as before (checked on about 1e10 pairs, 64- and 32-bit).
    State (cs,cc) is the carry-save remainder; each step subtracts digit*divisor, reads the new
@@ -211,6 +217,14 @@ u32 gt4_ee_div(u32 x, u32 y)
             return sign | ((u32)e << 23) | ((q24 >> 1) & 0x7FFFFFu);
         }
     }
+    if (gt4_ee_plain)
+    {
+        const u32 top = q24 >> 24;
+        const s32 e = ea - eb + 126 + (s32)top;
+        if (e > 255) return sign | 0x7FFFFFFFu;
+        if (e < 1) return sign;
+        return sign | ((u32)e << 23) | ((q24 >> top) & 0x7FFFFFu);
+    }
     return ee_div_srt(ma, mb, q24, ea - eb + 126, sign);
 }
 #else
@@ -295,6 +309,8 @@ u32 gt4_ee_sqrt(u32 x)
     IRQ_POLL();
     if (!(x & 0x7F800000u))
         return 0;
+    if (gt4_ee_plain) /* (a 48-bit number's root, whole part: a double's root has it exactly) */
+        return ((u32)__builtin_elementwise_sqrt((double)((u64)MANT(x) << (x & 0x800000u ? 23 : 24))) & 0x7FFFFFu) | ((EXP(x) + 127) >> 1) << 23;
     u32 cs = MANT(x) << 1, cc = 0, q = 0, mp = ~0u, mn = 0;
     if (!(x & 0x800000u))
         cs <<= 1;

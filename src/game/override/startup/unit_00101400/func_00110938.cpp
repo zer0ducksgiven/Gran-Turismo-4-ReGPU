@@ -32,6 +32,9 @@ static inline Entry *entry(G *g, s32 i) { return &g->e[i]; }
 
 extern "C" void func_003C0700(Self *);
 extern "C" int gt4_grid_extra_enemy(int k, const char **label, int *colour);
+extern "C" void gt4_grid_extra_direct(const char *own, int want);
+extern "C" int gt4_direct_racing; /* (func_0010B290) */
+extern "C" const char *func_00445350(void *);
 extern "C" s32 func_004443A8(void *, void *);
 extern "C" s32 func_00445880(void *, s32);
 
@@ -57,6 +60,7 @@ extern "C" void func_00110938(Self *self) {
     if (gt4_grid_on() && n >= GT4_GRID_GAME) {
         const char *label;
         int colour;
+        if (gt4_direct_racing) gt4_grid_extra_direct(func_00445350(self->list->items[0] + 0x20), self->list->count - GT4_GRID_GAME);
         for (i = GT4_GRID_GAME; i < self->list->count; i++)
             if (gt4_grid_extra_enemy(i - GT4_GRID_GAME, &label, &colour)) {
                 char *c = self->list->items[i] + 0x20;

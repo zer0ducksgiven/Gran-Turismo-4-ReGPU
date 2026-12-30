@@ -22,6 +22,8 @@ extern "C" {
 
 /* The race's car count: 6 normally; the grid option (gt4.ini grid_cars, GT4_GRID_CARS) up to GT4_GRID_MAX */
 int gt4_grid_cars(void);
+/* more cars like the n given, each a different one (src/hal/rivals.cpp): labels of 64 characters, and opponents' codes */
+int gt4_rivals(const char *labels, int n, int loose, unsigned seed, int want, char *out, long long *codes);
 /* nonzero when a race may hold more than the game's six cars */
 static inline int gt4_grid_on(void) { return gt4_grid_cars() > GT4_GRID_GAME; }
 

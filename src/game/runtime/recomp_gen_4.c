@@ -3232,6 +3232,7 @@ L_003E3C48:;
     s6 = 0;
     { extern char *gt4_grid_planes(void); t2 = (int)gt4_grid_planes(); h_t2 = t2 >> 31; }
 L_003E3CD8:;
+    { extern int gt4_planes_skip(const void *, const void *, float, int, int); const int j_ = gt4_planes_skip((void *)t2, (void *)(s0 + 16), FL(*(int *)(s7 + 144)), s3, s5); if (j_ != s3) { extern void *gt4_grid_item(void *); s6 = s6 + (j_ - s3) * 80; s3 = j_; if (j_ >= s5) goto L_003E3E98; s1 = (int)gt4_grid_item((void *)(*(int *)(0x006D0000 + 24656) + 12 + s3 * 1264)); } }
     a0 = *(int *)(s1 + 1104);
     s2 = (int)((unsigned)s3 << 2);
     *(int *)((char *)(sp + 16)) = t2; *(int *)(((char *)(sp + 16)) + 4) = h_t2; __builtin_memcpy(((char *)(sp + 16)) + 8, q_t2, 8);

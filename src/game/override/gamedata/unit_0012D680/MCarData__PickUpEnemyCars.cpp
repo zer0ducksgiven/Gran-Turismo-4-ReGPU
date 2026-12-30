@@ -132,7 +132,7 @@ static inline float real(VObj *o) {
 /* GT4 port: grid > 6 cars: the Arcade pre-race script picks five opponents here (cars near the player's in
    performance) and gives them to entries 1..5; the bigger grid's further entries get more picks from the same
    candidates, kept here for the race set-up (func_00110938) to hand out. Distinct cars while the candidates
-   last, then the picks again. */
+   last, then others of the disc's (gt4_rivals), and only then the picks again. */
 static char g_extraLabel[GT4_GRID_MAX][64];
 static s32 g_extraColour[GT4_GRID_MAX];
 static s32 g_extraCount;
@@ -151,6 +151,26 @@ static void test_cars(void) {
         g_extraColour[g_extraCount] = 0;
         if (*e == ',') e++;
     }
+}
+static char g_given[GT4_GRID_MAX * 2][64];
+/* `have` cars given in g_given, the player's first: `want` more after the g_extraCount there are */
+static void fill_up(s32 have, s32 want, unsigned seed) {
+    s32 record[96];
+    if (want > GT4_GRID_MAX - g_extraCount) want = GT4_GRID_MAX - g_extraCount;
+    s32 got = gt4_rivals(g_given[0], have, 1, seed, want, g_extraLabel[g_extraCount], 0);
+    for (; got > 0; --got, ++g_extraCount) {
+        func_00444190(record);
+        func_004443A8(record, g_extraLabel[g_extraCount]);
+        g_extraColour[g_extraCount] = (s32)func_00579398((float)func_00445828(record));
+    }
+}
+/* A race started without the menus (GT4_DIRECT_RACE): cars near the player's for the extra entries */
+extern "C" void gt4_grid_extra_direct(const char *own, int want) {
+    const char *test = getenv("GT4_GRID_TEST_CARS");
+    if (test && *test) return;
+    g_extraCount = 0;
+    func_005A609C(g_given[0], own);
+    fill_up(1, want, 1);
 }
 extern "C" int gt4_grid_extra_enemy(int k, const char **label, int *colour) {
     test_cars();
@@ -244,7 +264,18 @@ extern "C" void MCarData__PickUpEnemyCars(s32 *arg0, s32 argc, VObj **args) {
                 if (!dup) picks[have++] = picks[i];
             }
             if (dirt && have > 0) func_001307E8(picks, have, entries, ex);
+            if (have < extra && !dirt) { /* (all of them are given out: others, before any comes twice) */
+                s32 n = 0;
+                func_005A609C(g_given[n++], ownLabel);
+                for (s32 i = 0; i < count; ++i)
+                    if (indices[i] >= 0) func_005A609C(g_given[n++], entries[indices[i]].label);
+                for (s32 i = 0; i < have; ++i) func_005A609C(g_given[n++], entries[picks[i]].label);
+                g_extraCount = have; /* (the picks go before them, below) */
+                fill_up(n, extra - have, (unsigned)picks[0] * 31u + (unsigned)indices[0]);
+            }
+            s32 filled = g_extraCount;
             for (s32 k = 0; k < extra; ++k) {
+                if (k >= have && k < filled) continue;
                 s32 index = have > 0 ? picks[k % have] : indices[k % count];
                 if (index < 0) index = indices[0];
                 if (index < 0) break;
@@ -252,7 +283,7 @@ extern "C" void MCarData__PickUpEnemyCars(s32 *arg0, s32 argc, VObj **args) {
                 func_00444190(work.record);
                 func_004443A8(work.record, entries[index].label);
                 g_extraColour[k] = (s32)func_00579398((float)func_00445828(work.record));
-                g_extraCount = k + 1;
+                g_extraCount = k + 1 > filled ? k + 1 : filled;
             }
         }
         if (g_extraCount > 0)

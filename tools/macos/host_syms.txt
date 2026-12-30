@@ -149,6 +149,9 @@ gt4_irq_gfx
 gt4_irq_take
 gt4_item_near
 gt4_near_mask
+gt4_near_moved
+gt4_planes_skip
+gt4_rivals
 gt4_near_take
 gt4_nearest_of
 gt4_step_mark

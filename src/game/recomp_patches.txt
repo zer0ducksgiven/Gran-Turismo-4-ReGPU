@@ -110,6 +110,14 @@
 - v0 = cf_002C5928(a0, a1, a2, f12, f13, f14, f15, a3);
 + { extern void gt4_keyboard_opened(void *, int); const int kb = a0; v0 = cf_002C5928(a0, a1, a2, f12, f13, f14, f15, a3); gt4_keyboard_opened((void *)kb, v0); }
 
+# ... and only for the cars near the object: 128 cars' planes for each of a course's objects were 5% of the game's thread
+@ func_003E3C48 x1
+- a0 = *(int *)(s1 + 1104);
+- s2 = (int)((unsigned)s3 << 2);
++ { extern int gt4_planes_skip(const void *, const void *, float, int, int); const int j_ = gt4_planes_skip((void *)t2, (void *)(s0 + 16), FL(*(int *)(s7 + 144)), s3, s5); if (j_ != s3) { extern void *gt4_grid_item(void *); s6 = s6 + (j_ - s3) * 80; s3 = j_; if (j_ >= s5) goto L_003E3E98; s1 = (int)gt4_grid_item((void *)(*(int *)(0x006D0000 + 24656) + 12 + s3 * 1264)); } }
++ a0 = *(int *)(s1 + 1104);
++ s2 = (int)((unsigned)s3 << 2);
+
 # Rygar Edition: which of the course's movable objects a car runs into, before the car is told of it (runtime/rygar_race.c)
 @ func_003E3C48 x1
 - v0 = cf_00350530(a0, a1, a2, f12, a3, t0, t1, t2);

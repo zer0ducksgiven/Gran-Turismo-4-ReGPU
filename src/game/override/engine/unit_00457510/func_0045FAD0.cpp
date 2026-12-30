@@ -51,12 +51,15 @@ static bool overlap(Obj *self, int index, Obj *&other, V2 &apart)
     /* GT4 port: grid > 6 cars: radius table is N x N, item index at +0x4AC (see func_0045C438) */
     float rsq = gt4_grid_on() ? *(float *)gt4_grid_pair((void *)self->objects, 0xDA6C + 0x4C4, 4, *(int *)((char *)self + 0x4AC), index) : self->radius[index];
     if (rsq < dx * dx + dy * dy) return false;
-    /* (port: no corner inside, for certain) */
-    const bool no = !gt4_sift_overlap(self, other);
-    if (no && !gt4_sift_check()) return false;
+    /* (port: its corners that may be inside; the others are outside for certain) */
+    const int may = gt4_sift_overlap(self, other);
+    const bool check = gt4_sift_check() != 0;
+    if (!may && !check) return false;
     float by = 0.0f, bx = 0.0f, best = 0.0f;
     Point *p = other->points;
     for (int i = 0; i < 8; i++, p++) {
+        const bool out = !(may >> i & 1);
+        if (out && !check) continue;
         float px = p->world.x, py = p->world.y;
         float ny = 0.0f, nx = 0.0f, depth = 0.0f;
         Point *prev = &self->points[7];
@@ -68,6 +71,7 @@ static bool overlap(Obj *self, int index, Obj *&other, V2 &apart)
             float ax = px - prev->world.x, ay = py - prev->world.y;
             if (ex * ay - ey * ax < 0.0f) break;
         }
+        if (out) gt4_sift_told(1, j == 8);
         if (j != 8) continue;
         prev = &self->points[7];
         cur = &self->points[0];
@@ -93,7 +97,6 @@ static bool overlap(Obj *self, int index, Obj *&other, V2 &apart)
             by = ny;
         }
     }
-    if (no) gt4_sift_told(1, best > 0.0f);
     if (!(best > 0.0f)) return false;
     apart.x = bx;
     apart.y = by;
