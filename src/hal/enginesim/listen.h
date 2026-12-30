@@ -15,10 +15,10 @@ struct Heard48 { double left = 0, right = 0, front = 0, wind = 0, intake = 0; };
 // with four exhausts each, and the same for every car
 struct Hearing
 {
-    std::array<double, 8> exhaust{ 0.5, 5.5, 4.2, -3.7, -4.9, -3.0, -4.1, -7.4 };
-    std::array<double, 8> intake{ -7.9, -4.2, -2.8, -3.4, 0.6, 3.7, 4.8, 5.4 };
-    std::array<double, 8> block{ 10.9, 12.5, 8.6, -1.6, 2.6, 8.9, 12.7, 15.1 };
-    std::array<double, 8> manifold{ -1.4, -4.9, -11.2, -16.4, -10.5, -4.0, -3.9, -6.3 };
+    std::array<double, 8> exhaust{ 2.8, 5.8, 3.8, -5.5, -4.6, -2.4, -4.5, -8.2 };
+    std::array<double, 8> intake{ -5.6, -3.9, -3.2, -5.2, 0.9, 4.3, 4.4, 4.6 };
+    std::array<double, 8> block{ 13.2, 12.8, 8.2, -3.4, 2.9, 9.4, 12.3, 14.3 };
+    std::array<double, 8> manifold{ 0.9, -4.6, -11.6, -18.2, -10.2, -3.4, -4.3, -7.1 };
 };
 
 struct Bell // a peak or a dip an octave wide
@@ -92,7 +92,7 @@ public:
             // Bells next to each other add up: what each has to be, for all of them to be what is wanted at each octave
             std::array<double, 8> want = k < 2 ? h.exhaust : k == 2 ? h.intake : k == 3 ? h.block : h.manifold;
             for (int i = 0; i < 8; i++)
-                want[size_t(i)] += k < 2 ? b.dull * std::max(0, i - 4) / 3.0 : k == 3 ? b.blockUp : 0;
+                want[size_t(i)] += b.ear[size_t(i)] + (k < 2 ? b.dull * std::max(0, i - 4) / 3.0 : k == 3 ? b.blockUp : 0);
             std::array<double, 8> has = want;
             double middle = 0;
             for (double x : want)
@@ -118,7 +118,7 @@ public:
         {
             // What the factory fits draws through its box: a breath. A kit's open filter lets the rush out, and a little of the wheel
             const double kit = std::clamp((b.turbineOpen - 1) / 0.6, 0.0, 1.0);
-            rushes = 0.05 + 0.17 * kit, tone = 0.010 + 0.035 * kit;
+            rushes = 0.035 + 0.185 * kit, tone = 0.010 + 0.035 * kit;
             size = 2500 / std::sqrt(1 + 0.8 * kit) / std::pow(std::max(0.5, b.litres / b.turbos), 0.25);
         }
         else if (b.blower)

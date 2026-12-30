@@ -53,6 +53,7 @@ struct Blueprint
     double rough = 1;                            // how much its burns differ
     double rings = 1;                            // how high its block rings
     double blockUp = 0, dull = 0;              // dB, as it is heard (listen.h)
+    std::array<double, 8> ear{};               // the same, of all of it, by octaves
     double exhaustOver = -7.5;                    // dB: how much louder its exhaust is than the engine and its intake
     double intakeOver = -8;                      // and its intake than the engine itself
     int seed = 1;

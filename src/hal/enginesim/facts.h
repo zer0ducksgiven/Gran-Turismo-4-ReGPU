@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+
 // What is known of an engine and of a car: the rows of tables.h
 namespace hal::sim
 {
@@ -26,6 +28,7 @@ struct Quirks
     double primary = 1, runner = 1, front = 1, way = 1, box = 1, boxLength = 1, tail = 1, apart = 1, uneven = 1, block = 1; // lengths, litres, what differs, how high the block rings
     double intakeUp = 0, blockUp = 0, dull = 0; // how much of the intake and the engine comes through its body; its exhaust over 1.5 kHz
     int dice = 0;                               // which of its cylinders are a little stronger
+    std::array<double, 8> ear{};                // all of it on its way to who hears it, at 56 Hz and each octave above, dB: what its body and its road do
 };
 struct CarFacts
 {

@@ -54,6 +54,7 @@ def engine(r):
 
 
 QUIRKS = "primary runner front way box boxLength tail apart uneven block intakeUp blockUp dull dice".split()
+EARS = [f"ear{hz}" for hz in (56, 112, 225, 450, 900, 1800, 3600, 7200)]
 WITH_ENGINE = "primary runner uneven block dice".split()
 
 
@@ -74,7 +75,8 @@ def quirks(r):
     far, q = best
     same = far < 80
     value = {k: q[k] if same or k in WITH_ENGINE else ("0" if k in ("intakeUp", "blockUp", "dull", "dice") else "1") for k in QUIRKS}
-    return "{ " + ", ".join(value[k] for k in QUIRKS) + " }"
+    ears = "{ " + ", ".join(q[k] if same else "0" for k in EARS) + " }"
+    return "{ " + ", ".join([*(value[k] for k in QUIRKS), ears]) + " }"
 
 
 def car(r):
