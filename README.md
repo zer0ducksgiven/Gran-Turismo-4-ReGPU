@@ -243,6 +243,7 @@ the ones you like and leave the rest.
 | Feature | What it does |
 |---|---|
 | Modern controller layout | Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself stays as it is. |
+| Rolling or standing time trials | Time trials and solo practice ask how you want to start: rolling, or standing on the grid. See [docs/SOLO-STARTS.md](docs/SOLO-STARTS.md). |
 | Cockpit view | Drive from the driver's seat: change view goes there after the bonnet. Convertibles race with their roofs down. By braaap-stututu. |
 | New exhaust flames | Backfires that differ from car to car: pops, crackles, fireballs, long jets and anti-lag bangs. |
 | New backfire sounds | A bang for every flash of the new exhaust flames, and a different one for each kind of car. |

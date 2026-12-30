@@ -313,6 +313,7 @@ gt4_sif_bind
 gt4_sif_call
 gt4_sif_complete
 gt4_skip_mission_wait
+gt4_solo_start
 gt4_start_type
 gt4_step_time
 gt4_stick_shift
