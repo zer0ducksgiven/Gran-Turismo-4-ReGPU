@@ -9,6 +9,7 @@
 //    (gt4-decomp knowledge/architecture.md, section 1), run on a thread with a 16 MB stack.
 extern "C" void gt4_fpe_thread_init();
 extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<addr>@@start arms on the game thread at start-up
+#include "hal/campaign/runtime.h"
 #include "hal/data_patches.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
@@ -566,7 +567,7 @@ extern "C" void GT4_GAME_ABI gt4_tty_hex(const char* what, unsigned long long v)
 
 // The race grid size (src/game/include/grid_ext.h): gt4.ini grid_cars (the launcher's Fun stuff
 // option), GT4_GRID_CARS for test runs. 6 is the game's own.
-extern "C" int GT4_GAME_ABI gt4_grid_cars_host(void)
+static int PlayerGridCars()
 {
     if (const int autoGrid = host::AutomationDirectRaceGridCars(); autoGrid > 0)
         return autoGrid;
@@ -575,6 +576,17 @@ extern "C" int GT4_GAME_ABI gt4_grid_cars_host(void)
     if (n > 0 && n < sizeof num)
         return atoi(num);
     return int(GetSettings().gridCars);
+}
+extern "C" int GT4_GAME_ABI gt4_grid_cars_host(void)
+{
+#if !GT4_SPECII
+    if (hal::campaign::Active()) // (room for its largest field; other races are held to the player's own: gt4_campaign_field)
+    {
+        hal::campaign::g_playerGrid = PlayerGridCars();
+        return std::max(hal::campaign::g_playerGrid, hal::campaign::MaxField());
+    }
+#endif
+    return PlayerGridCars();
 }
 
 // Car damage (src/game/include/damage.h): bit 0 = on (Z-tune's car_damage; GT4_DAMAGE=0/1/2 for test runs), bit 1 = log each

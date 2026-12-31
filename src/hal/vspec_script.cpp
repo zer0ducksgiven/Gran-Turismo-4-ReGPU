@@ -1,5 +1,6 @@
 // Vspec's changes to the game's menu scripts and layouts, made as the game reads them (hFileIO__read's override, by way
 // of src/hal/regpu_menu.cpp). The tools are script_patch.h's.
+#include "hal/campaign/runtime.h"
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include <algorithm>
@@ -5718,7 +5719,7 @@ std::string hal::VspecDealtCar(const std::string& what)
 
 bool hal::VspecFile(const char* path, std::string& text)
 {
-    const bool events = ModEventsAny() && Same(path, "projects/gtmode/gtmode.adc");
+    const bool events = ModEventsAny() && Same(path, "projects/gtmode/gtmode.adc") && !campaign::Active(); // (a campaign's halls: campaign/halls.cpp)
     if (!VspecOn() && !events)
         return false;
     bool changed = false;

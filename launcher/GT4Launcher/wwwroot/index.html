@@ -9,6 +9,7 @@
 <canvas id="ground"></canvas>
 <header class="head"><button class="head-back" id="head-back" tabindex="-1" aria-label="Back" hidden></button><h1 id="title"></h1><div class="steps" id="steps" hidden><span>1 Disc</span><span>2 Experience</span><span>3 Controls</span></div>
 <div class="r" id="head-car"></div>
+<span class="head-camp" id="head-camp" hidden></span>
 <button class="head-xp" id="head-xp" data-go="options" data-help="Experience: What the game looks and feels like"><span>Experience</span> <b id="head-xp-name"></b></button></header>
 <!-- the garage (home.js) -->
 <main class="s" id="s-home" hidden>
@@ -31,6 +32,10 @@
 <main class="s" id="s-set" hidden>
 <nav class="dlg" id="groups"><h3>Group</h3><div id="group-list"></div></nav>
 <div class="dlg" id="body"><h3 id="body-title"></h3><div class="scroll" id="panels">
+<section class="panel" data-at="campaigns" data-title="Campaigns" hidden><div id="cm-rows"></div></section>
+<section class="panel" data-at="campaigns/creator" data-title="Campaign creator" hidden><div id="cr-rows"></div></section>
+<section class="panel side" data-side="campaigns" data-title="Campaigns" hidden><div class="details" id="cm-side"></div></section>
+<section class="panel side" data-side="campaigns/creator" data-title="" hidden><div class="details" id="cr-details"></div></section>
 <section class="panel " data-at="options" data-title="Experience" hidden>
 <div class="xlist" id="xp-list"></div><p class="hint">It changes how the game looks and feels, and which additions are on. Your save, your disc and your controls stay as they are.</p>
 </section>
@@ -616,7 +621,10 @@ time the game starts.</p>
 <div class="status" id="update-status"></div>
 </section>
 <section class="panel side" data-side="update" data-title="Release notes" hidden><div class="notes" id="notes"><div class="empty">Checking GitHub…</div></div></section>
-</div></div>
+</div>
+<div class="camp-foot" id="cm-foot" hidden><button class="pill" id="cm-creator" data-help="Campaign creator: Make and change campaigns of your own">Campaign creator</button></div>
+<div class="camp-foot" id="cr-foot" hidden><div class="cr-note" id="cr-note" role="status"></div><button class="pill" id="cr-submit" hidden></button></div>
+</div>
 <aside class="dlg" id="side"><h3 id="side-title"></h3><div class="scroll" id="side-body"><div id="info"><img id="info-pic" alt=""><div id="info-view" hidden><canvas id="pv-whole"></canvas><canvas id="pv-near"></canvas><div id="info-now"></div></div><p id="info-text"></p><p id="info-xp"></p></div></div><div class="row-note" id="info-count" hidden></div></aside>
 </main>
 <!-- the first start (start.js), and the controls' own screens (controls.js) -->
@@ -739,6 +747,7 @@ time the game starts.</p>
 <script src="module_features.js"></script>
 <script src="app.js"></script>
 <script src="modules.js"></script>
+<script src="campaign.js"></script>
 <script src="triple.js"></script>
 <script src="wheelmap.js"></script>
 <script src="sound.js"></script>

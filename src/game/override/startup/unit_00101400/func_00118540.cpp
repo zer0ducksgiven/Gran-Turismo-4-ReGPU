@@ -1,5 +1,6 @@
 #include "types.h"
 #include "grid_ext.h"
+#include "campaign.h"
 struct Q { char pad[0x3E]; u8 b3e; };
 struct G { char pad[4]; char x4[0xC0]; s32 c4; };
 struct Base {
@@ -30,6 +31,7 @@ extern "C" void func_00118540(Obj *self) {
     if (((Q * (*)(void *))(*(void *const *)(((const char *)(self)->gt4_vptr + 152) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 152))->b3e < n) {
         n = ((Q * (*)(void *))(*(void *const *)(((const char *)(self)->gt4_vptr + 152) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 152))->b3e;
     }
+    n = gt4_campaign_field(D_0068D898, n); /* GT4 port: not the room a campaign's largest field needs */
     ((void (*)(void *, s32))(*(void *const *)(((const char *)(self)->gt4_vptr + 80) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 80), n);
     /* GT4 port: setCourseCode takes the 64-bit id (its table in the high word): cut to 32 bits every Track Meet ran on the race's own track, Tsukuba */
     ((s32 (*)(void *, long long))(*(void *const *)(((const char *)(self)->gt4_vptr + 32) + 4)))((char *)(self) + *(const short *)((const char *)(self)->gt4_vptr + 32), func_00447C78(D_00622F4C->x4));

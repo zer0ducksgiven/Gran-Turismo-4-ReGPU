@@ -1,5 +1,6 @@
 /* compiler: ee-gcc2.96-stl */
 extern "C" void gt4_dtor_func_00127F70(void *, int) __asm__("_func_00127F70");
+#include "campaign.h"
 #include "grid_ext.h"
 #include "rygar.h"
 typedef int s32;
@@ -120,7 +121,8 @@ extern "C" void func_00118EF0() {
  struct { Guard v; char pad[192]; } guard__gt4buf; /* GT4 port: the callee fills the caller's stack buffer, which may be longer than this struct */
  Guard &guard = guard__gt4buf.v;
  func_0044CA98(0x30000,2,6,0xbc8000);
- gt4_champ_slots = gt4_grid_on() ? gt4_grid_cars() : 6;
+ gt4_champ_slots = gt4_campaign_field((const char *)D_00622F4C + 0x44, gt4_grid_on() ? gt4_grid_cars() : 6); /* GT4 port: a campaign's own field */
+ if (gt4_champ_slots < 6) gt4_champ_slots = 6;
  int resumed = D_00622F4C->f38C20 != 0;
  Info *info=(Info *)exception__structor_0(0x180 + gt4_champ_slots * 0x188);
  RaceChampionshipInformation__structor_0(info);
@@ -153,6 +155,7 @@ extern "C" void func_00118EF0() {
  func_00119890(run);
  switch(mode->f0) {
  case 1: {
+ gt4_campaign_grid(course); /* GT4 port */
  if(gt4_rygar_qualify_due()) gt4_rygar_qualify_last(course); /* GT4 port: Race without a session */
  func_0010F948(course);func_0010F770(course);func_0010F848(course);
  func_0011A4C0(run,func_003EF330(info));

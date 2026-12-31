@@ -6,6 +6,7 @@
  * The change is made to the car as it is built, not to GENERIC_CAR or DEFAULT_PARTS: Arcade, the licences, the missions
  * and the opponents build their cars from the same rows and keep GT4's. A car that has been driven has its parts in the
  * save and is not built again. */
+#include "../include/campaign.h"
 #include "../include/vspec.h"
 
 typedef unsigned char u8;
@@ -254,6 +255,8 @@ int gt4_vspec_sale_price(const char *label, int price)
     const char *key;
     if (!gt4_vspec_on() || !g_vc_game || !label || price <= 0 || !func_00448738(label, &country, &maker))
         return price;
+    if (gt4_campaign_price(label, -1) >= 0) /* a price the campaign set is the price: no sale or discount on it */
+        return price;
     key = func_00448DF0(maker);
     if (gt4_vspec_feature("sales") && vc_on_sale(key))
         price -= price / 5;
@@ -315,10 +318,12 @@ const char *gt4_vspec_sale(const char *text)
     }
     if (vc_on_sale(text))
         return "1";
+    if (gt4_campaign_price(text, -1) >= 0)
+        return "";
     if (func_00448738(text, &country, &maker) && (vc_on_sale(func_00448DF0(maker)) || gt4_vspec_xp_discount(text, func_00448DF0(maker)) > 0)) {
         static char was[32];
         s32 info[8], price, digits = 0;
-        if (!func_004487D8(text, info) || (price = func_00448868(info)) <= 0)
+        if (!func_004487D8(text, info) || (price = gt4_campaign_price(text, func_00448868(info))) <= 0) /* (a campaign's own price) */
             return "";
         was[i = sizeof was - 1] = 0;
         was[--i] = ')';

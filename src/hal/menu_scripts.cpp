@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "hal/campaign/runtime.h"
 #include "hal/debug_panel.h"
 #include "hal/garage_snap.h"
 #include "hal/rygar/scripts.h"
@@ -16,6 +17,9 @@ bool hal::MenuScript(const char* path, std::string& text)
         changed |= rygar::MenuFile(path, text);
     changed |= DebugPanelScript(path, text);
     changed |= GarageScript(path, text);
+#if !GT4_SPECII
+    changed |= campaign::MenuScript(path, text); // (last: the halls are the campaign's)
+#endif
     return changed;
 }
 
@@ -28,6 +32,10 @@ std::vector<std::string> hal::MenuScriptFiles()
         files.push_back(std::move(f));
     for (std::string& f : GarageFiles())
         files.push_back(std::move(f));
+#if !GT4_SPECII
+    for (std::string& f : campaign::MenuScriptFiles())
+        files.push_back(std::move(f));
+#endif
     std::sort(files.begin(), files.end());
     files.erase(std::unique(files.begin(), files.end()), files.end());
     return files;

@@ -90,6 +90,13 @@ static class Tests
 
     static int Main(string[] args)
     {
+        if (CampaignTests.Stands(args)) return CampaignTests.Stand(args); // (as gt4pc: CampaignTests.cs)
+        if (args is ["campaigns"]) // a run of its own, started below
+        {
+            CampaignTests.Run(Same);
+            Console.WriteLine(_bad == 0 ? "campaigns: all right" : $"campaigns: {_bad} wrong");
+            return _bad == 0 ? 0 : 1;
+        }
         if (args is ["running"]) // Windows only (RunningTests.cs)
         {
             RunningTests.Run(Same);
@@ -98,6 +105,11 @@ static class Tests
         }
         if (OperatingSystem.IsLinux()) PageVariables(); // (first of all: before .NET has its copy of the variables)
         ModTests.Run(args[0], Same); // (first: it says where the game's folder is)
+        using (var campaigns = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["campaigns"]) { UseShellExecute = false })!)
+        {
+            campaigns.WaitForExit();
+            Same(0, campaigns.ExitCode, "campaigns (CampaignTests.cs)");
+        }
         var file = Path.GetTempFileName();
         File.WriteAllText(file, "# mine\nrygar = true\nrygar_off = Payouts, qualifying,, bad key\nrygar_on = Gearbox,, bad key\nrygar_gearbox_wear = off\nrygar_penalty_s = 7\nrygar_dq_g = 4.5\nrygar_payout = 1.5 # half more\nsome_key = kept\n");
         var s = GameSettings.Load(file);

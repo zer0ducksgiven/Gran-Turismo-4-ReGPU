@@ -182,6 +182,16 @@ gt4_modevent_path
 gt4_modevent_pool
 gt4_modevent_record
 gt4_modevent_text
+gt4_campaign_field
+gt4_campaign_laps_set
+gt4_campaign_place
+gt4_campaign_start
+gt4_campaign_alias
+gt4_campaign_menu
+gt4_campaign_not_for_sale
+gt4_campaign_price
+gt4_campaign_used_offer
+gt4_campaign_used_slot
 gt4_mouse_left_held
 gt4_mouse_mode
 gt4_mouse_moved

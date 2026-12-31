@@ -15,6 +15,7 @@
 //
 // What stays out of the save: GT4 keeps a race's results by its place in the table, so ours are kept here and written to
 // modevents.ini beside the card's saves; the diary has the race as a run on its course, as GT4 notes races with no event.
+#include "hal/campaign/runtime.h"
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include "hal/mod_events.h"
@@ -410,6 +411,13 @@ void hal::ModEventsStartOnce()
     }
     for (const auto& [key, pool] : SpecIIChangedPools()) // (the disc's races Spec II gave other opponents)
         g_pools[key] = pool;
+#if !GT4_SPECII
+    if (campaign::Active()) // its rows, after Vspec's; the player's loose events and other mods' stay out
+    {
+        g_edits += campaign::TableEdits();
+        return;
+    }
+#endif
     std::vector<ModText> files; // the player's own first: of two events with one file name the first is used
     for (const auto& f : hal::IniFiles(g_dir))
         files.push_back({ "", "", f.filename().string(), f.stem().string(), IniRead(f) });
@@ -542,6 +550,10 @@ static bool SpecIIMission(const char* code)
 // A race's record word (func_00430D20), or null for a race of the game's
 extern "C" unsigned* GT4_GAME_ABI gt4_modevent_record(const char* code)
 {
+#if !GT4_SPECII
+    if (uint32_t* word = hal::campaign::RecordWord(code)) // (a campaign's race: its own file)
+        return word;
+#endif
     if (!Find(code) && !SpecIIMission(code))
         return nullptr;
     std::lock_guard guard(g_lock);
@@ -555,7 +567,14 @@ extern "C" unsigned* GT4_GAME_ABI gt4_modevent_record(const char* code)
         word = (word & ~0xFF00u) | std::min(word >> 12 & 15, place) << 12 | 0xF00;
     return &word;
 }
-extern "C" int GT4_GAME_ABI gt4_modevent_is(const char* code) { return Find(code) != nullptr; }
+extern "C" int GT4_GAME_ABI gt4_modevent_is(const char* code)
+{
+#if !GT4_SPECII
+    if (hal::campaign::Generated(code))
+        return 1;
+#endif
+    return Find(code) != nullptr;
+}
 // The cars a race of ours has: full, what its course and the grid option give, unless its row asks for fewer. A row of six is
 // a full grid (all GT4 has), but the Event Synthesizer's says how many the player picked
 extern "C" int GT4_GAME_ABI gt4_modevent_cars(const char* code, int row, int full)
@@ -609,6 +628,10 @@ extern "C" const char* GT4_GAME_ABI gt4_modevent_text(const char* section, const
 }
 static const char* impl_gt4_modevent_text(const char* section, const char* key)
 {
+#if !GT4_SPECII
+    if (const char* text = hal::campaign::Text(section, key))
+        return text;
+#endif
     const Series* s = section ? Find(key) : nullptr;
     return !s ? nullptr : !strcmp(section, "EventName") ? s->title.c_str() : !strcmp(section, "EventInfo") ? s->about.c_str() : nullptr;
 }
@@ -622,6 +645,11 @@ extern "C" const char* GT4_GAME_ABI gt4_modevent_path(const char* path)
 static const char* impl_gt4_modevent_path(const char* path)
 {
     static std::map<std::string, std::string> paths; // (kept: the game may hold on to one)
+#if !GT4_SPECII
+    if (hal::campaign::Active() && path)
+        if (const std::string to = hal::campaign::Path(path); to != path)
+            return hal::GameString(to.c_str());
+#endif
     const Series* s = Find(path);
     if (!s)
         return path;
@@ -641,6 +669,10 @@ extern "C" int GT4_GAME_ABI gt4_modevent_pool(unsigned key, void* to)
         return n;
     if (const int n = hal::rygar::CircuitPool(key, to))
         return n;
+#if !GT4_SPECII
+    if (const int n = hal::campaign::Pool(key, to))
+        return n;
+#endif
     const auto p = g_pools.find(key);
     if (p == g_pools.end())
         return 0;

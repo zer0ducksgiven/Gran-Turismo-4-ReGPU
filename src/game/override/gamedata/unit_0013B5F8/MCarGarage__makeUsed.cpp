@@ -1,5 +1,6 @@
 #include "types.h"
 #include "vspec.h"
+#include "campaign.h"
 
 struct VEntry_58 { s16 delta; s16 index; s32 (*fn)(void *); };
 struct VObj_58 { char pad0[4]; VEntry_58 *vtbl; };
@@ -123,7 +124,13 @@ extern "C" void MCarGarage__makeUsed(s32 *arg0, void *arg1, s32 arg2, char **arg
         func_0013BDC0(buf0, arg1);
         const s32 car = func_00147D80(buf0[0]);
         const u32 salt = gt4_used_salt();
-        if (!salt) {
+        /* GT4 port: a campaign's own offer (a "colour" below -1, src/hal/campaign/dealers.cpp): its paint, mileage and
+         * price, and none of the random lots' doing */
+        static int offer[4]; /* handed to the host: not on the stack, which may lie above 4 GB */
+        if (v_s4 <= -2 && gt4_campaign_used_offer(-2 - v_s4, offer)) {
+            func_00440FB8(car, v_s0 + offer[0], offer[1], offer[2] >= 0 ? offer[2] : v_s2);
+            gt4_campaign_used_note((void *)car, offer[3]);
+        } else if (!salt) {
             func_00440FB8(car, v_s0, v_s4, v_s2);
         } else {
             /* the lot's seed is the week's and the car's place; the true week goes in too, past the hundredth */

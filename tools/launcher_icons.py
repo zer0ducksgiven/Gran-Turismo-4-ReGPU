@@ -106,6 +106,14 @@ icon("update", STEEL + grad("amber", [(0, "#ffe09a"), (.45, "#f3b23a"), (.55, "#
      '<path d="M166 14h48q4 0 4 4v52h30q6 0 2 5l-55 58q-5 5-10 0l-55-58q-4-5 2-5h30V18q0-4 4-4z" fill="url(#amber)"/><path d="M164 70V18q0-2.500 2.500-2.500h47" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="2"/>')
 
 
+# Campaigns: a cup, won over a career
+icon("campaigns", DARK + grad("gold", [(0, "#8a5a06"), (.24, "#ffe9a6"), (.46, "#eab43a"), (.74, "#b57a0e"), (1, "#6f4603")], (1, 0)) + grad("lip", [(0, "#fff3c4"), (1, "#c58a14")]),
+     '<g fill="none" stroke="url(#gold)" stroke-width="12"><path d="M147 36h-22q-8 0-7 10 4 36 46 44M233 36h22q8 0 7 10-4 36-46 44"/></g>'
+     '<path d="M140 20h100q0 62-28 86-9 8-12 12v24q2 9 18 13h-56q16-4 18-13v-24q-3-4-12-12-28-24-28-86z" fill="url(#gold)"/>'
+     '<ellipse cx="190" cy="20" rx="50" ry="8.500" fill="url(#lip)"/><ellipse cx="190" cy="21" rx="41" ry="5" fill="#8a5a06"/>'
+     '<path d="M156 30q2 50 22 74" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".55"/>'
+     '<path d="M147 154h86l8 24H139z" fill="url(#dark)"/><path d="M152 154h76v-7q0-4-4-4h-68q-4 0-4 4z" fill="url(#gold)"/><rect x="167" y="160" width="46" height="11" rx="1.500" fill="url(#lip)"/>')
+
 # the memory cards of Saves, upright: with a GT4 save, with a Spec II one, and empty (no label)
 def card(name, label):
     body = (f'<path d="M110 14l7 5v131l-7 6z" fill="#0b0b0c"/><rect x="18" y="10" width="93" height="146" rx="6" fill="url(#face)"/><rect x="19" y="11" width="91" height="144" rx="5" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="1.400"/>'

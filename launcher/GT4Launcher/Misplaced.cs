@@ -20,7 +20,7 @@ public static class Misplaced
     }
 
     // the player's own things beside gt4pc.exe; the cards and gt4.ini are below
-    static readonly string[] Folders = ["mods", "mods_off", "mods_known", "textures", "music", "midi", "mp3", "events", "patches", "paints", "specii"];
+    static readonly string[] Folders = ["mods", "mods_off", "mods_known", "textures", "music", "midi", "mp3", "events", "patches", "paints", "specii", "campaign_saves"];
     static readonly string[] Files = ["cameras.ini", "wheel_bindings.ini", "mods_options.ini", "specii_cars.bin"];
 
     /// <summary>Moves the player's things up and takes the misplaced game away. Nothing of the player's is deleted or

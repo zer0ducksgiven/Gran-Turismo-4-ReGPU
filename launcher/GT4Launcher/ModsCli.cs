@@ -94,8 +94,8 @@ internal static class ModsCli
                 Mods.Set(One(), words[0] == "on");
                 return (Ok, new { ok = true, state = Mods.State() });
             case "remove":
-                Mods.Remove(One());
-                return (Ok, new { ok = true, state = Mods.State() });
+                var warning = Mods.Remove(One());
+                return (Ok, new { ok = true, warning, state = Mods.State() });
             case "switches":
                 {
                     if (words.Count < 2) throw new UsageError("switches takes a mod's name.");

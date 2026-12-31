@@ -1,4 +1,5 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
+#include "campaign.h"
 #include "grid_ext.h"
 #include "rygar.h"
 typedef int s32;
@@ -191,6 +192,7 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
                 gt4_rygar_qualify_reset(course); /* GT4 port: Retry is a new attempt */
                 break;
             }
+            gt4_campaign_grid(course); /* GT4 port */
             if (gt4_rygar_qualify_due())
                 gt4_rygar_qualify_last(course); /* GT4 port: Race without a session */
             func_0010F948(course);

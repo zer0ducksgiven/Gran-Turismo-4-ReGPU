@@ -1,5 +1,6 @@
 #include "types.h"
 #include "vspec.h"
+#include "campaign.h"
 
 struct Obj {
     char pad[0x4A0];
@@ -52,5 +53,6 @@ static s32 used_price(Obj *arg0) {
 
 /* GT4 port: a car of Z-tune's random used car lots has its parts and the dealer's own price in it (src/game/runtime/used_lots.c) */
 extern "C" s32 func_00441128(Obj *arg0) {
-    return gt4_used_price(arg0, used_price(arg0));
+    /* a campaign's own price stands */
+    return gt4_campaign_used_price(arg0, gt4_used_price(arg0, used_price(arg0)));
 }

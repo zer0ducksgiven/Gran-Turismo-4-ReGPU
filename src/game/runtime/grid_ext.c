@@ -1,4 +1,5 @@
 /* Overflow storage for races with more than six cars (src/game/include/grid_ext.h). */
+#include "../include/campaign.h"
 #include "../include/grid_ext.h"
 
 extern int gt4_grid_cars_host(void); /* src/hal/game.cpp: gt4.ini grid_cars / GT4_GRID_CARS */
@@ -46,7 +47,7 @@ static int starts(const char *s, const char *with)
 int gt4_career_laps(int laps, const char *label)
 {
     int percent = gt4_lap_percent_host(), n;
-    if (laps <= 0 || percent <= 100 || !label || !label[0] || !label[1])
+    if (laps <= 0 || percent <= 100 || !label || !label[0] || !label[1] || gt4_campaign_laps_set(label))
         return laps;
     if (label[2] == 'l' || starts(label, "en_") || starts(label, "mt") || starts(label, "sample_") || starts(label, "preview_"))
         return laps; /* a licence or mission, an endurance race, a machine test, Arcade's and the preview's rows */
