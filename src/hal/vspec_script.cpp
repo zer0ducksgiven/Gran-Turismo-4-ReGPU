@@ -22,6 +22,7 @@
 #include "hal/menu_text.h"
 #include "hal/mod_car4.h"
 #include "hal/mod_events.h"
+#include "hal/mod_script.h"
 #include "hal/script_patch.h"
 #include "hal/vspec.h"
 #include "hal/vspec_synth_cars.h"
@@ -295,6 +296,20 @@ bool ArcadeSpecII(std::string& d)
     sell("peugeot", "_905b_evo1_92", "_905b_evo1_exxon_92");
     sell("opel", "vauxhall_astra_race_00");
     return ok;
+}
+// Spec II's course at the end of Arcade's World Circuits: 4,005 m round, 19.6 m between its highest and its lowest point (the road's
+// middle, as GT4's own numbers are), raced alone and by two, not the other way round
+bool ArcadeCourse(std::string& d)
+{
+    if (!hal::SpecIIOn())
+        return true;
+    const mods::Bytes file(d.begin(), d.end());
+    mods::Script script(file);
+    if (!script.good || !script.PutCourse("CourseData", "real_crslist", "akasaka", "tt_valencia", 4005.0f, 19.6f))
+        return false;
+    const mods::Bytes made = script.Write();
+    d.assign(made.begin(), made.end());
+    return true;
 }
 
 // Vauxhall's dealership is all there, with its logo, history and tune shop: the UK page shows a maker once it has cars
@@ -5471,6 +5486,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "Championship Builder, the season's rules on its races", BuilderRules, "champ" },
     { "projects/gtmode/gtmode.adc", "Garage columns for engine, its size, length, year, mileage and oil", CareerSortKeys, "garage_columns" },
     { "projects/arcade/arcade.adc", "Garage columns for engine, its size, length and year", ArcadeSortKeys, "garage_columns" },
+    { "projects/arcade/arcade.adc", "Spec II's course in Arcade", ArcadeCourse, "" },
     { "projects/arcade/arcade.mproject", "The Z-tune logo on the title screen", TitleLogoLayout, "title_logo" },
     { "projects/gtmode/gtmode.mproject", "Home's line about your car", HomeCarLayout, "home_car" },
     { "projects/gtmode/gtmode.mproject", "GT Auto's paint shop, its page", PaintLayout, "paint_shop" },
@@ -5651,7 +5667,8 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         // (each project has its own: also those of the races the course is driven in, whose pages showed its code)
         for (const char* path : { "projects/gtmode/US/rtext.rt2", "projects/arcade/US/rtext.rt2", "projects/quick-freerun/US/rtext.rt2",
                  "projects/quick-practice/US/rtext.rt2", "projects/quick-event/US/rtext.rt2", "projects/quick-championship/US/rtext.rt2",
-                 "projects/quick-arcade/US/rtext.rt2", "projects/logger/US/rtext.rt2" })
+                 "projects/quick-arcade/US/rtext.rt2", "projects/quick-tt/US/rtext.rt2", "projects/logger/US/rtext.rt2",
+                 "projects/labomode/US/rtext.rt2", "projects/option/US/rtext.rt2" })
         {
             std::vector<uint8_t> t = read(path);
             const std::vector<uint8_t> theirs = SpecIIFile(path);
@@ -5681,6 +5698,14 @@ std::vector<hal::VspecVolumeFile> hal::VspecVolume(const std::function<std::vect
         if (n)
             files.push_back({ "projects/gtmode/US/RealCircuit.gpb", Pack(world) });
         Log("Spec II image: Comunitat Valenciana in World Circuits, %zu of 3 pictures", n);
+        std::vector<Picture> page = Unpack(read("projects/arcade/US/CourseRoot.gpb")); // Arcade's page of courses
+        n = 0;
+        for (const char* name : { "image/piece/crs_logo/tt_valencia.png", "image/piece/crs_map/tt_valencia.png", "image/piece/crs_mini/tt_valencia.png" })
+            if (std::vector<uint8_t> data = from(name); !page.empty() && !data.empty())
+                Put(page, { name, std::move(data) }), n++;
+        if (n)
+            files.push_back({ "projects/arcade/US/CourseRoot.gpb", Pack(page) });
+        Log("Spec II image: Comunitat Valenciana in Arcade, %zu of 3 pictures", n);
         // Spec II's events (vspec.cpp): their tickets in the halls' lists, Spec II's pictures under our names
         // (the halls' tickets are named for the event, the dealers', Endurance's and Japan's ts_ and then the event; the dealers
         // GT4 has not have Spec II's whole pack, its tickets renamed)

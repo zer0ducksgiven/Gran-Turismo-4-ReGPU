@@ -39,6 +39,7 @@
 #include "hal/vspec_hidden.h"
 #include "hal/vspec_super.h"
 #include "hal/mod_events.h"
+#include "hal/stills.h"
 #include "hal/vspec_tables.h"
 #include "hal/vspec_wheels.h"
 #include "host/log.h"
@@ -2249,6 +2250,40 @@ static const char* impl_gt4_vspec_about(const char* label, int lines)
 extern "C" int GT4_GAME_ABI gt4_vspec_open_type(const char* label, int type)
 {
     return type == 2 && label && hal::VspecOn() && (hal::SpecIIOn() || !g_cachedFiles.empty()) && SpecIICar(label) ? 1 : type; // (or from specii_cars.bin)
+}
+// Spec II's course, by either half of its key: never locked, as GT Mode's calendar opens the disc's courses alone (func_0042EA80)
+extern "C" int GT4_GAME_ABI gt4_specii_course(unsigned low, unsigned high)
+{
+    return (low == kSpecIICourseKey || high == kSpecIICourseKey) && hal::VspecOn() && hal::SpecIIOn() ? 1 : 0;
+}
+// Its still picture behind Arcade's page of courses, out of Spec II's archive of them
+static const Bytes& CourseStill()
+{
+    static const Bytes still = [] {
+        Bytes out;
+        if (!hal::VspecOn() || !hal::SpecIIOn())
+            return out;
+        const Bytes theirs = hal::SpecIIFile("mpeg/main/course.ipic");
+        const hal::Stills stills(theirs.size() > 0x1000 ? theirs.data() : nullptr);
+        const auto at = stills.Find(kSpecIICourse);
+        if (at && at->first <= theirs.size() && at->second <= theirs.size() - at->first)
+            out.assign(theirs.begin() + at->first, theirs.begin() + at->first + at->second);
+        Log("Spec II image: %s's picture for Arcade's page of courses: %s", kSpecIICourse, out.empty() ? "not there" : "in");
+        return out;
+    }();
+    return still;
+}
+// The game's archive of stills (func_001FD528): the size it has with that picture in it, 0 to leave it as it is; and it made
+extern "C" unsigned GT4_GAME_ABI gt4_course_still_room(const void* archive)
+{
+    const Bytes& still = CourseStill();
+    const hal::Stills stills(still.empty() ? nullptr : static_cast<const uint8_t*>(archive));
+    return stills.Find("tsukuba") && !stills.Find(kSpecIICourse) ? stills.With(uint32_t(still.size())) : 0;
+}
+extern "C" void GT4_GAME_ABI gt4_course_still(void* to, const void* archive)
+{
+    const Bytes& still = CourseStill();
+    hal::Stills(static_cast<const uint8_t*>(archive)).Add(static_cast<uint8_t*>(to), kSpecIICourse, still.data(), uint32_t(still.size()));
 }
 static const char* impl_gt4_vspec_car_name(const char* name);
 extern "C" const char* GT4_GAME_ABI gt4_vspec_car_name(const char* name)
