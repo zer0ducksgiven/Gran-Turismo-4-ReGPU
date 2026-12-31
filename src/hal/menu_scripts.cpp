@@ -5,6 +5,7 @@
 #include "hal/campaign/runtime.h"
 #include "hal/debug_panel.h"
 #include "hal/garage_snap.h"
+#include "hal/challenge.h"
 #include "hal/rygar/scripts.h"
 #include "hal/vspec.h"
 
@@ -15,6 +16,7 @@ bool hal::MenuScript(const char* path, std::string& text)
         text.clear();
     if (!GarageMode())
         changed |= rygar::MenuFile(path, text);
+    changed |= RunMenuFile(path, text);
     changed |= DebugPanelScript(path, text);
     changed |= GarageScript(path, text);
 #if !GT4_SPECII
@@ -36,6 +38,8 @@ std::vector<std::string> hal::MenuScriptFiles()
     for (std::string& f : campaign::MenuScriptFiles())
         files.push_back(std::move(f));
 #endif
+    for (std::string& f : RunMenuFiles())
+        files.push_back(std::move(f));
     std::sort(files.begin(), files.end());
     files.erase(std::unique(files.begin(), files.end()), files.end());
     return files;

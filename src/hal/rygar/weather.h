@@ -1,6 +1,7 @@
 #pragma once
 // Rygar Edition's weather for the host: what the game shows now (told by src/game/runtime/rygar_weather.c) and the ground it
 // falls on, for the picture (src/host/envlight.cpp) and the sound.
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -24,6 +25,7 @@ struct WeatherShown
     std::shared_ptr<const RygarGround> ground; // way >= 5: what lies on the road
 };
 WeatherShown Weather(); // the game thread's
+std::atomic<bool>& RunSky(); // a challenge run's race has weather, whether the mod is on or not
 int WeatherOdds();      // the switch and "How often" in tenths, -1 off: in a championship those it began with
 bool WeatherPossible(); // the renderer can draw it
 bool InChampionship();  // a championship runs, with the rules it began with (src/hal/rygar/rygar.cpp)

@@ -6559,8 +6559,14 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         const bool sslWanted = SsLightOn();
         SsLightPlan ssl = sslWanted && SsLightCameraFor(g_drawView) ? PlanSsLight(f) : SsLightPlan{};
         g_envWorlds.clear();
+        if (envlight::Due())
+        {
+            envlight::Warm(g_r.device);
+            static std::once_flag once; // (made when the game started, where the mod is on)
+            std::call_once(once, [] { std::thread([] { CarNormalsReady(); }).detach(); });
+        }
         if (envlight::On())
-            envlight::Warm(g_r.device), PlanEnvWorlds(f);
+            PlanEnvWorlds(f);
         EnvWorld* env = !g_envWorlds.empty() && g_envWorlds[0].from == EnvWorld::kBefore ? &g_envWorlds[0] : nullptr; // the one that is being drawn, or was last
         // (GT4_SSLIGHT_STATS: how many pictures got the pass, every 300)
         static const bool sslStats = getenv("GT4_SSLIGHT_STATS") != nullptr;

@@ -6,6 +6,8 @@ struct Nav { char pad[20]; int a,b; };
 struct Pause { char pad[12]; int c; int d; Nav *nav; int x; int state; int y,z; int retry,confirm,screen,mode; };
 struct Stack { int a,b; char *end; };
 struct Result { ~Result() {} /* GT4 port: a memory return, as g++ 2.96 makes any class with a constructor */ int type; float value; Result() : type(1) {} Result(int v) { value=(float)v; type=6; } Result(float v) { value=v; type=6; } };
+extern "C" int gt4_run_on(void);
+extern "C" void gt4_run_quit(void); /* src/hal/challenge.cpp */
 extern "C" int func_003C3238(const char *) throw();
 extern "C" char *strobe__Any__toString(void *);
 extern "C" float func_00477460(void *);
@@ -68,8 +70,9 @@ extern "C" Result RacePause__callFunction(Pause *p, void *name, int n, Stack *st
   else if(func_0057F238(s,"retry")==0) p->state=5;
   else if(func_0057F238(s,"continue")==0) p->state=3;
   if(p->state!=4) p->c=0;
+  if(p->state==4 || p->state==5) gt4_run_quit(); /* GT4 port: a challenge run loses the race */
  } else if(eq(name,"RETRYENABLE")) {
-  func_00480FA0(stack,n); return Result(p->retry || gt4_envint("GT4_PAUSE_RETRY")==1 ? 1.0f:0.0f); /* GT4 port: a test switch */
+  func_00480FA0(stack,n); return Result((p->retry || gt4_envint("GT4_PAUSE_RETRY")==1) && !gt4_run_on() ? 1.0f:0.0f); /* GT4 port: a test switch */
  } else if(eq(name,"SCREENSETTINGENABLE")) {
   func_00480FA0(stack,n); return Result(p->screen ? 1.0f:0.0f);
  } else if(eq(name,"CONFIRMEXIT")) {

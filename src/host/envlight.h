@@ -24,6 +24,7 @@ struct Target
     ID3D12Resource* normals = nullptr; // which way the cars' surfaces face in the view, where alpha is 1 (R10G10B10A2, readable; car_normals.inl). Null: by the depths
 };
 bool On(); // there may be something to do: the feature is on
+bool Due(); // or it is a challenge run, some of whose races have weather: its shaders are wanted by then
 void Warm(ID3D12Device* device); // its shaders are made: with the first pictures, or the first race's menu began in daylight
 bool Has(uint32_t picture); // this picture has weather to draw
 float Normals(uint32_t picture); // up to how many metres away its cars are lit by something that Target::normals counts for. 0: nothing does

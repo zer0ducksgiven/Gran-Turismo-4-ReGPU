@@ -1,4 +1,7 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
+/* An opponent (a row of ENEMY_CARS) as a car. GT4 port: in a challenge run it is the car as it is sold,
+ * on the tyres the player's cars are sold on: half of the rows are tuned for some event, and lap quicker than their power says */
+#include "vspec.h"
 typedef int s32;
 typedef long long s64;
 typedef unsigned char u8;
@@ -12,11 +15,22 @@ extern "C" void func_004442B8(Obj *) throw();
 extern "C" s32 func_00444860(Obj *, s64);
 extern "C" s32 func_004449C0(Obj *);
 extern "C" s64 func_004457B0(Obj *);
+extern "C" int gt4_run_stock(void); /* src/game/runtime/challenge.c */
+extern "C" s32 func_00444480(Obj *, s64); /* a car as it is sold (a row of GENERIC_CAR) */
 #define S(d, s) o->w[(d) / 8] = F[(s) / 8]
 extern "C" s32 func_00444690(Obj *o, s64 id) {
     s64 F[30];
     if (!SPEC_DATABASE__DatabaseStorage__IsExistID(&D_006235A8, id)) return 0;
     SPEC_DATABASE__DatabaseStorage__getRow(&D_006235A8, id, &F[0]);
+    if (s32 stock = gt4_run_stock()) {
+        s32 ok = func_00444480(o, F[0]);
+        for (s32 type = 25; stock == 2 && type <= 26; type++) { /* front, rear */
+            s64 *tyre = &o->w[0x60 / 8 + type - 25];
+            unsigned to = gt4_vspec_tyre(type, (unsigned)*tyre, 0, 'c');
+            if (to) *tyre = (s64)type << 32 | to;
+        }
+        return ok;
+    }
     s64 nx = F[1];
     if (nx == -1 || !SPEC_DATABASE__DatabaseStorage__IsExistID(&D_006235A8, F[1])) return 0;
     SPEC_DATABASE__DatabaseStorage__getRow(&D_006235A8, F[1], &F[4]);

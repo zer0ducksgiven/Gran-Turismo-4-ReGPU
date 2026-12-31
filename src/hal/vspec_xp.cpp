@@ -6,6 +6,7 @@
 //
 // The place comes from the game itself: the race's end writes it to the race's record (func_00430A58), and a record of ours
 // says which race it was (gt4_vspec_xp_place, src/hal/mod_events.cpp).
+#include "hal/challenge.h"
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include <algorithm>
@@ -183,6 +184,13 @@ std::string Reward(int level, const std::string& now)
         }
     return said;
 }
+}
+
+void hal::XpCard()
+{
+    std::lock_guard guard(g_lock);
+    g_read = false, g_xp = 0, g_at = 0, g_last.clear();
+    g_makerOff.clear(), g_carOff.clear(), g_raced.clear(), g_gains.clear(), g_said.clear();
 }
 
 // a race of ours finished: place from 1; the race's length, difficulty and cars; a championship's round; the car raced

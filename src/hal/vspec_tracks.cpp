@@ -5,6 +5,7 @@
 // there, so the event pages and the race follow a change in the Options at once.
 // Events that are named after their track or made for it keep it: the endurance races, the special conditions, "Like the
 // Wind" (the test course). So do the licences, the missions and everything that is not an event.
+#include "hal/run_play.h"
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include <algorithm>
@@ -150,7 +151,8 @@ uint32_t hal::VspecLapMetres(const char* course)
 extern "C" void GT4_GAME_ABI gt4_vspec_race_row(unsigned key, void* row)
 {
     const bool champ = hal::ChampRow(key, row); // a Championship Builder's race (src/hal/vspec_champ.cpp)
-    if (hal::SynthRow(key, row) || champ) // the Event Synthesizer's race (src/hal/vspec_synth.cpp)
+    const bool run = hal::RunRow(key, row);
+    if (hal::SynthRow(key, row) || champ || run) // the Event Synthesizer's race (src/hal/vspec_synth.cpp)
         return;
     uint64_t number;
     if (!hal::VspecSeed("tracks", number))
