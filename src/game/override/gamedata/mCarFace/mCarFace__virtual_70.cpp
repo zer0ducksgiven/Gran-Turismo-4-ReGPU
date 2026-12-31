@@ -62,7 +62,7 @@ extern "C" void mCarFace__virtual_70(Self *self, void *arg1, int arg2) {
             }
             if (shot > 0) {
                 F(obj, 0x4C) = F(obj, 0x50) = 1.0f; /* (it fades in) */
-                rect.x = 0.0f, rect.y = 64.0f, rect.w = 640.0f, rect.h = 320.0f;
+                rect.x = 128.0f, rect.y = 128.0f, rect.w = 384.0f, rect.h = 192.0f; /* (the longest cars are half as wide again as it) */
                 gt4_car_photo_mark(shot, 0);
                 e->fn((char *)obj + e->delta, arg1, &self->fCC, &rect, self->fA0, self->fD0, self->f138, self->field29c);
                 gt4_car_photo_mark(shot, 1);

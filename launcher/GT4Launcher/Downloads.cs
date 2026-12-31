@@ -14,8 +14,8 @@ public static class Downloads
     public static readonly Download Interiors = new("interiors", "cabins.pak", "v0.11.0-beta", 356353045,
         "b6c7ca5eb32787c4884d3843adcd5e006fa6113646a7df8d309c3fb01a5cddbf", "GT4_INTERIORS_URL");
     /// <summary>Rygar Edition's photos of the used cars, each in every paint (made by tools/car_photos.py, read by src/hal/rygar/car_photos.cpp).</summary>
-    public static readonly Download CarPhotos = new("car pictures", "car_photos.pak", "v0.11.8-beta", 189507386,
-        "eb5c78d55572545b556f042137653ac69e8aedef19ed1ff25dbc4265c08e1a18", "GT4_CAR_PHOTOS_URL");
+    public static readonly Download CarPhotos = new("car pictures", "car_photos.pak", "v0.11.8-beta", 189485308,
+        "90874582d77a808c578f780367db6be1a065e68efed45db3510ae27034b4ea5e", "GT4_CAR_PHOTOS_URL");
 }
 
 /// <param name="name">What messages call it, a plural.</param>

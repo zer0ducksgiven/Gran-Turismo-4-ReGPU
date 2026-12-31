@@ -6,6 +6,7 @@
 import re
 import shutil
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -217,7 +218,7 @@ class TestNoAuction(Auction):
         self.assertEqual([line for line in s.game_log() if "not as expected" in line], [])
         self.assertNotIn("Auction", [w.get("text") for w in s.ui()["widgets"]])
         s.open_map_icon("UsedCarAsia", "UsedCarRoot")
-        self.assertEqual(s.focus(s.ui()), "Card0")
+        s.wait_for(lambda ui: s.focus(ui) == "Card0", "the dealer's first card")  # (GT4 goes through a hundred cars first)
 
 
 class TestCarPreviews(Auction):
@@ -235,6 +236,10 @@ class TestCarPreviews(Auction):
         self.enter()
         self.s.look(1.2)
         self.assertTrue(any("static picture" in l for l in self.s.logged("auction:")), "static picture should be the default in Auction")
+        end = time.monotonic() + 30  # (without car_photos.pak the game takes the picture first)
+        while max(ImageStat.Stat(a := self.car1_crop("pic_a")).stddev) <= 10 and time.monotonic() < end:
+            self.s.look(0.5)
+        self.s.look(1.0)
         a = self.car1_crop("pic_a")
         self.s.look(0.7)
         b = self.car1_crop("pic_b")

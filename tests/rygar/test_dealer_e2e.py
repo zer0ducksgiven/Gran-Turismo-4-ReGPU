@@ -598,6 +598,10 @@ class TestCarPreviews(Page):
         self.number()
         self.s.look(1.2)
         self.assertTrue(any("(static picture)" in l for l in self.s.logged("dealer:")), "static picture should be the default")
+        end = time.monotonic() + 30  # (without car_photos.pak the game takes the picture first)
+        while max(ImageStat.Stat(a := self.card0_crop("pic_a")).stddev) <= 10 and time.monotonic() < end:
+            self.s.look(0.5)
+        self.s.look(1.0)
         a = self.card0_crop("pic_a")
         self.s.look(0.7)
         b = self.card0_crop("pic_b")

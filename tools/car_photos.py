@@ -126,7 +126,7 @@ def pack(o):
                     body.write(d)
                     at += len(d)
                 index += struct.pack("<HI", len(name), 1) + name + struct.pack("<III", known[d], 0, len(d))
-    index = struct.pack("<II", len(blocks), len(blocks)) + b"".join(blocks) + index
+    index = struct.pack("<II", len(blocks), 2 * len(paths)) + b"".join(blocks) + index
     head = lzma.compress(index, lzma.FORMAT_RAW, filters=FILTER)
     with open(o.out + ".part", "wb") as f, open(o.out + ".body", "rb") as body:
         f.write(struct.pack("<8sIIII", b"GT4CABIN", 1, len(head), len(index), 0) + head)

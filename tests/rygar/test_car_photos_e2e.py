@@ -61,12 +61,17 @@ class Photos(Page):
         subprocess.run([sys.executable, str(ROOT / "tools/car_photos.py"), "pack", str(self.dir / photos), str(self.dir / "car_photos.pak")], check=True, capture_output=True)
 
     def picture(self, name):
-        """The first card's car on the screen, beside the cursor."""
-        from PIL import Image
-        self.s.look(1.0)
-        im = Image.open(self.s.screenshot(name)).convert("RGB")
-        w, h = im.size
-        return im.crop((w * 60 // 640, h * 156 // 480, w * 156 // 640, h * 222 // 480))
+        """The first card's car on the screen, beside the cursor: once the page stands still and the car is there."""
+        from PIL import Image, ImageStat
+        end, was = time.monotonic() + 30, None
+        while True:
+            self.s.look(1.0)
+            im = Image.open(self.s.screenshot(name)).convert("RGB")
+            w, h = im.size
+            now = im.crop((w * 60 // 640, h * 156 // 480, w * 156 // 640, h * 222 // 480))
+            if was and self.differ(was, now) < 0.5 and max(ImageStat.Stat(now).stddev) > 10 or time.monotonic() > end:
+                return now
+            was = now
 
     @staticmethod
     def differ(a, b):
@@ -149,10 +154,11 @@ class TestMods(Photos):
         super().setUp()
 
     def test_a_week(self):
-        self.play("taken", "own")
+        # (without the random lots: the same cars at both starts)
+        self.play("taken", "own", ini=("evo_off = random_lots",))
         self.assertEqual(len(self.taken(6)), 6)
         mine = self.picture("taken")
-        self.play("kept", "own")
+        self.play("kept", "own", ini=("evo_off = random_lots",))
         self.assertEqual(self.taken(), [])
         self.assertLess(self.differ(mine, self.picture("kept")), 1.5)
 
