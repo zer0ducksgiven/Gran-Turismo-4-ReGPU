@@ -416,8 +416,7 @@ smallest spacing does not fit, the grid starts further back or the race stands, 
   fades a car in over two seconds, which is made for a page with one.
 - Marks: owned, sold out, best power-to-weight for the price. Pictures in the car's real colour.
 - **Buy Used** on the event page opens it with only cars that may enter, and returns to the event page afterwards.
-- Car pictures: the PS2 mod needed 2,417 prepared pictures. Here the cards show the cars themselves, live in 3D in their own
-  paint, six at a time (settled by a prototype: 2.5 ms of GPU time). The focused one turns.
+- Car pictures: by default (`rygar_dealer_cars = picture`, configurable in the launcher and in-game options), each card shows the car's static disc picture (`piece/car_pict/<label>.img`, falling back to `piece/car_mini/<label>.img`) so the dealer and Auction stay at 60 FPS on integrated GPUs. Switching to `real_car` draws the six cars live in 3D in their own paint, with the focused one turning.
 - A purchase made for an event goes back to it, in the new car.
 - Z-tune overlap: `used_cars`, `sales` and `owned_marks` keep working underneath. `quick_menu`'s lot entries open this dealer.
 - Z-tune's Auction (`auction`, [AUCTION.md](AUCTION.md)): its list is drawn with the dealer's cards while the dealer is on. Only

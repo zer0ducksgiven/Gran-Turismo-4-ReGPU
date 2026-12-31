@@ -595,6 +595,7 @@ class TestCarPreviews(Page):
     def test_static_default_and_real_car_option(self):
         from PIL import ImageChops, ImageStat
         self.lot()
+        self.number()
         self.s.look(1.2)
         self.assertTrue(any("(static picture)" in l for l in self.s.logged("dealer:")), "static picture should be the default")
         a = self.card0_crop("pic_a")
@@ -607,6 +608,7 @@ class TestCarPreviews(Page):
         self.s = Career.start("TestCarPreviews_3d", self.variant, ini=("rygar = true", "rygar_dealer_cars = real_car"), card=self.card())
         self.s.boot_to_map()
         self.lot()
+        self.number()
         self.s.look(1.2)
         self.assertTrue(any("(real car)" in l for l in self.s.logged("dealer:")), "real_car option should enable 3D cars")
         c = self.card0_crop("live_a")
