@@ -85,6 +85,8 @@ const char* ChampCommand(const char* what);
 std::vector<std::string> ChampCarLabels(); // every car the builder knows (GENERIC_CAR's names)
 // Every car any prize gives (PresentData in projects/gtmode/US_carlist.adc: events, licences, missions), as the disc has them
 std::set<std::string> VspecPrizeCars();
+// What a car is worth (src/hal/vspec_champ.cpp): its price, or one like its power's for a car GT4 has no price for
+int VspecCarWorth(const std::string& label);
 // Driver levels (src/hal/vspec_xp.cpp): a race of ours finished (place from 1), the prize money's factor, the pages' questions
 void XpRace(int place, double km, int level, int cars, bool round, const std::string& car);
 void XpGain(int xp, const std::string& why); // something else that gives XP: a car bought or sold at the Auction ("Car bought")

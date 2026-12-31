@@ -39,6 +39,7 @@
 #include "settings.h"
 #include "hal/triple.h"
 #include "hal/gs.h"
+#include "hal/merge_most.h"
 #include "hal/kernel.h"
 #include "hal/arch_opt.h"
 #include "hal/ring_queue.h"
@@ -1197,6 +1198,7 @@ static unsigned g_gpuN = 0;
 static double g_frameWaitMs = 0; // this frame's wait for its back buffer
 static std::atomic<double> g_liveFps{ 0.0 };
 static double g_lastGpuMs = 0;
+static std::atomic<double> g_gpuFrameMs{ 0.0 }; // the GPU's time for one of the game's frames, followed (PresenterGpuFrameMs)
 // every picture's GPU time and count so far (PresenterGpuBusy: the high frame rate loop's load)
 static std::atomic<uint64_t> g_gpuBusyUs{ 0 }, g_gpuShown{ 0 };
 static std::atomic<uint64_t> g_signalled{ 0 }; // the last present's fence value (PresenterGpuPending)
@@ -1274,7 +1276,12 @@ static unsigned g_sectionPictures = 0;
 // the time between presents (GT4_PROF: PresenterPaceLog), 0.1 ms bins up to 25 ms
 static unsigned g_gapBins[251];
 static struct { int kind = 2, pictures = 1; uint32_t prims = 0, merged = 0; double shows = 0; } g_nextIs;
-void PresenterNext(int kind, int pictures, uint32_t prims, uint32_t merged, double shows) { g_nextIs = { kind, pictures, prims, merged, shows }; }
+static uint32_t g_framesNext = 0, g_framesIn[kTimed]; // the game's frames drawn in the next picture, in each one timed (0: none, a picture in between)
+void PresenterNext(int kind, int pictures, uint32_t prims, uint32_t merged, double shows)
+{
+    g_nextIs = { kind, pictures, prims, merged, shows };
+    g_framesNext = kind == 0 ? std::max(merged, 1u) : 0;
+}
 static void PresentLog(std::chrono::steady_clock::time_point t)
 {
     static FILE* const f = getenv("GT4_PRESENTLOG") ? fopen(getenv("GT4_PRESENTLOG"), "w") : nullptr;
@@ -1586,12 +1593,18 @@ static void GpuTimeStart(UINT index)
             g_gpuMsSum += g_lastGpuMs, g_gpuMsMax = std::max(g_gpuMsMax, g_lastGpuMs), g_gpuN++;
             g_gpuBusyUs.fetch_add(uint64_t(g_lastGpuMs * 1000.0), std::memory_order_relaxed);
             g_gpuShown.fetch_add(1, std::memory_order_relaxed);
+            if (const uint32_t frames = g_framesIn[index])
+            {
+                const double slow = hal::testMenuSlowMs.load(std::memory_order_relaxed);
+                g_gpuFrameMs.store(hal::FollowGpuMs(g_gpuFrameMs.load(std::memory_order_relaxed), g_lastGpuMs + slow * frames, frames), std::memory_order_relaxed);
+            }
         }
     }
     if (g_marks)
         SectionsRetire(index), g_markN[index] = 0;
     g_p.list->EndQuery(g_p.times.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * index);
     g_p.timed[index] = true;
+    g_framesIn[index] = std::exchange(g_framesNext, 0u);
 }
 
 static void GpuTimeEnd(UINT index)
@@ -1618,6 +1631,7 @@ bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& 
 }
 
 double PresenterLastGpuMs() { return g_lastGpuMs; }
+double PresenterGpuFrameMs() { return g_gpuFrameMs.load(std::memory_order_relaxed); }
 // whether the renderer had to wait for the GPU to free a back buffer at its last frame (the GPU the limit)
 bool PresenterGpuBound() { return g_gpuWaited.load(std::memory_order_relaxed); }
 // pictures presented that the GPU has not finished (any thread: the uncapped race loop's limit)

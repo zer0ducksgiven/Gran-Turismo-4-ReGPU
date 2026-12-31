@@ -208,6 +208,10 @@ static class SpecIISaveTests
         const uint altezza = 429; // Spec II's RS200: another key and other paint numbers in Z-tune
         var mine = map.Car[altezza];
         var moved = map.Race.First(r => r.Key != r.Value);
+        // Spec II's third Sunday Cup race is Clubman Stage Route 5, the disc's fourth; its hard rallies are the disc's second races
+        Same("am_sunday_0004 am_sunday_0002 rh_assisi_h_0002 rh_assisi_e_0001",
+            string.Join(' ', new[] { "am_sunday_0003", "am_sunday_0002", "rh_assisi_h_0001", "rh_assisi_e_0001" }.Select(n => map.RaceName[n])), "races Spec II moved");
+        Same("19 2807", $"{map.Race[18]} {map.RaceKey[2806]}", "the Sunday Cup's third: its result and its diary entries");
         var modRace = map.ModRace.First();
         var lost = map.RaceLost.First().Key;
         var mission = map.RaceLost.First(x => x.Value == "usl0m0035").Key;

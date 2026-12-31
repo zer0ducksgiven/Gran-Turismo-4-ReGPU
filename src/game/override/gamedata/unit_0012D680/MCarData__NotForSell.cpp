@@ -1,5 +1,6 @@
 #include "types.h"
 #include "campaign.h"
+#include "vspec.h"
 
 struct Rep {
     s32 len;
@@ -80,8 +81,8 @@ extern "C" void MCarData__NotForSell(s32 *arg0, s32 arg1, VObj **arg2) {
         pu = &u;
         vcall(pu, *arg2);
         func_004487D8(c_str(&pu->s), dest);
-        /* GT4 port: a car a campaign's counter gives a price is for sale there */
-        const s32 nfs = gt4_campaign_not_for_sale(c_str(&pu->s), func_004489A0(dest, 0) != 0);
+        /* GT4 port: a car a campaign's counter gives a price is for sale there, and a prize car once it is earned with Vspec */
+        const s32 nfs = gt4_campaign_not_for_sale(c_str(&pu->s), func_004489A0(dest, 0) != 0 && gt4_vspec_prize_price(c_str(&pu->s)) <= 0);
         release(&pu->s);
         func_002FE278(pu, nfs);
         if (arg0 != pu->h) {

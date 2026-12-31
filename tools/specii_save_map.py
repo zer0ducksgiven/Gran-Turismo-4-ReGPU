@@ -601,6 +601,25 @@ def paints(out, retail, specii, zt):
     assert (more, extra) == (13, 15), (more, extra)
 
 
+def moved_races(retail, specii):
+    """{a race's key in Spec II: the disc's key of that race} where Spec II dropped a race and put a later one of the event in
+    its row, and the other way round: the Sunday Cup's third is the disc's fourth (vspec.cpp SpecIIEventsMade, movedFrom)"""
+    theirs, disc = specii.ids('RACE'), retail.ids('RACE')
+    course = lambda d, k: d.table('RACE').rows[k][:4]
+    out = {}
+    for n, key in disc.items():
+        if theirs.get(n) != key or not re.fullmatch(r'.+_\d{4}', n) or re.search(r'^sp_|unused|eventgen', n):
+            continue
+        now = course(specii, key)
+        if now == course(retail, key):
+            continue
+        for m in sorted(disc):
+            if re.fullmatch(re.escape(n[:-2]) + r'\d\d', m) and m not in theirs and disc[m] not in out and course(retail, disc[m]) == now:
+                out[key], out[disc[m]] = disc[m], key
+                break
+    return out
+
+
 def races(out, retail, specii, zt):
     z = zt.z
     theirs, disc = specii.ids('RACE'), retail.ids('RACE')
@@ -611,6 +630,8 @@ def races(out, retail, specii, zt):
         ordinal[d] = {k: i for i, k in enumerate(t.order)}
         assert len(t.order) <= 768  # the result words, one a row by ordinal (func_00430E38)
     label = {k: n for n, k in disc.items()}
+    moved = moved_races(retail, specii)
+    assert len(moved) == 22, moved  # (the Sunday Cup, and ten hard rallies now run in reverse only)
     home = {}  # Spec II label: Z-tune label
     for name, key in theirs.items():
         series = name[:-5] if re.fullmatch(r'.+_\d{4}', name) else None
@@ -625,7 +646,8 @@ def races(out, retail, specii, zt):
             out.add('racelost', ordinal[specii][key], 0, name)
             out.add('racekey', key, NO_RACE, name)
             continue
-        target = disc['am_ff_0002'] if name == 'am_ff_0003' else key  # (that one's course and laps are retail's 0002)
+        # (that one's course and laps are retail's 0002)
+        target = disc['am_ff_0002'] if name == 'am_ff_0003' else moved.get(key, key)
         home[name] = label[target]
         out.add('race', ordinal[specii][key], ordinal[retail][target], name)
         if target != key:

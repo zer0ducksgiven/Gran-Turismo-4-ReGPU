@@ -271,6 +271,11 @@ int gt4_vspec_car_price(const char *label) /* a car's own price (no sale), 0 whe
     return label && func_004487D8(label, info) ? func_00448868(info) : 0;
 }
 s32 func_004489A0(void *info, s32 bit); /* a GENERIC_CAR flag (bit 0: not for sale, MCarData::NotForSell) */
+int gt4_vspec_car_not_for_sale(const char *label) /* GT4 has it as not for sale */
+{
+    s32 info[8];
+    return label && func_004487D8(label, info) && func_004489A0(info, 0);
+}
 int gt4_vspec_car_for_sale(const char *label) /* a showroom sells it */
 {
     s32 info[8];
@@ -323,7 +328,11 @@ const char *gt4_vspec_sale(const char *text)
     if (func_00448738(text, &country, &maker) && (vc_on_sale(func_00448DF0(maker)) || gt4_vspec_xp_discount(text, func_00448DF0(maker)) > 0)) {
         static char was[32];
         s32 info[8], price, digits = 0;
-        if (!func_004487D8(text, info) || (price = gt4_campaign_price(text, func_00448868(info))) <= 0) /* (a campaign's own price) */
+        if (!func_004487D8(text, info))
+            return "";
+        if ((price = func_00448868(info)) <= 0) /* (an earned prize car GT4 has no price for) */
+            price = gt4_vspec_prize_price(text);
+        if ((price = gt4_campaign_price(text, price)) <= 0) /* (a campaign's own price) */
             return "";
         was[i = sizeof was - 1] = 0;
         was[--i] = ')';

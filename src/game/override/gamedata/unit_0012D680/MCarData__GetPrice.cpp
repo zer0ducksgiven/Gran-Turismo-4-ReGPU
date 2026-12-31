@@ -83,7 +83,10 @@ extern "C" void MCarData__GetPrice(s32 *arg0, s32 arg1, VObj **arg2) {
         vcall(pu, *arg2);
         func_004487D8(c_str(&pu->s), dest);
         /* GT4 port: a campaign's own price at its counter, then a maker's sale with Vspec */
-        s32 price = gt4_vspec_sale_price(c_str(&pu->s), gt4_campaign_price(c_str(&pu->s), func_00448868(dest)));
+        s32 price = func_00448868(dest);
+        if (price <= 0) /* (an earned prize car GT4 has no price for) */
+            price = gt4_vspec_prize_price(c_str(&pu->s));
+        price = gt4_vspec_sale_price(c_str(&pu->s), gt4_campaign_price(c_str(&pu->s), price));
         release(&pu->s);
         func_002FE278(pu, price);
         if (arg0 != pu->h) {
