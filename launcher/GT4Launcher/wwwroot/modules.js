@@ -78,6 +78,7 @@ function renderModules() {
   $("rygar").setAttribute("aria-checked", m.on)
   $("rygar-sub").textContent = `By ${m.author}, version ${m.version}. Your save works without it too.`
   moduleRefresh()
+  renderPhotos()
 }
 
 // ---- the options: on Rygar Edition's own page, or in a box over the list of installed mods
@@ -88,6 +89,7 @@ function moduleShow(source, where) {
   $("module-rows").replaceChildren()
   $("module-tips").textContent = "Reset tips"
   moduleRender()
+  renderPhotos()
   $("module-rows").scrollTop = 0
 }
 function moduleOpen(source) {
@@ -197,6 +199,69 @@ function modulePreset(m) {
   return p ? p[0] : "custom"
 }
 
+// ---- Rygar Edition's pictures of the used cars: a download of their own (Downloads.cs), its button under Car previews
+
+let photos, photosAt = null, photosAsked = false // (as the 3D interiors have them: app.js)
+const photosMb = () => Math.round(photos.bytes / 1048576)
+const photosOf = (s) => s.rygarValues.dealer_cars !== "real_car"
+function photosRow() {
+  const row = el("div", "module-option"), b = el("button", "ghost small")
+  b.id = "car-photos"
+  b.onclick = () => guarded(photosPress)
+  row.append(el("span", "", "Car pictures"), b)
+  return row
+}
+async function photosPress() {
+  if (photosAt !== null) { change({ wantCarPhotos: false }); return call("photos.stop") }
+  if (photos.current) {
+    if (!await confirmBox("Remove the car pictures?", `This frees ${photosMb()} MB. The game then takes each picture itself, the first time you see the car. You can download them again.`, "Remove")) return
+    photos = await call("photos.remove")
+    change({ wantCarPhotos: false })
+    return renderPhotos()
+  }
+  photosAsked = true
+  change({ wantCarPhotos: true })
+  return photosGet()
+}
+async function photosGet() {
+  photosAt = 0
+  renderPhotos()
+  try {
+    const r = await call("photos.get")
+    photos = r.state
+    if (r.done) toast("The car pictures are ready", true)
+  } finally {
+    photosAt = null
+    renderPhotos()
+  }
+}
+// They come with Rygar Edition by themselves, as the interiors do with Z-tune, once those are there
+function photosAuto() {
+  const s = state && state.settings
+  if (photosAsked || !photos || photos.current || photosAt !== null || interiorsAt !== null || firstTime() || !s.rygar || !s.wantCarPhotos || !photosOf(s) || !state.checks.exe || !state.checks.disc) return
+  photosAsked = true
+  toast(`Downloading the car pictures for the used car dealer and the Auction (${photosMb()} MB). You can play meanwhile. To stop it, open Z-tune, then Rygar Edition.`, true)
+  photosGet().catch(() => {})
+}
+events.photos = (d) => { if (photosAt !== null) { photosAt = d.p; renderPhotos() } }
+function renderPhotos() {
+  if (photos === undefined) { photos = null; guarded(async () => { photos = await call("photos.state"); renderPhotos() }) }
+  if (!photos) return
+  photosAuto()
+  if (at("home")) homeRender()
+  const b = $("car-photos"), going = photosAt !== null, mb = photosMb(), s = state.settings
+  if (!b) return
+  const row = b.closest(".module-option")
+  row.classList.toggle("dim", !going && (!photosOf(s) || $("module-rows").querySelector("[data-feature=dealer]").getAttribute("aria-checked") !== "true"))
+  row.dataset.tip = going ? `Downloading ${Math.round(photosAt * mb)} of ${mb} MB. You can leave this page.`
+    : photos.current ? "Every car of the used car dealer and the Auction has a sharp picture, in its own paint."
+    : photos.installed ? "Newer pictures are ready to download."
+    : "A sharp picture of every used car, in its own paint. Without them, the game takes each one the first time you see the car."
+  b.textContent = going ? `Stop (${Math.round(photosAt * 100)}%)` : photos.current ? "Remove" : photos.installed ? `Update (${mb} MB)` : `Download (${mb} MB)`
+  b.setAttribute("aria-label", `Car pictures: ${b.textContent}`)
+  block(b, !going && !photos.current && (!s.rygar ? "Rygar Edition is off. Turn it on first." : !photosOf(s) && "Car previews show the real car. Choose Picture there first."))
+}
+
 // The rows are made once and then only set, so that a slider being dragged stays the same element.
 function moduleRows(m, box) {
   for (const group of [...new Set(m.features.map((f) => f.group))]) {
@@ -245,6 +310,7 @@ function moduleRows(m, box) {
         field.append(name, input)
         card.append(field)
       }
+      if (m.id === "rygar" && f.key === "dealer") card.append(photosRow())
       sec.append(card)
     }
     box.append(sec)

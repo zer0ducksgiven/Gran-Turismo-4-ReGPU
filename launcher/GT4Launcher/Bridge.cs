@@ -64,6 +64,8 @@ public sealed class Bridge
     void Post(object o) => _window.SendWebMessage(JsonSerializer.Serialize(o, Json));
     void Push(string name, object data) => Post(new { @event = name, data });
 
+    static Download Extra(string cmd) => cmd.StartsWith("photos") ? Downloads.CarPhotos : Downloads.Interiors;
+
     async Task<object?> Run(string cmd, JsonNode? a)
     {
         switch (cmd)
@@ -305,15 +307,15 @@ public sealed class Bridge
                     var applied = await Updater.DownloadAndApplyAsync(_latest, (p, text) => Push("progress", new { p, text }));
                     return new { applied.Files, applied.LauncherChanged, update = UpdateInfo(), state = State() };
                 }
-            case "interiors.state": return Interiors.State();
-            case "interiors.get": // { done: false }: stopped
+            case "interiors.state" or "photos.state": return Extra(cmd).State();
+            case "interiors.get" or "photos.get": // { done: false }: stopped
                 {
                     int told = -1;
-                    var done = await Interiors.DownloadAsync(p => { if ((int)(p * 100) is var now && now != told) Push("interiors", new { p = (told = now) / 100.0 }); });
-                    return new { done, state = Interiors.State() };
+                    var done = await Extra(cmd).GetAsync(p => { if ((int)(p * 100) is var now && now != told) Push(cmd.Split('.')[0], new { p = (told = now) / 100.0 }); });
+                    return new { done, state = Extra(cmd).State() };
                 }
-            case "interiors.stop": Interiors.Stop(); return null;
-            case "interiors.remove": Interiors.Remove(); return Interiors.State();
+            case "interiors.stop" or "photos.stop": Extra(cmd).Stop(); return null;
+            case "interiors.remove" or "photos.remove": Extra(cmd).Remove(); return Extra(cmd).State();
             case "saves.list": return SavesState();
             case "saves.use":
                 Saves.SetActive(Str(a, "name"));

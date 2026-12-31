@@ -3,9 +3,11 @@
 // makes them from the week's lists with GT4's own numbers. The list itself is dealer_list.h; the page's script asks here for
 // what to show (DealerText). From an event's page (Buy Used) it has only the cars the event takes.
 #include "hal/rygar/dealer.h"
+#include "hal/rygar/car_photos.h"
 
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <unordered_map>
 
 #include "hal/disc_volume.h"
@@ -223,13 +225,7 @@ const char kOpen[] = R"~(
         face = card["CarFace"];
         face.visible = !pic;
         card["CarPic"].visible = pic;
-        if (!pic) {
-            face.image_path = "image/gtmode/car/env_akasaka.png";
-            face.doInitialize(context);
-            face.action_type = "normal";
-            face.quality_level = 1;
-            face.mirror = 0;
-        }
+        if (!pic) { rygarFace(context, face); }
         i = i + 1;
     }
     rygarList(context, "");
@@ -319,16 +315,7 @@ const char kShow[] = R"~(
             if (DEALER("new|" + c) == "1") {
                 cg = UsedCarRoot::rygarCars[i];
                 if (UsedCarRoot::rygarPic) {
-                    info = DEALER("pict|" + cg.getCarLabel());
-                    img = card["CarPic"];
-                    if (info.substr(0, 2) == "p|") {
-                        img.x = 12.0; img.y = 26.0; img.w = 112.0; img.h = 70.0;
-                    } else {
-                        img.x = 4.0; img.y = 27.0; img.w = 128.0; img.h = 68.0;
-                    }
-                    img.from_disk = 1;
-                    img.image_path = info.substr(2);
-                    img.doInitialize(context);
+                    rygarPicture(context, card, cg, DEALER("pict|" + c + "|" + cg.getCarLabel() + "|" + cg.getColorIndex().toString()));
                 } else {
                     face = card["CarFace"];
                     face.car_garage = cg;
@@ -369,8 +356,51 @@ const char kShow[] = R"~(
     UsedCarRoot::Bar::pinch.h = DEALER("bar|h").toInt() + 0.0;
     UsedCarRoot::Bar.visible = DEALER("bar|on") == "1";
 )~";
+// GT4_PHOTO_LIST=file (tools/car_photos.py): the cars the dealer has instead of the week's (as many as fit), a line each: label, paint
+const std::vector<std::pair<std::string, int>>& PhotoList()
+{
+    static const std::vector<std::pair<std::string, int>> list = [] {
+        std::vector<std::pair<std::string, int>> l;
+        std::ifstream in(getenv("GT4_PHOTO_LIST") ? getenv("GT4_PHOTO_LIST") : "");
+        std::string label;
+        for (int paint; in >> label >> paint;)
+            l.push_back({ label, paint });
+        return l;
+    }();
+    return list;
+}
+// a card's live car made ready
+const char kFace[] = R"~(
+    face.image_path = "image/gtmode/car/env_akasaka.png";
+    face.doInitialize(context);
+    face.action_type = "normal";
+    face.quality_level = 1;
+    face.mirror = 0;
+)~";
+// a card's picture (CardPicture's answer). A car to be photographed is loaded as a live one, and not seen (car_photos.h)
+const char kPicture[] = R"~(
+    img = card["CarPic"];
+    if (info.substr(0, 2) == "m|") {
+        img.x = 4.0; img.y = 27.0; img.w = 128.0; img.h = 68.0;
+    } else {
+        img.x = 12.0; img.y = 26.0; img.w = 112.0; img.h = 70.0;
+    }
+    img.from_disk = 1;
+    img.image_path = info.substr(2);
+    img.doInitialize(context);
+    face = card["CarFace"];
+    face.visible = 0;
+    take = info.substr(0, 2) == "t|";
+    if (info.substr(0, 2) == "n|") { UsedCarRoot::rygarFace(context, face); take = 1; }
+    if (take) {
+        face.visible = 1;
+        face.car_garage = cg;
+        UsedCarRoot::rygarTurn(face, 0);
+    }
+)~";
 // the car of the card the cursor is on turns, the others stand still
 const char kTurn[] = R"~(
+    if (UsedCarRoot::rygarPic) { on = 0; }
     if (face.car_model != nil) {
         face.car_model.motion = on;
         if (on == 0) {
@@ -517,10 +547,14 @@ bool hal::rygar::DealerScript(std::string& d)
         return false;
     std::string open = Asking(kOpen);
     open.replace(open.find("METERWEEK"), 9, meter);
+    if (!PhotoList().empty()) // (tools/car_photos.py: these cars, each in the paint asked for)
+        for (const auto& [was, is] : { std::pair{ "label = car_list[i];", "label = DEALER(\"list|label\");" }, { "col_list[i], meter);", "DEALER(\"list|paint\").toInt(), -1);" } })
+            open.replace(open.find(was), strlen(was), HostCalls(is, "DEALER", "dealer"));
     const auto P = { "GTmodeProject", "UsedCarRoot" };
     const Lines page{ FunctionText("rygarOpen", { "context" }, open.c_str()), FunctionText("rygarList", { "context", "but" }, Asking(kList).c_str()),
         FunctionText("rygarPrices", { "context" }, Asking(kPriceTexts).c_str()), FunctionText("rygarFill", { "context", "name" }, Asking(kFill).c_str()), FunctionText("rygarShow", { "context" }, Asking(kShow).c_str()),
-        FunctionText("rygarTurn", { "face", "on" }, kTurn), FunctionText("rygarCursor", { "context" }, Asking(kCursor).c_str()), FunctionText("rygarClose", { "context" }, Asking(kClose).c_str()) };
+        FunctionText("rygarTurn", { "face", "on" }, kTurn), FunctionText("rygarFace", { "context", "face" }, kFace),
+        FunctionText("rygarPicture", { "context", "card", "cg", "info" }, kPicture), FunctionText("rygarCursor", { "context" }, Asking(kCursor).c_str()), FunctionText("rygarClose", { "context" }, Asking(kClose).c_str()) };
     if (!InsertText(now, "onInitialize", "usedcar/", 0, { { "context", 0 } }, "return UsedCarRoot::rygarOpen(context);") ||
         !InsertText(now, "onFinalize", "ScrollBox|UsedCarModule", 0, { { "context", 0 } }, "UsedCarRoot::rygarClose(context);") ||
         !InsertText(now, "onCancel", "ShopTable", 0, { { "context", 0 } }, Asking(kBack).c_str()) ||
@@ -629,9 +663,12 @@ std::string hal::rygar::DealerText(const char* what)
             g.event.clear(), g.race.clear();
         g.from = g.race.empty() ? State::kNo : State::kOpen;
         g.typing = -1, g.open.clear(), g.owned.clear(), l.Clear(), g.drawn.assign(DealerList::kCards, -2);
+        PhotoCards();
     }
     else if (q == "owned")
         g.owned.insert(w[1]);
+    else if (q == "car" && !PhotoList().empty() && l.All() == int(PhotoList().size()))
+        ; // (the lots have room for more)
     else if (q == "car")
         l.Add({ w[1], w[2], number(3), number(4), number(5), number(6), w[7], w[8], w[9], w[10] == "1", w[11] != "0", g.owned.count(w[2]) != 0, w[12] == "1", w[13] == "1", w[14], w[15] });
     else if (q == "refresh")
@@ -726,10 +763,16 @@ std::string hal::rygar::DealerText(const char* what)
     }
     else if (q == "leave")
         g.open = w[1];
+    else if (q == "list") // (each asked for once, in turn; the last one over and over)
+    {
+        const auto& list = PhotoList();
+        const auto& car = list[std::min(size_t(l.All()), list.size() - 1)];
+        return w[1] == "label" ? car.first : N(car.second);
+    }
     else if (q == "mode")
         return DealerPictures() ? "pic" : "3d";
     else if (q == "pict")
-        return CarPicture(w[1]);
+        return CardPicture(atoi(w[1].c_str()), w[2], atoi(w[3].c_str()));
     else if (q == "say")
         return Say(w[1].c_str());
     else if (q == "event")
@@ -777,9 +820,18 @@ std::string hal::rygar::CarPicture(const std::string& label)
     return res;
 }
 
+std::string hal::rygar::CardPicture(int card, const std::string& label, int colour)
+{
+    if (PhotosOn())
+        if (const std::string is = PhotoCard(card, label, colour); !is.empty())
+            return (is == "take" ? "t|" : is == "first" ? "n|" : "p|") + PhotoTexture(card);
+    return CarPicture(label);
+}
+
 void hal::rygar::DealerFiles(const ReadVolume& read, std::vector<VolumeFile>& files)
 {
     constexpr const char* kLot = "projects/gtmode/US/UsedCarRoot.gpb";
+    PhotoFiles(files);
     std::vector<Picture> lot = Unpack(read(kLot));
     size_t n = 0;
     if (!lot.empty())

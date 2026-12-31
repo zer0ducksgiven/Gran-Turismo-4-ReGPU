@@ -5,6 +5,7 @@
 // gathered per frame and handed to the D3D12 renderer at each VBLANK; uploads (BITBLTBUF/TRXPOS/
 // TRXREG/TRXDIR + HWREG) go into a host copy of the GS's 4 MB local memory in its own block
 // layout, from which the renderer decodes textures.
+#include "hal/rygar/car_photos.h"
 #include "hal/game_abi.h"
 #include "hal/memory.h"
 #include "hal/low_memory.h"
@@ -1235,7 +1236,9 @@ void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
         memo = { p.tex0, p.texa, p.frame, g_uploadCount, g_clutVersion, g_fbDrawnVersion, g_buildSerial, tme, p.tex, p.fbTex,
                  p.memIdxFbp, p.memClutFbp, p.memIdxFbw, p.memClutFbw, p.memIdx, p.memPal, true };
     // texture packs (texpack.h): PCSX2's name for this texture, from local memory as this draw sees it
-    if (tme && p.tex >= 0 && hal::PackOn() && !hal::DialTex0(p.tex0))
+    if (const int card = tme && p.tex >= 0 ? hal::rygar::PhotoCardOf(*g_building.textures[size_t(p.tex)]) : -1; card >= 0) // a car's photo (car_photos.h)
+        p.pack = (hal::rygar::kPhotoPack + card) * 4;
+    else if (tme && p.tex >= 0 && hal::PackOn() && !hal::DialTex0(p.tex0))
     {
         static uint64_t lastClamp = 0, lastSerial = ~0ull;
         static int lastTex = -1, pack = -1;

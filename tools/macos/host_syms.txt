@@ -46,6 +46,7 @@ gt4_cam_text
 gt4_camera_page
 gt4_camera_want
 gt4_car_detail_host
+gt4_car_photo
 gt4_car_room
 gt4_course_room
 gt4_mod_course

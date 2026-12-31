@@ -7,6 +7,7 @@
 #include <set>
 #include <vector>
 
+#include "hal/rygar/car_photos.h"
 #include "hal/rygar/dealer.h"
 #include "hal/rygar/page.h"
 #include "hal/rygar/texts.h"
@@ -73,19 +74,14 @@ const char kOpen[] = R"~(
         i = i + 1;
     }
     pic = AUCTION("mode") == "pic";
+    UsedCarRoot::rygarPic = pic;
     i = 1;
     while (i <= 6) {
         card = AuctionMenu::Pane["Car" + i];
         face = card["CarFace"];
         face.visible = !pic;
         card["CarPic"].visible = pic;
-        if (!pic) {
-            face.image_path = "image/gtmode/car/env_akasaka.png";
-            face.doInitialize(context);
-            face.action_type = "normal";
-            face.quality_level = 1;
-            face.mirror = 0;
-        }
+        if (!pic) { UsedCarRoot::rygarFace(context, face); }
         i = i + 1;
     }
 )~";
@@ -118,16 +114,7 @@ const char kRows[] = R"~(
             torque = main::menu::MUtility::GetFormatString("@usedtorque", label);
             BIDS("made|" + s);
             if (pic) {
-                info = AUCTION("pict|" + label);
-                img = card["CarPic"];
-                if (info.substr(0, 2) == "p|") {
-                    img.x = 12.0; img.y = 26.0; img.w = 112.0; img.h = 70.0;
-                } else {
-                    img.x = 4.0; img.y = 27.0; img.w = 128.0; img.h = 68.0;
-                }
-                img.from_disk = 1;
-                img.image_path = info.substr(2);
-                img.doInitialize(context);
+                UsedCarRoot::rygarPicture(context, card, cg, AUCTION("pict|" + s + "|" + label + "|" + cg.getColorIndex().toString()));
             } else {
                 face = card["CarFace"];
                 face.car_garage = cg;
@@ -254,7 +241,7 @@ std::string hal::rygar::AuctionPageText(const char* what)
             w.back() += *c;
     w.resize(std::max<size_t>(w.size(), 7));
     if (w[0] == "open")
-        owned.clear();
+        owned.clear(), PhotoCards();
     else if (w[0] == "owned")
         owned.insert(w[1]);
     else if (w[0] == "mode")
@@ -263,7 +250,7 @@ std::string hal::rygar::AuctionPageText(const char* what)
         return DealerPictures() ? "pic" : "3d";
     }
     else if (w[0] == "pict")
-        return CarPicture(w[1]);
+        return CardPicture(atoi(w[1].c_str()), w[2], atoi(w[3].c_str()));
     else if (w[0] == "has")
         return owned.count(w[1]) ? "1" : "";
     else if (w[0] == "price") // "Cr. 1,000" as the dealer has it, "Cr.1,000"

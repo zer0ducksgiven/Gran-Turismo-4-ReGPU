@@ -109,8 +109,10 @@ public sealed class GameSettings
     public string LauncherWindow { get; set; } = "auto";
     /// <summary>The questions of the first start have been answered (launcher_setup).</summary>
     public bool LauncherSetup { get; set; }
-    /// <summary>The cockpit view's 3D interiors come with Z-tune by themselves (Interiors.cs), until the player stops or removes them (launcher_interiors).</summary>
+    /// <summary>The cockpit view's 3D interiors come with Z-tune by themselves (Downloads.cs), until the player stops or removes them (launcher_interiors).</summary>
     public bool WantInteriors { get; set; } = true;
+    /// <summary>... and the pictures of the used cars with Rygar Edition (launcher_car_photos).</summary>
+    public bool WantCarPhotos { get; set; } = true;
     /// <summary>The last reset of everyone's settings this file has had (settings_reset; ResetOnce), and what the page
     /// still has to say at its start, "reset" (launcher_notice).</summary>
     public int SettingsReset { get; set; } = Resets;
@@ -380,6 +382,7 @@ public sealed class GameSettings
                 case "launcher_window": s.LauncherWindow = v is "full" or "window" ? v : "auto"; break;
                 case "launcher_setup": s.LauncherSetup = Bool(v); break;
                 case "launcher_interiors": s.WantInteriors = Bool(v); break;
+                case "launcher_car_photos": s.WantCarPhotos = Bool(v); break;
                 case "settings_reset": s.SettingsReset = int.TryParse(v, out var had) ? had : 0; break;
                 case "launcher_notice": s.LauncherNotice = v == "reset" ? v : ""; break;
                 case "texture_packs": s.TexturePacks = Bool(v); break;
@@ -515,6 +518,7 @@ public sealed class GameSettings
             ("launcher_window", LauncherWindow is "full" or "window" ? LauncherWindow : "auto"),
             ("launcher_setup", B(LauncherSetup)),
             ("launcher_interiors", B(WantInteriors)),
+            ("launcher_car_photos", B(WantCarPhotos)),
             ("settings_reset", SettingsReset.ToString(CultureInfo.InvariantCulture)),
             ("launcher_notice", LauncherNotice == "reset" ? "reset" : ""),
             ("texture_packs", B(TexturePacks)),

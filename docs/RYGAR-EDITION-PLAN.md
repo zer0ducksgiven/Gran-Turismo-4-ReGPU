@@ -416,7 +416,20 @@ smallest spacing does not fit, the grid starts further back or the race stands, 
   fades a car in over two seconds, which is made for a page with one.
 - Marks: owned, sold out, best power-to-weight for the price. Pictures in the car's real colour.
 - **Buy Used** on the event page opens it with only cars that may enter, and returns to the event page afterwards.
-- Car pictures: by default (`rygar_dealer_cars = picture`, configurable in the launcher and in-game options), each card shows the car's static disc picture (`piece/car_pict/<label>.img`, falling back to `piece/car_mini/<label>.img`) so the dealer and Auction stay at 60 FPS on integrated GPUs. Switching to `real_car` draws the six cars live in 3D in their own paint, with the focused one turning.
+- Car pictures: by default (`rygar_dealer_cars = picture`, configurable in the launcher and in-game options) the cards of the dealer and the
+  Auction show a picture of the car, so that both stay at 60 FPS on integrated GPUs. `real_car` draws the six cars live in 3D, with the
+  focused one turning.
+  - The pictures are photos of the game's own cars, 800x500, each in the paint on sale
+    ([car_photos.h](../src/hal/rygar/car_photos.h)). The disc's own ones are 160x100, always in the catalogue's colour, and some 230 cars
+    have only one of 56x30.
+  - They come in one file, `car_photos.pak` beside the game, which the launcher downloads by itself while Rygar Edition is on
+    (`Downloads.cs`; Z-tune, Rygar Edition, Car pictures stops or removes it, and `launcher_car_photos = false` in gt4.ini remembers that).
+  - A car that isn't in it (a mod's, a paint of the player's own, or no file yet) is photographed by the game the first time a card shows
+    it: its model is loaded, drawn once at 2560x1792 into a target nobody sees, on black and on white, and never again. Those go into the
+    `car_photos` folder. The names have a hash of the model in them, so a mod's car never gets the disc's picture.
+  - New ones: `tools/dev build`, `python3 tools/car_photos.py take build/car_photos` (every car that may be sold, in every paint: some 3600,
+    half an hour with a GPU), look through them, `python3 tools/car_photos.py pack build/car_photos car_photos.pak`. Attach that to the release
+    and put the release, its size and its SHA-256 in `Downloads.cs`: the launcher takes no other file. Pictures are not kept in Git.
 - A purchase made for an event goes back to it, in the new car.
 - Z-tune overlap: `used_cars`, `sales` and `owned_marks` keep working underneath. `quick_menu`'s lot entries open this dealer.
 - Z-tune's Auction (`auction`, [AUCTION.md](AUCTION.md)): its list is drawn with the dealer's cards while the dealer is on. Only

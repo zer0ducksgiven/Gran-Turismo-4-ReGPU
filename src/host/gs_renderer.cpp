@@ -12,6 +12,7 @@
 #if GT4_MACOS
 #include "platform/macos/d3d12_sdl.h"
 #endif
+#include "hal/rygar/car_photos.h"
 #include "hal/debug_panel.h"
 #include "hal/garage_snap.h"
 #include "hal/game_abi.h"
@@ -5403,8 +5404,11 @@ void RendererLampCollect()
 
 // This slot's readbacks, from kFrames frames ago: to GS pixels (the target holds alpha 0x80 as
 // 1.0, so alpha comes back as 0..0x80) for the GS back end
+#include "renderer/car_photos.inl"
+
 void FinishReadbacks()
 {
+    PhotosDone();
     if (g_lampEarly)
         RendererLampCollect(); // (this slot's picture is done: its test goes now at the latest, before it is filled again)
     for (Renderer::Readback& rb : g_r.readbacks[g_r.frame])
@@ -6825,6 +6829,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         g_depthFirst.Close();
         size_t segEnd = 0;     // the primitives from i drawn into one frame buffer in a row end here
         UINT segW = 0, segH = 0; // and reach no further than this
+        PhotoBegin(f);
         while (i < f.prims.size())
         {
             const hal::GsPrim& p0 = f.prims[i];
@@ -6838,6 +6843,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 g_depthFirst.Close();
                 if (!p0.Mark())
                     RunLocalCopy(p0, list);
+                else if (p0.Mark() == hal::GsPrim::kMarkPhoto)
+                    i = PhotoMark(f, i, list, shadow);
                 else if (p0.Mark() == hal::GsPrim::kMarkScene)
                 {
                     envDone = false, env = nullptr;
@@ -6863,6 +6870,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 else if (env && p0.Mark() == hal::GsPrim::kMarkMirrorDrawn && envDone)
                     envApply(p0.MarkId());
                 segEnd = ++i; // (the next draws' extent from them)
+                continue;
+            }
+            if (PhotoSkips(p0))
+            {
+                i++;
                 continue;
             }
             const uint32_t fbp = uint32_t(p0.frame & 0x1FF) * 32; // FBP in 2048-word units -> blocks of 64 words... kept as an id
@@ -6904,26 +6916,27 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 fbp != uint32_t(f.displayFb & 0x1FF) * 32;
             if (wideNow && (fixedScene || NativeNow()))
                 g_makeGrid = sceneTall ? GridsNow().scene : GridsNow().wide;
+            const bool photo = PhotoInto(fbp); // (a car's photo: a target of its own, which stays as it was made)
             const bool squareNow = SquareGrids() && !wideNow && ((p0.frame >> 16) & 0x3F) == 4 && needW >= 200 && needW <= 260 && needH >= 200 && needH <= 260 && fbp != uint32_t(f.displayFb & 0x1FF) * 32;
             if (squareNow)
                 g_makeGrid = SquareGrid();
             const uint32_t wheelInto = g_wheels && (uint32_t(p0.frame >> 9) & 0x7F) >= kRim ? uint32_t(p0.frame >> 9) & 0x7F : 0; // (OwnWheels)
             const uint32_t ownInto = g_own.empty() || wheelInto ? 0 : uint32_t(p0.frame >> 9) & 0x7F; // (OwnReflections)
-            Target& own = ownInto ? OwnPicture(ownInto, list) : TargetFor(fbp, list, needW, needH);
+            Target& own = ownInto ? OwnPicture(ownInto, list) : photo ? g_photo.t : TargetFor(fbp, list, needW, needH);
             g_makeGrid = {};
-            if (!ownInto)
+            if (!ownInto && !photo)
                 GrowTarget(list, own, needW, needH);
-            if (!ownInto && NoteUsed(own, needW, needH))
+            if (!ownInto && !photo && NoteUsed(own, needW, needH))
             {
                 static int told = 0;
                 if (told++ < 20)
                     Log("gs renderer: the target at FBP %u, %ux%u, is made %ux%u: no more of it is used", fbp, own.w, own.h, ExtentW(own.usedW), ExtentH(own.usedH));
                 ResizeTarget(list, own, ExtentW(own.usedW), ExtentH(own.usedH), true);
             }
-            if (!ownInto)
+            if (!ownInto && !photo)
                 NotePages(own, fbp / 32, uint32_t(p0.frame >> 16) & 0x3F, uint32_t(p0.frame >> 24) & 0x3F, needH);
             // a race's scene (3D shapes over more lines than a display buffer has, not shown itself): SceneSy's lines
-            if (!g_r.shadow && !g_r.snapshot && !ownInto)
+            if (!g_r.shadow && !g_r.snapshot && !ownInto && !photo)
             {
                 if (needH > 288 && p0.type == native::kPrimShape && fbp != uint32_t(f.displayFb & 0x1FF) * 32)
                     own.tallAt = g_r.number;
@@ -7147,7 +7160,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             int hudSome = 0;
             const hal::GsTexture* hudLive = nullptr;
             // a texture pack's picture goes before the port's own art: it was put there by hand
-            const UINT pack = srv && !mem && !fb && textured && p0.pack >= 0 ? PackFor(p0.pack / 4) : 0;
+            const UINT pack = srv && !mem && !fb && textured && p0.pack >= 0 ? (p0.pack / 4 >= hal::rygar::kPhotoPack ? PhotoFor(p0.pack / 4 - hal::rygar::kPhotoPack) : PackFor(p0.pack / 4)) : 0;
             const hal::GsTexture* hud = !pack && srv && !mem && !fb && textured && p0.tex >= 0 && (p0.clamp & 0x3FF003FFFull) == 10 && SharpHud() ? hal::HudArt(*f.textures[p0.tex], p0.clamp, hudRoom, hudSome, hudLive) : nullptr;
             // (text with any character that is not redrawn keeps the game's own throughout: the two do not mix in a line)
             if (hud && hudSome)
@@ -7445,7 +7458,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // (a run that reads the target where it writes only depths, GT4's sky marked far away, reads it brought up to date
             // and writes the multisampled depths: no colour is drawn. GT4_MSAA_SKY=0: drawn as it is, the copy started again)
             static const bool msSky = !getenv("GT4_MSAA_SKY") || atoi(getenv("GT4_MSAA_SKY")) != 0;
-            bool msNow = msN > 1 && t.msOk && ((readsItself && msSky) || (fb != &t && dc != &t)) && mi != &t && mc != &t && MsMake(t);
+            bool msNow = msN > 1 && t.msOk && !photo && ((readsItself && msSky) || (fb != &t && dc != &t)) && mi != &t && mc != &t && MsMake(t);
             Target* other = nullptr; // (OtherOf: the target as it was)
             UINT alphaSrv = 0;       // (SelfCopyAlpha)
             // RT1: the target's alpha bytes when the draw writes alpha, else a sink
@@ -7519,8 +7532,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (used > first || drawShapes)
             {
                 g_makeGrid = { t.sx, t.sy };
-                Depth& zb = DepthFor(uint32_t(p0.zbuf & 0x1FF), list, needW, needH);
+                Depth& zb = photo ? g_photo.z : DepthFor(uint32_t(p0.zbuf & 0x1FF), list, needW, needH);
                 g_makeGrid = {};
+                if (!photo)
                 {
                     Depth was;
                     was.usedW = zb.usedW, was.usedH = zb.usedH, was.lateW = zb.lateW, was.lateH = zb.lateH, was.usedAt = zb.usedAt;
@@ -7597,7 +7611,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     bb.Flush(list);
                 }
                 const D3D12_RESOURCE_DESC msd = msNow ? t.ms->GetDesc() : D3D12_RESOURCE_DESC{};
-                const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(msNow ? t.msRtv : t.rtv), msNow ? (writesAlpha ? Rtv(t.msAbRtv) : MsAbSink(UINT(msd.Width), msd.Height)) : Rtv(writesAlpha ? t.abRtv : g_r.abSinkRtv) },
+                const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(msNow ? t.msRtv : t.rtv), msNow ? (writesAlpha ? Rtv(t.msAbRtv) : MsAbSink(UINT(msd.Width), msd.Height)) : Rtv(writesAlpha || photo ? t.abRtv : g_r.abSinkRtv) },
                                                   dsv = msNow ? (usesZ && zFits ? Dsv(zb.msDsv) : MsNoDsv()) : Dsv(zFits ? zb.dsv : noDsv);
                 const D3D12_CPU_DESCRIPTOR_HANDLE cRtv = rtvs[0], cAb = msNow ? Rtv(t.msAbRtv) : Rtv(t.abRtv); // (the fills as clears, below)
                 const uint32_t msBit = msNow ? kMsaaBit : 0;
@@ -7962,7 +7976,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             list->IASetIndexBuffer(&ibv);
                             g_cnt.worked = true;
                         }
-                        else if (shapeIndirect && drawArgUsed + (j - i) <= drawArgCap)
+                        else if (shapeIndirect && !photo && drawArgUsed + (j - i) <= drawArgCap) // (a photo's are drawn twice: the second time these came out wrong)
                         {
                             // (with none of our own shapes in the picture, no culling but the indices' own)
                             const bool ours = g_oursDrawn || LiveryAny() || !g_insideRun.empty();

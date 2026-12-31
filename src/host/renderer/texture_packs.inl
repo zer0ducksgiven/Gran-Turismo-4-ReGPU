@@ -10,6 +10,11 @@ struct PackPicture
     uint64_t lastUse = 0, bytes = 0;
 };
 std::vector<PackPicture> g_packs; // by hal::PackFile's numbers
+// The cars' photos come the same way (hal/rygar/car_photos.h), on top of the packs' share: kPhotoPack and the photo's number
+std::vector<PackPicture> g_photoPictures;
+constexpr size_t kPhotosKept = 48; // 2 MB each
+PackPicture& PackAt(int n) { return n >= hal::rygar::kPhotoPack ? g_photoPictures[size_t(n - hal::rygar::kPhotoPack)] : g_packs[size_t(n)]; }
+bool g_packMissed = false; // a draw's picture was still being read
 uint64_t g_packBytes = 0;         // in the live ones
 std::atomic<int64_t> g_packPending{ 0 }; // bytes read and not copied yet
 struct PackReady
@@ -52,14 +57,15 @@ void PackLoop()
             g_packWork.wait(lock, [] { return !g_packAsked.empty() && g_packPending.load() < (96 << 20); });
             r.picture = g_packAsked.back(), g_packAsked.pop_back(); // the newest first: it is on the screen now
         }
-        const std::filesystem::path file = hal::PackFile(r.picture);
+        const bool photo = r.picture >= hal::rygar::kPhotoPack;
+        const std::filesystem::path file = photo ? "a car's photo" : hal::PackFile(r.picture);
         PackImage im;
         const char* why = "";
         bool ok = false;
         try
         {
-            ok = LoadPackImage(file, 2048, im, why);
-            if (const int a = hal::PackAlpha(r.picture); ok && a >= 0 && im.format == DXGI_FORMAT_R8G8B8A8_UNORM)
+            ok = photo ? hal::rygar::PhotoLoad(r.picture - hal::rygar::kPhotoPack, im, why) : LoadPackImage(file, 2048, im, why);
+            if (const int a = photo ? -1 : hal::PackAlpha(r.picture); ok && a >= 0 && im.format == DXGI_FORMAT_R8G8B8A8_UNORM)
                 for (const PackLevel& l : im.levels)
                     for (size_t k = l.at + 3; k < l.at + size_t(l.pitch) * l.rows; k += 4) im.bytes[k] = uint8_t(a);
         }
@@ -112,12 +118,30 @@ void PackLoop()
     }
 }
 
+// more photos than are on a few pages: those unseen the longest go
+void PhotosLetGo()
+{
+    for (;;)
+    {
+        size_t live = 0;
+        PackPicture* oldest = nullptr;
+        for (PackPicture& k : g_photoPictures)
+            if (k.state == PackPicture::kLive)
+                live++, oldest = !oldest || k.lastUse < oldest->lastUse ? &k : oldest;
+        if (live <= kPhotosKept || oldest->lastUse + 120 >= g_r.number)
+            return;
+        g_r.uploads[g_r.frame].push_back(std::move(oldest->tex));
+        g_r.deadSrv[g_r.frame].push_back(oldest->srv);
+        *oldest = {};
+    }
+}
+
 // Start of a picture: what the threads have read copied to the card, and the share of memory kept to
 void PackUploads(ID3D12GraphicsCommandList* list)
 {
     static std::vector<PackReady> ready;
     ready.clear();
-    if (g_packs.empty())
+    if (g_packs.empty() && g_photoPictures.empty())
         return;
     {
         std::lock_guard lock(g_packMutex);
@@ -132,10 +156,13 @@ void PackUploads(ID3D12GraphicsCommandList* list)
         g_packWork.notify_all();
     for (PackReady& r : ready)
     {
-        PackPicture& k = g_packs[size_t(r.picture)];
+        PackPicture& k = PackAt(r.picture);
+        const bool photo = r.picture >= hal::rygar::kPhotoPack;
         if (!r.tex)
         {
             k.state = PackPicture::kBad;
+            if (photo)
+                hal::rygar::PhotoBad(r.picture - hal::rygar::kPhotoPack);
             continue;
         }
         for (UINT n = 0; n < r.levels; n++)
@@ -162,12 +189,13 @@ void PackUploads(ID3D12GraphicsCommandList* list)
         sd.Texture2D.MipLevels = r.levels;
         g_r.device->CreateShaderResourceView(r.tex.Get(), &sd, SrvCpu(k.srv));
         k.tex = std::move(r.tex), k.bytes = r.bytes, k.lastUse = g_r.number, k.state = PackPicture::kLive;
-        g_packBytes += k.bytes;
+        g_packBytes += photo ? 0 : k.bytes;
     }
+    PhotosLetGo();
     // (no more than a quarter of the views either: the game's own textures need theirs)
     static size_t live = 0;
     for (const PackReady& r : ready)
-        live += g_packs[size_t(r.picture)].state == PackPicture::kLive;
+        live += r.picture < hal::rygar::kPhotoPack && g_packs[size_t(r.picture)].state == PackPicture::kLive;
     if (g_packBytes <= PackBudget() && live <= kSrvs / 4)
         return;
     static std::vector<std::pair<uint64_t, uint32_t>> order;
@@ -192,6 +220,37 @@ void PackUploads(ID3D12GraphicsCommandList* list)
         told++, Log("texture packs: %zu pictures let go, %zu kept (%llu MB)", gone, live, (unsigned long long)(g_packBytes >> 20));
 }
 
+void PackThreads()
+{
+    static const bool started = [] {
+        for (int k = 0; k < 2; k++)
+            std::thread(PackLoop).detach();
+        return true;
+    }();
+    (void)started;
+}
+
+// The photo on a card (0: none yet)
+UINT PhotoFor(int card)
+{
+    const int n = hal::rygar::PhotoOf(card);
+    if (n < 0)
+        return 0;
+    if (size_t(n) >= g_photoPictures.size())
+        g_photoPictures.resize(size_t(n) + 1);
+    PackThreads();
+    PackPicture& k = g_photoPictures[size_t(n)];
+    k.lastUse = g_r.number;
+    if (k.state == PackPicture::kNone)
+    {
+        k.state = PackPicture::kAsked;
+        std::lock_guard lock(g_packMutex);
+        g_packAsked.push_back(hal::rygar::kPhotoPack + n);
+        g_packWork.notify_one();
+    }
+    return k.state == PackPicture::kLive ? k.srv : 0;
+}
+
 // The pack picture for a texture the game draws (0: none, or not read yet), asked for the first time
 UINT PackFor(int n)
 {
@@ -201,8 +260,7 @@ UINT PackFor(int n)
     {
         g_packs.resize(size_t(hal::PackCount()));
         Log("texture packs: up to %llu MB of video memory", (unsigned long long)(PackBudget() >> 20));
-        for (int k = 0; k < 2; k++)
-            std::thread(PackLoop).detach();
+        PackThreads();
     }
     PackPicture& k = g_packs[size_t(n)];
     k.lastUse = g_r.number;
@@ -216,5 +274,6 @@ UINT PackFor(int n)
         g_packAsked.push_back(n);
         g_packWork.notify_one();
     }
+    g_packMissed |= k.state == PackPicture::kAsked;
     return 0;
 }
