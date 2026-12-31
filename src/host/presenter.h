@@ -63,6 +63,8 @@ int64_t PresenterPacedNs();
 bool PresenterGpuStats(double& meanMs, double& maxMs, double& waitMs, unsigned& pictures);
 // every picture's GPU time (us) and the pictures timed, so far (the high frame rate loop's load)
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures);
+// the GPU's time for one of the game's frames lately, in ms, however many a picture had (0: not known; any thread)
+double PresenterGpuFrameMs();
 uint64_t PresenterGpuSent();                 // the last presented picture's fence value
 bool PresenterGpuReached(uint64_t fence);    // and whether the GPU is through with one
 unsigned PresenterGpuPending();

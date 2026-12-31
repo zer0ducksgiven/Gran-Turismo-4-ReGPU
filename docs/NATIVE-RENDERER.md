@@ -150,6 +150,20 @@ pictures a second with and without. In the log: `steps: N race steps in N VBLANK
 fell behind (always with `GT4_HFR_STATS=1`). A triple screen's catch-up steps had never run (`gt4port_hfr_between` was still
 set): its race was slow by every VBLANK it missed, 37 steps a second at 25 ms a picture. `TestSlowGpuE2E`, `TestSlowGpu60E2E`.
 
+## A GPU too slow for the menus
+
+A frame the renderer hasn't taken yet is drawn with the next one as one picture, four at most (`GT4_MERGE_MOST`), so that the
+game goes on when the renderer was held up. But the picture draws all of them. GT4 draws the car of the garage and the
+showrooms four times a frame, and with graphics in a processor that took longer than a VBLANK: the frames that came in
+meanwhile made the next picture longer still, up to four in each (report 156: under 10 pictures a second wherever a car is
+shown).
+
+So from 14 ms a frame on (`PresenterGpuFrameMs`: a picture's GPU time over the frames in it, followed) the menus' frames
+aren't drawn together any more, and the GS waits for the renderer (`src/hal/merge_most.h`, `FinishBuilding`). With `max_fps`
+under 60 as many still are as the GPU draws in the time a picture is up. A race is left as it was, it draws fewer pictures itself
+(above). `GT4_MERGE_MENU=0`: as before. The Mac build has a rule of its own there. `tests/renderer/merge_most.cpp`,
+`tests/rygar/test_slow_gpu_menus_e2e.py` (`set_setting test_menu_slow`).
+
 ## Historical performance notes
 
 The measurements and defaults below describe the builds at the time of each experiment.

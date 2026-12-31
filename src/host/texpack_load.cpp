@@ -197,3 +197,10 @@ bool LoadPackImage(const std::filesystem::path& file, uint32_t maxSide, PackImag
         return LoadDds(std::move(data), maxSide, out, why);
     return LoadWic(data, maxSide, out, why);
 }
+
+void MakePackImage(std::vector<uint8_t> rgba, uint32_t w, uint32_t h, PackImage& out)
+{
+    out = {};
+    out.bytes = std::move(rgba), out.levels = { { w, h, w * 4, h, 0 } };
+    MakeLevels(out);
+}

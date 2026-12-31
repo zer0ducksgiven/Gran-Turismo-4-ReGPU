@@ -10,10 +10,12 @@ extern void gt4_dbg(const char *, ...);
 
 /* Every car of a race gets a place for a model as large as the largest installed (func_003ED948), all in one block of the game's
    memory, which ends below 256 MB. GT4's own cars leave room for 128; a mod's of 2 MB would ask for more than there is and the
-   race would not load. Past 64 cars the grid is what fits (92 MB: the rest of the game and of a race of 128). */
+   race would not load. Past 64 cars the grid is what fits: a race takes nine places and a half more than its cars, 1 MB more a car,
+   and 28 MB (CarFileMost, src/hal/mod_cars.cpp, which has the mods' cars small enough for 64). */
 static int fits(int n)
 {
-    const int most = n > 64 ? (int)((gt4_guest_ram_top() - (92u << 20)) / (unsigned)gt4_car_room(0)) - 2 : n;
+    const int room = gt4_car_room(0) >> 10, ram = (int)(gt4_guest_ram_top() >> 10); /* KB */
+    const int most = n > 64 ? (ram - (28 << 10) - room * 19 / 2) / (room + 1024) : n;
     if (most >= n)
         return n;
     gt4_dbg("grid: %d cars and not %d: a mod's car needs %d KB a place", most > 64 ? most : 64, n, gt4_car_room(0) >> 10);

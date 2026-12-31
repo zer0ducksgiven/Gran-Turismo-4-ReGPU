@@ -12,6 +12,7 @@
 #if GT4_MACOS
 #include "platform/macos/d3d12_sdl.h"
 #endif
+#include "hal/rygar/car_photos.h"
 #include "hal/debug_panel.h"
 #include "hal/garage_snap.h"
 #include "hal/game_abi.h"
@@ -47,6 +48,7 @@
 #include <vector>
 
 #include "hal/gs.h"
+#include "hal/merge_most.h"
 #include "hal/gs_mem.h"
 #include "gpu_lifetime.h"
 #include "log.h"
@@ -2485,6 +2487,11 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC PsoDesc(uint32_t key)
         bt.SrcBlendAlpha = blend & 0x800 ? D3D12_BLEND_ZERO : D3D12_BLEND_ONE; // (0x800: 0 written, the reflections' first pass)
         bt.DestBlendAlpha = D3D12_BLEND_ZERO;
         bt.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        if ((blend & 0x900) == 0x800) // (the reflections' second pass: the larger of its alpha and the target's, in both targets)
+        {
+            for (D3D12_RENDER_TARGET_BLEND_DESC* const m : { &bt, &pd.BlendState.RenderTarget[1] })
+                m->BlendEnable = TRUE, m->SrcBlend = m->DestBlend = m->SrcBlendAlpha = m->DestBlendAlpha = D3D12_BLEND_ONE, m->BlendOp = m->BlendOpAlpha = D3D12_BLEND_OP_MAX;
+        }
     }
     pd.DepthStencilState.DepthEnable = ztst != 1 || zwrite;
     pd.DepthStencilState.DepthFunc = ztst == 2 ? D3D12_COMPARISON_FUNC_GREATER_EQUAL : ztst == 3 ? D3D12_COMPARISON_FUNC_GREATER : D3D12_COMPARISON_FUNC_ALWAYS;
@@ -5403,8 +5410,11 @@ void RendererLampCollect()
 
 // This slot's readbacks, from kFrames frames ago: to GS pixels (the target holds alpha 0x80 as
 // 1.0, so alpha comes back as 0..0x80) for the GS back end
+#include "renderer/car_photos.inl"
+
 void FinishReadbacks()
 {
+    PhotosDone();
     if (g_lampEarly)
         RendererLampCollect(); // (this slot's picture is done: its test goes now at the latest, before it is filled again)
     for (Renderer::Readback& rb : g_r.readbacks[g_r.frame])
@@ -5828,6 +5838,9 @@ void GsRendererFrame()
         const uint32_t steps = f.step - std::exchange(last, f.step);
         Sleep(DWORD(slow) * std::min(f.why == uint8_t(hal::GsClose::Vblank) ? steps : steps || f.racePic ? uint32_t(f.merged) : 0u, 8u));
     }
+    // (the same for the menus' frames, while the game runs: the automation's set_setting test_menu_slow)
+    if (const uint32_t slow = hal::testMenuSlowMs.load(std::memory_order_relaxed); slow && have && f.why == uint8_t(hal::GsClose::Vblank) && !f.racePic)
+        Sleep(DWORD(slow) * std::max(1u, uint32_t(f.merged)));
     // GT4_TEST_LOAD_SLOW=ms[,s] (test runs): from s seconds after the first picture on, every picture before the first race
     // step takes that long, the loading screen's too
     if (static const char* const load = getenv("GT4_TEST_LOAD_SLOW"); load && have && !f.step)
@@ -6094,6 +6107,7 @@ struct SsLightGround
     D3D12_RECT rect;
     float consts[kConsts];
     size_t from = 0, to = 0; // native shapes: the primitives, instead of vertices
+    bool noTest = false;     // alpha test never discards: depth-only PSO with null PS
 };
 std::vector<SsLightGround> g_sslGround;
 // The race's worlds in a frame that get Rygar Edition's night and weather (envlight.h), each from its own marks (GsPrim::Mark):
@@ -6665,12 +6679,13 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             SetConsts(list, gr.consts, kConsts, 0);
                             uint32_t cull = ~0u;
                             bool drawable = false;
+                            const uint32_t noTest = gr.noTest ? kNoTestBit : 0;
                             for (size_t k = gr.from; k < gr.to; k++)
                             {
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
                                 if (sd.cull != cull)
-                                    cull = sd.cull, drawable = g_bound.Pso(list, PsoFor(0, gr.ztst, true, 0, NativeKey(cull)));
+                                    cull = sd.cull, drawable = g_bound.Pso(list, PsoFor(0, gr.ztst, true, 0, NativeKey(cull) | noTest));
                                 if (!drawable)
                                     continue;
                                 list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
@@ -6823,6 +6838,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         g_depthFirst.Close();
         size_t segEnd = 0;     // the primitives from i drawn into one frame buffer in a row end here
         UINT segW = 0, segH = 0; // and reach no further than this
+        PhotoBegin(f);
         while (i < f.prims.size())
         {
             const hal::GsPrim& p0 = f.prims[i];
@@ -6836,6 +6852,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 g_depthFirst.Close();
                 if (!p0.Mark())
                     RunLocalCopy(p0, list);
+                else if (p0.Mark() == hal::GsPrim::kMarkPhoto)
+                    i = PhotoMark(f, i, list, shadow);
                 else if (p0.Mark() == hal::GsPrim::kMarkScene)
                 {
                     envDone = false, env = nullptr;
@@ -6861,6 +6879,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 else if (env && p0.Mark() == hal::GsPrim::kMarkMirrorDrawn && envDone)
                     envApply(p0.MarkId());
                 segEnd = ++i; // (the next draws' extent from them)
+                continue;
+            }
+            if (PhotoSkips(p0))
+            {
+                i++;
                 continue;
             }
             const uint32_t fbp = uint32_t(p0.frame & 0x1FF) * 32; // FBP in 2048-word units -> blocks of 64 words... kept as an id
@@ -6902,26 +6925,27 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 fbp != uint32_t(f.displayFb & 0x1FF) * 32;
             if (wideNow && (fixedScene || NativeNow()))
                 g_makeGrid = sceneTall ? GridsNow().scene : GridsNow().wide;
+            const bool photo = PhotoInto(fbp); // (a car's photo: a target of its own, which stays as it was made)
             const bool squareNow = SquareGrids() && !wideNow && ((p0.frame >> 16) & 0x3F) == 4 && needW >= 200 && needW <= 260 && needH >= 200 && needH <= 260 && fbp != uint32_t(f.displayFb & 0x1FF) * 32;
             if (squareNow)
                 g_makeGrid = SquareGrid();
             const uint32_t wheelInto = g_wheels && (uint32_t(p0.frame >> 9) & 0x7F) >= kRim ? uint32_t(p0.frame >> 9) & 0x7F : 0; // (OwnWheels)
             const uint32_t ownInto = g_own.empty() || wheelInto ? 0 : uint32_t(p0.frame >> 9) & 0x7F; // (OwnReflections)
-            Target& own = ownInto ? OwnPicture(ownInto, list) : TargetFor(fbp, list, needW, needH);
+            Target& own = ownInto ? OwnPicture(ownInto, list) : photo ? g_photo.t : TargetFor(fbp, list, needW, needH);
             g_makeGrid = {};
-            if (!ownInto)
+            if (!ownInto && !photo)
                 GrowTarget(list, own, needW, needH);
-            if (!ownInto && NoteUsed(own, needW, needH))
+            if (!ownInto && !photo && NoteUsed(own, needW, needH))
             {
                 static int told = 0;
                 if (told++ < 20)
                     Log("gs renderer: the target at FBP %u, %ux%u, is made %ux%u: no more of it is used", fbp, own.w, own.h, ExtentW(own.usedW), ExtentH(own.usedH));
                 ResizeTarget(list, own, ExtentW(own.usedW), ExtentH(own.usedH), true);
             }
-            if (!ownInto)
+            if (!ownInto && !photo)
                 NotePages(own, fbp / 32, uint32_t(p0.frame >> 16) & 0x3F, uint32_t(p0.frame >> 24) & 0x3F, needH);
             // a race's scene (3D shapes over more lines than a display buffer has, not shown itself): SceneSy's lines
-            if (!g_r.shadow && !g_r.snapshot && !ownInto)
+            if (!g_r.shadow && !g_r.snapshot && !ownInto && !photo)
             {
                 if (needH > 288 && p0.type == native::kPrimShape && fbp != uint32_t(f.displayFb & 0x1FF) * 32)
                     own.tallAt = g_r.number;
@@ -7145,7 +7169,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             int hudSome = 0;
             const hal::GsTexture* hudLive = nullptr;
             // a texture pack's picture goes before the port's own art: it was put there by hand
-            const UINT pack = srv && !mem && !fb && textured && p0.pack >= 0 ? PackFor(p0.pack / 4) : 0;
+            const UINT pack = srv && !mem && !fb && textured && p0.pack >= 0 ? (p0.pack / 4 >= hal::rygar::kPhotoPack ? PhotoFor(p0.pack / 4 - hal::rygar::kPhotoPack) : PackFor(p0.pack / 4)) : 0;
             const hal::GsTexture* hud = !pack && srv && !mem && !fb && textured && p0.tex >= 0 && (p0.clamp & 0x3FF003FFFull) == 10 && SharpHud() ? hal::HudArt(*f.textures[p0.tex], p0.clamp, hudRoom, hudSome, hudLive) : nullptr;
             // (text with any character that is not redrawn keeps the game's own throughout: the two do not mix in a line)
             if (hud && hudSome)
@@ -7443,12 +7467,23 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             // (a run that reads the target where it writes only depths, GT4's sky marked far away, reads it brought up to date
             // and writes the multisampled depths: no colour is drawn. GT4_MSAA_SKY=0: drawn as it is, the copy started again)
             static const bool msSky = !getenv("GT4_MSAA_SKY") || atoi(getenv("GT4_MSAA_SKY")) != 0;
-            bool msNow = msN > 1 && t.msOk && ((readsItself && msSky) || (fb != &t && dc != &t)) && mi != &t && mc != &t && MsMake(t);
+            bool msNow = msN > 1 && t.msOk && !photo && ((readsItself && msSky) || (fb != &t && dc != &t)) && mi != &t && mc != &t && MsMake(t);
             Target* other = nullptr; // (OtherOf: the target as it was)
             UINT alphaSrv = 0;       // (SelfCopyAlpha)
             // RT1: the target's alpha bytes when the draw writes alpha, else a sink
             const bool writesAlpha = (p0.frame >> 56) != 0xFF && ((p0.frame >> 24) & 0xF) != 1;
             bool alphaDirect = false;
+            // Then the reflections of a car (Cs Ad + Cd, only where the target's alpha is under 0x80, 0x80 left there): once a
+            // pixel, however many parts lie over each other. TEST.DATE looks at the target as it was before the run, so the
+            // reflections write alpha 0 (a second layer adds nothing), and the run again its own alpha. Without it a badge's
+            // whole square and the edges of mirrors shone twice.
+            const bool onceOn = GT4_AB_SWITCH("GT4_REFLECT_ONCE", true);
+            const bool once = onceOn && date && !((p0.test >> 15) & 1) && blend && !shaderBlend && (p0.alpha & 0xFF) == 0x58 && !zwrite && atst == 1 && p0.type >= 3 && p0.type != 6 &&
+                              uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0;
+            // (Their first pass reads the alpha bytes themselves, which it does not write, and the second puts the larger of its
+            // alpha and what is there: 0 where the first drew, 0x80 or more where it did not. So neither needs a copy, and each
+            // copy was the GPU waiting for all before it twice, some 30 times a picture. GT4_REFLECT_DIRECT=0: a copy each)
+            bool onceDirect = false;
             if ((used > first || drawShapes) && dcBox)
             {
                 float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
@@ -7495,7 +7530,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (lighter && date && !shaderBlend)
                 {
                     // When the draw writes no alpha bytes (RT1 is abSinkRtv), t.ab is not written and can be read directly.
-                    if (!writesAlpha && !msNow && !t.msLive)
+                    onceDirect = once && !photo && !msNow && !t.msLive && GT4_AB_SWITCH("GT4_REFLECT_DIRECT", true);
+                    if ((!writesAlpha || onceDirect) && !msNow && !t.msLive)
                         alphaSrv = t.abSrv, alphaDirect = true;
                     else
                         alphaSrv = SelfCopyAlpha(t, list, box);
@@ -7517,8 +7553,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (used > first || drawShapes)
             {
                 g_makeGrid = { t.sx, t.sy };
-                Depth& zb = DepthFor(uint32_t(p0.zbuf & 0x1FF), list, needW, needH);
+                Depth& zb = photo ? g_photo.z : DepthFor(uint32_t(p0.zbuf & 0x1FF), list, needW, needH);
                 g_makeGrid = {};
+                if (!photo)
                 {
                     Depth was;
                     was.usedW = zb.usedW, was.usedH = zb.usedH, was.lateW = zb.lateW, was.lateH = zb.lateH, was.usedAt = zb.usedAt;
@@ -7568,7 +7605,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     BarrierBatch bb;
                     if (!msNow && !readsItself)
                         bb.Tex(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__);
-                    if (writesAlpha && !msNow)
+                    if (writesAlpha && !msNow && !onceDirect)
                         bb.Ab(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
                     else if (alphaDirect)
                         bb.Ab(list, t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -7595,7 +7632,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     bb.Flush(list);
                 }
                 const D3D12_RESOURCE_DESC msd = msNow ? t.ms->GetDesc() : D3D12_RESOURCE_DESC{};
-                const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(msNow ? t.msRtv : t.rtv), msNow ? (writesAlpha ? Rtv(t.msAbRtv) : MsAbSink(UINT(msd.Width), msd.Height)) : Rtv(writesAlpha ? t.abRtv : g_r.abSinkRtv) },
+                const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(msNow ? t.msRtv : t.rtv), msNow ? (writesAlpha ? Rtv(t.msAbRtv) : MsAbSink(UINT(msd.Width), msd.Height)) : Rtv((writesAlpha && !onceDirect) || photo ? t.abRtv : g_r.abSinkRtv) },
                                                   dsv = msNow ? (usesZ && zFits ? Dsv(zb.msDsv) : MsNoDsv()) : Dsv(zFits ? zb.dsv : noDsv);
                 const D3D12_CPU_DESCRIPTOR_HANDLE cRtv = rtvs[0], cAb = msNow ? Rtv(t.msAbRtv) : Rtv(t.abRtv); // (the fills as clears, below)
                 const uint32_t msBit = msNow ? kMsaaBit : 0;
@@ -7722,19 +7759,20 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 };
                 // the pixels that pass the alpha test, then those that fail it with what TEST.AFAIL
                 // leaves them: nothing (KEEP), colour only (FB_ONLY, RGB_ONLY) or depth only (ZB_ONLY)
-                // Then the reflections of a car (Cs Ad + Cd, only where the target's alpha is under 0x80, 0x80 left there): once a
-                // pixel, however many parts lie over each other. TEST.DATE looks at the target as it was before the run, so the
-                // reflections write alpha 0 (a second layer adds nothing), and the run again its own alpha. Without it a badge's
-                // whole square and the edges of mirrors shone twice.
-                const bool onceOn = GT4_AB_SWITCH("GT4_REFLECT_ONCE", true);
-                const bool once = onceOn && date && !((p0.test >> 15) & 1) && blend && !shaderBlend && (p0.alpha & 0xFF) == 0x58 && !zwrite && atst == 1 && p0.type >= 3 && p0.type != 6 &&
-                                  uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0;
                 for (int step = 0; step < 3; step++)
                 {
                     const bool alphaPass = step == 2;
                     const int failing = step == 1;
                     if (alphaPass && !once)
                         continue;
+                    const bool dated = date && !(alphaPass && onceDirect);
+                    if (alphaPass && onceDirect)
+                    {
+                        AbTransition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                        const D3D12_CPU_DESCRIPTOR_HANDLE both[2] = { Rtv(t.rtv), Rtv(t.abRtv) };
+                        g_bound.Targets(list, both, dsv);
+                        g_bound.Tables(list, srv, srv1, mi ? mi->abSrv : fbAb ? fbAb->abSrv : 0, mc ? mc->abSrv : 0, 0);
+                    }
                     bool zw = zwrite, colour = true;
                     if (!failing && atst == 0)
                         continue;
@@ -7837,16 +7875,16 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             continue;
                         zw = false; // (its depths are written)
                     }
-                    const unsigned eq = blend && colour && !alphaPass ? 0x100 | unsigned(p0.alpha & 0xFF) | (noAlpha ? 0x200 : 0) | (shaderBlend ? 0x400 : 0) | (once ? 0x800 : 0) : 0;
+                    const unsigned eq = blend && colour && !alphaPass ? 0x100 | unsigned(p0.alpha & 0xFF) | (noAlpha ? 0x200 : 0) | (shaderBlend ? 0x400 : 0) | (once ? 0x800 : 0) : alphaPass && onceDirect ? 0x800 : 0; // (0x800 alone: the larger alpha)
                     const float fix = float((p0.alpha >> 32) & 0xFF) / 128.0f;
-                    if (eq)
+                    if (eq & 0x100)
                         g_bound.Factor(list, std::min(fix, 1.0f));
                     // (a pack texture carries its cut bits in uiScale, so !pack keeps it off the PLAIN/FILTERED shaders
                     //  without shadowing the outer `pack` SRV that drives m6.z below)
-                    const bool ordinary = !mem && !pack && uiScale == 1.0f && !shaderBlend && paintCoat == 0.0f, plain = ordinary && !fb && !date;
+                    const bool ordinary = !mem && !pack && uiScale == 1.0f && !shaderBlend && paintCoat == 0.0f, plain = ordinary && !fb && !dated;
                     const uint32_t tex1 = uint32_t(p0.tex1), mmin = (tex1 >> 6) & 7;
                     const bool filtered = plain && textured && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && (p0.clamp & 15) == 0;
-                    unsigned psoKinds = darkens && !mem && fb && !date && uiScale == 1.0f && paintCoat == 0.0f ? (ontoDisplay ? 15u : 11u) : plain ? 1u | unsigned(filtered) << 1 | unsigned(repeated) << 2 : ordinary && fb ? (curved && date ? 0u : date ? 25u : curved ? 13u : 9u) : 0u;
+                    unsigned psoKinds = darkens && !mem && fb && !date && uiScale == 1.0f && paintCoat == 0.0f ? (ontoDisplay ? 15u : 11u) : plain ? 1u | unsigned(filtered) << 1 | unsigned(repeated) << 2 : ordinary && fb ? (curved && dated ? 0u : dated ? 25u : curved ? 13u : 9u) : 0u;
                     const unsigned scanMask = (p0.regBits >> 4) & 3;
                     if (scanMask >= 2)
                         psoKinds = 0;
@@ -7886,7 +7924,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                               // x: a UI texture's scale (UpscaledFor; HudArt's and a quarter, three with room round the sprites, or a half with live colours;
                                               // a car's picture's and a quarter); y: those two's scale down
                                               fb ? float(fb->w) : uiScale, float(fb ? fb->h : car ? car->sy : hal::kHudArtScale), fb ? (fbAb ? 2.0f : 1.0f) : pack ? -1.0f : 0.0f,
-                                              date ? (alphaSrv ? 3.0f : 1.0f) + float((p0.test >> 15) & 1) : 0.0f,
+                                              dated ? (alphaSrv ? 3.0f : 1.0f) + float((p0.test >> 15) & 1) : 0.0f,
                                               // m7: clarity, the sprites cover whole target pixels (memAligned), FOGCOL
                                               GetSettings().clarity ? 1.0f : 0.0f, memAligned ? 1.0f : 0.0f, float(uint32_t(p0.fogcol) & 0xFFFFFF), (eq & 0x400) ? float(1 + (eq & 0xFF) + ((eq & 0x200) ? 256 : 0) + (darkens ? int(p0.composite.fix) << 9 | 1 << 17 | int(smoothShine) << 18 : int(((p0.alpha >> 32) & 0xFF) << 9))) : FloorBias(eq, p0.alpha) };
                     if (paintCoat != 0.0f && colour)
@@ -7960,7 +7998,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             list->IASetIndexBuffer(&ibv);
                             g_cnt.worked = true;
                         }
-                        else if (shapeIndirect && drawArgUsed + (j - i) <= drawArgCap)
+                        else if (shapeIndirect && !photo && drawArgUsed + (j - i) <= drawArgCap) // (a photo's are drawn twice: the second time these came out wrong)
                         {
                             // (with none of our own shapes in the picture, no culling but the indices' own)
                             const bool ours = g_oursDrawn || LiveryAny() || !g_insideRun.empty();
@@ -8088,6 +8126,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         memcpy(gr.consts, consts, sizeof consts);
                         if (shapes)
                             gr.from = i, gr.to = j;
+                        gr.noTest = !(p0.test & 1) || ((p0.test >> 1) & 7) == 1;
                         if (sslHere)
                             g_sslGround.push_back(gr);
                         if (envHere)

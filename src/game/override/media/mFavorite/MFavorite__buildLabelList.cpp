@@ -38,10 +38,16 @@ extern "C" void MFavorite__buildLabelList(void **arg0, int gt4_p1 = 0) {
     Info *info = ((Holder *)arr[0])->info;
     func_001BFE50(arr, 2);
     int count = info->count;
-    func_002EFC48(arr, count);
-    for (; i < count; i++) {
-        func_00447CA0(func_00430528(info, i), text);
-        void **dest = HArray__operator_index(arr, i);
+    /* GT4 port: a favorite whose mod or disc image is gone has no label, and Arcade's page of cars crashed on it. It is left out
+       (MFavorite__getSize counts the same), and stays in the save until its car is back. */
+    int there = 0;
+    for (int k = 0; k < count; k++)
+        there += func_00447CA0(func_00430528(info, k), text) != 0;
+    func_002EFC48(arr, there);
+    for (int k = 0; k < count; k++) {
+        if (!func_00447CA0(func_00430528(info, k), text))
+            continue;
+        void **dest = HArray__operator_index(arr, i++);
         char *pt = text;
         void **pv = value;
         Str *s = &str;

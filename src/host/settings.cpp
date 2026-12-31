@@ -236,6 +236,7 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "evo_off") s.evoOff = value;
         else if (key == "evo_on") s.evoOn = value;
         else if (key == "rygar") s.rygar = ParseBool(value);
+        else if (key == "rygar_warning_seen") {} // launcher-only flag
         else if (key == "rygar_off") s.rygarOff = value;
         else if (key == "rygar_on") s.rygarOn = value;
         else if (key.rfind("rygar_", 0) == 0) s.moduleValues[key] = value;

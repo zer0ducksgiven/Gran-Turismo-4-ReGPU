@@ -15,3 +15,5 @@ struct PackImage
 };
 // maxSide: a larger picture is shrunk to it. False: not a picture this reads (why says what is wrong).
 bool LoadPackImage(const std::filesystem::path& file, uint32_t maxSide, PackImage& out, const char*& why);
+// RGBA8 texels as one
+void MakePackImage(std::vector<uint8_t> rgba, uint32_t w, uint32_t h, PackImage& out);

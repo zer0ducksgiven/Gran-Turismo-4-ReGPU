@@ -1,12 +1,16 @@
 // A car mod's model with fewer triangles (src/hal/mod_simplify.cpp), and which engine sounds the game can play
-// (src/hal/engine_bank.h).
+// (src/hal/engine_bank.h). And one more still picture in the menus' archive of them (src/hal/stills.h).
 #include "hal/engine_bank.h"
 #include "hal/mod_mesh.h"
+#include "hal/stills.h"
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <set>
+#include <string>
+#include <vector>
 
 static int g_checks = 0;
 #define CHECK(x) (g_checks++, (x) ? void() : (std::printf("%s:%d: %s\n", __FILE__, __LINE__, #x), std::exit(1)))
@@ -107,6 +111,119 @@ static void TestSimplify()
     for (const uint32_t i : few.indices) CHECK(i < few.vertices.size());
 }
 
+// ---- a car: that body in two materials, hundreds of bolts on it, and what nobody sees inside
+
+static void Box(mods::Mesh& mesh, double x, double y, double z, double r)
+{
+    for (int side = 0; side < 6; side++)
+    {
+        const int k = side / 2;
+        const float out = side & 1 ? 1.0f : -1.0f;
+        const uint32_t first = uint32_t(mesh.vertices.size());
+        for (int c = 0; c < 4; c++)
+        {
+            float d[3];
+            d[k] = out, d[(k + 1) % 3] = c & 1 ? 1.0f : -1.0f, d[(k + 2) % 3] = c & 2 ? out : -out;
+            mods::Vertex v{ { float(x + d[0] * r), float(y + d[1] * r), float(z + d[2] * r) }, {}, { float(side + 0.2 + 0.6 * (c & 1)) / 6, 0.2f + 0.3f * float(c >> 1) } };
+            v.n[k] = out;
+            mesh.vertices.push_back(v);
+        }
+        mesh.indices.insert(mesh.indices.end(), { first, first + 1, first + 2, first + 1, first + 3, first + 2 });
+    }
+}
+static size_t Triangles(const std::vector<mods::Mesh>& meshes)
+{
+    size_t n = 0;
+    for (const mods::Mesh& m : meshes) n += m.indices.size() / 3;
+    return n;
+}
+// The body's halves, of a material each, and where they meet along x = 0.5
+static std::vector<mods::Mesh> Halves()
+{
+    const mods::Mesh whole = Body();
+    std::vector<mods::Mesh> two(2);
+    for (size_t k = 0; k < 2; k++) two[k].material = int(k), two[k].vertices = whole.vertices;
+    for (size_t i = 0; i < whole.indices.size(); i += 3)
+    {
+        const double x = (double(whole.vertices[whole.indices[i]].p[0]) + whole.vertices[whole.indices[i + 1]].p[0] + whole.vertices[whole.indices[i + 2]].p[0]) / 3;
+        mods::Mesh& half = two[x > 0.5];
+        half.indices.insert(half.indices.end(), whole.indices.begin() + long(i), whole.indices.begin() + long(i) + 3);
+    }
+    return two;
+}
+static std::set<float> Joint(const mods::Mesh& mesh)
+{
+    std::set<float> at;
+    for (const uint32_t i : mesh.indices)
+        if (mesh.vertices[i].p[0] == 0.5f) at.insert(mesh.vertices[i].p[1]);
+    return at;
+}
+static mods::Mesh Together(const mods::Mesh& a, const mods::Mesh& b)
+{
+    mods::Mesh both = a;
+    for (const uint32_t i : b.indices) both.indices.push_back(i + uint32_t(a.vertices.size()));
+    both.vertices.insert(both.vertices.end(), b.vertices.begin(), b.vertices.end());
+    return both;
+}
+
+static void TestCar()
+{
+    // the two stay shut where they meet, and share what there is
+    for (const size_t target : { 6000u, 2000u, 600u })
+    {
+        std::vector<mods::Mesh> two = Halves();
+        mods::Simplify(two, target);
+        CHECK(Triangles(two) <= target && Triangles(two) > target / 2);
+        CHECK(Joint(two[0]) == Joint(two[1]) && Joint(two[0]).size() < size_t(kCells));
+        Livery(Together(two[0], two[1]), 0.01);
+    }
+
+    // bolts can't get smaller than a few triangles: they go, not the body. (Of one material with it, as exporters have it)
+    mods::Mesh body = Body();
+    const size_t skin = body.vertices.size();
+    for (int i = 0; i < 900; i++) Box(body, (i % 30 + 0.5) / 30, (i / 30 + 0.5) / 30, 0.5, 0.0005);
+    mods::Simplify(body, 1500);
+    CHECK(body.indices.size() / 3 <= 1500);
+    mods::Mesh rest = body;
+    rest.indices.clear();
+    for (size_t i = 0; i < body.indices.size(); i += 3)
+        if (body.vertices[body.indices[i]].p[2] < 0.4f) rest.indices.insert(rest.indices.end(), body.indices.begin() + long(i), body.indices.begin() + long(i) + 3);
+    CHECK(skin > 0 && rest.indices.size() / 3 > 750);
+    Livery(rest, 0.01);
+}
+
+static void TestSeen()
+{
+    // a shut box with another in it; beside it a box behind glass; a hinged one hides nothing
+    enum { Shell, Engine, Glass, Seat, Flap, Lamp, Count };
+    const auto make = [&] {
+        std::vector<mods::Mesh> m(Count);
+        for (int k = 0; k < Count; k++) m[size_t(k)].material = k;
+        Box(m[Shell], 12, 0, 0, 1), Box(m[Engine], 12, 0, 0, 0.5); // (away from the seats, which are in the middle)
+        Box(m[Glass], 0, 0, 0, 1), Box(m[Seat], 0, 0, 0, 0.5);
+        Box(m[Flap], 3, 0, 0, 1), Box(m[Lamp], 3, 0, 0, 0.5);
+        m[Flap].mover = 0;
+        return m;
+    };
+    std::vector<char> clear(Count);
+    clear[Glass] = 1;
+    std::vector<mods::Mesh> car = make();
+    mods::Seen(car, clear);
+    const auto all = [&](int k, float least, float most) {
+        CHECK(car[size_t(k)].weight.size() == car[size_t(k)].indices.size() / 3);
+        for (const float w : car[size_t(k)].weight) CHECK(w >= least && w <= most);
+    };
+    all(Shell, 1, 1), all(Glass, 1, 1), all(Flap, 1, 1);
+    all(Engine, 0, 0);
+    all(Seat, 0.01f, 0.99f), all(Lamp, 0.01f, 0.99f);
+
+    // what nobody sees goes first, and the rest is as it was
+    const std::vector<mods::Mesh> before = make();
+    mods::Simplify(car, Triangles(car) - 1);
+    CHECK(car[Engine].indices.empty() && car[Engine].weight.empty());
+    for (const int k : { Shell, Glass, Seat, Flap, Lamp }) CHECK(car[size_t(k)].indices == before[size_t(k)].indices);
+}
+
 // ---- engine sounds
 
 struct Sound
@@ -152,9 +269,59 @@ static void TestEngine()
     for (const char* path : { "sound/engine", "sound/carse/61101", "sound/normal/1", "sound/turbos/1x/2", "sounds/engine/1", "car/engine/1" }) CHECK(!hal::EngineBankPath(path));
 }
 
+// ---- an archive of stills like the disc's: a list with room for some more, each picture on a 64-byte step
+
+static std::vector<uint8_t> Archive(const std::vector<std::pair<std::string, uint32_t>>& pictures, uint32_t first)
+{
+    std::vector<uint8_t> d(first);
+    const auto put = [&](size_t at, uint32_t v) { memcpy(&d[at], &v, 4); };
+    memcpy(&d[0], "ipua", 4), put(4, uint32_t(pictures.size()));
+    for (size_t i = 0; i < pictures.size(); i++)
+    {
+        const auto& [name, bytes] = pictures[i];
+        const uint32_t at = uint32_t(d.size());
+        put(8 + 32 * i, at), memcpy(&d[8 + 32 * i + 4], name.data(), name.size());
+        d.resize(at + ((bytes + 63) & ~63u), uint8_t(i + 1));
+        memcpy(&d[at], "ipum", 4), put(at + 4, bytes - 8);
+    }
+    return d;
+}
+
+static void TestStills()
+{
+    const std::vector<uint8_t> disc = Archive({ { "tsukuba", 1000 }, { "suzuka", 640 }, { "suzuka_west", 77 } }, 192);
+    const hal::Stills stills(disc.data());
+    CHECK(stills.good());
+    CHECK(stills.Find("suzuka") && stills.Find("suzuka")->second == 640 && stills.Find("suzuka")->first == 192 + 1024);
+    CHECK(!stills.Find("suz") && !stills.Find("tt_valencia"));
+    // with one more: the others where they were, and it after them
+    const std::vector<uint8_t> theirs = Archive({ { "tt_valencia", 333 } }, 64);
+    const auto [at, bytes] = *hal::Stills(theirs.data()).Find("tt_valencia");
+    const uint32_t room = stills.With(bytes);
+    CHECK(room == disc.size() + 384);
+    std::vector<uint8_t> made(room + 1, 0xEE);
+    stills.Add(made.data(), "tt_valencia", theirs.data() + at, bytes);
+    CHECK(made[room] == 0xEE); // nothing past its end
+    const hal::Stills more(made.data());
+    CHECK(more.good() && more.Find("tt_valencia") && more.Find("tt_valencia")->second == bytes);
+    CHECK(!memcmp(made.data() + more.Find("tt_valencia")->first, theirs.data() + at, bytes));
+    for (const char* name : { "tsukuba", "suzuka", "suzuka_west" })
+        CHECK(more.Find(name) == stills.Find(name) && !memcmp(made.data() + more.Find(name)->first, disc.data() + stills.Find(name)->first, stills.Find(name)->second));
+    // a full list has no room for another; and what isn't an archive is left alone
+    CHECK(hal::Stills(Archive({ { "a", 100 }, { "b", 100 } }, 72).data()).With(100) == 0);
+    std::vector<uint8_t> other = disc;
+    other[0] = 'x';
+    CHECK(!hal::Stills(other.data()).good() && hal::Stills(other.data()).With(100) == 0 && !hal::Stills(nullptr).good());
+    other = disc, other[4] = 0;
+    CHECK(!hal::Stills(other.data()).good());
+}
+
 int main()
 {
     TestSimplify();
+    TestCar();
+    TestSeen();
     TestEngine();
+    TestStills();
     std::printf("mods: %d checks passed\n", g_checks);
 }

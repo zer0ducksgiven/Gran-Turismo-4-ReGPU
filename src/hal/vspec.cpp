@@ -39,6 +39,7 @@
 #include "hal/vspec_hidden.h"
 #include "hal/vspec_super.h"
 #include "hal/mod_events.h"
+#include "hal/stills.h"
 #include "hal/vspec_tables.h"
 #include "hal/vspec_wheels.h"
 #include "host/log.h"
@@ -1400,22 +1401,52 @@ const SpecIIEventsData& SpecIIEventsMade()
         }
         // GT4's own events as Spec II changed them (courses, laps, prizes, entry rules, rivals): the fields of each race row
         // that differ, and Spec II's opponents where its list differs. Not the licences (no '_'), not the free run, and not
-        // the races Spec II dropped (they stay: results in the save name them)
+        // the races Spec II dropped (they stay: results in the save name them). Where Spec II dropped a race and put a later one
+        // of the event in its row (the Sunday Cup's third: High Speed Ring out, Clubman Stage Route 5 in from the fourth), the
+        // changes go to the disc's race on that course and the dropped one keeps its own, or the event had the course twice
+        const auto counts = [](const std::string& n) {
+            return n.size() >= 6 && n[n.size() - 5] == '_' && std::all_of(n.end() - 4, n.end(), [](char c) { return c >= '0' && c <= '9'; }) &&
+                n.compare(0, 3, "sp_") && n.find("unused") == std::string::npos && n.find("eventgen") == std::string::npos;
+        };
+        std::map<std::string, std::string> movedFrom; // the disc's race: the Spec II row that is now it
+        std::set<std::string> movedOver;              // the races whose rows those were
         unsigned changedRows = 0, changedPools = 0;
         if (char off[4] = {}; !GetEnvironmentVariableA("GT4_SPECII_EVENT_CHANGES", off, sizeof off) || off[0] != '0')
         {
             const Bytes dd = hal::DiscVolumeFile((kDir + std::string("RACE.dbt")).c_str());
             Table disc;
             if (ReadTable(dd.data(), dd.size(), disc))
+            {
+                const auto course = [](const Table& t, uint32_t key) {
+                    const auto r = t.rows.find(key);
+                    return r == t.rows.end() || r->second.size() < 0x14 ? ~0u : U32(&r->second[0]);
+                };
                 for (const auto& [n, key] : race.disc)
                 {
                     const auto theirs = race.theirs.find(n);
-                    if (theirs == race.theirs.end() || theirs->second != key || n.size() < 6 || n[n.size() - 5] != '_' ||
-                        !std::all_of(n.end() - 4, n.end(), [](char c) { return c >= '0' && c <= '9'; }) || !n.compare(0, 3, "sp_") ||
-                        n.find("unused") != std::string::npos || n.find("eventgen") != std::string::npos)
+                    if (theirs == race.theirs.end() || theirs->second != key || !counts(n))
+                        continue;
+                    const uint32_t now = course(race.t, key);
+                    if (now == ~0u || now == course(disc, key))
+                        continue;
+                    for (const auto& [m, other] : race.disc)
+                        if (m.size() == n.size() && !m.compare(0, n.size() - 2, n, 0, n.size() - 2) && !race.theirs.count(m) &&
+                            !movedFrom.count(m) && course(disc, other) == now)
+                        {
+                            movedFrom[m] = n, movedOver.insert(n);
+                            break;
+                        }
+                }
+                for (const auto& [n, key] : race.disc)
+                {
+                    if (movedOver.count(n))
+                        continue;
+                    const auto from = movedFrom.find(n);
+                    const auto theirs = race.theirs.find(from == movedFrom.end() ? n : from->second);
+                    if (theirs == race.theirs.end() || (from == movedFrom.end() && theirs->second != key) || !counts(n))
                         continue;
                     const auto mine = disc.rows.find(key);
-                    const auto row = race.t.rows.find(key);
+                    const auto row = race.t.rows.find(theirs->second);
                     if (mine == disc.rows.end() || row == race.t.rows.end() || mine->second.size() != row->second.size() || row->second.size() < 0x14)
                         continue;
                     Bytes b = row->second;
@@ -1453,8 +1484,10 @@ const SpecIIEventsData& SpecIIEventsMade()
                     if (!x.sets.empty())
                         out.edits.push_back(std::move(x)), changedRows++;
                     char path[64];
+                    snprintf(path, sizeof path, "RACES/00000023%08X", unsigned(theirs->second));
+                    const Bytes f = hal::SpecIIFile((std::string(kSpecIIDir) + path).c_str());
                     snprintf(path, sizeof path, "RACES/00000023%08X", unsigned(key));
-                    const Bytes f = hal::SpecIIFile((std::string(kSpecIIDir) + path).c_str()), was = hal::DiscVolumeFile((kDir + std::string(path)).c_str());
+                    const Bytes was = hal::DiscVolumeFile((kDir + std::string(path)).c_str());
                     if (f.size() < 8 || f == was)
                         continue;
                     std::vector<uint32_t> pool;
@@ -1466,11 +1499,13 @@ const SpecIIEventsData& SpecIIEventsMade()
                     if (!pool.empty())
                         out.changedPools.emplace_back(key, std::move(pool)), changedPools++;
                 }
+            }
         }
-        Log("Spec II image: %u of the disc's races changed, %u with other opponents", changedRows, changedPools);
+        Log("Spec II image: %u of the disc's races changed, %u with other opponents, %zu found under another number", changedRows, changedPools, movedFrom.size());
         // The races Spec II dropped from an event stay (results in the save name them), but on GT4's prize money, a fifth of
         // Spec II's in the Sunday Cup: they pay what the event's Spec II races pay (the six places' u16s at 0x20, x100). So do
-        // those whose name Spec II gave to another row of its own (FR Challenge race 3), which the fields above leave alone too
+        // those whose name Spec II gave to another row of its own (FR Challenge race 3) or whose row to another race (movedOver),
+        // which the fields above leave alone too
         unsigned prizeRows = 0;
         const Bytes dd = hal::DiscVolumeFile((kDir + std::string("RACE.dbt")).c_str());
         Table disc;
@@ -1478,7 +1513,7 @@ const SpecIIEventsData& SpecIIEventsMade()
             for (const auto& [n, key] : race.disc)
             {
                 const auto same = race.theirs.find(n);
-                if ((same != race.theirs.end() && same->second == key) || n.size() < 6 || n[n.size() - 5] != '_' || !n.compare(0, 3, "sp_") ||
+                if ((same != race.theirs.end() && same->second == key && !movedOver.count(n)) || movedFrom.count(n) || n.size() < 6 || n[n.size() - 5] != '_' || !n.compare(0, 3, "sp_") ||
                     n.find("unused") != std::string::npos || n.find("eventgen") != std::string::npos)
                     continue;
                 const auto mine = disc.rows.find(key);
@@ -2215,6 +2250,40 @@ static const char* impl_gt4_vspec_about(const char* label, int lines)
 extern "C" int GT4_GAME_ABI gt4_vspec_open_type(const char* label, int type)
 {
     return type == 2 && label && hal::VspecOn() && (hal::SpecIIOn() || !g_cachedFiles.empty()) && SpecIICar(label) ? 1 : type; // (or from specii_cars.bin)
+}
+// Spec II's course, by either half of its key: never locked, as GT Mode's calendar opens the disc's courses alone (func_0042EA80)
+extern "C" int GT4_GAME_ABI gt4_specii_course(unsigned low, unsigned high)
+{
+    return (low == kSpecIICourseKey || high == kSpecIICourseKey) && hal::VspecOn() && hal::SpecIIOn() ? 1 : 0;
+}
+// Its still picture behind Arcade's page of courses, out of Spec II's archive of them
+static const Bytes& CourseStill()
+{
+    static const Bytes still = [] {
+        Bytes out;
+        if (!hal::VspecOn() || !hal::SpecIIOn())
+            return out;
+        const Bytes theirs = hal::SpecIIFile("mpeg/main/course.ipic");
+        const hal::Stills stills(theirs.size() > 0x1000 ? theirs.data() : nullptr);
+        const auto at = stills.Find(kSpecIICourse);
+        if (at && at->first <= theirs.size() && at->second <= theirs.size() - at->first)
+            out.assign(theirs.begin() + at->first, theirs.begin() + at->first + at->second);
+        Log("Spec II image: %s's picture for Arcade's page of courses: %s", kSpecIICourse, out.empty() ? "not there" : "in");
+        return out;
+    }();
+    return still;
+}
+// The game's archive of stills (func_001FD528): the size it has with that picture in it, 0 to leave it as it is; and it made
+extern "C" unsigned GT4_GAME_ABI gt4_course_still_room(const void* archive)
+{
+    const Bytes& still = CourseStill();
+    const hal::Stills stills(still.empty() ? nullptr : static_cast<const uint8_t*>(archive));
+    return stills.Find("tsukuba") && !stills.Find(kSpecIICourse) ? stills.With(uint32_t(still.size())) : 0;
+}
+extern "C" void GT4_GAME_ABI gt4_course_still(void* to, const void* archive)
+{
+    const Bytes& still = CourseStill();
+    hal::Stills(static_cast<const uint8_t*>(archive)).Add(static_cast<uint8_t*>(to), kSpecIICourse, still.data(), uint32_t(still.size()));
 }
 static const char* impl_gt4_vspec_car_name(const char* name);
 extern "C" const char* GT4_GAME_ABI gt4_vspec_car_name(const char* name)

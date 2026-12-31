@@ -98,8 +98,9 @@ struct GsPrim
     // the race's world begins, is drawn (but for the mirror), the mirror's is; the course is, in either: what follows stands on it;
     // the sky and what is painted on it are, and nothing of the course yet
     // (kMarkLamps, kMarkLampPicture: a car's lamps, which the GS's back thread keeps to itself: gs.cpp, LampShape)
+    // (kMarkPhoto: a car is photographed, its number * 2, 1 more: it has been: src/hal/rygar/car_photos.h)
     // (kMarkWide: an ultrawide picture's world begins, its factor's bits in the number's place: src/hal/ultrawide.h)
-    enum : uint32_t { kMarkScene = 1, kMarkWorldDrawn = 2, kMarkMirrorDrawn = 3, kMarkCourseDrawn = 4, kMarkSkyDrawn = 5, kMarkWide = 6, kMarkLamps = 7, kMarkLampPicture = 8 };
+    enum : uint32_t { kMarkScene = 1, kMarkWorldDrawn = 2, kMarkMirrorDrawn = 3, kMarkCourseDrawn = 4, kMarkSkyDrawn = 5, kMarkWide = 6, kMarkLamps = 7, kMarkLampPicture = 8, kMarkPhoto = 9 };
     static constexpr uint64_t kMark = 0x5259ull << 48;
     uint32_t Mark() const { return type == kLocalCopy && test >> 48 == 0x5259 ? uint32_t(test >> 32) & 0xFFFF : 0; }
     uint32_t MarkId() const { return uint32_t(test); }

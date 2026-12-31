@@ -5,6 +5,7 @@
 // gathered per frame and handed to the D3D12 renderer at each VBLANK; uploads (BITBLTBUF/TRXPOS/
 // TRXREG/TRXDIR + HWREG) go into a host copy of the GS's 4 MB local memory in its own block
 // layout, from which the renderer decodes textures.
+#include "hal/rygar/car_photos.h"
 #include "hal/game_abi.h"
 #include "hal/memory.h"
 #include "hal/low_memory.h"
@@ -46,6 +47,8 @@ bool RaceRunning(); // (hal/iop_pad.cpp)
 double RaceRunningFor();
 #if defined(__APPLE__)
 bool PresenterKeepingUp(); // (platform/macos/sdl_presenter.cpp)
+#else
+double PresenterGpuFrameMs(); // (src/host/presenter.cpp)
 #endif
 
 #include <windows.h>
@@ -55,6 +58,7 @@ bool PresenterKeepingUp(); // (platform/macos/sdl_presenter.cpp)
 #include "hal/ring_queue.h"
 #include "hal/gs_source.h"
 #include "hal/gs_dependencies.h"
+#include "hal/merge_most.h"
 #include "hal/gif.h"
 #include "hal/kernel.h"
 #include "host/gs_renderer.h"
@@ -1235,7 +1239,9 @@ void BackPrim(const hal::GsPrim& src, uint32_t shapeIndex)
         memo = { p.tex0, p.texa, p.frame, g_uploadCount, g_clutVersion, g_fbDrawnVersion, g_buildSerial, tme, p.tex, p.fbTex,
                  p.memIdxFbp, p.memClutFbp, p.memIdxFbw, p.memClutFbw, p.memIdx, p.memPal, true };
     // texture packs (texpack.h): PCSX2's name for this texture, from local memory as this draw sees it
-    if (tme && p.tex >= 0 && hal::PackOn() && !hal::DialTex0(p.tex0))
+    if (const int card = tme && p.tex >= 0 ? hal::rygar::PhotoCardOf(*g_building.textures[size_t(p.tex)]) : -1; card >= 0) // a car's photo (car_photos.h)
+        p.pack = (hal::rygar::kPhotoPack + card) * 4;
+    else if (tme && p.tex >= 0 && hal::PackOn() && !hal::DialTex0(p.tex0))
     {
         static uint64_t lastClamp = 0, lastSerial = ~0ull;
         static int lastTex = -1, pack = -1;
@@ -2871,6 +2877,13 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     if (g_haveDone && menuFrame(g_done) && menuFrame(g_building) && !g_building.sync && !g_done.sync &&
         !(RaceRunningFor() >= 0 && RaceRunningFor() < 6 && PresenterKeepingUp() && Behind(g_done) && !getenv("GT4_MAC_RACE_NOMERGE")))
         most = std::min(most, menuMost);
+#else
+    // the menus' frames (merge_most.h) where the GPU is what is slow. (Not a race's: it draws fewer pictures itself then,
+    // gt4_race_step_wait. GT4_MERGE_MENU=0: as before)
+    static const bool mergeAll = getenv("GT4_MERGE_MENU") && !atoi(getenv("GT4_MERGE_MENU"));
+    const auto menuFrame = [](const hal::GsFrame& q) { return q.why == uint8_t(GsClose::Vblank) && !q.racePic && !q.sync; };
+    if (g_haveDone && !mergeAll && menuFrame(g_done) && menuFrame(g_building) && int64_t(g_building.vblankAt) - hal::HfrRaceAt() > int64_t(250e6))
+        most = hal::MergeMost(most, PresenterGpuFrameMs(), GetSettings().maxFps);
 #endif
     if (g_haveDone && (g_doneFrames >= most || views || mids))
     {

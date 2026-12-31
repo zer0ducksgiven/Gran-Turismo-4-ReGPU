@@ -1,5 +1,6 @@
 /* Script method isCarAvailable(name): resolves the car name in args[0] to an index (func_00447BB8; nothing is returned when it is -1), asks the car table in the game data at +0x36550 (func_0042EAC8) whether that car is available and returns the answer as a script number through *out. Sibling of isCourseAvailable (func_0042EAE8, course index). 'Available' is taken from the method name. */
 #include "types.h"
+#include "vspec.h"
 
 struct Rep {
     s32 len;
@@ -78,13 +79,18 @@ extern "C" void MGame__isCarAvailable(void **out, void *object, s32 argCount, vo
             e = (VEntry *)(o->vtbl + 0x18);
             e->fn(&scratch.s, (char *)o + e->delta);
         }
-        long long carIndex = func_00447BB8((s32)c_str(&scratch.s));
+        /* GT4 port: @ before the name also counts a prize car that is for sale once earned (NikeDealer, src/hal/vspec_script.cpp) */
+        const char *label = c_str(&scratch.s);
+        const int earned = *label == '@' && gt4_vspec_prize_price(++label) > 0;
+        long long carIndex = func_00447BB8((s32)label);
         str_release(&scratch.s);
         if (carIndex != -1) {
             gameHandle = &h;
             func_0015F3E0(gameHandle, object);
             Obj *gameData = *(Obj **)((char *)gameHandle->p + 0x10);
             int answer = func_0042EAC8((char *)gameData + 0x36550, carIndex);
+            if (earned)
+                answer = 1;
             func_002FE278(&scratch.res, (void *)answer);
             if ((void *)out != (void *)&scratch.res) {
                 void *p = scratch.res.p;

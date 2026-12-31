@@ -71,6 +71,11 @@ whole 3.6 GB image, so start-up stays at about 70 ms. Code: `src/hal/disc_volume
 Tested: a direct race, and Synthesizer -> Change Course -> World Circuits (R1 to the end) -> Valencia -> race.
 The photo on the course screen is Spec II's Arcade picture, so it is framed differently from GT4's own.
 
+In Arcade (2026-12-31): the last of the World Circuits (`CourseData::real_crslist`, 4,005 m and 19.6 m as measured on its road),
+with its logo, map and small picture in `projects/arcade/US/CourseRoot.gpb`. The page's background is a still from
+`mpeg/main/course.ipic`, which the game keeps whole: Spec II's of Valencia is added to it when it is loaded (`src/hal/stills.h`). The
+black margins around it are in Spec II's picture. The course is always open, in GT Mode too: no event of GT4's opens it.
+
 **3. The cars (2026-12-19).** With Vspec on and the image set, the ten cars Spec II has and retail has not:
 Peugeot 206 WRC '99 and 905 Evo 1 '92, Hyundai Click Type-R '04, Tuscani and Tiburon Turbulence, FPV GT (no
 stripe), Lexus IS200 GT1, Mazda MX-5 GMS '05, Nissan Primera 2.0Te '90, Vauxhall Astra race car
@@ -84,6 +89,11 @@ stripe), Lexus IS200 GT1, Mazda MX-5 GMS '05, Nissan Primera 2.0Te '90, Vauxhall
   out of car places. Set to 1; the MX-5 still races with its roof down.
 - At their makers' (`SellSpecII` in `src/hal/vspec_script.cpp`), where GT4 would have them: road cars by price, then
   concepts, then race cars; the 905 with Peugeot's legends.
+- Arcade shows a car's small picture and nameplate out of its maker's pack (`projects/arcade/US/<maker>.gpb`), not from the car's
+  loose files. Those of every car added to its list, Z-tune's and the mods' too, are put in the packs at the start
+  (`ArcadeCarPictures` in `src/hal/disc_volume.cpp`).
+- Arcade's Favorites are in the save by car. One whose car is gone (no image, no mod) is left out of the page and its count,
+  and is there again with its car (`MFavorite__buildLabelList`, `MFavorite__getSize`).
 - Tested: each car in a direct race at Tsukuba; the Primera on sale at Nissan's with its price, logo and specs.
 
 **Saves without the image.** The ten cars' rows and files are kept in `specii_cars.bin` beside `gt4pc.exe`, with a copy in
@@ -136,7 +146,10 @@ the fields Spec II changed in their RACE rows (courses, laps, prizes, entry rule
 ten), and 109 take Spec II's opponents where its RACES list differs (rivals in cars this game has not left out,
 Spec II-only rivals and tunes copied with their keys). Licences (no `_` in the code), the free run, `sp_` and unused
 rows are left alone, and so are the races Spec II dropped (FF/FR/MR/4WD Challenge and Mini rounds 4-5, the old
-JGTC rows): they stay, as results in saves name them. `specii_event_changes=false` in `gt4.ini`
+JGTC rows): they stay, as results in saves name them. Where Spec II dropped a race and put a later one of the event in its
+row, the changes go to the disc's own race on that course, and the dropped race keeps the disc's fields with Spec II's prizes:
+the Sunday Cup (High Speed Ring dropped, Clubman Stage Route 5 in its row) and ten hard rallies (run in reverse only).
+Converted Spec II saves follow (`tools/specii_save_map.py`, `moved_races`). `specii_event_changes=false` in `gt4.ini`
 (`GT4_SPECII_EVENT_CHANGES=0`) keeps the disc's events. Tested: FF Challenge pays 3,000 for a win (the disc: 1,500),
 runs at Hong Kong, Grand Valley and Motegi, and raced at Motegi with Spec II's rivals.
 Spec II's Special Car hall is empty in 1.10 (its list has only the hall's picture pack), so there is nothing to add.

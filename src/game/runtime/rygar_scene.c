@@ -177,6 +177,9 @@ void gt4_wide_mark(void)
         mark(6, id);
 }
 
+/* A car's photo (src/hal/rygar/car_photos.h) begins, or is drawn */
+void gt4_car_photo_mark(int shot, int drawn) { mark(9, shot * 2 + drawn); }
+
 /* A car's lamps shine: what is painted on them, lit, gets as dark as all else in the night that is laid over the picture. The GS's
  * back thread (src/hal/gs.cpp, LampShape) is told which they are, by the TEX0 of their pictures, and how much of their light is missing;
  * it draws them again when the night is over the world */

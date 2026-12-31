@@ -128,7 +128,7 @@ uint32_t GuestRamSizeInit()
         const uint32_t cars = settings.gridCars;
         uint32_t more = cars > 8 ? (cars - 8) * 2 : 0; // 2 MB a car past eight
         if (ModsEarly(L"cars"))
-            more += 10 + cars * 3 / 2; // 1.5 MB a car, and the menus' and the longer display lists
+            more += 18 + cars * 3; // 3 MB a car (CarFileMost, mod_cars.cpp), and the menus' and the longer display lists
 #if !GT4_SPECII
         // Some races fill the PS2's heap almost to the last byte (Laguna Seca with six cars leaves under
         // 1 MB), so a little the menus still hold when a race loads hangs the load for good (issue 96).

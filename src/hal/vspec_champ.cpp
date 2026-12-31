@@ -29,6 +29,7 @@
 #include <mutex>
 #include <random>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -1077,6 +1078,9 @@ double SeasonPays(double rate, double km, int rounds, int level, bool events) //
 // What a car is worth: its price, or for one GT4 has none for (30 concept cars) the middle one of the nine nearest in power
 int WorthOf(const SynthCar& car)
 {
+    static std::map<std::string, int> known;
+    if (const auto it = known.find(car.car); it != known.end())
+        return it->second;
     if (const int price = gt4_vspec_car_price(hal::GameString(car.car)); price > 0)
         return price;
     std::vector<std::pair<int, int>> near_; // how far off in power, price
@@ -1086,7 +1090,7 @@ int WorthOf(const SynthCar& car)
     std::sort(near_.begin(), near_.end());
     near_.resize(std::min<size_t>(near_.size(), 9));
     std::sort(near_.begin(), near_.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
-    return near_.empty() ? 5000000 : near_[near_.size() / 2].second;
+    return known[car.car] = near_.empty() ? 5000000 : near_[near_.size() / 2].second;
 }
 // A season's prize, for a championship's title or for every one of its single events won: a car that keeps the rules, of the
 // dearer ones among those worth up to twice what the season pays, so a short easy season gives a modest car and a
@@ -1361,6 +1365,17 @@ void hal::ChampSave()
     g_given.clear();
 }
 
+int hal::VspecCarWorth(const std::string& label)
+{
+    // the prize cars without a price that kSynthCars has not, as they have no stock opponent: their power (tools/vspec_synth_gen.py's)
+    constexpr SynthCar kNoOpponent[] = { { "dome_zero_78", 145 }, { "ford_gt_concept_dmv_02", 507 }, { "gtr_concept_tmv_01", 455 }, { "lemans_quattro_03", 610 },
+        { "model_t_tourer_15", 20 }, { "motor_carriage_886", 1 }, { "patent_motor_wagen_886", 1 } };
+    for (const std::span<const SynthCar> cars : { std::span<const SynthCar>(kSynthCars), std::span<const SynthCar>(kNoOpponent) })
+        for (const SynthCar& car : cars)
+            if (label == car.car)
+                return WorthOf(car);
+    return gt4_vspec_car_price(GameString(label.c_str()));
+}
 int hal::ChampStartType() { return g_live && g_season.rounds ? g_season.grid : -1; }
 
 int hal::ChampPool(uint32_t key, void* to)

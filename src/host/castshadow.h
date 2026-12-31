@@ -30,4 +30,6 @@ bool Make(ID3D12Device* device); // its shaders
 // sun's maps as they are. Sets its own heap, root and pipeline; the maps are readable by pixel shaders before and after
 bool Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal::rygar::CourseGround& ground, const float centre[3], const float forward[3], bool reuse, const float sun[3], bool sunny, int quality, Maps& out);
 ID3D12Resource* Texture(); // the maps: an array of kMaps, R32_FLOAT as seen by a shader; null before the first
+// 32x32x5 R32G32_FLOAT (minDepth, maxDepth) per 64x64 (or 32x32 at 1024) shadow texel block, for exact early-out in CastOne/SkySeen
+ID3D12Resource* Bounds();
 }

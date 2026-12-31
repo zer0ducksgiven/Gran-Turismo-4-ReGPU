@@ -165,6 +165,8 @@ inline constexpr uint32_t kKnownPsos[] = {
     0x03CFA000, 0x03CFA158, 0x03CFA958, 0x0B0B9144, 0x0B0B9348, 0x0B0BA144, 0x0B0BA148, 0x0B0BA158, 0x0B0BA344, 0x0B0BA348,
     0x0B0BA358, 0x0B0BE000, 0x0B0BE144, 0x0B0BE344, 0x0B0C1144, 0x0B0C2000, 0x0B0C2144, 0x0B0F9148, 0x0B0FA144, 0x0B0FA158,
     0x0B0FA168, 0x0B0FE000, 0x0B0FE144,
+    // (the reflections' second pass, the larger alpha: GT4_REFLECT_DIRECT)
+    0x034C2800, 0x004C2800,
     // (in caches kept since)
     0x00005148, 0x000095A9, 0x000115A9, 0x00039158, 0x000395A9,
     // the cockpit view and a livery (kOwnBits)

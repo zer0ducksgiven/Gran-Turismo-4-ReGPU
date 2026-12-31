@@ -180,11 +180,11 @@ GT4's open cars have their dashboard as a few dozen triangles with a small pictu
 its place, with its instruments live (`src/host/cockpit_cabin.cpp`): a folder `cabins` beside the game holds an `.ini` and a
 `.glb` for it. `cockpit_cabins = false` in gt4.ini leaves them out.
 
-Players get them all as one file, `cabins.pak` beside the game, which the launcher downloads by itself when Z-tune is on (`Interiors.cs`;
+Players get them all as one file, `cabins.pak` beside the game, which the launcher downloads by itself when Z-tune is on (`Downloads.cs`;
 Z-tune, Races, 3D interiors stops or removes it, and `launcher_interiors = false` in gt4.ini remembers that).
 `tools/cabin_pack.py` makes it from the `cabins` folder and the game reads it where it lies (`src/host/cabin_pack.cpp`); a file in the folder
 goes before the same one in the pack. New interiors: make the pack, attach it to the release, and put that release, its size and its SHA-256
-in `Interiors.cs`: the launcher takes no other file.
+in `Downloads.cs`: the launcher takes no other file.
 
 ```
 model = s2000_left.glb

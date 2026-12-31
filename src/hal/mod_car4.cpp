@@ -185,8 +185,10 @@ void Unpack(Bytes& b, uint32_t command, uint32_t to, uint32_t n, bool plain) { A
 
 // whole: 32 bit floats, as the disc's menu cars have. The packed kind's two passes come out at slightly different depths,
 // which a showroom's close cars show as patches with no reflection.
-Bytes MakeShape(const std::vector<Part>& parts, Pass pass, float scale, bool whole = false)
+// More than one shape when there are more vertices than one can count (16 bits).
+std::vector<Bytes> MakeShapes(const std::vector<Part>& parts, Pass pass, float scale, bool whole = false)
 {
+    std::vector<Bytes> out;
     struct Packet
     {
         Bytes data;
@@ -195,6 +197,23 @@ Bytes MakeShape(const std::vector<Part>& parts, Pass pass, float scale, bool who
     std::vector<Packet> packets;
     uint32_t vertices = 0, triangles = 0;
     constexpr size_t kMost = 60;
+    const auto finish = [&] {
+        Bytes b(16);
+        Set(b, 4, whole ? 0.0f : scale);
+        Set<uint16_t>(b, 8, (pass == Pass::Lit ? 0x4001 : 0x4002) | (whole ? 0 : pass == Pass::Lit ? 0xA0 : 0xC0));
+        Set<uint16_t>(b, 10, uint16_t(packets.size()));
+        Set<uint16_t>(b, 12, uint16_t(vertices)), Set<uint16_t>(b, 14, uint16_t(triangles));
+        b.resize(16 + packets.size() * 8);
+        Align(b, 16);
+        for (size_t i = 0; i < packets.size(); i++)
+        {
+            Set<uint32_t>(b, 16 + i * 8, uint32_t(b.size()));
+            Set<uint16_t>(b, 20 + i * 8, uint16_t(packets[i].data.size() / 16)), Set<uint16_t>(b, 22 + i * 8, packets[i].tag);
+            b.insert(b.end(), packets[i].data.begin(), packets[i].data.end());
+        }
+        out.push_back(std::move(b));
+        packets.clear(), vertices = triangles = 0;
+    };
     for (const Part& part : parts)
     {
         std::vector<Vertex> v;
@@ -252,6 +271,7 @@ Bytes MakeShape(const std::vector<Part>& parts, Pass pass, float scale, bool who
             Align(d, 16); // zeros do nothing
             packets.push_back({ std::move(d), uint16_t(pass == Pass::Lit ? (part.texture + 1) | (part.material + 1) << 9 : 1) });
             v.clear(), strips.clear();
+            if (vertices > 0xFFFF - 2 * kMost) finish();
         };
         for (const std::vector<uint32_t>& whole : Strips(*part.mesh))
             for (size_t from = 0; from + 2 < whole.size();)
@@ -273,21 +293,10 @@ Bytes MakeShape(const std::vector<Part>& parts, Pass pass, float scale, bool who
             }
         flush();
     }
-    Bytes b(16);
-    Set(b, 4, whole ? 0.0f : scale);
-    Set<uint16_t>(b, 8, (pass == Pass::Lit ? 0x4001 : 0x4002) | (whole ? 0 : pass == Pass::Lit ? 0xA0 : 0xC0));
-    Set<uint16_t>(b, 10, uint16_t(packets.size()));
-    Set<uint16_t>(b, 12, uint16_t(vertices)), Set<uint16_t>(b, 14, uint16_t(triangles));
-    b.resize(16 + packets.size() * 8);
-    Align(b, 16);
-    for (size_t i = 0; i < packets.size(); i++)
-    {
-        Set<uint32_t>(b, 16 + i * 8, uint32_t(b.size()));
-        Set<uint16_t>(b, 20 + i * 8, uint16_t(packets[i].data.size() / 16)), Set<uint16_t>(b, 22 + i * 8, packets[i].tag);
-        b.insert(b.end(), packets[i].data.begin(), packets[i].data.end());
-    }
-    return b;
+    if (!packets.empty() || out.empty()) finish();
+    return out;
 }
+Bytes MakeShape(const std::vector<Part>& parts, Pass pass, float scale) { return MakeShapes(parts, pass, scale)[0]; } // (a small one)
 
 constexpr uint8_t kHinge = 0x60;
 // ---- a model set ("MDLS") taken apart
@@ -735,6 +744,10 @@ void Draw(Bytes& b, uint32_t shape)
     if (shape < 256) Add(b, { 4, uint8_t(shape) });
     else Add(b, { 5, uint8_t(shape), uint8_t(shape >> 8) });
 }
+void Draw(Bytes& b, const std::vector<uint32_t>& shapes)
+{
+    for (const uint32_t s : shapes) Draw(b, s);
+}
 }
 
 Bytes MakePicture(const Image& image, uint32_t w, uint32_t h, uint32_t colours)
@@ -750,6 +763,26 @@ Bytes MakePicture(const Image& image, uint32_t w, uint32_t h, uint32_t colours)
     t.image = Quantise(whole, colours), t.clamp = true;
     if (colours > 16 && t.image.palette.size() <= 16) t.image.palette.resize(17);
     return MakeTextures({ t });
+}
+
+void SeeCar(Model& model)
+{
+    std::vector<char> clear; // glass, what has holes in its picture, and a lamp's light, which is not always there
+    for (const Material& m : model.materials)
+    {
+        const Kind k = KindOf(m);
+        clear.push_back(k.glass || k.only || m.alpha != Material::Opaque);
+    }
+    for (int level = 0; level < model.levels; level++) // (each on its own: they are at the same place)
+    {
+        std::vector<Mesh> one;
+        for (Mesh& m : model.meshes)
+            if (m.level == level) one.push_back(std::move(m));
+        Seen(one, clear);
+        size_t i = 0;
+        for (Mesh& m : model.meshes)
+            if (m.level == level) m = std::move(one[i++]);
+    }
 }
 
 Bytes MakeCar(const Bytes& donor, const Model& source, const BodyOptions& options, Bytes& paints, std::string& error)
@@ -865,28 +898,30 @@ Bytes MakeCar(const Bytes& donor, const Model& source, const BodyOptions& option
     KeepFull(palette.textures, options.full);
 
     // three levels, the mod's own where it has them
-    size_t all = 0;
-    for (const Mesh& m : model.meshes) all += m.level == 0 ? m.indices.size() / 3 : 0;
+    std::vector<Mesh> made[3];
     Bytes out, pat;
     for (double shrink = 1; shrink > 0.05; shrink *= 0.75)
     {
         Build tryThis = build;
         const int levels = options.menu ? 1 : 3;
-        // the PS2's memory: what the disc's cars have about twice over; else all of a sane model (a shape counts
-        // its vertices in 16 bits), and more of it further off
-        const size_t targets[3] = { options.roomy ? 40000u : options.menu ? 24000u : 12000u, options.roomy ? 9000u : 3000u, options.roomy ? 2000u : 700u };
+        // the PS2's memory: what the disc's cars have about twice over; else as much as shows, and more of it further off
+        const size_t targets[3] = { options.roomy ? 60000u : options.menu ? 24000u : 12000u, options.roomy ? 14000u : 3000u, options.roomy ? 4000u : 700u };
         std::vector<Bytes> bodies;
         for (int level = 0; level < levels; level++)
         {
-            std::vector<Mesh> meshes;
-            const int own = std::min(level, model.levels - 1);
-            size_t have = 0;
-            for (const Mesh& m : model.meshes)
-                if (m.level == own) have += m.indices.size() / 3, meshes.push_back(m);
-            const double want = double(targets[level]) * shrink;
-            if (have > want)
+            // from the level before (or, for a smaller file, from this one as it was)
+            std::vector<Mesh>& meshes = made[level];
+            if (const int own = std::min(level, model.levels - 1); meshes.empty() && level && own < level)
+            {
+                meshes = made[level - 1];
                 for (Mesh& m : meshes)
-                    Simplify(m, std::max<size_t>(2, size_t(double(m.indices.size() / 3) * want / double(have))));
+                    for (float& w : m.weight)
+                        if (w <= kFromSeats) w = 0; // (nobody sits in it as far off as that)
+            }
+            else if (meshes.empty())
+                for (const Mesh& m : model.meshes)
+                    if (m.level == own) meshes.push_back(m);
+            Simplify(meshes, size_t(double(targets[level]) * shrink));
             enum { Solid, Glass, Shine, GlassShine, Tail, Brake, Head, BrakeOnly, LightOnly, Count };
             std::vector<Part> parts[Count], off[Count];
             std::vector<std::array<std::vector<Part>, Count>> hinged(model.movers.size()); // the moving parts' own
@@ -917,8 +952,10 @@ Bytes MakeCar(const Bytes& donor, const Model& source, const BodyOptions& option
                 if (k.reflects && level < 2) (k.glass ? parts[GlassShine] : parts[Shine]).push_back(p);
             }
             const auto shape = [&](const std::vector<Part>& p, Pass pass) {
-                tryThis.shapes.push_back(MakeShape(p, pass, scale, options.menu));
-                return set.shapes + uint32_t(tryThis.shapes.size()) - 1;
+                std::vector<uint32_t> numbers;
+                for (Bytes& made : MakeShapes(p, pass, scale, options.menu))
+                    tryThis.shapes.push_back(std::move(made)), numbers.push_back(set.shapes + uint32_t(tryThis.shapes.size()) - 1);
+                return numbers;
             };
             Bytes b;
             if (!options.menu && level == 2 && far) Add(b, { 0x59, 46 });
@@ -951,7 +988,7 @@ Bytes MakeCar(const Bytes& donor, const Model& source, const BodyOptions& option
             // lamps: switched on callback 0 (2: the brakes are on) and 7 (the car's lights are on)
             const auto lamp = [&](uint8_t callback, uint8_t ways, int offUntil, const std::vector<Part>& dark, const std::vector<Part>& bright) {
                 if (dark.empty()) return;
-                const uint32_t a = shape(dark, Pass::Lit), c = shape(bright, Pass::Lit);
+                const std::vector<uint32_t> a = shape(dark, Pass::Lit), c = shape(bright, Pass::Lit);
                 Bytes first, second;
                 Draw(first, a), Draw(second, c);
                 // SW callback, ways, places; JMP past both; the dark shape; JMP; the bright one
@@ -1209,15 +1246,14 @@ Bytes MakeWheelOf(const Bytes& donor, const Model& source, double shrink, bool& 
     for (int level = 0; level < levels; level++)
     {
         std::vector<Mesh> meshes;
-        size_t have = 0;
         const int own = std::min(level, model.levels - 1);
         for (const Mesh& m : model.meshes)
-            if (m.level == own) have += m.indices.size() / 3, meshes.push_back(m);
+            if (m.level == own) meshes.push_back(m);
         const size_t want = size_t((menu ? 4000 : level == 0 ? 1200 : level == 1 ? 360 : 80) * shrink);
         std::vector<Part> parts, metal;
+        Simplify(meshes, want);
         for (Mesh& m : meshes)
         {
-            if (have > want) Simplify(m, std::max<size_t>(2, m.indices.size() / 3 * want / have));
             if (m.indices.empty()) continue;
             const Part p{ palette.of[size_t(m.material)], int(set.materials) + m.material, &m, KindOf(model.materials[size_t(m.material)]).reflection };
             parts.push_back(p);

@@ -110,6 +110,11 @@ rygar_on =
 #rygar_restart_key = backspace
 # the real gearbox: whether what is mistreated stays worn for the race, and your own car's clutch until GT Auto renews it
 #rygar_gearbox_wear = on
+
+# Used car dealership and auction car previews: picture (default) or real_car.
+#rygar_dealer_cars = picture
+# Launcher-only flag: whether the Rygar Edition performance warning modal has been acknowledged.
+#rygar_warning_seen = false
 # What the controller's buttons do in a race, in every save: modern (RT and LT are the pedals, X shifts down and A up; what
 # the launcher gives a new player), forza (RT and LT are the pedals, X shifts down and B up), shoulder (RT and LT are the pedals,
 # LB shifts down and RB up), original (GT4's), or custom with a list of its own. auto: modern while Z-tune's feature modern_pad is on, else original. Without a line
@@ -247,9 +252,10 @@ native_lines = true
 msaa = 0
 # the launcher itself: the loudness of its music and of its menus' sounds (0 to 100), its window (auto: the whole screen
 # in Steam's Big Picture and on a Steam Deck; full; window), whether the questions of the first start were answered,
-# and whether Z-tune's 3D interiors are downloaded by themselves
+# and whether Z-tune's 3D interiors and Rygar Edition's car pictures are downloaded by themselves
 launcher_music = 60
 launcher_sounds = 80
 launcher_window = auto
 launcher_setup = false
 launcher_interiors = true
+launcher_car_photos = true

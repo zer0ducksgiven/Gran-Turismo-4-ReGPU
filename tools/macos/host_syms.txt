@@ -46,10 +46,12 @@ gt4_cam_text
 gt4_camera_page
 gt4_camera_want
 gt4_car_detail_host
+gt4_car_photo
 gt4_car_room
 gt4_course_room
 gt4_mod_course
 gt4_mod_course_label
+gt4_specii_course
 gt4_cars_awake
 gt4_cars_passes
 gt4_cars_run
@@ -66,6 +68,9 @@ gt4_cockpits
 gt4_cop0_status
 gt4_course_cannot_roll
 gt4_course_never_rolls
+gt4_course_no_film
+gt4_course_still
+gt4_course_still_room
 gt4_crash_blur
 gt4_curve_cache_said
 gt4_damage_host

@@ -64,6 +64,7 @@
 #include "hal/mod_events.h"
 #include "hal/music_pack.h"
 #include "hal/paints.h"
+#include "hal/rygar/car_photos.h"
 #include "hal/texpack.h"
 #include "hal/iop.h"
 #include "hal/kernel.h"
@@ -1848,6 +1849,9 @@ int wmain(int argc, wchar_t** argv)
         hal::ModEventsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "events");
         e = getenv("GT4_PATCHES_DIR"); // and of data patches
         hal::DataPatchesFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "patches");
+        e = getenv("GT4_CAR_PHOTOS"); // and of the photos taken of the cars, and those that came with the game
+        const char* pack = getenv("GT4_CAR_PHOTOS_PAK");
+        hal::rygar::PhotosFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "car_photos", pack && *pack ? std::filesystem::path(pack) : ExeDir() / "car_photos.pak");
         e = getenv("GT4_PAINTS_DIR"); // and of paint colours
         hal::PaintsFolder(e && *e ? std::filesystem::path(e) : ExeDir() / "paints");
     }

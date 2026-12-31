@@ -78,6 +78,7 @@ function renderModules() {
   $("rygar").setAttribute("aria-checked", m.on)
   $("rygar-sub").textContent = `By ${m.author}, version ${m.version}. Your save works without it too.`
   moduleRefresh()
+  renderPhotos()
 }
 
 // ---- the options: on Rygar Edition's own page, or in a box over the list of installed mods
@@ -88,6 +89,7 @@ function moduleShow(source, where) {
   $("module-rows").replaceChildren()
   $("module-tips").textContent = "Reset tips"
   moduleRender()
+  renderPhotos()
   $("module-rows").scrollTop = 0
 }
 function moduleOpen(source) {
@@ -100,7 +102,89 @@ function rygarPage(on) {
   rygarOpen = on
   if (on) moduleShow(() => builtIn(MODULES[0]), $("rygar-page")); else if (was) modulePage = null
 }
-$("rygar").onclick = () => change({ rygar: !state.settings.rygar })
+const RYGAR_WARNING_MS = 3000
+let rygarWarn = null
+
+function drawRygarRing(progress, left) {
+  const c = $("rygar-warning-ring")
+  const dpr = Math.max(1, window.devicePixelRatio || 1)
+  const css = Math.max(24, Math.round(c.getBoundingClientRect().width || 38))
+  const px = Math.round(css * dpr)
+  if (c.width !== px || c.height !== px) { c.width = px; c.height = px }
+  const g = c.getContext("2d")
+  g.clearRect(0, 0, px, px)
+  const mid = px / 2, lw = Math.max(2, px * 0.115), r = mid - lw * 0.7
+  g.beginPath()
+  g.arc(mid, mid, r, 0, Math.PI * 2)
+  g.strokeStyle = "rgba(17, 17, 19, 0.24)"
+  g.lineWidth = lw
+  g.stroke()
+  if (progress > 0) {
+    g.beginPath()
+    g.arc(mid, mid, r, -Math.PI / 2, -Math.PI / 2 + Math.min(1, progress) * Math.PI * 2)
+    g.strokeStyle = "#111113"
+    g.lineWidth = lw
+    g.lineCap = "round"
+    g.stroke()
+  }
+  if (left > 0) {
+    g.fillStyle = "#111113"
+    g.font = `800 ${Math.round(px * 0.52)}px Archivo, sans-serif`
+    g.textAlign = "center"
+    g.textBaseline = "middle"
+    g.fillText(String(left), mid, mid + px * 0.03)
+  }
+}
+
+function stopRygarWarning() {
+  if (!rygarWarn) return
+  if (rygarWarn.raf) cancelAnimationFrame(rygarWarn.raf)
+  if (rygarWarn.iv) clearInterval(rygarWarn.iv)
+  if (rygarWarn.to) clearTimeout(rygarWarn.to)
+  rygarWarn = null
+}
+
+function openRygarWarning() {
+  stopRygarWarning()
+  const box = $("rygar-warning"), ok = $("rygar-warning-ok"), ring = $("rygar-warning-ring")
+  ok.disabled = true
+  ring.hidden = false
+  openLayer(box)
+  if (document.activeElement && !box.contains(document.activeElement)) document.activeElement.blur()
+  const start = performance.now()
+  const finish = () => {
+    stopRygarWarning()
+    drawRygarRing(1, 0)
+    ring.hidden = true
+    ok.disabled = false
+    if (!box.hidden) { focusOn(ok, true); keys() }
+  }
+  const tick = () => {
+    if (box.hidden) return stopRygarWarning()
+    const elapsed = performance.now() - start
+    if (elapsed >= RYGAR_WARNING_MS) return finish()
+    const p = Math.max(0, Math.min(1, elapsed / RYGAR_WARNING_MS))
+    drawRygarRing(p, Math.ceil((RYGAR_WARNING_MS - elapsed) / 1000))
+    if (!slowBeat()) rygarWarn.raf = requestAnimationFrame(tick)
+  }
+  rygarWarn = { raf: 0, iv: 0, to: setTimeout(finish, RYGAR_WARNING_MS + 20) }
+  drawRygarRing(0, Math.ceil(RYGAR_WARNING_MS / 1000))
+  if (slowBeat()) rygarWarn.iv = setInterval(tick, 33)
+  else rygarWarn.raf = requestAnimationFrame(tick)
+}
+
+function rygarWarningClosed() {
+  stopRygarWarning()
+  if (state && !state.settings.rygarWarningSeen) change({ rygarWarningSeen: true })
+}
+$("rygar-warning-ok").onclick = () => closeLayer($("rygar-warning"))
+
+function toggleRygar() {
+  const on = !state.settings.rygar
+  change({ rygar: on })
+  if (on && !state.settings.rygarWarningSeen) openRygarWarning()
+}
+$("rygar").onclick = toggleRygar
 const moduleRefresh = () => { if (modulePage) moduleRender() }
 const moduleClosed = () => { modulePage = null }
 
@@ -113,6 +197,69 @@ function modulePreset(m) {
   const off = m.features.map((f) => f.key).filter((k) => m.off.has(k))
   const p = modulePresets(m).find(([, , keys]) => keys.length === off.length && keys.every((k) => off.includes(k)))
   return p ? p[0] : "custom"
+}
+
+// ---- Rygar Edition's pictures of the used cars: a download of their own (Downloads.cs), its button under Car previews
+
+let photos, photosAt = null, photosAsked = false // (as the 3D interiors have them: app.js)
+const photosMb = () => Math.round(photos.bytes / 1048576)
+const photosOf = (s) => s.rygarValues.dealer_cars !== "real_car"
+function photosRow() {
+  const row = el("div", "module-option"), b = el("button", "ghost small")
+  b.id = "car-photos"
+  b.onclick = () => guarded(photosPress)
+  row.append(el("span", "", "Car pictures"), b)
+  return row
+}
+async function photosPress() {
+  if (photosAt !== null) { change({ wantCarPhotos: false }); return call("photos.stop") }
+  if (photos.current) {
+    if (!await confirmBox("Remove the car pictures?", `This frees ${photosMb()} MB. The game then takes each picture itself, the first time you see the car. You can download them again.`, "Remove")) return
+    photos = await call("photos.remove")
+    change({ wantCarPhotos: false })
+    return renderPhotos()
+  }
+  photosAsked = true
+  change({ wantCarPhotos: true })
+  return photosGet()
+}
+async function photosGet() {
+  photosAt = 0
+  renderPhotos()
+  try {
+    const r = await call("photos.get")
+    photos = r.state
+    if (r.done) toast("The car pictures are ready", true)
+  } finally {
+    photosAt = null
+    renderPhotos()
+  }
+}
+// They come with Rygar Edition by themselves, as the interiors do with Z-tune, once those are there
+function photosAuto() {
+  const s = state && state.settings
+  if (photosAsked || !photos || photos.current || photosAt !== null || interiorsAt !== null || firstTime() || !s.rygar || !s.wantCarPhotos || !photosOf(s) || !state.checks.exe || !state.checks.disc) return
+  photosAsked = true
+  toast(`Downloading the car pictures for the used car dealer and the Auction (${photosMb()} MB). You can play meanwhile. To stop it, open Z-tune, then Rygar Edition.`, true)
+  photosGet().catch(() => {})
+}
+events.photos = (d) => { if (photosAt !== null) { photosAt = d.p; renderPhotos() } }
+function renderPhotos() {
+  if (photos === undefined) { photos = null; guarded(async () => { photos = await call("photos.state"); renderPhotos() }) }
+  if (!photos) return
+  photosAuto()
+  if (at("home")) homeRender()
+  const b = $("car-photos"), going = photosAt !== null, mb = photosMb(), s = state.settings
+  if (!b) return
+  const row = b.closest(".module-option")
+  row.classList.toggle("dim", !going && (!photosOf(s) || $("module-rows").querySelector("[data-feature=dealer]").getAttribute("aria-checked") !== "true"))
+  row.dataset.tip = going ? `Downloading ${Math.round(photosAt * mb)} of ${mb} MB. You can leave this page.`
+    : photos.current ? "Every car of the used car dealer and the Auction has a sharp picture, in its own paint."
+    : photos.installed ? "Newer pictures are ready to download."
+    : "A sharp picture of every used car, in its own paint. Without them, the game takes each one the first time you see the car."
+  b.textContent = going ? `Stop (${Math.round(photosAt * 100)}%)` : photos.current ? "Remove" : photos.installed ? `Update (${mb} MB)` : `Download (${mb} MB)`
+  b.setAttribute("aria-label", `Car pictures: ${b.textContent}`)
+  block(b, !going && !photos.current && (!s.rygar ? "Rygar Edition is off. Turn it on first." : !photosOf(s) && "Car previews show the real car. Choose Picture there first."))
 }
 
 // The rows are made once and then only set, so that a slider being dragged stays the same element.
@@ -163,6 +310,7 @@ function moduleRows(m, box) {
         field.append(name, input)
         card.append(field)
       }
+      if (m.id === "rygar" && f.key === "dealer") card.append(photosRow())
       sec.append(card)
     }
     box.append(sec)
@@ -208,7 +356,7 @@ function moduleRender() {
     }
   }
 }
-$("module-on").onclick = () => { const m = modulePage(); m.change({ on: !m.on }) }
+$("module-on").onclick = () => { const m = modulePage(); if (m.id === "rygar") return toggleRygar(); m.change({ on: !m.on }) }
 $("module-preset").onchange = (e) => {
   const m = modulePage(), p = modulePresets(m).find(([key]) => key === e.target.value)
   if (p) m.change({ off: new Set(p[2]), values: tipsKept(m) })
