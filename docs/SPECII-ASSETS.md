@@ -136,7 +136,10 @@ the fields Spec II changed in their RACE rows (courses, laps, prizes, entry rule
 ten), and 109 take Spec II's opponents where its RACES list differs (rivals in cars this game has not left out,
 Spec II-only rivals and tunes copied with their keys). Licences (no `_` in the code), the free run, `sp_` and unused
 rows are left alone, and so are the races Spec II dropped (FF/FR/MR/4WD Challenge and Mini rounds 4-5, the old
-JGTC rows): they stay, as results in saves name them. `specii_event_changes=false` in `gt4.ini`
+JGTC rows): they stay, as results in saves name them. Where Spec II dropped a race and put a later one of the event in its
+row, the changes go to the disc's own race on that course, and the dropped race keeps the disc's fields with Spec II's prizes:
+the Sunday Cup (High Speed Ring dropped, Clubman Stage Route 5 in its row) and ten hard rallies (run in reverse only).
+Converted Spec II saves follow (`tools/specii_save_map.py`, `moved_races`). `specii_event_changes=false` in `gt4.ini`
 (`GT4_SPECII_EVENT_CHANGES=0`) keeps the disc's events. Tested: FF Challenge pays 3,000 for a win (the disc: 1,500),
 runs at Hong Kong, Grand Valley and Motegi, and raced at Motegi with Spec II's rivals.
 Spec II's Special Car hall is empty in 1.10 (its list has only the hall's picture pack), so there is nothing to add.
