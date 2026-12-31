@@ -50,6 +50,33 @@ def to_wine_path(path: Union[str, Path]) -> str:
     return "Z:" + p.replace("/", "\\")
 
 
+def sweep(*dirs):
+    """The test game folders of sessions that ended and of games open no more, once they are some hours old. On a machine
+    where TMPDIR is memory, what a session leaves there stays in memory; a game's folder is all there is to go by while
+    its game is open and a while after it ended (its logs say what happened), so only the ones nothing refers to go."""
+    live = {r["work_dir"] for r in gt4_games.games()}
+    now = time.time()
+    for d in dirs:
+        try:
+            found = list(Path(d).glob("gt4_auto_*"))
+        except OSError:
+            continue
+        for p in found:
+            try:
+                if re.fullmatch(r"gt4_auto_[A-Za-z0-9_]{8}", p.name) and now - p.stat().st_mtime > 6 * 3600 and str(p) not in live:
+                    shutil.rmtree(p, ignore_errors=True)
+            except OSError:
+                pass  # (gone, or not ours)
+
+
+def compat_data(proton: Path, env: Dict[str, str]) -> Path:
+    """The Wine folder this checkout's tests run this Proton in, not the one people play in (linux/play.sh): a test's
+    Wine processes, registry and version of Proton are then never the player's. One folder per Proton, named after the
+    Proton's own: two versions run at once do not share a registry. GT4_COMPATDATA, when it is set, is it instead."""
+    tag = re.sub(r"[^A-Za-z0-9._-]", "_", proton.parent.name)[:48]
+    return Path(env.get("GT4_COMPATDATA") or str(ROOT / f"build/test-compatdata-{tag}"))
+
+
 def find_proton() -> Optional[Path]:
     """Locate Proton using the same search order as linux/play.sh."""
     env = os.environ.get("PROTON")
@@ -799,7 +826,12 @@ class GT4Instance:
         if fault:
             raise GT4AutoError(f"the graphics driver failed under a test game, so no other starts for now:\n{fault}\n"
                                "Find out why first. Then `tools/dev stop --gpu-ok`; or without the GPU: tools/dev test --headless or --cpu")
-        work_dir = Path(tempfile.mkdtemp(prefix="gt4_auto_"))
+        # The game's folder under the checkout's build, not TMPDIR: there, on a machine where it is memory, what a
+        # session leaves stays in memory; the old folders of sessions that ended are swept here.
+        games_dir = ROOT / "build/test-games"
+        sweep(games_dir, tempfile.gettempdir())
+        games_dir.mkdir(parents=True, exist_ok=True)
+        work_dir = Path(tempfile.mkdtemp(prefix="gt4_auto_", dir=games_dir))
         mc_dir = work_dir / "memcard"
         mc_dir.mkdir(parents=True, exist_ok=True)
         if memcard_template and Path(memcard_template).is_dir():
@@ -901,9 +933,7 @@ class GT4Instance:
 
             proton = find_proton()
             if proton is not None:
-                # A Wine folder of this checkout's tests, not the one people play in (linux/play.sh): a test's Wine
-                # processes, registry and version of Proton are then never the player's.
-                compat = Path(env.get("GT4_COMPATDATA", str(ROOT / "build/test-compatdata")))
+                compat = compat_data(proton, env)
                 if not (compat / "pfx/system.reg").is_file():
                     startup_timeout += 120  # (Proton fills it first)
                 compat.mkdir(parents=True, exist_ok=True)
