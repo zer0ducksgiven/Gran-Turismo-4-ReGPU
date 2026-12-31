@@ -20,7 +20,9 @@ namespace hal::spu2
 {
 namespace
 {
-constexpr uint32_t kRamBytes = 2u << 20;
+// The PS2's 2 MB, then 6 MB more: a megabyte for each of six cars whose engine sound, a mod's, is more than the game has room for
+// (src/game/override/race/unit_00391970/func_003923D0.cpp)
+constexpr uint32_t kRamBytes = 8u << 20;
 std::mutex g_mutex;
 void (*g_music)(int16_t*, uint32_t);
 bool (*g_ambience)(int16_t* out, uint32_t frames) = nullptr;

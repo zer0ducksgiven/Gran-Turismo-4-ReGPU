@@ -64,7 +64,8 @@ struct Model
 // becomes a Mover.
 bool ReadGlb(const Bytes& file, Model& out, std::string& error, const std::vector<std::pair<std::string, std::string>>& fitted = {});
 
-// Edges collapsed, the least visible first, until no more than target triangles are left (open borders stay put)
+// Edges collapsed, the least visible first, until no more than target triangles are left (open borders
+// stay put, and the pieces of its picture stay apart)
 void Simplify(Mesh& mesh, size_t target);
 // Triangles as strips of vertex numbers
 std::vector<std::vector<uint32_t>> Strips(const Mesh& mesh);

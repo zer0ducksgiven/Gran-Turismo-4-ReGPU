@@ -2,12 +2,14 @@
 """Fast host-only unit tests for tools/gt4_auto.py using a local mock TCP server."""
 import base64
 import json
+import os
 import socket
 import sys
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -181,6 +183,53 @@ class TestNoConsole(unittest.TestCase):
         pe = int.from_bytes(head[0x3C:0x40], "little")
         self.assertEqual(head[pe:pe + 4], b"PE\0\0")
         self.assertEqual(int.from_bytes(head[pe + 24 + 68:pe + 24 + 70], "little"), 2, "2: a windowed program, 3: a console one")
+
+
+class TestGameFolders(unittest.TestCase):
+    """The folder a test game runs in, and what sweep takes away: only the old ones of sessions that ended, and only
+    those of games open no more. On a machine where TMPDIR is memory, what a session leaves there stays in memory."""
+
+    def test_only_old_unreferenced_game_folders_go(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            old, fresh, other = d / "gt4_auto_abcdefgh", d / "gt4_auto_12345678", d / "gt4_auto_unit"
+            for p in (old, fresh, other):
+                p.mkdir()
+            os.utime(old, (0, 0))  # (older than any session)
+            (d / "notes.txt").write_text("not a game's")
+            gt4_auto.sweep(d)
+            self.assertFalse(old.exists(), "an old game folder of no session went")
+            self.assertTrue(fresh.exists(), "a folder a game could be in went")
+            self.assertTrue(other.exists(), "a unit test's output folder is not a game's")
+            self.assertTrue((d / "notes.txt").exists())
+
+    def test_a_game_open_keeps_its_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            game = d / "gt4_auto_zzzzzzzz"
+            game.mkdir()
+            os.utime(game, (0, 0))
+            with mock.patch.object(gt4_auto.gt4_games, "games", return_value=[{"run": "r", "work_dir": str(game)}]):
+                gt4_auto.sweep(d)
+            self.assertTrue(game.exists(), "the folder of a game open now went")
+
+
+class TestCompatData(unittest.TestCase):
+    """One Wine folder per Proton, so two versions run at once do not share a registry: a test that ran Proton 9 and
+    10 together failed on the shared one."""
+
+    def test_one_folder_per_proton(self):
+        p10 = Path("/games/Steam/steamapps/common/Proton 10.0/proton")
+        p9 = Path("/games/Steam/steamapps/common/Proton 9.0/proton")
+        ge = Path("/games/compatibilitytools.d/GE-Proton9-24/proton")
+        self.assertEqual(gt4_auto.compat_data(p10, {}), gt4_auto.ROOT / "build/test-compatdata-Proton_10.0")
+        self.assertEqual(gt4_auto.compat_data(p9, {}), gt4_auto.ROOT / "build/test-compatdata-Proton_9.0")
+        self.assertEqual(gt4_auto.compat_data(ge, {}), gt4_auto.ROOT / "build/test-compatdata-GE-Proton9-24")
+        self.assertNotEqual(gt4_auto.compat_data(p10, {}), gt4_auto.compat_data(p9, {}))
+
+    def test_the_environment_names_it_instead(self):
+        p = Path("/games/Steam/steamapps/common/Proton 10.0/proton")
+        self.assertEqual(gt4_auto.compat_data(p, {"GT4_COMPATDATA": "/somewhere/else"}), Path("/somewhere/else"))
 
 
 if __name__ == "__main__":

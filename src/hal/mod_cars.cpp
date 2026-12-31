@@ -234,7 +234,7 @@ uint64_t Hash(const Bytes& b, uint64_t h)
 Bytes Plain(const std::string& s) { return Bytes(s.begin(), s.end()); }
 uint64_t Hashed(std::initializer_list<const Bytes*> parts)
 {
-    uint64_t h = Hash(Plain("made models 23"), 14695981039346656037ull); // another number when the conversion changes
+    uint64_t h = Hash(Plain("made models 24"), 14695981039346656037ull); // another number when the conversion changes
     for (const Bytes* p : parts) h = Hash(*p, h);
     return h;
 }
