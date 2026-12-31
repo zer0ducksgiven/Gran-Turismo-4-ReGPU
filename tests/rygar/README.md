@@ -28,7 +28,7 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `test_gearbox_e2e.py` | A driver with a clutch pedal and an H-shifter in the running race: the three kinds of gearbox, the start, changing down, the display, what is heard, the clutch's wear and GT Auto, replays, a ghost, and that every other car is GT4's | a build, the disc |
 | `test_settings_e2e.py` | The pages on the game's Options screen, everything switched off, tips | the same |
 | `test_mods_e2e.py` | Installed mods with switches of their own | the same |
-| `test_car_mods_e2e.py` | Cars a mod adds, with engine sounds bigger than the disc's: in a race without mods, with them, and in a career whose mod is gone since | the same |
+| `test_car_mods_e2e.py` | Cars a mod adds, with engine sounds bigger than the disc's and a detailed model (`made_car.py`), whose livery has to be whole: in a race without mods, with them, in grids of 64 and 128, and in a career whose mod is gone since | the same |
 | `test_newsave_e2e.py` | A new career's first hour: no car, no licence, the first cup, the first car bought | the same |
 | `test_synth_e2e.py` | Z-tune's Event Synthesizer and Championship Builder with the edition on | the same |
 

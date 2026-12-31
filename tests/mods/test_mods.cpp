@@ -120,7 +120,7 @@ static void Box(mods::Mesh& mesh, double x, double y, double z, double r)
         {
             float d[3];
             d[k] = out, d[(k + 1) % 3] = c & 1 ? 1.0f : -1.0f, d[(k + 2) % 3] = c & 2 ? out : -out;
-            mods::Vertex v{ { float(x + d[0] * r), float(y + d[1] * r), float(z + d[2] * r) }, {}, { 0.5f, 0.5f } };
+            mods::Vertex v{ { float(x + d[0] * r), float(y + d[1] * r), float(z + d[2] * r) }, {}, { float(side + 0.2 + 0.6 * (c & 1)) / 6, 0.2f + 0.3f * float(c >> 1) } };
             v.n[k] = out;
             mesh.vertices.push_back(v);
         }
