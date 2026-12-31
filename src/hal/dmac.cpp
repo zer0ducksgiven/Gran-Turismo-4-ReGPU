@@ -550,7 +550,7 @@ void DmacNudge()
 }
 void DmacStart()
 {
-    CloseHandle(hal::CreateGameThread(1u << 20, DmacThread, nullptr));
+    CloseHandle(hal::NeedGameThread(1u << 20, DmacThread, nullptr, "DMA"));
 }
 void DmacIdle(unsigned& spins)
 {
