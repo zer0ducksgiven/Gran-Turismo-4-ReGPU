@@ -42,5 +42,7 @@ BUILD_CMD=build64.cmd; [ "${GT4_ARCH:-x64}" = "x86" ] && BUILD_CMD=build.cmd
 for i in 1 2 3; do
   out=$(t cmd //c "$(cygpath -w "$PWD")\\$BUILD_CMD Release" 2>&1)
   if echo "$out" | grep -q "malformed archive"; then echo "archive glitch, retry"; continue; fi
-  echo "$out" | grep -iE "error|\[[0-9]+ s\]" | head -8; break
+  echo "$out" | grep -iE "error|\[[0-9]+ s\]" | head -8
+  if echo "$out" | grep -qE "ninja: build stopped|FAILED:"; then echo "the build FAILED: gt4pc.exe is not a new one" >&2; exit 1; fi
+  break
 done
