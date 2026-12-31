@@ -178,7 +178,9 @@ inline u32 rd32(ByteSpan b, size_t o)
 // The car's parts' tables by number (the game's list at D_006234B0)
 enum class PartTable : u32
 {
-    Brake = 1, Suspension = 3, Chassis = 6, RacingModify = 7, Drivetrain = 10, Gear = 11, Engine = 12, FrontTire = 25, RearTire = 26, TireSize = 31, TireCompound = 32, Count = 34
+    Brake = 1, BrakeController = 2, Suspension = 3, Chassis = 6, RacingModify = 7, Lightweight = 8, Steer = 9, Drivetrain = 10, Gear = 11, Engine = 12, NaTune = 13,
+    TurbineKit = 14, PortPolish = 15, EngineBalance = 16, Displacement = 17, Computer = 18, Intercooler = 19, Muffler = 20, Clutch = 21, Flywheel = 22,
+    PropellerShaft = 23, Lsd = 24, FrontTire = 25, RearTire = 26, Nos = 27, Supercharger = 28, TireSize = 31, TireCompound = 32, Count = 34
 };
 inline const char* part_table_name(u32 t)
 {
@@ -301,6 +303,17 @@ public:
     const Strings* strings(const std::string& pool);
     std::optional<Bytes> car_file(u64 code) { return file("CARS", code); }
     std::optional<Bytes> race_file(u32 row) { return file("RACES", u64(35) << 32 | row); }
+    // whether a race can play this engine: its own sound, and one of its exhaust's (func_003923D0.cpp takes the nearest there is)
+    bool engine_sound(u16 id)
+    {
+        std::string number = std::to_string(id); // (five digits, as the game asks for them)
+        number.insert(0, 5 - std::min<size_t>(number.size(), 5), '0');
+        const auto there = [&](const char* folder) { return !read_("sound/" + std::string(folder) + "/" + number).empty(); };
+        if (!there("engine")) return false;
+        for (const char* f : {"normal0", "normal1", "normal2", "normal3", "turbo0", "turbo1", "turbo2", "turbo3"})
+            if (there(f)) return true;
+        return false;
+    }
     static std::string file_name(const char* folder, u64 code);
     const std::vector<std::string>& table_names() const { return names_; }
     const std::map<int, std::string>& tuners() const { return tuners_; }

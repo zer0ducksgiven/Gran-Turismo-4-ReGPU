@@ -56,7 +56,7 @@ function of a native address (a crash in `gt4.log`).
 | Memory card | `src/hal/iop_mc.cpp` |
 | Disc, GT4.VOL | `src/disc`, `src/hal/disc_volume.cpp` |
 | Changes to menu scripts | `src/hal/script_patch.cpp`, `menu_scripts.cpp` (every mod's), `pause_menu.cpp` |
-| Installed mods | `src/hal/mod_events.cpp`, `mod_cars.cpp`, `mod_mesh.cpp`, `data_mods.cpp`, `data_patches.cpp`, `paints.cpp`, `texpack.cpp` ([MODS.md](MODS.md)) |
+| Installed mods | `src/hal/mod_events.cpp`, `mod_cars.cpp`, `mod_mesh.cpp`, `mod_simplify.cpp`, `engine_bank.h`, `data_mods.cpp`, `data_patches.cpp`, `paints.cpp`, `texpack.cpp` ([MODS.md](MODS.md)) |
 | Z-tune ("vspec" in the source) | `src/hal/vspec*.cpp`, `backfire.cpp`, `used_lots.cpp`, `src/game/runtime/vspec_car.c` ([VSPEC-PLAN.md](VSPEC-PLAN.md)) |
 | Rygar Edition | `src/hal/rygar` (the host's side), `src/game/runtime/rygar_*.c` (the race's), `src/game/include/rygar*.h` between them ([RYGAR-EDITION-PLAN.md](RYGAR-EDITION-PLAN.md)) |
 | Its real gearboxes: clutch, H-shifter, stalling | `src/game/include/gearbox.h`, `src/game/runtime/gearbox.c`, `src/hal/rygar/gearbox*` ([GEARBOX.md](GEARBOX.md)) |
@@ -89,6 +89,7 @@ function of a native address (a crash in `gt4.log`).
 | `tests/rygar` | Rygar Edition, live and its rules alone |
 | `tests/ai` | The computer's drivers, live and their thinking alone |
 | `tests/pad` | The latch that keeps a press until the game has read it |
+| `tests/mods` | What is made of a car mod's model, and which engine sounds can be played |
 | `tests/tables` | The game's reader of its car and event tables, on every table of the disc |
 | `tests/automation` | The automation server and its client |
 | `tests/renderer`, `tests/shadercompiler` | Small C++ programs over parts of the renderer |

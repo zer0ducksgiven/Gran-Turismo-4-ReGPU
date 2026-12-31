@@ -101,12 +101,14 @@ struct ModCarDef {
     // that starts so)
     std::vector<std::string> opponent_races;
 
-    // [raw.<TABLE>] bytes of the car's own rows of a table (its clones of the donor's).
+    // [raw.<TABLE>] bytes of the car's own rows of a table (its clones of the donor's): the part as sold.
+    // [raw.<TABLE>.all] writes every cloned row of that table; [raw.<TABLE>.<n>] writes the n-th cloned row (0 = stock).
     struct Poke {
         std::string table; // "CHASSIS"
         size_t offset = 0;
         char type = 'b';   // 'b' u8, 'h' u16, 'i' u32, 'f' f32
         double value = 0;
+        int row = -1;      // -1: stock only, -2: all cloned rows, >= 0: n-th cloned row
     };
     std::vector<Poke> pokes;
 };

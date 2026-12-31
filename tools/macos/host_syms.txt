@@ -79,6 +79,7 @@ gt4_dash_kit_part
 gt4_dash_own
 gt4_dash_values
 gt4_dbg
+gt4_debug_note_host
 gt4_debug_status
 gt4_debug_take
 gt4_dial_px
@@ -95,6 +96,7 @@ gt4_dmac_readback_seq
 gt4_dmac_wait_readback
 gt4_dmac_wait_refs
 gt4_driving_aids
+gt4_engine_bank
 gt4_envflag
 gt4_envint
 gt4_event
@@ -104,6 +106,7 @@ gt4_fcall
 gt4_format_packed
 gt4_fov_distance
 gt4_game_wide
+gt4_garage_report_host
 gt4_gearbox_noise
 gt4_gearbox_of
 gt4_gearbox_option

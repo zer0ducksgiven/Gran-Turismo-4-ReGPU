@@ -15,6 +15,7 @@
     <Compile Include="ModTests.cs" />
     <Compile Include="CampaignTests.cs" />
     <Compile Include="StartTests.cs" />
+    <Compile Include="SaveInfoTests.cs" />
     <Compile Include="RunningTests.cs" />
     <Compile Include="SpecIISaveTests.cs" />
     <Compile Include="SpecIIPhotosTests.cs" />

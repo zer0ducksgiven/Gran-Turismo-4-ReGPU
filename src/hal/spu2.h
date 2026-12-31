@@ -1,5 +1,5 @@
 // The SPU2 (the PS2's sound processor), natively: 2 cores x 24 voices playing ADPCM from 2 MB of
-// sound RAM with ADSR envelopes, mixed to 48 kHz stereo. It is driven the way the IOP's libsd
+// sound RAM (and 6 MB more, for mods' engines) with ADSR envelopes, mixed to 48 kHz stereo. It is driven the way the IOP's libsd
 // drives the chip (sceSdSetParam/SetSwitch/SetAddr entries, voice transfers into sound RAM): the
 // sound driver's RPC servers (src/hal/iop_sound.cpp) call these on the game's behalf, and the host's
 // audio thread (src/host/audio.cpp) pulls the mix.
@@ -36,7 +36,7 @@ uint16_t GetCoreAttr(uint16_t entry);
 // clear zeroes the work area (which ends at the core's EEA, so set that first)
 void SetEffect(int core, int mode, int16_t depthL, int16_t depthR, int delay, int feedback, bool clear);
 
-// sound RAM (2 MB), byte addresses
+// sound RAM (the PS2's 2 MB, then the port's 6), byte addresses
 void SetRoom(float times); // the echo of the game's sound, times what the game asks for
 void WriteRam(uint32_t byteAddr, const void* src, uint32_t bytes);
 void ReadRam(uint32_t byteAddr, void* dst, uint32_t bytes);
