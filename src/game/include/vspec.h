@@ -80,6 +80,8 @@ const char *gt4_vspec_restore(const char *what);
  * "" for a car's label, "1" or "" for a maker's name as in the car lists, and the makers' names for "". (No % in it: the
  * game's texts are formats) */
 int gt4_vspec_sale_price(const char *label, int price);
+/* what a prize car you have earned costs at its maker's (src/hal/vspec_script.cpp), 0 for any other car */
+int gt4_vspec_prize_price(const char *label);
 const char *gt4_vspec_sale(const char *text);
 /* car makers' wheels: what is "logo", "maker" or "s" with a maker's number as text, "car" or "name" with a wheel; "" when there is none */
 const char *gt4_vspec_wheel(const char *what, const char *text);

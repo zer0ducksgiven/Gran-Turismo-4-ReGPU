@@ -40,6 +40,7 @@
 extern "C" int GT4_GAME_ABI gt4_vspec_event_won(const char* event);
 extern "C" int GT4_GAME_ABI gt4_vspec_prize_given(int row);
 extern "C" const char* GT4_GAME_ABI gt4_vspec_owned(const char* label);
+extern "C" int GT4_GAME_ABI gt4_vspec_car_not_for_sale(const char* label);
 
 namespace
 {
@@ -474,10 +475,11 @@ bool ShufflePrizes(std::string& d)
     return true;
 }
 
-// The prize cars that no shop of GT4's has are in their maker's new car showroom once you have earned one: its event is won
+// The prize cars that no shop of GT4's sells are for sale at their maker's once you have earned one: its event is won
 // (src/game/runtime/vspec_car.c) or one is in the garage. The game reads this file each time it comes back to GT Mode.
-// Not here: the Formula Gran Turismo, which has no maker with a showroom, and two RX-8 prototypes without a price.
-// GT4_VSPEC_EARNED=1 has them all, for tests
+// Those of this list go into the new car showroom. A hundred more (the CONCEPT-S2) stand in GT4's showrooms already, marked
+// as not for sale and many without a price: gt4_vspec_prize_price lifts that.
+// Not here: the Formula Gran Turismo, which has no maker with a showroom. GT4_VSPEC_EARNED=1 has them all, for tests
 struct PrizeForSale
 {
     const char *maker, *label;
@@ -506,43 +508,85 @@ constexpr PrizeForSale kPrizesForSale[] = {
     { "ford", "rs200_84" },
     { "toyota", "rsc_tmv_lm_01" },
     { "mazda", "rx7_lm_race_00" },
+    { "mazda", "rx8_concept_01" },
     { "mazda", "rx8_lm_01" },
+    { "mazda", "rx8_tmv_01" },
     { "nissan", "sileighty_xx" },
     { "daihatsu", "storia_x4_98" },
     { "nissan", "stream_z_04" },
     { "jaguar", "xj220_gt_race_92" },
     { "pagani", "zonda_race_00" },
 };
-bool EarnedPrizes(std::string& d)
+// Where each prize car is to be earned, as the list was last read: an event to win, or a row of the list whose prize has been given.
+// Whether one is earned is looked up when it is asked: a prize can come without the list being read again
+struct PrizeSource
+{
+    std::string event; // "": none
+    int row = -1;      // -1: only one in the garage counts
+};
+std::multimap<std::string, PrizeSource> g_prizeCars;
+bool Earned(const std::string& car)
 {
     const char* e = getenv("GT4_VSPEC_EARNED");
-    const bool all = e && e[0] == '1';
+    const auto [from, to] = g_prizeCars.equal_range(car);
+    if (from == to)
+        return false;
+    return (e && e[0] == '1') || std::any_of(from, to, [](const auto& p) {
+        const PrizeSource& s = p.second;
+        return (!s.event.empty() && gt4_vspec_event_won(hal::GameString(s.event.c_str()))) || (s.row >= 0 && gt4_vspec_prize_given(s.row));
+    }) || *gt4_vspec_owned(hal::GameString(car.c_str()));
+}
+bool EarnedPrizes(std::string& d)
+{
+    g_prizeCars.clear();
     Prizes prizes;
     if (!ReadPrizes(d, prizes))
         return false;
-    std::vector<std::string> won; // the cars of the events won, as they are dealt out now
     for (size_t i = 0; i < prizes.condition.size(); i++)
     {
-        const auto own = g_ownPrizes.find(i); // (the randomizer's list may not have it)
-        const bool event = StringAt(d, prizes.condition[i]) == "win";
-        if (event && gt4_vspec_event_won(hal::GameString(StringAt(d, prizes.detail[i]).c_str())))
-        {
-            won.push_back(StringAt(d, prizes.content[i]));
-            if (own != g_ownPrizes.end())
-                won.push_back(own->second);
-        }
-        else if (!event && own != g_ownPrizes.end() && gt4_vspec_prize_given(int(i))) // a licence's or a mission's: another car came
-            won.push_back(own->second);
+        if (StringAt(d, prizes.type[i]) != "car") // (a licence's paper)
+            continue;
+        const std::string event = StringAt(d, prizes.condition[i]) == "win" ? StringAt(d, prizes.detail[i]) : "";
+        g_prizeCars.insert({ StringAt(d, prizes.content[i]), { event } }); // as dealt out now
+        if (const auto own = g_ownPrizes.find(i); own != g_ownPrizes.end()) // (the randomizer gives another car for it: its own is earned as well)
+            g_prizeCars.insert({ own->second, { event, event.empty() ? int(i) : -1 } });
     }
+    for (const PrizeForSale& p : kPrizesForSale)
+        g_prizeCars.insert({ p.label, {} });
     std::string names;
     for (const PrizeForSale& p : kPrizesForSale)
-        if (all || std::find(won.begin(), won.end(), p.label) != won.end() || *gt4_vspec_owned(hal::GameString(p.label)))
+        if (Earned(p.label))
         {
             if (!Sell(d, p.maker, p.label))
                 return false;
             names += std::string(names.empty() ? "" : ", ") + p.label;
         }
     Log("vspec: prize cars on sale: %s", names.empty() ? "none earned yet" : names.c_str());
+    names.clear();
+    for (auto at = g_prizeCars.begin(); at != g_prizeCars.end(); at = g_prizeCars.upper_bound(at->first))
+        if (gt4_vspec_car_not_for_sale(hal::GameString(at->first.c_str())) && Earned(at->first))
+            names += (names.empty() ? "" : ", ") + at->first;
+    if (!names.empty())
+        Log("vspec: prize cars on show, now for sale: %s", names.c_str());
+    return true;
+}
+// Nike's dealership is only there with the camera of the game's Nike page, or once its car came to you. With the prize earned
+// it is there too: the two places that ask have a @ before the car's name (MGame::isCarAvailable)
+bool NikeDealer(std::string& d)
+{
+    std::string now = d;
+    for (const auto& [function, known] : { std::pair("onInitialize", "nike_one_04|usbcamera_connected"), std::pair("onActivate", "nike_one_04|check_camera") })
+    {
+        Function f;
+        const std::string car = Text("nike_one_04");
+        if (!Find(now, function, known, f))
+            return false;
+        const auto at = std::find_if(f.list.begin(), f.list.end(), [&](const Instruction& i) { return i.op == kStringConst && !now.compare(i.operands, car.size(), car); });
+        if (at == f.list.end())
+            return false;
+        now.replace(at->operands, car.size(), Text("@nike_one_04"));
+    }
+    d.swap(now);
     return true;
 }
 
@@ -5481,6 +5525,7 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/US_carlist.adc", "The prize cars of Spec II's events", AddedPrizes, "" },
     { "projects/gtmode/US_carlist.adc", "The events' prize cars", ShufflePrizes, "" },
     { "projects/gtmode/US_carlist.adc", "Earned prize cars at the dealers'", EarnedPrizes, "earned_prizes" },
+    { "projects/gtmode/gtmode.adc", "Nike's dealership once its car is earned", NikeDealer, "earned_prizes" },
 };
 
 }
@@ -5691,6 +5736,12 @@ std::set<std::string> hal::VspecPrizeCars()
     for (const PrizeForSale& c : kPrizesForSale)
         cars.insert(c.label);
     return cars;
+}
+
+// What an earned prize car costs at its maker's, where GT4 has it as not for sale or without a price: 0 when it is not earned
+extern "C" int GT4_GAME_ABI gt4_vspec_prize_price(const char* label)
+{
+    return label && hal::VspecOn() && hal::VspecFeature("earned_prizes") && Earned(label) ? hal::VspecCarWorth(label) : 0;
 }
 
 std::vector<std::string> hal::VspecFiles()
