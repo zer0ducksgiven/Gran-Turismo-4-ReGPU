@@ -2051,14 +2051,68 @@ It costs Cr. " + main::menu::MUtility::GetMoneyString(price) + ". Do you wish to
     return AddFunctions(d, { "GTmodeProject", "GTAutoRoot", "Restore" }, button, true, { "GTmodeProject", "WheelPopup" });
 }
 
-// An event that does not take your car asks whether to go to the garage for another, and the event's page is back once you are
-// in one, or leave the garage. The garage then has only the cars the event takes: each is loaded from the save, as its tuned
-// parts are only there, and goes through the game's own rules (an event you have won has no rules but the tires, WonAnyCar). Event, which is never to be seen, says in visible that the garage is open for that.
-bool EventGarageLayout(std::string& t)
+// The garage opened from another page for a change of car, which is back once you are in one, or leave the garage: marks on the
+// garage's page, never to be seen, say in visible where it was opened from: Event (an event's page, EventGarage), Champ (the
+// Championship Builder) and Synth (the Event Synthesizer). The Quick Menu's key in the garage asks for Event too. So both parts
+// are in whichever of those features are on: a script that asks for a mark that isn't there closes the game.
+bool GarageMarksLayout(std::string& t)
 {
     return AddChild(t, { "GarageRoot" }, Node("Composite", Box("Event", "0 0 1 1", "visible digit {0}\n"))) &&
-        AddChild(t, { "GarageRoot" }, Node("Composite", Box("Champ", "0 0 1 1", "visible digit {0}\n"))) && // (the same, from the Championship Builder)
-        AddChild(t, { "GarageRoot" }, Node("Composite", Box("Synth", "0 0 1 1", "visible digit {0}\n"))); // (and from the Event Synthesizer)
+        AddChild(t, { "GarageRoot" }, Node("Composite", Box("Champ", "0 0 1 1", "visible digit {0}\n"))) &&
+        AddChild(t, { "GarageRoot" }, Node("Composite", Box("Synth", "0 0 1 1", "visible digit {0}\n")));
+}
+bool GarageWayBack(std::string& d)
+{
+    std::string now = d;
+    Function view;
+    if (!Find(now, "onActivate", "cancel change car", view))
+        return false;
+    const size_t riding = After(now, view, kVariablePush, Word(2) + Text("refreshRideCar"), kPop); // refreshRideCar(CarViewRoot, context);
+    if (!InsertText(now, "onActivate", "cancel change car", riding, { { "context", 0 } }, R"(
+            if (GarageRoot::Event.visible) {
+                GarageRoot::Event.visible = 0;
+                main::menu::MUtility::GetFormatString("@eligible", "off");
+                start_page(context, EventHallRoot);
+                return 2;
+            }
+            if (GarageRoot::Champ.visible) {
+                GarageRoot::Champ.visible = 0;
+                main::menu::MUtility::GetFormatString("@eligible", "off");
+                start_page(context, ChampMenu);
+                return 2;
+            }
+            if (GarageRoot::Synth.visible) {
+                GarageRoot::Synth.visible = 0;
+                start_page(context, SynthMenu);
+                return 2;
+            }
+        )") ||
+        !InsertText(now, "onCancel", "trade_game_", 0, { { "context", 0 } }, R"(
+            if (Event.visible) {
+                Event.visible = 0;
+                main::menu::MUtility::GetFormatString("@eligible", "off");
+                main::sound.play("cancel");
+                start_page(context, EventHallRoot);
+                return 2;
+            }
+            if (Champ.visible) {
+                Champ.visible = 0;
+                main::menu::MUtility::GetFormatString("@eligible", "off");
+                main::sound.play("cancel");
+                start_page(context, ChampMenu);
+                return 2;
+            }
+            if (Synth.visible) {
+                Synth.visible = 0;
+                main::sound.play("cancel");
+                start_page(context, SynthMenu);
+                return 2;
+            }
+        )") ||
+        !InsertText(now, "onInitialize", "HomeTitleFormat", 0, { { "context", 0 } }, R"(GarageRoot::Event.visible = 0; GarageRoot::Champ.visible = 0; GarageRoot::Synth.visible = 0; main::menu::MUtility::GetFormatString("@eligible", "off");)"))
+        return false;
+    d.swap(now);
+    return true;
 }
 // A Garage button on an event's info window, between Cancel and OK, as Spec II has: the garage with only the cars the event
 // takes (EventGarage's way), to change car whether or not the one you are in fits
@@ -2111,10 +2165,13 @@ bool EventInfoGarage(std::string& d)
     return AddFunctions(d, { "GTmodeProject", "EventInfoDialog", "Pane", "Buttons", "Garage" }, button, true,
         { "GTmodeProject", "EventInfoDialog", "Pane", "Buttons", "OK" });
 }
+// An event that does not take your car asks whether to go to the garage for another. The garage then has only the cars the event
+// takes: each is loaded from the save, as its tuned parts are only there, and goes through the game's own rules (an event you
+// have won has no rules but the tires, WonAnyCar).
 bool EventGarage(std::string& d)
 {
     std::string now = d;
-    Function hall, view;
+    Function hall;
     if (!Find(now, "onActivate", "you cannot play GTW", hall))
         return false;
     const size_t answered = After(now, hall, kVariablePush, Word(1) + Text("result") + Word(18), kPop); // result = EventInfoDialog::open(context, event_info);
@@ -2123,27 +2180,6 @@ bool EventGarage(std::string& d)
                 context.cursor_visible = 1;
                 GarageRoot::resetCondition();
                 GarageRoot::open(context);
-                return 2;
-            }
-        )") || !Find(now, "onActivate", "cancel change car", view))
-        return false;
-    const size_t riding = After(now, view, kVariablePush, Word(2) + Text("refreshRideCar"), kPop); // refreshRideCar(CarViewRoot, context);
-    if (!InsertText(now, "onActivate", "cancel change car", riding, { { "context", 0 } }, R"(
-            if (GarageRoot::Event.visible) {
-                GarageRoot::Event.visible = 0;
-                main::menu::MUtility::GetFormatString("@eligible", "off");
-                start_page(context, EventHallRoot);
-                return 2;
-            }
-            if (GarageRoot::Champ.visible) {
-                GarageRoot::Champ.visible = 0;
-                main::menu::MUtility::GetFormatString("@eligible", "off");
-                start_page(context, ChampMenu);
-                return 2;
-            }
-            if (GarageRoot::Synth.visible) {
-                GarageRoot::Synth.visible = 0;
-                start_page(context, SynthMenu);
                 return 2;
             }
         )") ||
@@ -2190,30 +2226,7 @@ Do you wish to get another car from your garage?")) {
                 }
                 return 2;
             }
-        )") ||
-        !InsertText(now, "onCancel", "trade_game_", 0, { { "context", 0 } }, R"(
-            if (Event.visible) {
-                Event.visible = 0;
-                main::menu::MUtility::GetFormatString("@eligible", "off");
-                main::sound.play("cancel");
-                start_page(context, EventHallRoot);
-                return 2;
-            }
-            if (Champ.visible) {
-                Champ.visible = 0;
-                main::menu::MUtility::GetFormatString("@eligible", "off");
-                main::sound.play("cancel");
-                start_page(context, ChampMenu);
-                return 2;
-            }
-            if (Synth.visible) {
-                Synth.visible = 0;
-                main::sound.play("cancel");
-                start_page(context, SynthMenu);
-                return 2;
-            }
-        )") ||
-        !InsertText(now, "onInitialize", "HomeTitleFormat", 0, { { "context", 0 } }, R"(GarageRoot::Event.visible = 0; GarageRoot::Champ.visible = 0; GarageRoot::Synth.visible = 0; main::menu::MUtility::GetFormatString("@eligible", "off");)"))
+        )"))
         return false;
     d.swap(now);
     return true;
@@ -5464,7 +5477,8 @@ constexpr Patch kPatches[] = {
     { "projects/gtmode/gtmode.adc", "GT Auto's paint shop", PaintShop, "paint_shop" },
     { "projects/gtmode/gtmode.mproject", "GT Auto's Full Restoration, its button", RestoreLayout, "restoration" },
     { "projects/gtmode/gtmode.adc", "GT Auto's Full Restoration", Restore, "restoration" },
-    { "projects/gtmode/gtmode.mproject", "To the garage from an event's page, its mark", EventGarageLayout, "event_garage" },
+    { "projects/gtmode/gtmode.mproject", "The garage opened from another page, its marks", GarageMarksLayout, "" },
+    { "projects/gtmode/gtmode.adc", "Back from the garage to the page it was opened from", GarageWayBack, "" },
     { "projects/gtmode/gtmode.adc", "To the garage from an event's page", EventGarage, "event_garage" },
     { "projects/gtmode/gtmode.mproject", "A Garage button on events' info windows, its place", EventInfoGarageLayout, "event_garage" },
     { "projects/gtmode/gtmode.adc", "A Garage button on events' info windows", EventInfoGarage, "event_garage" },
