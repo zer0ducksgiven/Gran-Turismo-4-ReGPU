@@ -203,7 +203,11 @@ Race RaceAt(int step, int lane)
         r.hour = Hour(f);
     if (OldRenderer()) // (it can't draw them)
         r.sky = Sky::Own, r.hour = Hour::Own;
-    r.rival -= r.sky == Sky::Snow ? 8 : r.sky == Sky::Rain || r.sky == Sky::Storm ? 4 : 0; // (the computer's drivers don't mind a wet road as people do)
+    if (const auto courses = Courses(StageNow()); !courses.empty() && DarkCourse(courses[size_t(r.course) % courses.size()]->course))
+        r.hour = r.sky == Sky::Own ? Hour::Own : Hour::Night;
+    r.rival -= r.sky == Sky::Snow || r.sky == Sky::Storm ? 10 : r.sky == Sky::Rain ? 4 : 0; // (the computer's drivers don't mind a wet road as people do)
+    if (r.sky == Sky::Storm && r.cars > 2) // (there is little overtaking in one)
+        r.start = std::max(2, r.target);
     return r;
 }
 bool Open(int step, int lane) // the next step's stop can be chosen
@@ -340,7 +344,7 @@ std::string Launch(const Own& o, const Race& r, bool boss)
     {
         constexpr int skies[] = { RW_SKY_CLEAR, RW_SKY_CLOUDS, RW_SKY_RAIN, RW_SKY_STORM, RW_SKY_SNOW, RW_SKY_FOG };
         constexpr int hours[] = { RW_TIME_NOON, RW_TIME_DAWN, RW_TIME_MORNING, RW_TIME_NOON, RW_TIME_DUSK, RW_TIME_NIGHT };
-        live.sky = skies[int(r.sky)], live.hour = DarkCourse(live.course->course) ? RW_TIME_NIGHT : hours[int(r.hour)];
+        live.sky = skies[int(r.sky)], live.hour = hours[int(r.hour)];
     }
     live.pace = std::min(100, 80 + 5 * StageNow() / 2 + (r.target >= 3 && (StageNow() || Step()) ? 2 : 0)); // (85 is GT4's Sunday Cup, 100 its hardest races)
     live.noAids = r.twist == Twist::NoAids;

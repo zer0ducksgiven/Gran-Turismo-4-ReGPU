@@ -81,7 +81,10 @@ The bosses go by their theme until their names are chosen.
   against one. The player starts two places behind the place that is needed, however many cars there are (`StartPlace`, `gt4_run_place`).
   `gt4_grid_run` makes room for the race's cars whatever the grid option says; the memory for 16 is always there.
 - **Weather and hour**: Rygar Edition's, with the mod on or off (`hal::RunWeather`, `RunSky`). The hour stands still, and both are on the
-  race's card. Never in the first race; storms from stage 3, snow from stage 4. Rivals are 3 points weaker in the wet. The old
+  race's card. Never in the first race; storms from stage 3. Rivals are 4 points weaker in rain and 10 in a storm, which the player starts at
+  the target's place, and
+  those with a better drive than the player's car are left out. No snow (`GT4_RUN_FORCE=sky=4` still shows it): driven by a rival's driver, a
+  rear-wheel drive car came 8th of 10 and 15th of 16. The old
   renderer can't draw it, so there it is left out.
 
 ## Parts

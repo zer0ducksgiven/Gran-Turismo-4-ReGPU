@@ -98,7 +98,8 @@ void MakeSky(Race& r, uint32_t seed, int stage, int step, int lane)
     if (!stage && !step)
         return;
     const int sky = d.Below(100), hour = d.Below(100);
-    r.sky = sky < 8 ? Sky::Clouds : sky < 20 ? Sky::Rain : sky < 24 && stage >= 2 ? Sky::Storm : sky < 28 && stage >= 3 ? Sky::Snow : sky < 33 ? Sky::Fog : Sky::Own;
+    // (no snow: on road tyres an even race becomes a lottery, a rear-wheel drive car the loser, and there is a car to lose)
+    r.sky = sky < 8 ? Sky::Clouds : sky < 20 ? Sky::Rain : sky < 24 && stage >= 2 ? Sky::Storm : sky < 31 ? Sky::Fog : Sky::Own;
     r.hour = hour < 7 ? Hour::Dawn : hour < 12 ? Hour::Morning : hour < 20 ? Hour::Dusk : hour < 32 ? Hour::Night : Hour::Own;
 }
 int StartPlace(int cars, int target) { return std::min(cars, target + 2); } // two places to make up, however many cars: a driver no better than the rest gains no more in so few laps
