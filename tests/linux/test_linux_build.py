@@ -166,6 +166,24 @@ class HostToolchain(Temp):
         undefined = subprocess.run([str(nm), "--undefined-only", str(obj)], capture_output=True, text=True).stdout
         self.assertNotIn("_mm_", undefined)
 
+    def test_runtime_square_root_needs_no_library(self):
+        """src/game/runtime/ee_float.c as the 64-bit game build compiles it leaves no sqrt to link: the game links no C
+        library for it, and __builtin_sqrt, which keeps errno, is a call there (undefined symbol: _sqrt)."""
+        import port_build
+        import port_link
+        clang, nm = host_toolchain.llvm("clang"), host_toolchain.llvm("llvm-nm")
+        sdk = host_toolchain.xwin_root()
+        if not clang.exists() or not nm.exists() or (sdk is not None and not (sdk / "crt" / "include").is_dir()):
+            self.skipTest("no tools/llvm or tools/winsdk (linux/build.sh setup)")
+        src = ROOT / "src" / "game" / "runtime" / "ee_float.c"
+        obj = self.dir / "rt_ee_float.o"
+        variadic = self.file("variadic.json", b"{}")
+        with mock.patch.object(port_build, "VARIADIC", variadic), mock.patch.object(port_build, "X64", True):
+            rc, out = port_link.compile_x64(str(clang), src, obj, port_link.rt_args(src))
+        self.assertEqual(rc, 0, out[-2000:])
+        undefined = subprocess.run([str(nm), "--undefined-only", str(obj)], capture_output=True, text=True).stdout
+        self.assertNotRegex(undefined, r"\b_?sqrt\b")
+
 
 class ToolNames(unittest.TestCase):
     """Every script in tools/ runs with tools/ first on the path, so a tool named like a standard module replaces it
