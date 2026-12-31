@@ -49,6 +49,9 @@ void gt4_used_priced(int base, int premium, int old_premium, int gain_permille, 
 int gt4_used_tuned_odds(void);              /* one used car in this many comes with parts (src/hal/used_lots.cpp) */
 int gt4_debug_take(int which);              /* the debug panel's requests: 0 credits to add, 1 days to pass */
 void gt4_debug_status(int credits, int day);
+void gt4_debug_note_host(const char *text); /* note shown in the debug panel (src/hal/debug_panel.cpp) */
+void gt4_garage_report_host(const char *text); /* HomeRoot summary for launcher garage snap (src/hal/garage_snap.cpp) */
+const char *gt4_debug_text(const char *what); /* "@debug" from GTmodeProject scripts (src/game/runtime/used_lots.c) */
 void gt4_debug_game_tick(void);             /* src/game/runtime/used_lots.c, as a page reads the credits */
 int gt4_used_rare(const char *label);
 void gt4_used_fitted(int kind, int stage, unsigned row, int price); /* for the log */
