@@ -132,6 +132,13 @@ static class CampaignTests
             File.WriteAllText(wine, "#!/bin/sh\nexec \"$@\"\n");
             File.SetUnixFileMode(wine, UnixFileMode.UserRead | UnixFileMode.UserExecute);
             File.SetUnixFileMode(exe, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            // and the shader compiler the launcher asks for beside it: a PE file's first bytes (ShaderCompiler.Problem)
+            var dll = new byte[0x200];
+            "MZ"u8.CopyTo(dll);
+            dll[0x3C] = 0x80;
+            "PE\0\0"u8.CopyTo(dll.AsSpan(0x80));
+            BitConverter.GetBytes((ushort)0x8664).CopyTo(dll, 0x84);
+            File.WriteAllBytes(Path.Combine(_game, ShaderCompiler.Dll), dll);
             Environment.SetEnvironmentVariable("GT4_WINE", wine);
             Environment.SetEnvironmentVariable("PROTON", Path.Combine(_dir, "no-proton"));
         }
