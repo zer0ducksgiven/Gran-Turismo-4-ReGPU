@@ -9,7 +9,7 @@ renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes 
 overhaul of GT Mode.
 
 **Latest release: [0.11.7 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.7-beta)**
-(31 December 2026), which has grids of up to 128 cars, lights cars smoothly at night, and mends holes in car bodies with sharp textures on.
+(31 December 2026), which has grids of up to 128 cars, mends holes in car bodies with sharp textures on, and plays the bigger engine sounds of car mods.
 The cockpit view described below isn't finished and isn't in 0.11.7.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
