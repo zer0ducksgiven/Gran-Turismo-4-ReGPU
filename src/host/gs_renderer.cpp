@@ -47,6 +47,7 @@
 #include <vector>
 
 #include "hal/gs.h"
+#include "hal/merge_most.h"
 #include "hal/gs_mem.h"
 #include "gpu_lifetime.h"
 #include "log.h"
@@ -5828,6 +5829,9 @@ void GsRendererFrame()
         const uint32_t steps = f.step - std::exchange(last, f.step);
         Sleep(DWORD(slow) * std::min(f.why == uint8_t(hal::GsClose::Vblank) ? steps : steps || f.racePic ? uint32_t(f.merged) : 0u, 8u));
     }
+    // (the same for the menus' frames, while the game runs: the automation's set_setting test_menu_slow)
+    if (const uint32_t slow = hal::testMenuSlowMs.load(std::memory_order_relaxed); slow && have && f.why == uint8_t(hal::GsClose::Vblank) && !f.racePic)
+        Sleep(DWORD(slow) * std::max(1u, uint32_t(f.merged)));
     // GT4_TEST_LOAD_SLOW=ms[,s] (test runs): from s seconds after the first picture on, every picture before the first race
     // step takes that long, the loading screen's too
     if (static const char* const load = getenv("GT4_TEST_LOAD_SLOW"); load && have && !f.step)

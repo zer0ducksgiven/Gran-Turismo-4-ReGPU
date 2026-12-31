@@ -32,6 +32,7 @@
 #include "hal/kernel.h"
 #include "hal/low_memory.h"
 #include "hal/memory.h"
+#include "hal/merge_most.h"
 #include "host/events.h"
 #include "host/gs_renderer.h"
 #include "host/log.h"
@@ -1534,6 +1535,8 @@ Value HandleCommand(const Value& req)
         for (const auto& e : kinds)
             if (key == e.key)
                 *e.n = uint32_t(v), known = true;
+        if (key == "test_menu_slow") // (a slow GPU, for the tests: merge_most.h)
+            hal::testMenuSlowMs = uint32_t(std::clamp(v, 0.0f, 100.0f)), known = true;
         return known ? Ok() : Error("no such setting to change while the game runs: " + key);
     }
 
