@@ -2506,6 +2506,28 @@ extern "C" void GT4_GAME_ABI gt4_vspec_disc_car_row(unsigned table, unsigned key
         for (const Set& x : r->second)
             memcpy(static_cast<char*>(row) + x.offset, &x.value, x.bytes);
 }
+uint32_t hal::VspecCarChanges()
+{
+    std::lock_guard guard(g_lock);
+    static const uint32_t made = [] {
+        uint32_t h = 2166136261u, n = 0;
+        const auto add = [&](const void* p, size_t size) {
+            for (size_t i = 0; i < size; i++)
+                h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
+        };
+        for (const Edit& e : Get().edits)
+        {
+            if (!e.car)
+                continue;
+            n++;
+            add(e.table.c_str(), e.table.size() + 1), add(e.name.c_str(), e.name.size() + 1);
+            for (const Set& x : e.sets)
+                add(&x.offset, 4), add(&x.bytes, 4), add(&x.value, 4);
+        }
+        return n ? h | 1 : 0;
+    }();
+    return made;
+}
 // whether races use the car changes at all
 extern "C" int GT4_GAME_ABI gt4_vspec_cars(void)
 {

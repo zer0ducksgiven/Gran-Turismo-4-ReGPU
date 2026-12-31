@@ -103,10 +103,13 @@ extern "C" void func_00468710(Mat4 *, char *, f32);
 extern "C" s32 func_00468AF0(void *, char *, f32);
 extern "C" void *exception__structor_0(u32);
 
+/* GT4 port: an event shared with another player (runtime/coop_menu.c) */
+extern "C" int gt4_coop_role(void);
+extern "C" int gt4_coop_who(void); /* whose cars are in the shared race, 0 it is not shared */
+extern "C" void gt4_coop_event_begin(void);
+extern "C" void gt4_coop_event_field(void *course);
 extern "C" int gt4_run_cars(const char *label); /* src/hal/run_play.cpp */
-extern "C" int gt4_run_place(void);
-extern "C" void gt4_grid_run(int cars);
-extern "C" void RaceOrganization__movePosition(void *race, int from, int to);
+extern "C" void gt4_coop_event_page(const char *label, const char *course, int cars);
 
 struct Guard {
     char pad[4];
@@ -150,7 +153,11 @@ static void qualifying(Hud *hud, Run *run, Course *course, Guard &guard) {
     func_00114250(hud, run);
 }
 
-extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
+/* GT4 port: nonzero: run again, straight to the race (the field changed: a player came or went): 1 by Start, 14 by B-spec's */
+static int event_run(int start, int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
+    int again = 0;
+    gt4_coop_event_begin();
+    const int shared = gt4_coop_who();
     func_0010AF40(0);
     struct { Guard v; char pad[880]; } guard__gt4buf; /* GT4 port: the callee fills the caller's stack buffer, which may be longer than this struct */
     Guard &guard = guard__gt4buf.v;
@@ -165,14 +172,15 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     Hud *mode = hud;
     Course *course = func_003B7850(&info.i);
     course->laps = gt4_career_laps(course->laps, SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70)); /* GT4 port: Extended Grid's lap multiplier */
+    if (D_00622F4C->fD4 > 0) { /* (the Family Cup: the rivals the menu picked) */
+        func_00110938(course);
+    }
+    gt4_coop_event_field(course); /* (after them: what the other copy gets) */
     CAR(course)->f345C = D_00622F4C->f3D0;
     Run *run = (Run *)exception__structor_0(0x24140); /* GT4 port: 0x24100 in the game; the qualifying session is built in the same block, as a championship's */
     RaceGTmode__structor_0(run);
     run->u6C = course;
     run->fCF44 = 0.5f;
-    if (D_00622F4C->fD4 > 0) {
-        func_00110938(course);
-    }
     func_00387EF0(run, 0, 1);
     VCALL(run, 0x2C0)
     func_00114250(hud, run);
@@ -188,7 +196,13 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     s32 flag = 0;
     s32 running = 1;
     do {
-        func_001141C8(run);
+        if (start) {
+            hud->f0 = start; /* (1 Start, 14 B-spec's Start) */
+            start = 0;
+        } else {
+            if (gt4_coop_role()) gt4_coop_event_rows(SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70)), gt4_coop_event_page(SPEC_DATABASE__RaceSpec__getRaceLabel(course->p70), (const char *)D_00622F4C + 4, *(s32 *)course->p60);
+            func_001141C8(run);
+        }
         switch (mode->f0) {
         case 20: /* GT4 port: Free Qualify */
             if (gt4_rygar_qualify_due())
@@ -201,8 +215,13 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
                 gt4_rygar_qualify_reset(course); /* GT4 port: Retry is a new attempt */
                 break;
             }
+            if (gt4_coop_who() != shared) {
+                again = 1;
+                running = 0;
+                break;
+            }
             gt4_campaign_grid(course); /* GT4 port */
-            if (gt4_rygar_qualify_due())
+            if (!shared && gt4_rygar_qualify_due())
                 gt4_rygar_qualify_last(course); /* GT4 port: Race without a session */
             func_0010F948(course);
             func_0010F770(course);
@@ -222,9 +241,15 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
             }
             hud->f46C = 1;
             hud->f480 = 1;
+            gt4_coop_event_over();
             break;
         case 14:
-            gt4_rygar_qualify_last(course); /* GT4 port */
+            if (gt4_coop_who() != shared) { /* GT4 port: as Start's, B-spec's: the field anew */
+                again = 14;
+                running = 0;
+                break;
+            }
+            if (!shared) gt4_rygar_qualify_last(course); /* GT4 port */
             func_0010F948(course);
             func_0010F770(course);
             func_0010F848(course);
@@ -240,6 +265,7 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
             func_0010FA58(course, &guard.a, &guard.b);
             hud->f46C = 2;
             hud->f480 = 1;
+            gt4_coop_event_over(); /* GT4 port */
             break;
         case 3:
             if (hud->f46C == 1) {
@@ -299,4 +325,11 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
         Stats *s = &D_00622F4C->f348;
         s->f78 += guard.b;
     }
+    return again;
+}
+
+extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
+    int start = 0;
+    while ((start = event_run(start, gt4_a0, gt4_a1, gt4_a2, gt4_a3)) != 0) {}
+    gt4_coop_event_close();
 }

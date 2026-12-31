@@ -52,6 +52,8 @@ Settings MemorySettings()
         settings.gridCars = std::clamp(uint32_t(strtoul(buf, nullptr, 10)), 6u, 128u);
     if (const DWORD n = GetEnvironmentVariableA("GT4_VSPEC", buf, sizeof(buf)); n && n < 8)
         settings.vspec = buf[0] != '0';
+    if (const DWORD n = GetEnvironmentVariableA("GT4_COOP", buf, sizeof(buf)); n && n < 8 && !strcmp(buf, "off"))
+        settings.coop = false;
     if (const DWORD n = GetEnvironmentVariableA("GT4_RYGAR", buf, sizeof(buf)); n && n < 8)
         settings.rygar = buf[0] == '1' || buf[0] == 't' || buf[0] == 'y' || !strncmp(buf, "on", 2);
     return settings;
@@ -125,7 +127,9 @@ uint32_t GuestRamSizeInit()
     else
     {
         const Settings settings = MemorySettings();
-        const uint32_t cars = settings.gridCars;
+        uint32_t cars = settings.gridCars;
+        if (settings.coop) // room for the co-op guests' cars, in a race of 32 at most
+            cars = std::max(cars, std::min(cars + 5, 32u));
         uint32_t more = cars > 8 ? (cars - 8) * 2 : 0; // 2 MB a car past eight
         if (ModsEarly(L"cars"))
             more += 18 + cars * 3; // 3 MB a car (CarFileMost, mod_cars.cpp), and the menus' and the longer display lists

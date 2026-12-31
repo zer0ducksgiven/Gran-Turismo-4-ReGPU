@@ -20,10 +20,11 @@ extern char PDISTD__UNIT_MANAGER[];
 extern char g_ul_database[] __asm__("_D_006235A8");
 extern char *g_ul_game __asm__("_D_00622F4C");
 
+extern int gt4_coop_lot_week(int own); /* coop_menu.c */
 int gt4_used_week(void)
 {
     gt4_debug_game_tick(); /* (the debug panel's next week first) */
-    return g_ul_game ? func_0042F530(g_ul_game + 0x568) : -1;
+    return g_ul_game ? gt4_coop_lot_week(func_0042F530(g_ul_game + 0x568)) : -1;
 }
 
 /* The debug panel (src/hal/debug_panel.cpp), on the game's thread whenever a page reads the credits (func_0043AF68) or a

@@ -348,6 +348,15 @@ void hal::SynthStart()
         "RACE +" + race + " from " + kBase + " @0x45:u8=0 @0x46:u8=0 @0x48:u8=0 @0x49:u8=0 @0x4A:u8=0 @0x38:s16=0 @0x3A:s16=0 @0x92:u8=0 @0x94:u8=0 @0x95:u8=0 @0x96:u8=0\n");
 }
 
+double hal::SynthKm(uint32_t course, int laps)
+{
+    std::lock_guard guard(g_lock);
+    for (const SynthCourse& c : kSynthCourses)
+        if (const auto at = g_courses.find(c.course); at != g_courses.end() && at->second == course)
+            return RaceKm(c, laps);
+    return 4.0 * laps;
+}
+
 bool hal::SynthRaced(double& km, int& level, int& cars, std::string& car)
 {
     std::lock_guard guard(g_lock);

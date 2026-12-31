@@ -168,6 +168,8 @@ public sealed class GameSettings
     public string WheelButtons { get; set; } = "";
     /// <summary>Enhancements, race options: ASM and TCS in every race and in the garage's cars, original (each car's own), tcs or off (driving_aids).</summary>
     public string DrivingAids { get; set; } = "original";
+    /// <summary>Enhancements, Co-op: GT Mode's events shared with friends, from a place on the World Map (coop).</summary>
+    public bool Coop { get; set; } = true;
     /// <summary>Z-tune's car damage also acts on driving (damage_driving); damage itself is the feature car_damage.</summary>
     public bool DamageDriving { get; set; }
     /// <summary>Z-tune's cockpit view: its mirrors show the road behind, off, on or follow (cockpit_mirrors).</summary>
@@ -402,6 +404,7 @@ public sealed class GameSettings
                 case "ui_font": s.UiFont = v; break;
                 case "gt3_camera": s.Gt3Camera = Bool(v); break;
                 case "chase_camera": s.ChaseCamera = Bool(v); break;
+                case "coop": s.Coop = Bool(v); break;
                 case "race_gauge": s.RaceGauge = Options.RaceGaugeOf(v); break;
                 case "grid_cars": s.GridCars = (int)Num(v, 6, Options.GridCarsMax, 6); break;
                 case "lap_multiplier": s.LapMultiplier = Num(v, 1, Options.LapMultiplierMax, 1); break;
@@ -539,6 +542,7 @@ public sealed class GameSettings
             ("ui_font", UiFont.Contains('#') || UiFont.Any(char.IsControl) ? "" : UiFont.Trim()),
             ("gt3_camera", B(Gt3Camera)),
             ("chase_camera", B(ChaseCamera)),
+            ("coop", B(Coop)),
             ("race_gauge", Options.RaceGaugeOf(RaceGauge)),
             ("grid_cars", Math.Clamp(GridCars, 6, Options.GridCarsMax).ToString(CultureInfo.InvariantCulture)),
             ("lap_multiplier", N(Math.Clamp(LapMultiplier, 1, Options.LapMultiplierMax))),

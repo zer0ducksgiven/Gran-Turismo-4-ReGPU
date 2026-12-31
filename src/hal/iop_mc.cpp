@@ -528,3 +528,5 @@ void hal::CardUse(const std::filesystem::path& folder)
     g_cwd = "/";
     g_use = folder.empty() ? nullptr : new fs::path(folder); // (a few bytes a run, left there: others may be reading the last one)
 }
+
+std::filesystem::path MemoryCardFolder() { return Own(); }

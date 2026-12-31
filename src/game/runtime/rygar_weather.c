@@ -27,6 +27,9 @@ typedef unsigned char u8;
 #define LINE_POINTS 2048
 
 extern char *func_0034C190(void *conductor, int i);
+/* GT Mode co-op (src/hal/coop_net.cpp): the event's weather, for those it is shared with; a shared race's */
+extern void gt4_coop_weather_is(const RygarWeatherSeed *s);
+extern int gt4_coop_weather(RygarWeatherSeed *to), gt4_coop_weather_ahead(RygarWeatherSeed *to);
 extern char *SPEC_DATABASE__RaceSpec__getRaceLabel(void *spec);
 extern char *CourseData__getRunway(void *data);
 extern const char *func_004472A0(void *spec); /* the course's name */
@@ -96,6 +99,7 @@ void gt4_rygar_weather_event(const char *label)
         w.label[0] = 0;
         w.on = w.racing = 0;
         w.event = none;
+        gt4_coop_weather_is(&w.event);
         gt4_rygar_weather_shown(0, 0, 0, 0, 0);
         return;
     }
@@ -107,7 +111,9 @@ void gt4_rygar_weather_event(const char *label)
     if (D_00622F4C)
         func_0042EFF0(D_00622F4C + 0x568, &year, &month, &day);
     w.event = none;
-    gt4_rygar_weather_seed(label, year, month, day, &w.event);
+    if (!gt4_coop_weather_ahead(&w.event))
+        gt4_rygar_weather_seed(label, year, month, day, &w.event);
+    gt4_coop_weather_is(&w.event);
     w.on = w.event.category != RW_NONE;
     w.racing = 0;
     w.end_ms = 0;
@@ -158,6 +164,8 @@ void gt4_rygar_weather_scene(void *conductor, const char *label, int mode, int o
     {
         if (w.racing && ours && label)
             gt4_rygar_weather_event(label); /* (Arcade's races have no event before them) */
+        if (w.racing && ours && label)
+            gt4_coop_weather(&w.event); /* (one shared with friends: the same for all) */
         w.race = ours && label && same(label, w.label) ? w.event : none;
         w.racing = mode < 4;
     }

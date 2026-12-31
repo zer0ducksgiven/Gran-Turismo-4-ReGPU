@@ -2,6 +2,7 @@
 #pragma once
 #include "hal/game_abi.h"
 #include <cstddef>
+#include <filesystem>
 #include <cstdint>
 
 namespace hal
@@ -48,3 +49,6 @@ bool DiscRead(uint64_t offset, void* dst, uint32_t bytes);
 uint64_t DiscSize(); // the image's length in bytes
 void DiscSetOverlay(void (*overlay)(uint64_t offset, void* out, size_t size)); // see IsoImage::SetOverlay
 }
+
+// The folder that is the memory card in port 1 (iop_mc.cpp)
+std::filesystem::path MemoryCardFolder();

@@ -51,6 +51,7 @@
 #include "disc/core_gt4.h"
 #include "disc/iso9660.h"
 #include "host/gs_renderer.h"
+#include "hal/coop_room.h"
 #include "hal/mod_car4.h"
 #include "hal/disc_volume.h"
 #include "hal/campaign/editor/server.h"
@@ -1958,6 +1959,7 @@ int wmain(int argc, wchar_t** argv)
                     hal::KernelDescribe();
                     EventsDump();
                     Log("boot: stopping after GT4_RUN_SECONDS");
+                    RoomQuit();
                     AudioStop(); // closes GT4_AUDIO_WAV
 #if GT4_PGO_GEN
                     PgoAutoSweep(L"gt4pc"); // (an instrumented build: its counts, before TerminateProcess skips the exit that writes them)
@@ -1978,6 +1980,7 @@ int wmain(int argc, wchar_t** argv)
                     GsRendererFrame();
                 }
             }
+            RoomQuit(); // (a co-op session ends for the other player too)
             hal::PadStop();
             AudioStop();
             Log("boot: game thread ended, %u stub calls", hal::StubCalls());

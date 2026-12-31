@@ -18,6 +18,7 @@
 #include "hal/campaign/runtime.h"
 #include "hal/challenge.h"
 #include "hal/run_play.h"
+#include "hal/coop.h"
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include "hal/mod_events.h"
@@ -623,7 +624,9 @@ extern "C" void GT4_GAME_ABI gt4_vspec_xp_place(const unsigned* word, int mode, 
     int level = 0, cars = 0;
     std::string car;
     const bool synth = !code.compare(0, 10, "am_zzsynth"), champ = !code.compare(0, 7, "am_zzcb");
-    if (!(synth ? hal::SynthRaced(km, level, cars, car) : champ ? hal::ChampRaced(km, level, cars, car) : false))
+    if ((synth || champ) && CoopRaced(km, level, cars)) // (a friend's race, not the one chosen here)
+        Log("events: a friend's race");
+    else if (!(synth ? hal::SynthRaced(km, level, cars, car) : champ ? hal::ChampRaced(km, level, cars, car) : false))
         return;
     Log("events: %s finished in place %d", code.c_str(), place + 1);
     hal::XpRace(place + 1, km, level, cars, champ, car);
@@ -685,6 +688,8 @@ static const char* impl_gt4_modevent_path(const char* path)
 // The opponents of race key: the size of its RACES file made here (0: the base race's), and the file
 extern "C" int GT4_GAME_ABI gt4_modevent_pool(unsigned key, void* to)
 {
+    if (const int n = CoopRacePool(key, to)) // (a friend's event: its own opponents)
+        return n;
     if (const int n = hal::SynthPool(key, to))
         return n;
     if (const int n = hal::ChampPool(key, to))

@@ -179,6 +179,8 @@ static bool MemorySetting(Settings& s, const std::string& key, const std::string
         s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 128u); // (GT4_GRID_MAX)
     else if (key == "vspec")
         s.vspec = ParseBool(value);
+    else if (key == "coop") // (the co-op guests' cars need room as well)
+        s.coop = ParseBool(value);
     else if (key == "rygar")
         s.rygar = ParseBool(value);
     else if (key == "rygar_off")
@@ -296,6 +298,10 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "specii_sounds") s.specIISounds = ParseBool(value);
         else if (key == "specii_event_changes") s.specIIEventChanges = ParseBool(value);
         else if (key == "gt3_camera") s.gt3Camera = ParseBool(value);
+        else if (key == "coop_name") s.coopName = value.substr(0, 12);
+        else if (key == "coop_invitations") s.coopJoin = value == "join";
+        else if (key == "coop_pointer") s.coopPointer = ParseBool(value);
+        else if (key == "coop_names") s.coopNames = ParseBool(value);
         else if (key == "chase_camera") s.chase.inCycle = ParseBool(value);
         else if (key == "chase_orbit")
         {

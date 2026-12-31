@@ -54,6 +54,7 @@
 #include "log.h"
 #include "boot_screen.h"
 #include "hal/chase_camera.h"
+#include "hal/coop.h"
 #include "hal/cockpit_seat.h"
 #include "hal/hud_art.h"
 #include "host/cockpit_cabin.h"
@@ -1634,7 +1635,7 @@ bool Init()
     // the passes with pipelines of their own, those the settings have on: they were made, and their shaders compiled, by
     // the first picture that wanted them, each time the game ran
     std::atomic<unsigned> passes{ 4 };
-    std::thread passThreads[] = { std::thread([&] { if (MsaaSamples() > 1) MsReady(); passes--; }), std::thread([&] { SsLightPrepare(g_r.device); passes--; }), std::thread([&] { TonemapPrepare(g_r.device); passes--; }),
+    std::thread passThreads[] = { std::thread([&] { if (MsaaSamples() > 1) MsReady(); passes--; }), std::thread([&] { SsLightPrepare(g_r.device, envlight::On()); passes--; }), std::thread([&] { TonemapPrepare(g_r.device); passes--; }),
                                   std::thread([&] { if (envlight::On()) CarNormalsReady(); passes--; }) };
     // With the screen up (or able to come up) the pipelines are all made before the game draws:
     // from the cache that is a few ms; made new, ~1 s the screen covers. GT4_BOOT_SCREEN=0 leaves
@@ -3215,6 +3216,31 @@ void DrawTripleOverlay(ID3D12GraphicsCommandList* list)
     if (!o.told)
         o.told = true, Log("gs renderer: triple screen layout page shown");
     CopyOverlay(list, o, bb, left + margin, UINT((bd.Height - o.h) / 2));
+}
+
+// GT Mode co-op (hal/coop_net.cpp) in a race: a notice near the top. (The menus show theirs themselves.)
+void DrawCoop(ID3D12GraphicsCommandList* list)
+{
+    CoopView v;
+    if (!CoopShow(v) || v.menu || v.notice.empty())
+        return;
+    static OverlayPicture o;
+    static std::string shown;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
+    if (!o.have || scale != o.scale || v.notice != shown)
+    {
+        uint32_t w, h;
+        CoopNoticeCompose(scale, v.notice.c_str(), w, h, o.px);
+        if (!UploadOverlay(list, o, w, h))
+            return;
+        o.scale = scale, o.have = true, shown = v.notice;
+    }
+    if (o.w <= pw && o.h + ph * 3 / 20 <= ph)
+        CopyOverlay(list, o, bb, px + (pw - o.w) / 2, py + ph * 3 / 20);
 }
 
 bool SamePanel(const ShaderPanelInfo& a, const ShaderPanelInfo& b)
@@ -8759,6 +8785,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawDebugPanel(list);
                 DrawLiveryOverlay(list);
                 DrawTripleOverlay(list);
+                DrawCoop(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
                 bb.Transition.pResource = from;
@@ -9016,6 +9043,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     DrawDebugPanel(list);
     DrawLiveryOverlay(list);
     DrawTripleOverlay(list);
+    DrawCoop(list);
     DrawPerfOverlay(list);
     PhaseMark("shown picture");
     PresenterEndFrame();

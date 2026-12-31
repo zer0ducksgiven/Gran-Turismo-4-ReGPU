@@ -118,6 +118,7 @@ gt4_gearbox_option
 gt4_gearbox_wears
 gt4_gearbox_worn
 gt4_grid_cars_host
+gt4_grid_own_host
 gt4_gt3_camera
 gt4_guest_hole
 gt4_guest_ram_top

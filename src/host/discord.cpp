@@ -21,6 +21,7 @@
 #include <thread>
 #include <vector>
 
+#include "../hal/game_abi.h"
 #include "discord_relay.h"
 #include "log.h"
 #include "settings.h"

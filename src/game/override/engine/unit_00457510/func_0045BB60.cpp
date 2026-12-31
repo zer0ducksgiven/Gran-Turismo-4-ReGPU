@@ -28,6 +28,7 @@ int gt4_item_sweep(void *,int,OwnTurn *); /* func_0045ECB0.cpp */
 void func_0045F340(void *);
 int func_0045FAD0(void *,int); /* (port: 1 when it moved the two) */
 int gt4_items_overlap(void *,int) throw();
+int gt4_coop_soft_pair(int i,int j) throw(); /* port: runtime/coop.c: the two players of a shared race */
 extern int gt4port_phys_tick, gt4port_phys_last, gt4port_phys_div; /* func_0034DB30 */
 extern int gt4port_phys_ai_div; /* func_0034DB30: the computer cars' ticks this frame (grid > 6 cars: fewer) */
 static float g_impact[GT4_GRID_MAX]; /* the frame's impact so far, per item */
@@ -88,7 +89,7 @@ static void pass_over(void *a,int i) {
  Pass *s=(Pass *)a;
  Items m; m.clear();
  Items close; gt4_near_mask(s->near[i],i,close.w,sizeof close.w/sizeof *close.w);
- for(int j=-1;(j=close.next(close,j+1,s->count))<s->count;) if(gt4_items_overlap(s->item[i],j)) m.add(j);
+ for(int j=-1;(j=close.next(close,j+1,s->count))<s->count;) if(!gt4_coop_soft_pair(i,j) && gt4_items_overlap(s->item[i],j)) m.add(j);
  s->over[i]=m;
 }
 /* every pair that overlaps is pushed apart, in the game's order. What pass_over found holds until one of the two has moved */
@@ -109,7 +110,7 @@ static void push_apart(Pass *s) {
     if(!known) { gt4_near_mask(s->near[i],i,close.w,sizeof close.w/sizeof *close.w); known=true; }
     if((j=close.next(close,j,s->count))>=s->count) break;
    }
-   if(func_0045FAD0(s->item[i],j)) {
+   if(!gt4_coop_soft_pair(i,j) && func_0045FAD0(s->item[i],j)) {
     moved.add(i),moved.add(j),any=true;
     gt4_near_moved(s->item,i); gt4_near_moved(s->item,j); known=false;
    }
@@ -124,7 +125,7 @@ static void pass_test(void *a,int i) {
  s->wall[i]=func_0045D8E0(it)?it->time:2.0f;
  OwnTurn own; own.known=0; own.self=i;
  Items close; gt4_near_mask(s->near[i],i,close.w,sizeof close.w/sizeof *close.w);
- for(int j=-1;(j=close.next(close,j+1,s->count))<s->count;) gt4_item_sweep(it,j,&own);
+ for(int j=-1;(j=close.next(close,j+1,s->count))<s->count;) if(!gt4_coop_soft_pair(i,j)) gt4_item_sweep(it,j,&own);
 }
 static void pass_move(void *a,int i) { func_0045C668(((Pass *)a)->item[i],((Pass *)a)->time); }
 static void pass_end(void *a,int i) {

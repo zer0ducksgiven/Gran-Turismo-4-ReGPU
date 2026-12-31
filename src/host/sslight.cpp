@@ -593,9 +593,9 @@ bool SsLightRtOn(ID3D12Device* device)
     return Init(device) && RtInit(device);
 }
 
-void SsLightPrepare(ID3D12Device* device)
+void SsLightPrepare(ID3D12Device* device, bool copies)
 {
-    if (SsLightOn() && Init(device))
+    if ((copies || SsLightOn()) && Init(device))
         SsLightRtOn(device);
 }
 
