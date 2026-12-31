@@ -1292,7 +1292,7 @@ void hal::RunStart()
         return Log("run: the disc's tables did not read, no challenge run's races");
     const std::string race = std::string(kSeries) + "_0001";
     g_key = VspecNewKey(race);
-    ModEventsOwn(kSeries, "Challenge Run", "A race of the run", kBase, "",
+    ModEventsOwn(kSeries, "Carzlocke", "A race of the run", kBase, "",
         "RACE +" + race + " from " + kBase + " @0x45:u8=0 @0x46:u8=0 @0x48:u8=0 @0x49:u8=0 @0x4A:u8=0 @0x38:s16=0 @0x3A:s16=0 @0x92:u8=0 @0x94:u8=0 @0x95:u8=0 @0x96:u8=0\n");
 }
 static std::atomic<bool> g_live{ false }; // the last race row the game read was a run's

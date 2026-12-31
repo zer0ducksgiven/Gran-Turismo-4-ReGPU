@@ -1,4 +1,4 @@
-# Challenge run
+# Carzlocke (the challenge run)
 
 A mode of its own on the title menu: a random career with rules of its own, where a lost race costs the car it was lost in.
 This page is how it works in the port. What is there so far is most of a run: its map, races, lots, parts and bosses.

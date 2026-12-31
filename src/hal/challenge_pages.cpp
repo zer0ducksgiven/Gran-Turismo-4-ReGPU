@@ -24,7 +24,7 @@ using namespace hal::script;
 bool TitleEntry(std::string& t)
 {
     return AddChild(t, { "TopRoot", "hidden" }, Node("Composite", Box("Challenge", "0 0 320 24", "has_script digit {1}\n" + Children({
-        Node("TextFace", "name string {\"label\"}\nskew vector {-16 0}\nfont string {\"hb_24\"}\nscale_x digit {0.9}\nscale_y digit {0.9}\nshadow digit {2}\ntext string {\"Challenge Run\"}\n") }))));
+        Node("TextFace", "name string {\"label\"}\nskew vector {-16 0}\nfont string {\"hb_24\"}\nscale_x digit {0.9}\nscale_y digit {0.9}\nshadow digit {2}\ntext string {\"Carzlocke\"}\n") }))));
 }
 bool TitleScript(std::string& d)
 {
@@ -73,7 +73,7 @@ bool TitleScript(std::string& d)
                 endMcWatcher();
                 if (r != "OK") {
                     main::menu::MUtility::GetFormatString("@synth", "run:leave");
-                    openConfirmDialog(context, 2, "The challenge run can't be read.");
+                    openConfirmDialog(context, 2, "Your Carzlocke run can't be read.");
                     global timeout_enable = 1;
                     return 2;
                 }
@@ -96,7 +96,7 @@ bool TitleScript(std::string& d)
             endMcWatcher();
             if (r != "OK") {
                 main::menu::MUtility::GetFormatString("@synth", "run:leave");
-                openConfirmDialog(context, 2, "The challenge run can't be saved.");
+                openConfirmDialog(context, 2, "Your Carzlocke run can't be saved.");
                 global timeout_enable = 1;
                 return 2;
             }
@@ -247,7 +247,7 @@ bool PageScript(std::string& d)
     const Lines map{
         FunctionText("onInitialize", { "context" }, R"(
             runSync(context);
-            enterPage(context, RunMenu, "Challenge Run", 1);
+            enterPage(context, RunMenu, "Carzlocke", 1);
             global runPlace = main::menu::MUtility::GetFormatString("@synth", "run:p|place");
             runBuild(context);
             runShow(context);
@@ -494,7 +494,7 @@ bool PageScript(std::string& d)
         )") };
     const Lines race{
         FunctionText("onInitialize", { "context" }, R"(
-            enterPage(context, RunRace, "Challenge Run", 1);
+            enterPage(context, RunRace, "Carzlocke", 1);
             Pane::title.text = )" ASK("card|0") R"(");
             Pane::course.text = context.translate(GTmodeProject, "CourseNameCaption", )" ASK("card|1") R"(").substr(1));
             Pane::course.adjustScale();
@@ -653,7 +653,7 @@ bool LotScript(std::string& d)
         Title.text = )" ASK("lot") R"(");
         Year.image_path = "image/gtmode/usedcar/90.png";
         Year.doInitialize(context);
-        enterPage(context, UsedCarRoot, "Challenge Run", 1);
+        enterPage(context, UsedCarRoot, "Carzlocke", 1);
         UsedCarRoot["Common"]["ToolTip"]["tip"].remove();
         UsedCarRoot["Common"]["ToolTip"]["tip"].value = "You pass by here only once: what you leave is gone.";
         i = 0;
@@ -735,7 +735,7 @@ bool TuneScript(std::string& d)
 {
     const Lines shop{ FunctionText("runShop", { "context" }, R"(
         hidden.visible = 0;
-        enterPage(context, TuningApplyRoot, "Challenge Run", 1);
+        enterPage(context, TuningApplyRoot, "Carzlocke", 1);
         TuningApplyRoot["Common"]["ToolTip"]["tip"].remove();
         car = main::game.garage.riding_car;
         car.loadPartsInfo();

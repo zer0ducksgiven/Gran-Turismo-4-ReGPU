@@ -10,7 +10,8 @@ overhaul of GT Mode.
 
 **Latest release: [0.11.7 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.7-beta)**
 (31 December 2026), which has grids of up to 128 cars, mends holes in car bodies with sharp textures on, and plays the bigger engine sounds of car mods.
-The cockpit view described below isn't finished and isn't in 0.11.7.
+This is the README of the **1.0 release candidate**, which adds the cockpit view with 3D interiors, GT Mode co-op,
+[Carzlocke](#carzlocke) and [campaigns](docs/CAMPAIGNS.md). None of those four is in 0.11.7.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -85,8 +86,8 @@ the ones you like and leave the rest.
   break lamps and glass, and hard ones tear off bumpers, bonnets, boots, spoilers and mirrors. Sliding along a wall or
   another car leaves scratches down that side, and cars leave their paint on each other. Every car in the race can
   be damaged, and a pit stop mends yours. It only changes how cars look, unless you turn on **Damage affects driving**.
-- **Cockpit view** (not in a release yet), by braaap-stututu: drive from the driver's seat, with live dials, a driver who steers, shifts and works
-  the pedals, and working mirrors if you turn them on. The launcher downloads the cars' **3D interiors** (303 MB) by
+- **Cockpit view,** by braaap-stututu: drive from the driver's seat, with live dials, a driver who steers, shifts and works
+  the pedals, and working mirrors if you turn them on. The launcher downloads the cars' **3D interiors** (365 MB) by
   itself when Z-tune is on; you can stop or remove them in Z-tune, **Races**. Without them, the view shows a steering
   wheel and dials. **Camera** in the
   pause menu changes the seat, the field of view and how much the view moves.
@@ -134,6 +135,22 @@ the ones you like and leave the rest.
   difference.
 - **More cars to buy:** cars hidden on the disc, a Vauxhall dealership, weekly 20% sales at three makers, and prize cars
   on sale once you've won them. The hidden cars are in Arcade too.
+
+### GT Mode co-op
+
+Play GT Mode with up to five friends, each with your own save, garage and cars. **Co-op** is a place on the World Map: one player
+starts a session and gives the others its join code, and Discord's Join button works too. You see each other's pointers on the
+map, race the same events together, and if one of you wins, you all do. While you are connected, everyone sees the same used cars.
+
+- Players connect to each other directly, so a strict router can stop two of you from meeting.
+- A shared race has up to 32 cars, licences and missions stay solo, and there is no Co-op in a campaign.
+- Turn it off with **Co-op** in the launcher.
+
+### Carzlocke
+
+A roguelike mode on the title menu, under Gran Turismo Mode. You start with one cheap car and a map of branching stops: races,
+used car lots, parts, bosses and chance events. **Lose a race and you lose the car you raced.** Each run is different and keeps its
+own save, so your career isn't touched. [How it works](docs/CHALLENGE-RUN.md).
 
 ### Tuning and GT Auto
 

@@ -1990,11 +1990,12 @@ void envlight::DrawGround(ID3D12Device* device, ID3D12GraphicsCommandList* list,
     // Copy per-frame SRV data (lap) from UPLOAD to DEFAULT heap for GPU L2 caching
     Pass::Upload& u = g.uploads[t.slot % 8];
     const UINT64 copyStart = u.frame == t.frame ? u.used : 0;
+    ID3D12Resource* const before = u.memory.Get();
     Piece lap = LapFor(device, t, *p, made);
-    if (lap.memory && u.gpu && u.used > copyStart)
+    if (const UINT64 from = u.memory.Get() == before ? copyStart : 0; lap.memory && u.gpu && u.used > from) // (from its start where Take made it anew)
     {
         Barrier(list, u.gpu.Get(), kReadAll, D3D12_RESOURCE_STATE_COPY_DEST);
-        list->CopyBufferRegion(u.gpu.Get(), copyStart, u.memory.Get(), copyStart, u.used - copyStart);
+        list->CopyBufferRegion(u.gpu.Get(), from, u.memory.Get(), from, u.used - from);
         Barrier(list, u.gpu.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kReadAll);
         lap.memory = u.gpu.Get();
     }
@@ -2051,6 +2052,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     // Pack lights, tiles, field, lap and glass contiguously so one CopyBufferRegion moves them all to GPU-cached DEFAULT heap
     Pass::Upload& u = g.uploads[t.slot % 8];
     const UINT64 copyStart = u.frame == t.frame ? u.used : 0;
+    ID3D12Resource* const before = u.memory.Get();
     D3D12_GPU_VIRTUAL_ADDRESS lightsAt, tilesAt;
     auto* l = Take(device, t, std::max<size_t>(lights.size(), 1) * sizeof(Light), lightsAt);
     Piece lightRows = l ? PieceAt(t, lightsAt) : Piece{};
@@ -2085,8 +2087,8 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         memcpy(to, glass.data(), glass.size() * sizeof(GlassCorner)), glassRows = PieceAt(t, glassAt);
     else
         glass.clear();
-    // If Take() grew u.memory mid-way, copyStart reset to 0 automatically because u.used wrapped
-    const UINT64 actualStart = copyStart <= u.used ? copyStart : 0;
+    // (Take may have made both anew part of the way: nothing of the new one is copied yet)
+    const UINT64 actualStart = u.memory.Get() == before ? copyStart : 0;
     if (u.gpu && u.used > actualStart)
     {
         Barrier(list, u.gpu.Get(), kReadAll, D3D12_RESOURCE_STATE_COPY_DEST);
