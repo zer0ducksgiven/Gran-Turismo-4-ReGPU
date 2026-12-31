@@ -200,10 +200,10 @@ std::string RacePage()
         m::ColorFace("shade", m::Rect(0, 0, 640, 130), { "0 0 0 190", "0 0 0 190", "0 0 0 0", "0 0 0 0" }), m::ColorFace("shade2", m::Rect(0, 210, 640, 270), { "0 0 0 0", "0 0 0 0", "0 0 0 225", "0 0 0 225" }),
         Words("title", 24, 54, 592, 20, 3, "255 206 110 255", "hb_24", 0.8, " shadow digit {2}\n"), Words("course", 24, 74, 592, 34, 3, "255 255 255 255", "hb_24", 1.25, " shadow digit {2}\n"),
         Round("chart_back", 24, 246, 150, 146, "20 20 24 190"), m::Node("ImageFace", m::Name("chart") + " visible digit {0}\n cache digit {0}\n" + m::Rect(30, 252, 138, 134)), Round("facts", 182, 246, 434, 146, "20 20 24 190") };
-    const char* const what[] = { "Race", "To survive", "Pays", "Cars", "Twist" };
-    for (int i = 0; i < 5; i++)
+    const char* const what[] = { "Race", "To survive", "Pays", "Cars", "Weather", "Twist" };
+    for (int i = 0; i < 6; i++)
     {
-        const int y = 252 + 18 * i;
+        const int y = 247 + 15 * i;
         in.push_back(Words("K" + std::to_string(i), 194, y, 90, 18, 3, "168 168 178 255", "hm_16", 0.88, std::string(" text string {\"") + what[i] + "\"}\n"));
         in.push_back(Words("V" + std::to_string(i), 286, y, 322, 18, 3, i == 1 ? "255 206 110 255" : "255 255 255 255", "hm_16", 0.95));
     }
@@ -462,11 +462,19 @@ bool PageScript(std::string& d)
             TuningApplyRoot::set_parts_consistent(car, kind, stage);
             car.updateCurrentStatus();
         )"),
-        // which of the parts drawn fit the car, tried on a copy of it
+        // which of the parts drawn fit the car, tried on a copy of it (the garage's own has no figures until it is updated)
         FunctionText("runParts", { "context" }, R"(
             if ()" ASK("wants") R"(") == "") { return; }
             car = main::game.garage.riding_car;
             car.loadPartsInfo();
+            try = main::menu::MCarGarage();
+            try.copyFrom(car);
+            try.updateCurrentStatus();
+            hp = try.getCurrentPower().toString();
+            kg = try.getCurrentWeight().toString();
+            blown = "0";
+            if (car.isTurbo()) { blown = "1"; }
+            if (car.isSuperCharger()) { blown = "2"; }
             i = 0;
             c = )" ASK("cand|0") R"(");
             while (c != "") {
@@ -477,7 +485,7 @@ bool PageScript(std::string& d)
                         try = main::menu::MCarGarage();
                         try.copyFrom(car);
                         runFit(try, kind, stage);
-                        )" ASK("offer|") R"(" + kind.toString() + "|" + stage.toString() + "|" + try.getCurrentPower().toString() + "|" + try.getCurrentWeight().toString());
+                        )" ASK("offer|") R"(" + kind.toString() + "|" + stage.toString() + "|" + try.getCurrentPower().toString() + "|" + try.getCurrentWeight().toString() + "|" + car.getEquipedParts(kind).toString() + "|" + hp + "|" + kg + "|" + blown);
                     }
                 }
                 i = i + 1;
@@ -494,7 +502,10 @@ bool PageScript(std::string& d)
             Pane::V1.text = )" ASK("card|3") R"(");
             Pane::V2.text = )" ASK("card|4") R"(");
             Pane::V3.text = )" ASK("card|5") R"(");
-            Pane::V4.text = )" ASK("card|6") R"(");
+            Pane::V2.adjustScale();
+            Pane::V4.text = )" ASK("card|10") R"(");
+            Pane::V5.text = )" ASK("card|6") R"(");
+            Pane::V5.adjustScale();
             Pane::car.text = )" ASK("card|7") R"(");
             Pane::car.adjustScale();
             Pane::state.text = )" ASK("card|8") R"(");
@@ -785,8 +796,6 @@ bool TuneScript(std::string& d)
         price = item["price"];
         main::sound.play("ok");
         if (!TuningDialog::open(context, kind, stage, price)) { return; }
-        why = )" ASK("over|") R"(" + kind.toString() + "|" + stage.toString());
-        if (why != "") { if (!openConfirmDialog(context, 1, why)) { return; } }
         main::game.incMoney(0 - price);
         refreshMoney(TuningApplyRoot);
         car = TuningApplyRoot::current_car;
@@ -877,7 +886,8 @@ std::vector<hal::VspecVolumeFile> hal::RunVolume(const std::function<std::vector
     if (pack.empty())
         return files;
     MapIcon icons[] = { { "", "image/run/garage.mdl", kRunGarage, false }, { "", "image/run/flag.mdl", kRunFlag, false }, { "", "image/run/elite.mdl", kRunElite, false }, { "", "image/run/crown.mdl", kRunCrown, false }, { "", "image/run/question.mdl", kRunQuestion, false },
-        { "", "image/run/tyres.mdl", kRunTyres, false }, { "", "image/run/spanner.mdl", kRunSpanner, false }, { "", "image/run/pin.mdl", kRunPin, false }, { "", "image/run/gavel.mdl", kGavel, false } };
+        { "", "image/run/tyres.mdl", kRunTyres, false }, { "", "image/run/spanner.mdl", kRunSpanner, false }, { "", "image/run/pin.mdl", kRunPin, false }, { "", "image/run/gavel.mdl", kGavel, false },
+        { "", "image/run/key.mdl", kRunKey, false }, { "", "image/run/lights.mdl", kRunLights, false }, { "", "image/run/wheel.mdl", kRunWheel, false }, { "", "image/run/crates.mdl", kRunCrates, false }, { "", "image/run/swap.mdl", kRunSwap, false } };
     for (MapIcon& icon : icons)
         AddMapIcon(pack, icon);
     for (const run_art::Blob& b : run_art::kPictures)

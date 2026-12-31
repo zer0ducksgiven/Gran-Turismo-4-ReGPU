@@ -19,6 +19,8 @@ static int fits(int n)
     return most > 64 ? most : 64;
 }
 
+static int g_run_grid; /* a challenge run's race may have more than the option says, 16 at most: memory for as many is always there */
+void gt4_grid_run(int cars) { g_run_grid = cars; }
 int gt4_grid_cars(void)
 {
     static int n = 0;
@@ -32,7 +34,7 @@ int gt4_grid_cars(void)
         if (n > GT4_GRID_GAME)
             gt4_dbg("grid: races hold up to %d cars", n);
     }
-    return n;
+    return n > g_run_grid ? n : g_run_grid;
 }
 
 static int starts(const char *s, const char *with)

@@ -321,8 +321,10 @@ gt4_sif_bind
 gt4_sif_call
 gt4_sif_complete
 gt4_skip_mission_wait
+gt4_run_cars
 gt4_run_name
 gt4_run_on
+gt4_run_place
 gt4_run_price
 gt4_run_quit
 gt4_run_race

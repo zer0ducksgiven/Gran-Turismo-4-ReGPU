@@ -23,8 +23,6 @@ static std::vector<Model> Models()
                 int(30 * std::pow(c.ps, 1.35)) / 10 * 10 });
     return all;
 }
-static bool IsRace(Stop s) { return s == Stop::Race || s == Stop::Elite; }
-
 static void Paths(uint32_t seed, int stage, const Stage& s, int step, int lane, int races, int cars)
 {
     const Stop at = s.at[step][lane].stop;
@@ -45,6 +43,7 @@ static void Paths(uint32_t seed, int stage, const Stage& s, int step, int lane, 
     MUST(open, "seed %u stage %d step %d lane %d: no way on for every car", seed, stage, step, lane);
 }
 
+static int lucks[int(Luck::Count)], stops[16];
 struct Result { int stage = 0, races = 0, deaths = 0; bool won = false; double minutes = 0; int money = 0, stuck = 0; };
 static Result Play(uint32_t seed, double skill, const std::vector<Model>& models)
 {
@@ -54,22 +53,25 @@ static Result Play(uint32_t seed, double skill, const std::vector<Model>& models
     MUST(garage[0].model >= 0, "seed %u: no starter", seed);
     int money = kStartMoney;
     bool insured = false;
+    Luck last = Luck::None;
     const auto drive = [&](int stage, const Race& race) { // the best car that may enter; true: the target was met
         int best = -1;
         for (int i = 0; i < int(garage.size()); i++)
-            if (MayEnter(garage[i], models[garage[i].model], stage, race.limit) && (best < 0 || garage[i].hp > garage[best].hp))
+            if (Fits(models[garage[i].model], race.limit) && (best < 0 || garage[i].hp > garage[best].hp))
                 best = i;
         if (best < 0)
             return -1;
         Car& c = garage[best];
         const double edge = std::log(double(RivalPower(c.hp, 0, stage, race.rival)) / c.hp);
-        double x = skill - 2.2 * edge + (race.target == 3 ? 1.6 : 0) - (race.twist == Twist::None ? 0 : 0.35);
+        double x = skill - 2.2 * edge + (race.target >= 3 ? 1.6 : 0) - (race.twist == Twist::None ? 0 : 0.35);
         const bool met = luck.Below(10000) < 10000 / (1 + std::exp(-x));
         r.races++, r.minutes += race.minutes + 2;
         if (met)
         {
             money += race.pay;
-            c.hp = std::min(kCap[stage], c.hp + c.hp * (4 + luck.Below(7)) / 100); // the part picked
+            c.hp += race.cars == 2 && race.target ? 0 : c.hp * (4 + luck.Below(7)) / 100; // the part picked, or their car
+            if (race.cars == 2 && race.target && garage.size() < size_t(kGarage))
+                garage.push_back(MakePrize(seed, stage, 0, 0, r.races % 50, models, c.hp, 90, 100));
             return 1;
         }
         r.deaths++;
@@ -86,7 +88,7 @@ static Result Play(uint32_t seed, double skill, const std::vector<Model>& models
         {
             int best = -1, own = 0;
             for (const Car& c : garage)
-                own = std::max(own, c.hp <= kCap[stage] ? c.hp : 0);
+                own = std::max(own, c.hp);
             for (int i = 0; i < int(lot.size()); i++)
                 if (lot[i].price <= money && (must || garage.size() < 3 || lot[i].hp > own) && (best < 0 || lot[i].hp > lot[best].hp))
                     best = i;
@@ -101,9 +103,8 @@ static Result Play(uint32_t seed, double skill, const std::vector<Model>& models
     };
     int asked = 0;
     const auto rescue = [&](int stage) { // no car that may race: the roadside lot, or the run is over
-        for (const Car& c : garage)
-            if (c.hp <= kCap[stage])
-                return true;
+        if (!garage.empty())
+            return true;
         const size_t before = garage.size();
         std::vector<Car> lot = MakeLot(seed, stage, 100 + asked++ % 100, 0, models, money, true);
         MUST(lot.empty() == (money < Cheapest(models, stage)), "seed %u: a roadside lot of %zu with %d Cr", seed, lot.size(), money);
@@ -132,7 +133,7 @@ static Result Play(uint32_t seed, double skill, const std::vector<Model>& models
                         bool ok = !IsRace(st);
                         const Limit limit = ok ? Limit::None : MakeRace(seed, stage, step, next, st, 50, typical).limit;
                         for (const Car& c : garage)
-                            ok |= MayEnter(c, models[c.model], stage, limit);
+                            ok |= Fits(models[c.model], limit);
                         if (ok)
                             to[n++] = next;
                     }
@@ -141,7 +142,14 @@ static Result Play(uint32_t seed, double skill, const std::vector<Model>& models
                     return r.stuck = 1, r;
                 lane = to[luck.Below(n)];
             }
+            const Luck l = MakeLuck(seed, stage, step, lane, last, false, insured);
+            lucks[int(l)]++, last = l;
+            const int sum = LuckMoney(l, typical);
+            money = std::max(0, money + (l == Luck::Sponsor ? sum : l == Luck::Flat || l == Luck::Ticket || l == Luck::Stone ? -sum : 0));
+            if (l == Luck::Raffle && garage.size() < size_t(kGarage))
+                garage.push_back(MakePrize(seed, stage, step, lane, 0, models, kCap[stage], 55, 110));
             const Stop st = s.at[step][lane].stop;
+            stops[int(st)]++;
             if (IsRace(st))
                 drive(stage, MakeRace(seed, stage, step, lane, st, 50, typical));
             else if (st == Stop::Lot || st == Stop::Auction)
@@ -178,13 +186,29 @@ int main(int argc, char** argv)
     MUST(MakeRace(7, 0, 0, 1, Stop::Race, 50, 5000).limit == Limit::None, "the first race has a limit");
     // rivals go by the car, not by the stage: none but an elite race's or a boss is stronger than it, and what is put into a car helps
     for (int stage = 0; stage < kStages; stage++)
-        for (int hp = 40; hp <= kCap[stage]; hp += 5)
+        for (int hp = 40; hp <= kCap[stage] * 3 / 2; hp += 5)
             for (uint32_t seed = 1; seed < 40; seed++)
             {
                 const Race easy = MakeRace(seed, stage, 1, 0, Stop::Race, 50, 5000);
-                MUST(RivalPower(hp, 0, stage, easy.rival) <= hp, "stage %d: a race's rivals have %d HP against %d", stage, RivalPower(hp, 0, stage, easy.rival), hp);
+                MUST(RivalPower(hp, 0, stage, easy.rival) <= std::min(hp, kCap[stage]), "stage %d: a race's rivals have %d HP against %d", stage, RivalPower(hp, 0, stage, easy.rival), hp);
                 MUST(RivalPower(hp, 0, stage, MakeBoss(seed, stage, 50, 5000).rival) <= hp * 1.05 + 1, "stage %d: the boss against %d HP", stage, hp);
                 MUST(RivalPower(hp, 2, stage, easy.rival) <= RivalPower(hp, 0, stage, easy.rival), "parts make the rivals stronger");
+            }
+    // laps by the car; a grid that can be beaten: room for the target, and never the pole's place to be won from the back of a big one
+    for (uint32_t seed = 1; seed <= 400; seed++)
+        for (int stage = 0; stage < kStages; stage++)
+            for (int what = 0; what < 5; what++)
+            {
+                const Race r = what == 4 ? MakeBoss(seed, stage, 50, 5000) : MakeRace(seed, stage, 1 + int(seed % 5), int(seed % 3), what == 0 ? Stop::Race : what == 1 ? Stop::Elite : what == 2 ? Stop::Duel : Stop::Big, 50, 5000);
+                for (int hp = 40; hp < 900; hp += 10)
+                    for (int metres : { 1000, 2000, 4000, 8000, 20000 })
+                    {
+                        const int laps = Laps(r, hp, metres);
+                        MUST(laps >= 1 && laps <= (hp < 150 ? 3 : 7), "%d laps with %d HP", laps, hp);
+                    }
+                MUST(r.cars >= 2 && r.cars <= 16 && r.start >= 1 && r.start <= r.cars && r.target < r.cars, "%d cars, from %d to %d", r.cars, r.start, r.target);
+                MUST(r.cars <= 6 || r.target >= 3, "a win asked of %d cars", r.cars);
+                MUST(stage || r.sky == Sky::Own || (r.sky != Sky::Storm && r.sky != Sky::Snow), "a storm in stage 1");
             }
     printf("%zu cars; a stage's typical car:", models.size());
     for (int i = 0; i < kStages; i++)
@@ -205,6 +229,12 @@ int main(int argc, char** argv)
             printf(" %4.1f%%", end[i] * 100.0 / runs);
         puts("");
     }
-    printf("%d broken rules\n", g_bad);
+    printf("stops:");
+    for (int i = 1; i <= int(Stop::Swap); i++)
+        printf(" %d", stops[i]);
+    printf("\nluck (none first):");
+    for (int n : lucks)
+        printf(" %d", n);
+    printf("\n%d broken rules\n", g_bad);
     return g_bad != 0;
 }

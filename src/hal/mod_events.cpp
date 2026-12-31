@@ -576,8 +576,11 @@ extern "C" unsigned* GT4_GAME_ABI gt4_modevent_record(const char* code)
 extern "C" int GT4_GAME_ABI gt4_modevent_is(const char* code) { return Find(code) != nullptr; }
 // The cars a race of ours has: full, what its course and the grid option give, unless its row asks for fewer. A row of six is
 // a full grid (all GT4 has), but the Event Synthesizer's says how many the player picked
+extern "C" int GT4_GAME_ABI gt4_run_cars(const char* label); // run_play.cpp
 extern "C" int GT4_GAME_ABI gt4_modevent_cars(const char* code, int row, int full)
 {
+    if (const int run = gt4_run_cars(code)) // (as many as it says, whatever the grid option)
+        return std::min(run, full);
     return !Find(code) || row < 2 || row >= full || (row >= 6 && strncmp(code, "am_zzsynth", 10)) ? full : row;
 }
 

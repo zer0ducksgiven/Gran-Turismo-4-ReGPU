@@ -145,7 +145,116 @@ def pin():
     return lift(shape + ball, 0.0), [(222, 44, 40), WHITE, WHITE, WHITE], (0.0, 0.0, 0.9, 0.8)
 
 
+def bar(cx, cy, r0, r1, a0, a1, n, colour, T):  # a bent bar, flat to the front
+    out = []
+    for i in range(n):
+        a, b = (math.radians(a0 + (a1 - a0) * k / n) for k in (i, i + 1))
+        p = lambda r, t, z: (cx + r * math.cos(t), cy + r * math.sin(t), z)
+        out += flat([p(r0, a, T), p(r1, a, T), p(r1, b, T), p(r0, b, T)], colour) + flat([p(r0, b, -T), p(r1, b, -T), p(r1, a, -T), p(r0, a, -T)], colour)
+        out += flat([p(r1, a, T), p(r1, a, -T), p(r1, b, -T), p(r1, b, T)], colour) + flat([p(r0, b, T), p(r0, b, -T), p(r0, a, -T), p(r0, a, T)], colour)
+    for a, s in ((math.radians(a0), 1), (math.radians(a1), -1)):
+        p = lambda r, z: (cx + r * math.cos(a), cy + r * math.sin(a), z)
+        out += flat([p(r0, T), p(r0, -T), p(r1, -T), p(r1, T)][::s], colour)
+    return out
+
+
+def slab(points, T, colour):  # a flat convex shape, anticlockwise from the front, as thick as 2 T
+    c = tuple(np.mean(points, axis=0))
+    out = []
+    for i, p in enumerate(points):
+        q = points[(i + 1) % len(points)]
+        out += flat([(*c, T), (*p, T), (*q, T), (*q, T)], colour) + flat([(*c, -T), (*q, -T), (*p, -T), (*p, -T)], colour)
+        out += flat([(*p, T), (*p, -T), (*q, -T), (*q, T)], colour)
+    return out
+
+
+def key():  # a car's key on its ring, with a red fob
+    M, K, R = range(3)
+    T = 0.075
+    tris = slab([(-0.30, 0.98), (0.30, 0.98), (0.36, 1.12), (0.36, 1.46), (0.24, 1.62), (-0.24, 1.62), (-0.36, 1.46), (-0.36, 1.12)], 0.13, K)
+    tris += slab([(-0.18, 1.12), (0.18, 1.12), (0.18, 1.34), (-0.18, 1.34)], 0.15, R)
+    tris += box((-0.11, 0.12, -T), (0.11, 0.98, T), M) + slab([(-0.11, 0.12), (0.0, 0.0), (0.11, 0.12)], T, M)
+    for y, w in ((0.22, 0.12), (0.42, 0.17), (0.62, 0.10)):
+        tris += box((0.11, y, -T), (0.11 + w, y + 0.12, T), M)
+    tris = moved(tris, about_z(-40), np.zeros(3)) + []
+    ring = bar(0, 0, 0.20, 0.27, 0, 360, 18, M, 0.045)
+    top = about_z(-40) @ np.array([0, 1.74, 0])
+    tris += moved(ring, about_y(38), top)
+    low = min(p[1] for t in tris for p, _, _ in t)
+    x = np.mean([p[0] for t in tris for p, _, _ in t])
+    return moved(tris, np.eye(3), np.array([-x, 0.05 - low, 0])), [(214, 216, 222), (44, 44, 50), (214, 44, 38), WHITE], (0.0, 0.0, 2.4, 1.4)
+
+
+def lights():  # the start's gantry, all five of its lamps lit
+    P, K, R = range(3)
+    tris = []
+    for s in (-1, 1):
+        tris += box((s * 1.02 - 0.07, 0, -0.07), (s * 1.02 + 0.07, 1.30, 0.07), P) + box((s * 1.02 - 0.17, 0, -0.17), (s * 1.02 + 0.17, 0.09, 0.17), K)
+    tris += box((-1.16, 1.12, -0.10), (1.16, 1.62, 0.10), K) + box((-1.20, 1.62, -0.13), (1.20, 1.70, 0.13), P)
+    lamp = turned([[(0.15, 0), (0.15, 0.02), (0.10, 0.10), (0, 0.13)]], 14, [R])
+    front = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)
+    for i in range(5):
+        for z, m in ((0.10, front), (-0.10, about_y(180) @ front)):
+            tris += moved(lamp, m, np.array([-0.88 + 0.44 * i, 1.37, z]))
+    return tris, [WHITE, BLACK, (236, 44, 36), WHITE], (0.0, 0.0, 2.9, 1.3)
+
+
+def wheel():  # the wheel of fortune
+    W, R, B, Y = range(4)
+    tris, n, cy = [], 12, 1.02
+    for i in range(n):
+        a, b = (2 * math.pi * k / n for k in (i, i + 1))
+        for z, s in ((0.07, 1), (-0.07, -1)):
+            for h in range(2):
+                u, v = a + (b - a) * h / 2, a + (b - a) * (h + 1) / 2
+                q = [(0, cy, z), (0.68 * math.cos(u), cy + 0.68 * math.sin(u), z), (0.68 * math.cos(v), cy + 0.68 * math.sin(v), z)]
+                tris += flat((q + [q[2]])[::1] if s > 0 else [q[0], q[2], q[1], q[1]], (R, W, B)[i % 3])
+    tris += bar(0, cy, 0.68, 0.78, 0, 360, 24, Y, 0.11)
+    hub = turned([[(0.13, 0), (0.13, 0.05), (0.09, 0.13), (0, 0.16)]], 12, [Y])
+    tris += moved(hub, np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float), np.array([0, cy, 0.07]))
+    tris += slab([(0, cy + 0.58), (0.11, cy + 0.94), (-0.11, cy + 0.94)], 0.14, Y)
+    for s in (-1, 1):  # its feet
+        a, b = np.array([0.0, cy - 0.1]), np.array([0.52 * s, 0.0])
+        side = np.array([0.075, 0])
+        q = [tuple(a - side), tuple(b - side), tuple(b + side), tuple(a + side)]
+        tris += moved(slab(q, 0.05, B), np.eye(3), np.array([0, 0, -0.17]))
+    return tris + box((-0.68, 0, -0.30), (0.68, 0.07, 0.14), B), [WHITE, (214, 48, 42), (46, 74, 150), GOLD], (0.0, 0.0, 2.2, 1.4)
+
+
+def crates():  # a big one and a small one, with ribbons
+    C, D, R = range(3)
+    tris = []
+    for x, z, w, h, turn in ((-0.34, -0.10, 0.50, 0.92, 14), (0.60, 0.22, 0.29, 0.52, -18)):
+        t = 0.045
+        one = box((-w, 0, -w), (w, h, w), C)
+        for y in (0, h - 0.10):  # its battens
+            one += box((-w - t, y, -w - t), (w + t, y + 0.10, w + t), D)
+        r = 0.09 * (w / 0.5) ** 0.5
+        one += box((-r, -0.0, -w - t - 0.01), (r, h + 0.012, w + t + 0.01), R) + box((-w - t - 0.01, 0, -r), (w + t + 0.01, h + 0.012, r), R)
+        k = 0.62 * w / 0.5
+        for s in (-1, 1):  # the bow
+            loop = bar(0, 0, 0.11 * k / 0.62, 0.17 * k / 0.62, 0, 360, 12, R, 0.05)
+            one += moved(loop, np.eye(3), np.array([s * 0.17 * k / 0.62, h + 0.13 * k / 0.62, 0]))
+        tris += moved(one, about_y(turn), np.array([x, 0, z]))
+    return tris, [(206, 160, 98), (150, 106, 58), (214, 44, 40), WHITE], (0.05, 0.0, 2.9, 2.2)
+
+
+def swap():  # two arrows that chase each other
+    A, B = 0, 1
+    tris, T, cy = [], 0.11, 0.80
+    for colour, turn in ((A, 0), (B, 180)):
+        one = bar(0, 0, 0.42, 0.66, 28, 158, 12, colour, T)
+        a = math.radians(24)
+        d = np.array([math.cos(a), math.sin(a)])  # its head, down the way round
+        t = np.array([math.sin(a), -math.cos(a)])
+        head = [tuple(d * 0.25), tuple(d * 0.54 + t * 0.42), tuple(d * 0.83)]
+        one += moved(slab(head, T, colour), np.eye(3), np.zeros(3))
+        tris += moved(one, about_z(turn), np.array([0, cy, 0]))
+    return lift(tris, 0.0), [(224, 60, 44), (52, 122, 206), WHITE, WHITE], (0.0, 0.0, 2.0, 1.2)
+
+
 text = ("#pragma once\n// The challenge run's icons, by tools/run_models.py (map_models.h has what is what)\n#include \"hal/map_models.h\"\n")
-for one in (("RunFlag", flag, 0.80), ("RunElite", elite, 0.78), ("RunCrown", crown, 0.90), ("RunQuestion", question, 0.80), ("RunTyres", tyres, 0.80), ("RunSpanner", spanner, 0.76), ("RunPin", pin, 0.75), ("RunGarage", garage, 0.86)):
+for one in (("RunFlag", flag, 0.80), ("RunElite", elite, 0.78), ("RunCrown", crown, 0.90), ("RunQuestion", question, 0.80), ("RunTyres", tyres, 0.80), ("RunSpanner", spanner, 0.76), ("RunPin", pin, 0.75), ("RunGarage", garage, 0.86),
+            ("RunKey", key, 0.78), ("RunLights", lights, 0.84), ("RunWheel", wheel, 0.80), ("RunCrates", crates, 0.80), ("RunSwap", swap, 0.78)):
     text += emit(*one)
 (ROOT / "src/hal/run_models.h").write_text(text, encoding="utf-8", newline="\n")

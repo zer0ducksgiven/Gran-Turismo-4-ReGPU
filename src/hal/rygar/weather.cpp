@@ -2,6 +2,7 @@
 // series, and the course's mesh told where each of its triangles lies on the lap.
 #include "hal/rygar/tips.h"
 #include "hal/rygar/weather.h"
+#include "hal/run_play.h"
 
 #include <windows.h>
 
@@ -110,10 +111,34 @@ std::shared_ptr<const hal::rygar::CourseGround> hal::rygar::Ground()
     return g_ground;
 }
 
+std::atomic<bool>& hal::rygar::RunSky()
+{
+    static std::atomic<bool> on{ false };
+    return on;
+}
 bool hal::rygar::WeatherPossible() { return Possible(); }
 
 extern "C" void GT4_GAME_ABI gt4_rygar_weather_seed(const char* label, int year, int month, int day, RygarWeatherSeed* to)
 {
+    // a challenge run's race has its own hour and sky, chosen on its map, with the mod on or off
+    if (int time = 0, sky = 0; RunWeather(std::string_view(label, strnlen(label, 64)), time, sky))
+    {
+        to->category = RW_NONE;
+        const bool on = (time || sky) && Possible();
+        rygar::RunSky() = on;
+        Log("run: the weather of %.40s: time %d sky %d%s", label, time, sky, on ? "" : ", none");
+        if (!on)
+            return;
+        static std::mt19937 random{ std::random_device{}() };
+        *to = {};
+        to->seed = random(), to->year = int16_t(year);
+        to->month = sky == RW_SKY_SNOW ? 1 : 5, to->day = 10;
+        to->odds = 10, to->duration_ms = 600000;
+        to->time = uint8_t(time), to->sky = uint8_t(sky);
+        to->way = RYGAR_WEATHER_VERSION, to->category = RW_LIGHT;
+        return;
+    }
+    rygar::RunSky() = false;
     const EventInfo e = EventOf(std::string_view(label, strnlen(label, 64)));
     const rygar::WeatherOf w = rygar::WeatherFor(e);
     to->category = RW_NONE;
@@ -186,7 +211,7 @@ extern "C" void GT4_GAME_ABI gt4_rygar_weather_shown(int on, int racing, unsigne
     g_shown.ms = ms;
     if (g_shown.on)
         g_shown.plan = *plan;
-    if (g_shown.on && racing && plan->lamps)
+    if (g_shown.on && racing && plan->lamps && !rygar::RunSky())
         rygar::TipDue("night");
 }
 

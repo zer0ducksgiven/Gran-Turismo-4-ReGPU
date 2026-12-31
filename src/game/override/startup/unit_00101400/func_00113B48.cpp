@@ -14,7 +14,7 @@ struct Rec { s64 u0; s64 u8; s32 u10; s32 u14; s32 u18; void *u1C; };
 struct VEntry { short delta; short index; void (*fn)(void *); };
 struct VEntryI { short delta; short index; void (*fn)(void *, s32); };
 
-struct Car { char pad0[0x18]; void *f18; char pad1C[0x345C - 0x1C]; s32 f345C; };
+struct Car { char pad0[0x18]; void *f18; char pad1C[0x3444 - 0x1C]; s32 f3444; char pad3448[0x345C - 0x3448]; s32 f345C; };
 struct P8 { Car *p0; };
 struct P60 { char pad[8]; P8 *p8; };
 struct Course {
@@ -102,6 +102,11 @@ extern "C" void func_00468710(Mat4 *, char *, f32);
 extern "C" s32 func_00468AF0(void *, char *, f32);
 extern "C" void *exception__structor_0(u32);
 
+extern "C" int gt4_run_cars(const char *label); /* src/hal/run_play.cpp */
+extern "C" int gt4_run_place(void);
+extern "C" void gt4_grid_run(int cars);
+extern "C" void RaceOrganization__movePosition(void *race, int from, int to);
+
 struct Guard {
     char pad[4];
     u32 a;
@@ -148,6 +153,8 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     func_0010AF40(0);
     struct { Guard v; char pad[880]; } guard__gt4buf; /* GT4 port: the callee fills the caller's stack buffer, which may be longer than this struct */
     Guard &guard = guard__gt4buf.v;
+    const int runs = gt4_run_cars((char *)D_00622F4C + 0x44); /* GT4 port: a challenge run's race has a grid of its own */
+    gt4_grid_run(runs);
     func_0044CA98(0x30000, 2, 6, 0xBC8000);
     InfoObj info;
     func_001140C0(&info.i);
@@ -169,6 +176,8 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
     VCALL(run, 0x2C0)
     func_00114250(hud, run);
     gt4_rygar_qualify_reset(course); /* GT4 port */
+    if (runs) /* and says where the player starts */
+        RaceOrganization__movePosition(course, CAR(course)->f3444, gt4_run_place());
     char *view = func_004472A0(course->p70);
     f32 dt = func_00110A80(D_00622F4C->f13938);
     func_00110D18(course);
@@ -279,6 +288,7 @@ extern "C" void func_00113B48(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
         func_00127F70(hud, 3);
     }
     func_0044CB10(gt4_a0, gt4_a1, gt4_a2, gt4_a3);
+    gt4_grid_run(0); /* GT4 port */
     {
         Stats *s = &D_00622F4C->f348;
         s->f70 += guard.a;

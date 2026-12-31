@@ -69,14 +69,50 @@ The map's pictures are made by `tools/run_art.py` (drawn, `assets/run/`, `src/ha
 
 `GT4_RUN_SEED` sets the seed of a new run (tests); `GT4_RUN_PLACES=116` gives the next races these places without driving them.
 
+`GT4_RUN_FORCE="stop=9,cars=16,sky=2,hour=5,luck=3"` puts one thing everywhere (the numbers of `run_core.h`'s enums), for a look at it.
+
 Not there yet: the finale, the twists other than double or nothing and no driving aids, bidding at the sale, the memorial and unlocks.
 The bosses go by their theme until their names are chosen.
+
+## A race's length, grid and weather
+
+- **Laps** go by the car you bring: three at most under 150 HP, four under 250, five under 400, six above. A boss has one more, from 150 HP.
+- **Grids**: six cars, sometimes eight from stage 2. A full grid has 10 to 16, and its top third counts. Pink slips and bosses are one
+  against one. The player starts two places behind the place that is needed, however many cars there are (`StartPlace`, `gt4_run_place`).
+  `gt4_grid_run` makes room for the race's cars whatever the grid option says; the memory for 16 is always there.
+- **Weather and hour**: Rygar Edition's, with the mod on or off (`hal::RunWeather`, `RunSky`). The hour stands still, and both are on the
+  race's card. Never in the first race; storms from stage 3, snow from stage 4. Rivals are 3 points weaker in the wet. The old
+  renderer can't draw it, so there it is left out.
+
+## Parts
+
+Only what makes the car better is offered (`Better`): each part is tried on a copy of the car and the game's own power and weight
+decide. Never a grade the car has or is past, never one that costs power, never NA tuning on a car with a turbo or a supercharger. One
+of the three is always for power, if there is any left. A car with nothing left to improve earns money instead.
+
+The stage's power limit is for the rivals (`Rivals`). The player's car may be past it, and pay well for that: rivals stay at the limit.
+
+## Luck
+
+After a stop, `MakeLuck` may put something on the way to the next one (a bit under half the time, never the same twice running, nothing
+that costs much): a sponsor, spare parts, a raffle's car, a crowd or none, an old insurance policy, tired or practised rivals, a flat
+tyre, a ticket, a stone, rain, a bet, a hitchhiker. What it does to the next race is `next` in `run.ini`, and is on that race's card.
+
+| Stop | What it is |
+|---|---|
+| Pink slips | one against one: win their car, or lose yours |
+| Full grid | 10 to 16 cars |
+| The funfair | a wheel, up to three spins: money, a part, a car |
+| Two crates | open one of them |
+| Swap meet | your car for an unseen one, 88 to 145 percent of its power |
+
+A car that is given goes through `Gift`: it can be turned down for cash, and is cash when the garage is full.
 
 ## Who you race
 
 Rivals go by the car you bring, never by the stage's cap:
 
-- `MakeRace` rolls how strong the strongest of the five is, in percent of your car's power: the run's first race 78 to 84, easy ones
+- `MakeRace` rolls how strong the strongest rival is, in percent of your car's power: the run's first race 78 to 84, easy ones
   84 to 90, hard ones 90 to 96, elite races 96 to 102, bosses 95 to 102. A boss's car is the nearest one of its theme.
 - `RivalPower` takes 6 points off in stage 1 and 3 in stage 2, 1.5 for each part you fitted (up to four) and up to 4 when the car is near the cap, so tuning and buying pay.
 - `Ahead` compares cars of different weights: seconds for a straight, and power for weight. Horsepower alone puts a 135 HP hatchback beside a 57 HP kei car.

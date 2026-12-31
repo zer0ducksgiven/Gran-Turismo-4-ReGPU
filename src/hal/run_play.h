@@ -3,6 +3,7 @@
 // All of it under the run's lock (challenge.cpp), its state in the run's run.ini.
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace hal::runplay
 {
@@ -24,4 +25,5 @@ void RunStart();
 bool RunRow(uint32_t key, void* row);
 int RunPool(uint32_t key, void* to);
 bool RunNoAids(); // the race is one without driving aids
+bool RunWeather(std::string_view label, int& time, int& sky);
 }
