@@ -220,6 +220,10 @@ outside, a door mirror say, stays.
 `eye = <up> <ahead> <right>` (metres) moves the driver's eye in that car; `wheel_tilt = <degrees>` leans its steering wheel's top
 further forward. A model may have up to 200 pictures.
 
+`dial_light = <r> <g> <b> [<r> <g> <b>]` (0 to 1): the colour its instruments shine in with the lamps on, by Rygar Edition's night, and
+that of their needles. The bright ink of `glow:dials`, `glow:gauge` and `glow:keys` pictures takes it, or a white face; red zones and
+other coloured ink keep their own. `dial_dark = <r> <g> <b>` (0 to 255) is a pale plate's colour that stays dark then.
+
 The cabins are for the view from the seat alone: from outside, in the showrooms and in replays GT4's own cars are drawn as they
 are. (One exception: a car raced open that GT4 has with a roof, `open = always`: the Hyundai HCD6.) From the seat:
 

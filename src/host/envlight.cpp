@@ -1965,6 +1965,11 @@ float envlight::Normals(uint32_t picture)
         }));
     return lit ? 150 * std::max(1.0f, std::fabs(p->camera[0]) / kPlainLens) : 0;
 }
+float envlight::Dials(uint32_t picture)
+{
+    const auto p = Of(picture);
+    return p && p->shown.plan.lamps ? .15f + .85f * std::sqrt(std::clamp(NightOf(p->shown.plan), 0.0f, 1.0f)) : 0;
+}
 bool envlight::Aside(uint32_t picture)
 {
     const auto p = Of(picture);

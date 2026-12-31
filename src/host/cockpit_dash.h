@@ -27,6 +27,8 @@ struct Part
     bool lever = false;           // and moves with GT4's gear lever: its points from the lever's foot
     bool wheel = false;           // or turns with its steering wheel: its points from the wheel's middle
     float own = 0;                // above 0: shown at this much of its own brightness, not lit
+    float night[3] = {};          // (with own) and as much more of it over a night, when the lamps are on; 0: none
+    int nightPicture = -1;        // its picture then (-1: the same)
     bool paint = false;           // in the car's own paint: the renderer gives it the body's colour
     bool body = false;            // (with paint: the very colour GT4's textures give the body, its picture over it)
     uint32_t coat = 0;            // (with body: its points again for what the paint reflects, their colour how open they lie; 0 none)

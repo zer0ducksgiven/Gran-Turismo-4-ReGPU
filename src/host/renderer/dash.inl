@@ -1194,6 +1194,84 @@ static void PanePictures(hal::GsFrame& f, const SunWays& sun, bool turned, std::
 
 // The cockpit view's dashboard (host/cockpit_dash.h) put among the picture's shapes, right after the car's own: its parts as
 // native shapes of our own meshes, which lie in the mesh buffer after GT4's and the livery's (kDashAt).
+// The instruments lit with the car's lamps, in Rygar Edition's night (envlight.h). That is laid over the finished world, and the
+// dials with it: so what is lit of them is drawn once more behind the world's mark, added to what is there, as the cars' lamps are (gs.cpp, LampsAgain)
+struct DialLit { native::ShapeDraw shape; hal::GsPrim prim; std::shared_ptr<const hal::GsTexture> tex; };
+struct DialsLit { uint32_t first = 0; std::vector<DialLit> all; }; // one picture's; first: the first one's shape as it stands in the world
+static std::vector<DialsLit> g_dialsLit;                            // this frame's
+static void DialKeep(DialsLit& to, const hal::GsFrame& f, const native::ShapeDraw& s, const hal::GsPrim& q, const dash::Part& p)
+{
+    DialLit d{ s, q, q.tex >= 0 ? f.textures[size_t(q.tex)] : nullptr };
+    if (p.nightPicture >= 0)
+        if (auto t = dash::Picture(p.nightPicture))
+            d.tex = std::move(t);
+    for (int c = 0; c < 3; c++)
+        d.shape.k[7][c] = p.night[c];
+    // (a millimetre nearer, for depths that are not to the last bit the same, with msaa. Z is a W + b, the depth a + b / W)
+    float along = 0, length = 0, (&k)[23][4] = d.shape.k;
+    for (int r = 0; r < 3; r++)
+        along += k[r][2] * k[r][3], length += k[r][3] * k[r][3];
+    if (length > 0)
+        k[3][2] += (k[3][2] - along / length * k[3][3]) * 0.0015f;
+    const bool cut = (q.prim >> 6) & 1;                  // over what is there by its picture's alpha
+    d.prim.prim |= 0x40, d.prim.alpha = cut ? 0x48ull : 0x68ull | 128ull << 32; // Cs As + Cd, or all of Cs + Cd
+    d.prim.zbuf |= 1ull << 32;                           // no depth of its own
+    if (to.all.empty())
+        to.first = q.shapeIndex;
+    to.all.push_back(std::move(d));
+}
+static void LitDials(hal::GsFrame& f)
+{
+    static DialsLit kept; // (a frame can end between the car and the mark: the next one begins with it)
+    static ULONGLONG keptAt = 0;
+    const ULONGLONG now = GetTickCount64();
+    std::vector<std::pair<size_t, const DialsLit*>> at;
+    static std::vector<float> strong;
+    strong.clear();
+    const DialsLit* last = now - keptAt < 100 && !kept.all.empty() ? &kept : nullptr;
+    for (size_t k = 0, next = 0; k < f.prims.size(); k++)
+    {
+        const hal::GsPrim& p = f.prims[k];
+        if (p.type == native::kPrimShape && next < g_dialsLit.size() && p.shapeIndex == g_dialsLit[next].first)
+            last = &g_dialsLit[next++];
+        else if (p.Mark() == hal::GsPrim::kMarkWorldDrawn)
+        {
+            if (const float s = last ? envlight::Dials(p.MarkId()) : 0.0f; s > 0)
+                at.push_back({ k + 1, last }), strong.push_back(s);
+            last = nullptr;
+        }
+    }
+    for (size_t n = at.size(); n-- > 0;)
+    {
+        static std::vector<hal::GsPrim> add;
+        add.clear();
+        for (const DialLit& d : at[n].second->all)
+        {
+            hal::GsPrim q = d.prim;
+            q.shapeIndex = uint32_t(f.shapes.size());
+            if (d.tex)
+            {
+                const auto t = std::find(f.textures.begin(), f.textures.end(), d.tex);
+                q.tex = int(t - f.textures.begin());
+                if (t == f.textures.end())
+                    f.textures.push_back(d.tex);
+            }
+            f.shapes.push_back(d.shape), add.push_back(q);
+            for (int c = 0; c < 3; c++)
+                f.shapes.back().k[7][c] *= strong[n];
+        }
+        f.prims.insert(f.prims.begin() + ptrdiff_t(at[n].first), add.begin(), add.end());
+        for (size_t& k : g_insideRun)
+            k += k >= at[n].first ? add.size() : 0;
+        if (g_insideCabin != SIZE_MAX && g_insideCabin >= at[n].first)
+            g_insideCabin += add.size();
+    }
+    g_insideSkip.resize(std::max(g_insideSkip.size(), f.shapes.size()), 0);
+    if (last && last != &kept) // (its mark is still to come)
+        kept = *last, keptAt = now;
+    else if (!last)
+        keptAt = 0;
+}
 static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
 {
     // pieces of which only some triangles stay: the first run of them in its own shape, a shape more for each other one
@@ -1473,6 +1551,7 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
                 Log("inside: paint k%d light %u: %.2f %.2f %.2f %.2f | reflection %d: %.3f %.3f %.3f %.3f", i, bodyShape.light, bodyShape.k[i][0], bodyShape.k[i][1], bodyShape.k[i][2], bodyShape.k[i][3], reflects != SIZE_MAX,
                     reflectionShape.k[i][0], reflectionShape.k[i][1], reflectionShape.k[i][2], reflectionShape.k[i][3]);
         }
+    DialsLit dials;
     for (const dash::Part& p : parts)
     {
         native::ShapeDraw s = car;
@@ -1591,6 +1670,8 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
         const bool shines = p.body && p.coat && p.cabin && !p.blend && !p.cut && reflects != SIZE_MAX && bodyShine > 0;
         if (shines) // (as GT4's paint: its alpha is how much of the reflection it takes)
             s.k[10][3] = std::min(bodyShine, 127.0f), s.k[11][3] = s.k[12][3] = s.k[13][3] = s.k[14][3] = 0, s.k[15][3] = 127, s.alphaMin = 0;
+        if (p.own > 0 && p.night[0] + p.night[1] + p.night[2] > 0)
+            DialKeep(dials, f, s, q, p);
         f.shapes.push_back(s), (p.cabin ? cabin : prims).push_back(q);
         if (shines)
         {
@@ -1618,6 +1699,8 @@ static void CockpitPicture(hal::GsFrame& f) // (InsideCar has looked at it)
         PanePictures(f, sun, turned, panes);
         prims.insert(prims.begin(), panes.begin(), panes.end());
     }
+    if (!dials.all.empty())
+        g_dialsLit.push_back(std::move(dials));
     g_insideSkip.resize(f.shapes.size(), 0);
     f.prims.insert(f.prims.begin() + ptrdiff_t(*std::max_element(g_insideRun.begin(), g_insideRun.end())) + 1, prims.begin(), prims.end());
     // (the 3D dashboard where the car's own was: what is see-through at its edges, as the steering wheel, comes after it)
@@ -1725,7 +1808,7 @@ void CockpitDash(hal::GsFrame& f)
         return;
     const WorldBehindAside aside(f);
     OutsideCabins(f);
-    g_sunOf.clear(), g_sunLit.clear(), g_sunDraws.clear();
+    g_sunOf.clear(), g_sunLit.clear(), g_sunDraws.clear(), g_dialsLit.clear();
     g_insideFor = nullptr;
     if (!SeatViewShown() || !g_meshRing)
         return;
@@ -1792,5 +1875,6 @@ void CockpitDash(hal::GsFrame& f)
         }
         f.prims = std::move(done), g_insideSkip = std::move(skip), g_insideRun = std::move(run);
     }
+    LitDials(f);
     g_insideFor = &f; // (DrawPicture need not look again)
 }

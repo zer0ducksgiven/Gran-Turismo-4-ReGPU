@@ -585,6 +585,9 @@ lamps one way when they are out and another when they are lit: what only the sec
 798 of the 807 cars have such headlights, 800 such tail lamps, the others have none on the disc). Those shapes are marked while GT4 draws them
 (marks 7 and 8) and drawn once more on the finished night (`LampsAgain` in [gs.cpp](../src/hal/gs.cpp), `TestLampsOfACar`).
 
+A cockpit's instruments are lit with them (`LitDials` in [dash.inl](../src/host/renderer/dash.inl)): their ink and needles are drawn once more on
+the finished night too, in the colour the car's lighting has (`dial_light`, [COCKPIT.md](COCKPIT.md)), while the lamps are on.
+
 **The sun goes round** ([sun.h](../src/hal/rygar/sun.h)). GT4 has painted each course for one place of its sun. The day's way across the
 sky is turned so that it goes through that very place in the afternoon: at that hour the picture is GT4's own. Since weather version 4,
 twilight lasts a realistic ~115 minutes and golden-hour warmth peaks right at sunrise (06:10) and sunset (18:20), while the moon rises,
