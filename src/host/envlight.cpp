@@ -33,6 +33,7 @@
 #include "hal/rygar/sun.h"
 #include "hal/rygar/weather.h"
 #include "log.h"
+#include "hal/mirrors.h"
 #include "presenter.h"
 #include "settings.h"
 #include "shader_cache.h"
@@ -1963,6 +1964,11 @@ float envlight::Normals(uint32_t picture)
             return Burns(l.light, minute) && (Vec{ l.light.x, l.light.y, l.light.z } - p->eye).Length() < 150 + l.light.reach;
         }));
     return lit ? 150 * std::max(1.0f, std::fabs(p->camera[0]) / kPlainLens) : 0;
+}
+bool envlight::Aside(uint32_t picture)
+{
+    const auto p = Of(picture);
+    return p && p->mirror && p->rect[0] == float(mirrors::kLeft) && p->rect[1] == float(mirrors::kTop) && p->rect[2] == float(mirrors::kWide) && p->rect[3] == float(mirrors::kHigh);
 }
 bool envlight::HasGround(uint32_t picture)
 {
