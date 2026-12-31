@@ -406,7 +406,6 @@ void Creator::Details::campaign() {
         title(c.playable() ? "Ready to play" : "Campaign needs attention");
         if (!c.notices.empty()) note(c.notices.front().message);
         else note("The check looks for missing events, cars and requirements that players cannot meet.");
-        note(kNotInGame);
         break;
     case Page::Summary:
         title("Changes from the disc");
@@ -420,7 +419,6 @@ void Creator::Details::campaign() {
         title(m.name);
         if (view.id == "test") {
             note("Start GT Mode with a temporary save. Exit the game to return to the editor. Your regular saves stay unchanged.");
-            note(kNotInGame);
         }
         else if (view.id == "export") note("The ZIP contains this campaign. Players install required mods and campaigns separately.");
         else {

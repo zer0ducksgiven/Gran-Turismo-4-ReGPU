@@ -103,7 +103,7 @@ function campaignDetails() {
   const fresh = button("primary", "New game", `new:${c.id}`, "New game: Start this campaign from the beginning, in a save of its own", () => campaignPlay(c.id, null))
   block(fresh, why)
   bar.append(fresh)
-  if (!c.missing) out.push(el("p", "d-note", "Campaigns are not applied in the game yet: it starts GT4's own GT Mode, with this campaign's saves."), bar) // (not installed: its saves are kept, and can be deleted)
+  if (!c.missing) out.push(bar) // (not installed: its saves are kept, and can be deleted)
   out.push(el("h4", "d-head", "Saved games"))
   const saves = savesOf(c)
   if (!saves.length) out.push(el("p", "d-note", "None yet."))

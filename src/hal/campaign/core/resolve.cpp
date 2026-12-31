@@ -7,6 +7,8 @@
 #include "hal/campaign/core/host.h"
 #include "hal/campaign/core/mods.h"
 
+#include "hal/campaign/core/tire_wear.h"
+#include "hal/campaign/core/fuel_usage.h"
 #include <algorithm>
 #include <charconv>
 
@@ -196,7 +198,53 @@ void Resolver::build() {
         if (const auto ini = read(path)) used(*ini, week);
     }
     check_progression(out);
+    game_limits();
     out.fingerprint = hash_text(signature);
+}
+
+// ReGPU: what the editor offers that our game cannot do yet (src/hal/campaign/runtime.cpp), said rather than silently left
+// out. Only what the campaign's own files set counts: a disc event it takes as it is carries the disc's numbers.
+void Resolver::game_limits() {
+    for (const auto& e : out.events) {
+        path = e.file;
+        std::set<std::string> said;
+        const auto warn = [&](const std::string& field, const std::string& what) {
+            if (said.insert(what).second) issue(field, what, true);
+        };
+        if (!e.def.picture.empty() || !e.def.icon.empty())
+            warn("picture", "The game does not show a campaign's own pictures yet: a disc picture stands in");
+        else if (!e.from_disc())
+            warn("picture", "A new event has another disc event's banner and ticket picture for now");
+        if (!e.def.points.empty()) warn("points", "The game does not use an event's own points yet: it gives GT4's");
+        if (!e.def.liveries.empty()) warn("liveries", "Liveries are not shown in the game yet: the cars race in factory paint");
+        const auto other = [](const std::map<std::string, std::string>& by) {
+            return std::any_of(by.begin(), by.end(), [](const auto& t) { return t.first != "US" && t.first != "GB"; });
+        };
+        if (other(e.def.titles) || other(e.def.descriptions))
+            warn("title", "The game shows the English (US) title and description: other languages are not used yet");
+        if (e.uses_original_codes()) continue;
+        for (size_t i = 0; i < e.def.races.size(); ++i) {
+            const auto& r = e.def.races[i];
+            const auto section = "race" + std::to_string(i + 1);
+            if (r.rules)
+                warn(section + " rules", "Race rules (ballast, power, mandatory stops) are not in the game yet: the race runs without them");
+            if (r.grid && (!e.from_disc() || e.sets(section, "grid")))
+                warn(section + " grid", "The game does not keep a listed grid order yet: the opponents line up as GT4 picks them");
+            if (r.catch_up == 1 && (!e.from_disc() || e.sets(section, "catch_up")))
+                warn(section + " catch_up", "The game cannot turn catch-up on yet: the race keeps GT4's own");
+            if (tire_wear_multiplier(e.def.race_tire_wear(i)) > 1)
+                warn(section + " tire_wear_scale", "Faster tire wear is not in the game yet: tires wear at the usual rate");
+            if (fuel_usage_forced(e.def.race_fuel_usage(i)))
+                warn(section + " fuel_usage_scale", "A fuel usage rate is not in the game yet: fuel is used as GT4 does");
+        }
+    }
+    path = "campaign.ini";
+    if (!out.manifest.liveries.empty()) issue("requires_liveries", "Liveries are not shown in the game yet: the cars race in factory paint", true);
+    path = "progression.ini";
+    for (const auto& r : out.rules.rewards)
+        if (r.repeat && std::any_of(r.gate.conditions.begin(), r.gate.conditions.end(), [](const Requirement& g) {
+                return g.kind == Goal::License || g.kind == Goal::Mission; }))
+            issue("reward:" + r.id, "A repeat of a reward earned by a license or mission is not in the game yet: it is given once", true);
 }
 
 } // namespace detail

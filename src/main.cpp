@@ -54,6 +54,7 @@
 #include "hal/mod_car4.h"
 #include "hal/disc_volume.h"
 #include "hal/campaign/editor/server.h"
+#include "hal/campaign/runtime.h"
 #include "hal/chase_camera.h"
 #include "hal/dmac.h"
 #include "hal/gs.h"
@@ -1860,7 +1861,15 @@ int wmain(int argc, wchar_t** argv)
 #if GT4_HAVE_GAME
             std::filesystem::path disc = i + 1 < argc && argv[i + 1][0] != L'-' ? std::filesystem::path(argv[i + 1]) : GetSettings().disc;
             const bool headless = getenv("GT4_HEADLESS") != nullptr;
-            if (disc.empty() || !hal::LoadGame(disc))
+            if (disc.empty())
+                return 1;
+#ifndef GT4_SPECII
+            { // a campaign (GT4_CAMPAIGN) is loaded before the game; one that cannot be played ends here, with its reason
+                const char* mods = getenv("GT4_MODS_DIR");
+                hal::campaign::Start(disc, mods && *mods ? std::filesystem::path(mods) : ExeDir() / "mods");
+            }
+#endif
+            if (!hal::LoadGame(disc))
                 return 1;
             // The game runs before there is a screen. A graphics driver can take seconds to start (8 on an FX, when two games
             // did at once), and with nobody to wait for, the pictures of a race were kept in one, 5 GB of it, until there was

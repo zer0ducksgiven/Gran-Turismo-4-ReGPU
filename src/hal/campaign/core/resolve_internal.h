@@ -17,6 +17,7 @@ struct Resolver {
     std::string path, signature;
 
     std::map<std::string, int> paint_counts;
+    void game_limits(); // warnings for what the game cannot do yet
     void schema(const Ini& ini, const std::string& file, bool definition);
     void paint(const std::string& id, int color, const std::string& field);
     void issue(const std::string& field, const std::string& message, bool warning = false);

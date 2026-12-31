@@ -267,7 +267,7 @@ private:
     }
     int racing_you(const ModEventRace& r) {
         const int most = db::mod_race_opponent_room(ed_.championship);
-        const int n = r.cars >= 0 ? r.cars : std::min(int(race_pool(r).size()), gt3r::data::ModEventDef::kDefaultOpponents);
+        const int n = r.cars >= 0 ? r.cars : gt3r::data::ModEventDef::kDefaultOpponents; // ReGPU: what the race gets, not the lineup's size
         return std::clamp(n, 0, most);
     }
     // Whether a race draws opponents from an empty lineup (a race with none needs no cars).

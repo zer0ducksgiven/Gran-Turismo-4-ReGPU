@@ -50,6 +50,8 @@ struct ModTuneCategory {
 const std::vector<ModTuneCategory>& mod_tune_categories();
 // Whether car `car` (a GENERIC_CAR label) has the part the item names (its CARS file lists it; tires front and rear).
 bool mod_tune_item_fits(SpecDb& db, const std::string& car, const std::string& item);
+// A tune item's part type and category; false for a name not known.
+bool mod_tune_item_kind(const std::string& item, int& type, int& category);
 
 // A PNG scaled to cover w x h (cropped to its shape, centered) and written as a PNG; nullopt when it is not a PNG read here.
 std::optional<Bytes> mod_event_picture(ByteSpan png, int w, int h, std::string* error = nullptr);

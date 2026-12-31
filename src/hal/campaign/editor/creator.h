@@ -163,8 +163,6 @@ private:
 
 inline constexpr const char* kProgress = "progression.ini";
 inline constexpr const char* kManifest = "campaign.ini";
-// Until the game reads GT4_CAMPAIGN: said wherever a player could think it does (remove with the runtime).
-inline constexpr const char* kNotInGame = "This version of ReGPU does not apply campaigns to the game yet: it starts GT4's own GT Mode.";
 std::string credits(s64 amount);
 std::string display_name(std::string text);
 void remove_section(Ini& ini, const std::string& section);

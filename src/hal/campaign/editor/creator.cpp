@@ -482,7 +482,6 @@ void Creator::summary(PageRows& r) {
 void Creator::check(PageRows& r) {
     const auto& c = *career_;
     r.info("Status", c.playable() ? "Ready to play" : "Fix the issues below").bad = !c.playable();
-    r.info("In game", "Not applied yet");
     button(r, "Check again", "", "Reload and check the campaign", [this] { refresh_ = true; });
     if (!c.undeclared.empty())
         button(r, "Add required mods", join({c.undeclared.begin(), c.undeclared.end()}), "update campaign requirements", [this] {

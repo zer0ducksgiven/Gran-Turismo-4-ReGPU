@@ -227,6 +227,12 @@ const std::vector<ModTuneCategory>& mod_tune_categories() {
     return cats;
 }
 
+bool mod_tune_item_kind(const std::string& item, int& type, int& category) {
+    const TunePart* p = tune_part(item);
+    if (p) type = p->type, category = p->category;
+    return p != nullptr;
+}
+
 bool mod_tune_item_fits(SpecDb& db, const std::string& car, const std::string& item) {
     const TunePart* p = tune_part(item);
     const Labels* cars = db.labels("GENERIC_CAR");

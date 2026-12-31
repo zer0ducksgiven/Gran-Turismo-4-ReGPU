@@ -313,7 +313,8 @@ void worked_example() {
     if (found.size() != 1) return;
     const auto c = f.read(found[0]);
     if (!c->playable()) return;
-    CHECK(c->notices.empty());
+    CHECK(std::all_of(c->notices.begin(), c->notices.end(), [](const auto& n) { return n.warning; })); // (what the game cannot do yet)
+    CHECK(c->notices.size() == 2);
     SHOW(c);
     CHECK(c->events.size() == 2 && c->events[0].id == "opener" && c->events[1].id == "final");
     CHECK(c->rules.credits == 5200 && !c->rules.disc_garage && !c->rules.used && c->rules.ending);
