@@ -106,7 +106,7 @@ Race MakeBoss(uint32_t seed, int stage, int courses, int typical)
     r.course = d.Below(std::max(courses, 1));
     r.minutes = 6 + d.Below(5);
     r.target = 0;
-    r.rival = 98 + stage;
+    r.rival = 95 + stage;
     r.pay = std::max(1000, typical * 80 / 100 / 100 * 100);
     return r;
 }

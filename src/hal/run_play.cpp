@@ -239,7 +239,7 @@ std::string Launch(const Own& o, const Race& r, bool boss)
         for (const SynthCar& c : kSynthCars)
         {
             const auto e = *c.tarmac ? g_enemies.find(c.tarmac) : g_enemies.end();
-            if (e == g_enemies.end() || c.race || !c.ps)
+            if (e == g_enemies.end() || c.race || c.ps < 40) // (a Midget II or a 2CV is slower still than its power says)
                 continue;
             const int m = boss && !pass ? ModelOf(c.car) : 0;
             if (boss && !pass && (m < 0 || !Themed(Models()[m], theme)))
