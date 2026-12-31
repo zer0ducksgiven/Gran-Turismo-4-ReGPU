@@ -178,7 +178,9 @@ class HostToolchain(Temp):
         src = ROOT / "src" / "game" / "runtime" / "ee_float.c"
         obj = self.dir / "rt_ee_float.o"
         variadic = self.file("variadic.json", b"{}")
-        with mock.patch.object(port_build, "VARIADIC", variadic), mock.patch.object(port_build, "X64", True):
+        # names(): the game's symbols, out of third_party/gt4-decomp (not on CI), for calls with variable arguments: none here
+        with mock.patch.object(port_build, "VARIADIC", variadic), mock.patch.object(port_build, "X64", True), \
+                mock.patch.object(port_build, "names", return_value={}):
             rc, out = port_link.compile_x64(str(clang), src, obj, port_link.rt_args(src))
         self.assertEqual(rc, 0, out[-2000:])
         undefined = subprocess.run([str(nm), "--undefined-only", str(obj)], capture_output=True, text=True).stdout
