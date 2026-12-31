@@ -1,12 +1,16 @@
 // A car mod's model with fewer triangles (src/hal/mod_simplify.cpp), and which engine sounds the game can play
-// (src/hal/engine_bank.h).
+// (src/hal/engine_bank.h). And one more still picture in the menus' archive of them (src/hal/stills.h).
 #include "hal/engine_bank.h"
 #include "hal/mod_mesh.h"
+#include "hal/stills.h"
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <set>
+#include <string>
+#include <vector>
 
 static int g_checks = 0;
 #define CHECK(x) (g_checks++, (x) ? void() : (std::printf("%s:%d: %s\n", __FILE__, __LINE__, #x), std::exit(1)))
@@ -152,9 +156,57 @@ static void TestEngine()
     for (const char* path : { "sound/engine", "sound/carse/61101", "sound/normal/1", "sound/turbos/1x/2", "sounds/engine/1", "car/engine/1" }) CHECK(!hal::EngineBankPath(path));
 }
 
+// ---- an archive of stills like the disc's: a list with room for some more, each picture on a 64-byte step
+
+static std::vector<uint8_t> Archive(const std::vector<std::pair<std::string, uint32_t>>& pictures, uint32_t first)
+{
+    std::vector<uint8_t> d(first);
+    const auto put = [&](size_t at, uint32_t v) { memcpy(&d[at], &v, 4); };
+    memcpy(&d[0], "ipua", 4), put(4, uint32_t(pictures.size()));
+    for (size_t i = 0; i < pictures.size(); i++)
+    {
+        const auto& [name, bytes] = pictures[i];
+        const uint32_t at = uint32_t(d.size());
+        put(8 + 32 * i, at), memcpy(&d[8 + 32 * i + 4], name.data(), name.size());
+        d.resize(at + ((bytes + 63) & ~63u), uint8_t(i + 1));
+        memcpy(&d[at], "ipum", 4), put(at + 4, bytes - 8);
+    }
+    return d;
+}
+
+static void TestStills()
+{
+    const std::vector<uint8_t> disc = Archive({ { "tsukuba", 1000 }, { "suzuka", 640 }, { "suzuka_west", 77 } }, 192);
+    const hal::Stills stills(disc.data());
+    CHECK(stills.good());
+    CHECK(stills.Find("suzuka") && stills.Find("suzuka")->second == 640 && stills.Find("suzuka")->first == 192 + 1024);
+    CHECK(!stills.Find("suz") && !stills.Find("tt_valencia"));
+    // with one more: the others where they were, and it after them
+    const std::vector<uint8_t> theirs = Archive({ { "tt_valencia", 333 } }, 64);
+    const auto [at, bytes] = *hal::Stills(theirs.data()).Find("tt_valencia");
+    const uint32_t room = stills.With(bytes);
+    CHECK(room == disc.size() + 384);
+    std::vector<uint8_t> made(room + 1, 0xEE);
+    stills.Add(made.data(), "tt_valencia", theirs.data() + at, bytes);
+    CHECK(made[room] == 0xEE); // nothing past its end
+    const hal::Stills more(made.data());
+    CHECK(more.good() && more.Find("tt_valencia") && more.Find("tt_valencia")->second == bytes);
+    CHECK(!memcmp(made.data() + more.Find("tt_valencia")->first, theirs.data() + at, bytes));
+    for (const char* name : { "tsukuba", "suzuka", "suzuka_west" })
+        CHECK(more.Find(name) == stills.Find(name) && !memcmp(made.data() + more.Find(name)->first, disc.data() + stills.Find(name)->first, stills.Find(name)->second));
+    // a full list has no room for another; and what isn't an archive is left alone
+    CHECK(hal::Stills(Archive({ { "a", 100 }, { "b", 100 } }, 72).data()).With(100) == 0);
+    std::vector<uint8_t> other = disc;
+    other[0] = 'x';
+    CHECK(!hal::Stills(other.data()).good() && hal::Stills(other.data()).With(100) == 0 && !hal::Stills(nullptr).good());
+    other = disc, other[4] = 0;
+    CHECK(!hal::Stills(other.data()).good());
+}
+
 int main()
 {
     TestSimplify();
     TestEngine();
+    TestStills();
     std::printf("mods: %d checks passed\n", g_checks);
 }

@@ -9,8 +9,10 @@
 #include "hal/engine_bank.h"
 #include "hal/garage_snap.h"
 #include "hal/mod_events.h"
+#include "hal/mod_script.h"
 #include "hal/pause_menu.h"
 #include "hal/rygar/volume.h"
+#include "hal/script_patch.h"
 #include "hal/vspec.h"
 
 #define WIN32_LEAN_AND_MEAN
@@ -25,6 +27,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -445,6 +448,8 @@ std::vector<uint8_t> Unpacked(std::vector<uint8_t> d)
 }
 
 void PlaceFiles();
+void PlaceMods();
+void ArcadeCarPictures();
 }
 
 // Is path (as the game asks for it) a file of the mods'? Where it is, from the volume's first file page, and its size.
@@ -472,13 +477,23 @@ void hal::DiscModsStart()
 #else
     struct Told { ~Told() { hal::PackMods(mods::PictureDirs()); } } told; // (however this ends)
 #endif
-    std::error_code ec;
     PlaceFiles();
+    PlaceMods();
+    if (!hal::GarageMode())
+        ArcadeCarPictures();
+}
+
+namespace
+{
+// The mods' new cars, makers, rims and tracks
+void PlaceMods()
+{
+    std::error_code ec;
     if (g_modsDir.empty() || !std::filesystem::is_directory(g_modsDir, ec))
         return;
 #ifndef GT4_SPECII
     const std::map<std::string, std::vector<uint8_t>> made =
-        mods::BuildCars(g_modsDir, [](const std::string& path) { return Unpacked(DiscVolumeFile(path.c_str())); }, g_modsDir.parent_path() / "mod_cache");
+        mods::BuildCars(g_modsDir, [](const std::string& path) { return Unpacked(hal::DiscVolumeFile(path.c_str())); }, g_modsDir.parent_path() / "mod_cache");
     if (made.empty())
         return;
     std::lock_guard guard(g_volumeLock);
@@ -494,8 +509,61 @@ void hal::DiscModsStart()
         if (h != INVALID_HANDLE_VALUE && GetFileSizeEx(h, &size))
             AddFile(*volume, path, { 0, {}, h, uint64_t(size.QuadPart) });
     }
-    DiscSetOverlay(Overlay);
+    hal::DiscSetOverlay(Overlay);
 #endif
+}
+
+// Arcade shows a car's small picture and its nameplate out of its maker's pack, which has those of the cars the disc lists there:
+// a car more in the list (Z-tune's hidden ones, Spec II's, the mods') had an empty place and no name. They come from the car's own
+// files, which the rest of the game shows
+void ArcadeCarPictures()
+{
+#ifndef GT4_SPECII
+    constexpr char kList[] = "projects/arcade/US_carlist.adc";
+    std::string text;
+    if (!hal::VspecFile(kList, text)) // (as the game will have it)
+    {
+        if (!g_added.count(Lower(kList))) // GT4's own list: its packs are left alone
+            return;
+        const std::vector<uint8_t> d = hal::DiscVolumeFile(kList);
+        text.assign(d.begin(), d.end());
+    }
+    const mods::Bytes file(text.begin(), text.end());
+    const mods::Script script(file);
+    const auto cars = script.good ? script.Module("CarData") : mods::Script::Range{};
+    const std::string ending = "_carlist";
+    size_t added = 0, makers = 0;
+    for (const std::string& list : cars ? script.Statics(cars, ending) : std::vector<std::string>{})
+    {
+        const std::string path = "projects/arcade/US/" + list.substr(0, list.size() - ending.size()) + ".gpb";
+        std::vector<hal::script::Picture> pack = hal::script::Unpack(hal::DiscVolumeFile(path.c_str()));
+        if (pack.empty())
+            continue;
+        std::set<std::string> has;
+        for (const hal::script::Picture& p : pack)
+            has.insert(p.name);
+        const size_t before = pack.size();
+        for (const std::string& car : script.Strings(cars, list))
+            for (const char* folder : { "piece/car_mini/", "piece/car_logo2/" })
+                if (const std::string name = std::string("image/") + folder + car + ".png"; has.insert(name).second)
+                    if (std::vector<uint8_t> d = hal::DiscVolumeFile((folder + car + ".img").c_str()); !d.empty())
+                        hal::script::Put(pack, { name, std::move(d) });
+        if (pack.size() == before)
+            continue;
+        added += pack.size() - before, makers++;
+        std::vector<uint8_t> made = hal::script::Pack(pack);
+        const size_t bytes = made.size();
+        std::lock_guard guard(g_volumeLock);
+        if (const Volume* volume = TheVolume())
+            AddFile(*volume, path, { 0, std::move(made), nullptr, bytes });
+    }
+    if (added)
+    {
+        hal::DiscSetOverlay(Overlay);
+        Log("arcade: %zu pictures of added cars in %zu makers' packs", added, makers);
+    }
+#endif
+}
 }
 
 std::vector<std::string> hal::DiscModsCopyOut(const std::filesystem::path& outDir)
@@ -660,6 +728,7 @@ constexpr Served kSpecIIServed[] = {
     { "crs/tt_valencia" }, { "crs/tt_valencia.ad" }, { "piece/crs_logo/tt_valencia.img" },
     { "piece/crs_map/tt_valencia.img", "projects/arcade/US/CourseRoot.gpb", "image/piece/crs_map/tt_valencia.png" },
     { "piece/crs_mini/tt_valencia.img", "projects/arcade/US/CourseRoot.gpb", "image/piece/crs_mini/tt_valencia.png" },
+    { "piece/car_logo2/fpv_gt_no_stripe_04.img", "projects/arcade/US/fpv.gpb", "image/piece/car_logo2/fpv_gt_no_stripe_04.png" },
 };
 // one picture out of a pack ("gpb2": how many at +12, then { name, data, size, 0 } each); empty when not there
 std::vector<uint8_t> FromPack(const std::vector<uint8_t>& d, const char* name)

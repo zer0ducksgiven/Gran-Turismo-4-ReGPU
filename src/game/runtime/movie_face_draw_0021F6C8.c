@@ -24,7 +24,7 @@ void func_00203118(Vec *, int);
 int func_00286060(void *self);
 void *func_002861D8(void *self, int i);
 
-int gt4_mod_course_label(const char *label, int length); /* src/hal/mod_cars.cpp */
+int gt4_course_no_film(const char *label, int length); /* src/host/events.cpp */
 
 void movie_face_draw(char *self, VObj *ctx, int active) __asm__("_func_0021F6C8");
 void movie_face_draw(char *self, VObj *ctx, int active)
@@ -34,10 +34,10 @@ void movie_face_draw(char *self, VObj *ctx, int active)
     if (movie)
         ready = CallI(movie, 0x48) != 0;
     func_002A2608(self, ctx, ready ^ 1);
-    /* Arcade's page of tracks shows a film of each, and nothing else clears the screen behind it. A mod's track has none:
+    /* Arcade's page of tracks shows a film of each, and nothing else clears the screen behind it. A mod's track has none, nor has Spec II's:
        a dark ground, or the pictures before it stayed there. (self+0xF0: the film's name, its length 16 bytes before it) */
     const char *name = *(const char **)(self + 0xF0);
-    if (active && !ready && name && gt4_mod_course_label(name, *(const int *)(name - 0x10)))
+    if (active && !ready && name && gt4_course_no_film(name, *(const int *)(name - 0x10)))
     {
         float wh[2];
         func_0025B498(self, &wh[0], &wh[1]);
