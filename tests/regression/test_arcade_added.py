@@ -83,9 +83,9 @@ class Arcade:
 
     def step(self, at) -> bool:
         """One to the right; whether there was one. (A busy computer can miss a tap: the end is where presses do nothing.)"""
-        for _ in range(3):
-            before = at()
-            self.s.press("right", settle=0.5)
+        before = at()
+        for wait in (0.5, 1.5, 4.0):
+            self.s.press("right", settle=wait)
             if at() != before:
                 return True
         return False
