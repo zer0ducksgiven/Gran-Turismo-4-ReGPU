@@ -6,7 +6,7 @@ ending and saved games. The original career stays as it was, and you can keep as
 ReGPU uses [GT4 Revisited](https://github.com/matt-pulsipher/GT4-revisited)'s campaign format. The format, the editor's screens
 and much of the code are theirs: GT4 Revisited is by Matthew Pulsipher and contributors, under the MIT licence
 (`src/hal/campaign/LICENSE`). Their guide,
-[GT Mode campaigns](https://github.com/matt-pulsipher/GT4-revisited/blob/main/docs/design/campaigns.md), describes every file and
+[GT Mode campaigns](https://github.com/matt-pulsipher/GT4-revisited/blob/master/docs/design/campaigns.md), describes every file and
 key. This page says what is different here.
 
 ## Playing
