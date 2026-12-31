@@ -86,10 +86,17 @@ bool yes(const std::string& v) {
     return l != "no" && l != "0" && l != "off" && l != "false";
 }
 
-// The tables a car file's values change: their rows the car names are cloned for it.
+// The tables a car file's values change: their rows the car names are cloned for it. Those of kRawOnly only for [raw.*] (a
+// car's differential, steering lock, brake balance range, the tune shops' engine and driveline parts).
 constexpr u32 kCloned[] = {u32(PartTable::Brake),       u32(PartTable::Suspension), u32(PartTable::Chassis),   u32(PartTable::RacingModify),
                            u32(PartTable::Drivetrain), u32(PartTable::Gear),       u32(PartTable::Engine),    u32(PartTable::FrontTire),
                            u32(PartTable::RearTire)};
+constexpr u32 kRawOnly[] = {u32(PartTable::Lsd),        u32(PartTable::Steer),         u32(PartTable::BrakeController), u32(PartTable::Lightweight),
+                            u32(PartTable::NaTune),     u32(PartTable::TurbineKit),    u32(PartTable::PortPolish),      u32(PartTable::EngineBalance),
+                            u32(PartTable::Displacement), u32(PartTable::Computer),    u32(PartTable::Intercooler),     u32(PartTable::Muffler),
+                            u32(PartTable::Clutch),     u32(PartTable::Flywheel),      u32(PartTable::PropellerShaft),  u32(PartTable::Nos),
+                            u32(PartTable::Supercharger)};
+template <size_t N> bool in_tables(const u32 (&tables)[N], u32 t) { return std::find(std::begin(tables), std::end(tables), t) != std::end(tables); }
 // Of those, the tables whose every row the car names takes the file's values (the shop's parts with the stock one); the
 // others' values are the stock part's alone, and only the stock rows are cloned.
 bool every_row(u32 t) {
@@ -174,12 +181,25 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
     for (const IniDocument::Section& sec : ini.sections()) {
         const std::string sn = to_lower(sec.name);
         std::string raw_table;
+        int raw_row = -1; // -1: stock only, -2: all cloned rows, >= 0: n-th cloned row
         if (sn.rfind("raw.", 0) == 0) {
             std::string t = sec.name.substr(4);
+            if (const size_t dot = t.find('.'); dot != std::string::npos) {
+                const std::string sub = to_lower(t.substr(dot + 1));
+                t.resize(dot);
+                if (sub == "all") raw_row = -2;
+                else {
+                    const auto idx = number(sub);
+                    if (!idx || *idx < 0 || *idx != std::floor(*idx) || *idx > 1000)
+                        return fail("[" + sec.name + "]: bad row selector '" + sub + "' (use 'all' or a row index 0, 1, ...)");
+                    raw_row = int(*idx);
+                }
+            }
             for (char& c : t) c = char(std::toupper(static_cast<unsigned char>(c)));
             const std::optional<u32> id = table_id_of(t);
-            if (!id || *id == 0 || std::find(std::begin(kCloned), std::end(kCloned), *id) == std::end(kCloned))
-                return fail("[" + sec.name + "]: not a table of the car's own rows (BRAKE, SUSPENSION, CHASSIS, RACINGMODIFY, DRIVETRAIN, GEAR, ENGINE, FRONTTIRE, REARTIRE)");
+            if (!id || *id == 0 || (!in_tables(kCloned, *id) && !in_tables(kRawOnly, *id)))
+                return fail("[" + sec.name + "]: not a table of the car's own rows (BRAKE, BRAKECONTROLLER, SUSPENSION, CHASSIS, RACINGMODIFY, STEER, DRIVETRAIN, GEAR, ENGINE, LSD, FRONTTIRE, REARTIRE, LIGHTWEIGHT, NATUNE, TURBINEKIT, PORTPOLISH, "
+                            "ENGINEBALANCE, DISPLACEMENT, COMPUTER, INTERCOOLER, MUFFLER, CLUTCH, FLYWHEEL, PROPELLERSHAFT, NOS, SUPERCHARGER)");
             raw_table = t;
         }
         for (const auto& [key_raw, val_raw] : sec.entries) {
@@ -206,7 +226,7 @@ std::optional<ModCarDef> parse_mod_car(std::string_view text, std::string* error
                 const auto o = number(off), n = number(v);
                 const char t = type == "u8" ? 'b' : type == "u16" ? 'h' : type == "u32" ? 'i' : type == "f32" ? 'f' : 0;
                 if (!o || !n || !t || *o < 0) return fail("[" + sec.name + "] bad value '" + key_raw + " = " + v + "'");
-                d.pokes.push_back({raw_table, size_t(*o), t, *n});
+                d.pokes.push_back({raw_table, size_t(*o), t, *n, raw_row});
                 continue;
             }
             if (sn == "car") {
@@ -561,7 +581,12 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
     std::vector<Clone> clones;
     std::map<std::pair<u32, u32>, size_t> remap; // donor's {table, row} -> clones
     std::set<u32> poked;
-    for (const ModCarDef::Poke& p : d.pokes) poked.insert(*table_id_of(p.table));
+    std::set<u32> poked_all; // those whose shop parts the file writes too ([raw.<TABLE>.all], [raw.<TABLE>.<n>])
+    for (const ModCarDef::Poke& p : d.pokes) {
+        const u32 table = *table_id_of(p.table);
+        poked.insert(table);
+        if (p.row != -1) poked_all.insert(table);
+    }
     std::map<u32, u32> counts;
     auto clone = [&](u32 table, u32 row, bool stock) -> std::optional<u32> {
         if (const auto it = remap.find({table, row}); it != remap.end()) {
@@ -579,7 +604,9 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
         return id;
     };
     auto wanted = [&](u32 table, bool stock) {
-        if (std::find(std::begin(kCloned), std::end(kCloned), table) == std::end(kCloned)) return false;
+        if (poked_all.count(table)) return true;
+        if (in_tables(kRawOnly, table)) return stock && poked.count(table) != 0;
+        if (!in_tables(kCloned, table)) return false;
         return stock || every_row(table);
     };
     std::vector<Bytes> set_rows;
@@ -822,7 +849,9 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
     }
     if (d.output_pct) put8(*en, 0x6F, *d.output_pct);
     if (d.idle_rpm) put8(*en, 0x52, clamp8(*d.idle_rpm / 10.0f));
-    if (d.sound_id) put16(*en, 0x18, *d.sound_id);
+    // (GT4 ReGPU: an engine with no sound here, as when its mod is gone, crashed the race)
+    if (d.sound_id && db.engine_sound(*d.sound_id)) put16(*en, 0x18, *d.sound_id);
+    else if (d.sound_id) st.warnings.push_back("[powertrain] sound_id " + std::to_string(*d.sound_id) + ": there is no such engine sound: its donor's is kept");
     // The texts (+0x00 displacement, +0x04 layout, +0x0C aspiration: UnistrDB).
     if (!d.displacement_text.empty()) put32(*en, 0x00, pool_index("UnistrDB", d.displacement_text));
     if (!d.layout_text.empty()) put32(*en, 0x04, pool_index("UnistrDB", d.layout_text));
@@ -865,12 +894,21 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
         put16(*ge, 0x18, std::min(get16(*ge, 0x18), f)), put16(*ge, 0x1A, std::max(get16(*ge, 0x1A), f)), put16(*ge, 0x1C, f);
     }
 
-    // ---- [raw.*]: on the car's own rows of the table (its stock row first) ----
+    // ---- [raw.*]: on the car's own rows of the table (stock only by default; .all or .<n> for upgrades) ----
+    std::set<std::pair<u32, int>> none; // told once
     for (const ModCarDef::Poke& p : d.pokes) {
         const u32 t = *table_id_of(p.table);
+        std::vector<Clone*> targets;
+        int idx = 0;
         for (Clone& c : clones) {
-            if (c.table != t || !c.stock) continue;
-            Bytes& b = c.bytes;
+            if (c.table != t) continue;
+            if ((p.row == -1 && c.stock) || p.row == -2 || p.row == idx) targets.push_back(&c);
+            ++idx;
+        }
+        if (targets.empty() && none.insert({t, p.row}).second)
+            st.warnings.push_back("[raw." + p.table + (p.row == -1 ? "" : p.row == -2 ? ".all" : "." + std::to_string(p.row)) + "]: the donor has no such part: left out");
+        for (Clone* target : targets) {
+            Bytes& b = target->bytes;
             const size_t need = p.type == 'b' ? 1 : p.type == 'h' ? 2 : 4;
             if (p.offset + need > b.size()) return fail("[raw." + p.table + "] " + std::to_string(p.offset) + " is past the row's " + std::to_string(b.size()) + " bytes");
             switch (p.type) {

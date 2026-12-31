@@ -1,0 +1,160 @@
+// A car mod's model with fewer triangles (src/hal/mod_simplify.cpp), and which engine sounds the game can play
+// (src/hal/engine_bank.h).
+#include "hal/engine_bank.h"
+#include "hal/mod_mesh.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <set>
+
+static int g_checks = 0;
+#define CHECK(x) (g_checks++, (x) ? void() : (std::printf("%s:%d: %s\n", __FILE__, __LINE__, #x), std::exit(1)))
+
+// ---- a body whose picture is in pieces: a bent sheet of kCells x kCells, a piece for each kPiece x kPiece cells of it, each with
+// a place of its own in the picture, far from its neighbours', and every other one lying on its side
+
+constexpr int kCells = 96, kPiece = 24, kPieces = kCells / kPiece;
+
+struct Uv
+{
+    double u, v;
+};
+static Uv Picture(int piece, double x, double y) // x, y: from 0 to 1 over the whole sheet
+{
+    const int px = piece % kPieces, py = piece / kPieces, at = piece * 7 % (kPieces * kPieces);
+    double u = x * kPieces - px, v = y * kPieces - py;
+    if (piece % 2) std::swap(u, v), u = 1 - u;
+    return { (at % kPieces + 0.1 + 0.8 * u) / kPieces, (at / kPieces + 0.1 + 0.8 * v) / kPieces };
+}
+static int PieceOf(double u, double v)
+{
+    const int at = int(v * kPieces) * kPieces + int(u * kPieces);
+    for (int i = 0; i < kPieces * kPieces; i++)
+        if (i * 7 % (kPieces * kPieces) == at) return i;
+    return -1;
+}
+
+static mods::Mesh Body()
+{
+    mods::Mesh mesh;
+    for (int piece = 0; piece < kPieces * kPieces; piece++)
+    {
+        const uint32_t first = uint32_t(mesh.vertices.size());
+        for (int j = 0; j <= kPiece; j++)
+            for (int i = 0; i <= kPiece; i++)
+            {
+                const double x = double(piece % kPieces * kPiece + i) / kCells, y = double(piece / kPieces * kPiece + j) / kCells;
+                const Uv uv = Picture(piece, x, y);
+                const double z = 0.15 * std::sin(x * 3) * std::cos(y * 2.5), dx = 0.45 * std::cos(x * 3) * std::cos(y * 2.5), dy = -0.375 * std::sin(x * 3) * std::sin(y * 2.5);
+                const double l = std::sqrt(dx * dx + dy * dy + 1);
+                mesh.vertices.push_back({ { float(x), float(y), float(z) }, { float(-dx / l), float(-dy / l), float(1 / l) }, { float(uv.u), float(uv.v) } });
+            }
+        for (uint32_t j = 0; j < kPiece; j++)
+            for (uint32_t i = 0; i < kPiece; i++)
+            {
+                const uint32_t a = first + j * (kPiece + 1) + i, b = a + 1, c = a + kPiece + 1, d = c + 1;
+                mesh.indices.insert(mesh.indices.end(), { a, b, d, a, d, c });
+            }
+    }
+    return mesh;
+}
+
+// The livery is where it was: every triangle's corners are of one piece, and inside it the picture is off by less than `off`
+static void Livery(const mods::Mesh& mesh, double off)
+{
+    double covered = 0;
+    for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
+    {
+        double x = 0, y = 0, u = 0, v = 0;
+        std::set<int> pieces;
+        const mods::Vertex* p[3];
+        for (int k = 0; k < 3; k++)
+        {
+            p[k] = &mesh.vertices[mesh.indices[t + size_t(k)]];
+            x += p[k]->p[0] / 3.0, y += p[k]->p[1] / 3.0, u += p[k]->uv[0] / 3.0, v += p[k]->uv[1] / 3.0;
+            pieces.insert(PieceOf(p[k]->uv[0], p[k]->uv[1]));
+        }
+        CHECK(pieces.size() == 1 && *pieces.begin() >= 0);
+        const Uv is = Picture(*pieces.begin(), x, y);
+        CHECK(std::hypot(is.u - u, is.v - v) < off);
+        covered += ((p[1]->p[0] - p[0]->p[0]) * (p[2]->p[1] - p[0]->p[1]) - (p[1]->p[1] - p[0]->p[1]) * (p[2]->p[0] - p[0]->p[0])) / 2.0;
+    }
+    CHECK(std::fabs(covered - 1) < 0.002); // no holes, and nothing lies over anything
+}
+
+static void TestSimplify()
+{
+    const mods::Mesh whole = Body();
+    CHECK(whole.indices.size() / 3 == 2 * kCells * kCells);
+    Livery(whole, 1e-5);
+
+    mods::Mesh same = whole; // nothing to do
+    mods::Simplify(same, whole.indices.size() / 3);
+    CHECK(same.indices == whole.indices);
+
+    for (const size_t target : { 6000u, 2000u, 600u })
+    {
+        mods::Mesh mesh = whole;
+        mods::Simplify(mesh, target);
+        CHECK(mesh.indices.size() / 3 <= target && mesh.indices.size() / 3 > target / 2);
+        Livery(mesh, 0.01);
+    }
+    // fewer than the pieces can be kept whole with: it still gets there
+    mods::Mesh few = whole;
+    mods::Simplify(few, 12);
+    CHECK(few.indices.size() / 3 <= 12);
+    for (const uint32_t i : few.indices) CHECK(i < few.vertices.size());
+}
+
+// ---- engine sounds
+
+struct Sound
+{
+    std::vector<uint8_t> file;
+    void Put(size_t at, uint32_t v) { std::memcpy(&file[at], &v, 4); }
+    Sound(uint32_t recordings, uint32_t samples)
+    {
+        const uint32_t table = 0x30 + recordings * 16;
+        file.resize(table + samples);
+        std::memcpy(file.data(), "ENGN", 4);
+        Put(8, table), Put(0x10, samples), Put(0x14, table), Put(0x18, recordings), Put(0x1C, 0x30);
+        for (uint32_t i = 0; i < recordings; i++) Put(0x30 + i * 16 + 12, samples / recordings * i / 16 * 16);
+    }
+    bool Reads(hal::EngineBank& bank, size_t have = ~size_t(0)) const { return hal::ReadEngineBank(file.data(), std::min(have, file.size()), file.size(), bank); }
+    bool Plays() const { hal::EngineBank bank; return Reads(bank); }
+};
+
+static void TestEngine()
+{
+    hal::EngineBank bank;
+    CHECK(Sound(10, 79552).Reads(bank) && bank.table == 0xD0 && bank.samples == 79552);     // one of the disc's
+    CHECK(Sound(18, 0x40460).Reads(bank) && bank.table == 0x150 && bank.samples == 0x40460); // a mod's, too much for the PS2
+    CHECK(Sound(18, 0x40460).Reads(bank, 0x150) && !Sound(18, 0x40460).Reads(bank, 0x140)); // the table is all it needs to see
+    CHECK(Sound(253, 0x80000).Plays() && !Sound(254, 0x80000).Plays() && !Sound(18, 0x80010).Plays()); // as much as there is room for
+    CHECK(!Sound(0, 0x1000).Plays());
+    const auto broken = [](size_t at, uint32_t v) { Sound s(18, 0x40460); s.Put(at, v); return !s.Plays(); };
+    CHECK(broken(0, 0));                   // another file altogether
+    CHECK(broken(8, 0x140));               // its two sizes of the table
+    CHECK(broken(0x10, 0x40470));          // recordings past its end
+    CHECK(broken(0x18, 19));               // more of them than the table has
+    CHECK(broken(0x18, 0x10000001));       // (whose size in bytes is that of one)
+    CHECK(broken(0x1C, 0x7FFFFFF0) && broken(0x1C, 0));
+    CHECK(broken(0x20, 1));                // the second list, from nowhere
+    CHECK(broken(0x30 + 17 * 16 + 12, 0x40460)); // a recording that starts at the end
+    Sound cut(18, 0x40460);
+    cut.file.resize(cut.file.size() - 1);
+    CHECK(!cut.Plays());
+    cut.file.resize(0x20);
+    CHECK(!cut.Plays());
+
+    for (const char* path : { "sound/engine/61101", "sound/normal0/61101", "sound/normal3/1", "sound/turbo2/61101" }) CHECK(hal::EngineBankPath(path));
+    for (const char* path : { "sound/engine", "sound/carse/61101", "sound/normal/1", "sound/turbos/1x/2", "sounds/engine/1", "car/engine/1" }) CHECK(!hal::EngineBankPath(path));
+}
+
+int main()
+{
+    TestSimplify();
+    TestEngine();
+    std::printf("mods: %d checks passed\n", g_checks);
+}

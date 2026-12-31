@@ -6,6 +6,7 @@
 //   { parent folder, big endian; name, with zeros to a multiple of 4 }, then 0 { folder } or 1 { page, time, size }
 //   or 2 { page, time, size, unpacked size }: a packed file, "C5 EE F7 FF", minus its unpacked size, raw deflate
 #include "hal/disc_volume.h"
+#include "hal/engine_bank.h"
 #include "hal/garage_snap.h"
 #include "hal/mod_events.h"
 #include "hal/pause_menu.h"
@@ -689,6 +690,24 @@ std::vector<uint8_t> hal::SpecIIFile(const char* path)
 
 namespace
 {
+// Whether a mod's file for this path is one the game can use, as far as is known: a car's engine sound that isn't crashes the race
+bool Playable(const std::string& path, const std::filesystem::path& file)
+{
+    if (!hal::EngineBankPath(path))
+        return true;
+    const HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    std::vector<uint8_t> start(hal::kEngineTableMost);
+    LARGE_INTEGER size = {};
+    DWORD got = 0;
+    hal::EngineBank bank;
+    const bool good = GetFileSizeEx(h, &size) && ReadFile(h, start.data(), DWORD(start.size()), &got, nullptr) &&
+                      hal::ReadEngineBank(start.data(), got, uint64_t(size.QuadPart), bank);
+    CloseHandle(h);
+    return good;
+}
+
 void PlaceFiles()
 {
     std::error_code ec;
@@ -746,10 +765,16 @@ void PlaceFiles()
         }
         if (!info.ours)
             continue;
+        const size_t in = lower.find("/files/");
+        if (!Playable(it != known.end() ? it->first : in != std::string::npos ? lower.substr(in + 7) : lower, file))
+        {
+            Log("mods: %s is left out: it is not an engine sound the game can play", rel.c_str());
+            continue;
+        }
         if (it == known.end())
         {
             // a mod's files folder (GT4 Revisited's): what the volume doesn't have is one more file
-            if (const size_t in = lower.find("/files/"); in != std::string::npos && in + 7 < lower.size())
+            if (in != std::string::npos && in + 7 < lower.size())
             {
                 const Wanted w{ file, lower.substr(0, first), rel, info.priority };
                 const auto [have, fresh] = added.emplace(lower.substr(in + 7), w);
@@ -1060,6 +1085,22 @@ void PlaceFiles()
     hal::DiscSetOverlay(Overlay);
     Log("mods: %zu file(s) in place of the disc's", placed);
 }
+}
+
+// For the game: what a car's engine sound file takes (engine_bank.h), or 0 when it can't play it
+extern "C" int GT4_GAME_ABI gt4_engine_bank(const char* path, unsigned* table, unsigned* samples)
+{
+    uint64_t at = 0;
+    uint32_t bytes = 0;
+    std::vector<uint8_t> start(hal::kEngineTableMost);
+    hal::EngineBank bank;
+    if (!hal::DiscVolumeWhere(*path == '/' ? path + 1 : path, at, bytes))
+        return 0;
+    start.resize(std::min<size_t>(start.size(), bytes));
+    if (!hal::DiscRead(at, start.data(), uint32_t(start.size())) || !hal::ReadEngineBank(start.data(), start.size(), bytes, bank))
+        return 0;
+    *table = bank.table, *samples = bank.samples;
+    return 1;
 }
 
 // For the game: whether a path is a file in GT4.VOL (the disc's or a mod's)
