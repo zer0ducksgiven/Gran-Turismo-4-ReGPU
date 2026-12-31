@@ -11,7 +11,7 @@ for f in build/Release/gt4pc_running_*.exe; do [ -f "$f" ] && rm -f "$f" 2>/dev/
 if [ -f build/Release/gt4pc.exe ] && ! ( : >> build/Release/gt4pc.exe ) 2>/dev/null; then
   mv build/Release/gt4pc.exe "build/Release/gt4pc_running_$(date +%H%M%S).exe" && echo "  gt4pc.exe in use: moved aside, left running" >&2
 fi
-t() { local s=$(date +%s); "$@"; echo "  [$(( $(date +%s) - s )) s] $*" >&2; }
+t() { local s=$(date +%s) r=0; "$@" || r=$?; echo "  [$(( $(date +%s) - s )) s] $*" >&2; return $r; } # (its failure is the build's)
 # import + compile only when their inputs changed since the last time they ran clean: the
 # overrides, the port's headers, the import/build tools (the decomp checkout is pinned by
 # decomp.lock; --full forces both). A runtime, recomp or hal change skips straight to the link.

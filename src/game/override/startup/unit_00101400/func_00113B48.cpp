@@ -109,6 +109,12 @@ extern "C" int gt4_coop_who(void); /* whose cars are in the shared race, 0 it is
 extern "C" void gt4_coop_event_begin(void);
 extern "C" void gt4_coop_event_field(void *course);
 extern "C" int gt4_run_cars(const char *label); /* src/hal/run_play.cpp */
+extern "C" int gt4_run_place(void);
+extern "C" void RaceOrganization__movePosition(void *race, int from, int to);
+extern "C" void gt4_grid_run(int cars);
+extern "C" void gt4_coop_event_close(void);
+extern "C" void gt4_coop_event_over(void);
+extern "C" void gt4_coop_event_rows(const char *label); /* its races, for those it is shared with */
 extern "C" void gt4_coop_event_page(const char *label, const char *course, int cars);
 
 struct Guard {

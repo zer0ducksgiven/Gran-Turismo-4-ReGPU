@@ -481,6 +481,24 @@ def compile_one(src):
     return rel, {"error": msg, "category": categorize(msg)}
 
 
+# Our own versions (src/game/override) that never compiled, and are not needed: the game gets them from elsewhere. Any
+# other one that fails stops the build: the link would put an empty function in its place, and the game goes on without it.
+OVERRIDES_NOT_COMPILED = {
+    "network/unit_00494578/func_0054D070.c", "runtime/unit_0059BE80/func_005AB038.c", "runtime/unit_0059BE80/func_005ACFC0.c",
+    "runtime/unit_005F6EE0/func_005F89C0.cpp", "runtime/unit_005FF878/func_00614068.cpp", "runtime/unit_005FF878/func_00614D10.cpp",
+    "runtime/unit_005FF878/func_00615DD8.cpp", "runtime/unit_005FF878/func_00616150.cpp",
+}
+
+
+def check_overrides(failures):
+    own = Path(__file__).resolve().parent.parent / "src" / "game" / "override"
+    bad = [rel for rel in sorted(failures) if rel not in OVERRIDES_NOT_COMPILED and (own / rel).exists()]
+    for rel in bad:
+        print(f"ERROR: src/game/override/{rel} does not compile: {failures[rel]['error']}")
+    if bad:
+        raise SystemExit(1)
+
+
 def main():
     global ARGS
     p = argparse.ArgumentParser()
@@ -524,6 +542,7 @@ def main():
         pending_path.write_text("")
         (GAME / "headers_seen.txt").write_text(headers_seen)
         print(f"{len(sources)} pending sources compiled in {time.time() - start:.0f} s ({len(by_header)} for a header); {len(failures)} failing")
+        check_overrides(failures)
         return
     sources = [s for s in sorted(SRC.rglob("*")) if s.suffix in (".c", ".cpp") and ARGS.only in s.as_posix()]
     failures = {k: v for k, v in previous.get("failures", {}).items()}
@@ -560,6 +579,7 @@ def main():
     if not ARGS.only:
         pending_path.write_text("")
         (GAME / "headers_seen.txt").write_text(headers_seen)
+    check_overrides(failures)
 
 
 if __name__ == "__main__":
