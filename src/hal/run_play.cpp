@@ -379,7 +379,10 @@ constexpr PartKind kParts[] = { { 13, 1, "NA tune 1", 3000 }, { 13, 2, "NA tune 
     { 28, 1, "Supercharger", 6000 }, { 18, 1, "Racing chip", 1000 }, { 19, 1, "Intercooler", 1200 }, { 19, 2, "Racing intercooler", 3000, 2 }, { 20, 1, "Sports exhaust", 800 }, { 20, 2, "Semi-racing exhaust", 2500 },
     { 20, 3, "Racing exhaust", 5000, 3 }, { 15, 1, "Port polish", 1200 }, { 16, 1, "Engine balancing", 1800 }, { 17, 1, "Bigger displacement", 6000, 3 }, { 8, 1, "Weight cut 1", 1500 }, { 8, 2, "Weight cut 2", 4000 },
     { 8, 3, "Weight cut 3", 8000, 4 }, { 3, 1, "Sports suspension", 1200 }, { 3, 2, "Semi-racing suspension", 2800 }, { 3, 3, "Racing suspension", 5500, 3 }, { 1, 1, "Racing brakes", 1600 }, { 24, 1, "1-way diff", 1500 },
-    { 22, 1, "Sports flywheel", 500 }, { 22, 2, "Semi-racing flywheel", 1100, 2 }, { 22, 3, "Racing flywheel", 2000, 4 }, { 21, 1, "Sports clutch", 500 }, { 21, 2, "Twin-plate clutch", 1200, 2 }, { 21, 3, "Triple-plate clutch", 2200, 4 } };
+    { 22, 1, "Sports flywheel", 500 }, { 22, 2, "Semi-racing flywheel", 1100, 2 }, { 22, 3, "Racing flywheel", 2000, 4 }, { 21, 1, "Sports clutch", 500 }, { 21, 2, "Twin-plate clutch", 1200, 2 }, { 21, 3, "Triple-plate clutch", 2200, 4 },
+    { 25, 3, "Sports tyres, hard", 1800 }, { 25, 4, "Sports tyres, medium", 3500 }, { 25, 5, "Sports tyres, soft", 6500, 2 }, { 25, 6, "Racing tyres, super hard", 11000, 2 }, { 25, 7, "Racing tyres, hard", 15000, 4 },
+    { 25, 8, "Racing tyres, medium", 20000, 6 } };
+constexpr int kTyres = 25; // the front pair: the shop's own script fits the rear one with it (grades: 0-2 road, 3-5 sports, 6-10 racing, 11 dirt, 12 snow)
 bool Blown(int kind) { return kind == 13 || kind == 14 || kind == 28; } // one of these at a time: fitting another takes it off
 bool Strong(int kind) { return Blown(kind) || (kind >= 15 && kind <= 20); } // for its power
 struct Offer
@@ -391,6 +394,8 @@ bool g_chosen = false; // they are the three to choose from, not all that would 
 // Whether a part makes the car better: more power, less weight, or a grade above the one that is on it. Never one that takes a turbo off
 bool Better(const Offer& o, int fitted, int hp, int kg, bool turbo, bool blower)
 {
+    if (o.kind == kTyres && fitted > 10) // (dirt and snow tyres: no grade of these)
+        fitted = 0;
     if (o.stage <= fitted || hp <= 0 || kg <= 0 || o.hp < hp)
         return false;
     if (o.kind == 13 && (turbo || blower))
@@ -423,11 +428,21 @@ std::vector<int> Candidates() // kParts in the order drawn for this place
 {
     std::vector<int> v;
     for (int i = 0; i < int(std::size(kParts)); i++)
-        if (kParts[i].from <= StageNow())
+        if (kParts[i].from <= StageNow() && kParts[i].kind != kTyres)
             v.push_back(i);
     Dice d(Seed(), StageNow(), Step(), Lane(), 0x70 + Num("tries") % 16);
     for (size_t i = v.size() - 1; i > 0; i--)
         std::swap(v[i], v[size_t(d.Below(int(i) + 1))]);
+    // Tyres go to the front of the row, where they are sure to be offered if they are better than the car's: sports ones often, and
+    // more so for a car with the power to need them; racing ones hardly ever, and not in the first two stages
+    Own o;
+    const int stage = StageNow(), roll = d.Below(100), racing = stage < 2 ? 0 : stage < 5 ? 4 : 8, sports = racing + (Current(o) && o.hp >= 120 ? 60 : 38);
+    const int grade = roll < racing ? 6 + d.Below(3) : 3 + (d.Below(100) < 30 + 5 * stage) + (d.Below(100) < 5 * stage);
+    if (roll < sports)
+        for (int g = roll < racing ? 8 : 5; g >= grade; g--) // (the grade drawn before the ones above it; those below never)
+            for (int i = 0; i < int(std::size(kParts)); i++)
+                if (kParts[i].kind == kTyres && kParts[i].stage == g && kParts[i].from <= stage)
+                    v.insert(v.begin(), i);
     return v;
 }
 const PartKind* PartOf(int kind, int stage)
@@ -827,6 +842,7 @@ const char* GroupOf(int kind) // the tuning shop's colours for a kind of part
     case 20: return "muffler";
     case 14: case 19: case 28: return "turbo";
     case 21: case 22: case 24: return "drivetrain";
+    case kTyres: return "tire";
     case 8: return "others";
     default: return "engine";
     }

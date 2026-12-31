@@ -122,6 +122,8 @@ Rivals go by the car you bring, never by the stage's cap:
 - `Launch` draws from the cars no faster than that. Few on the disc are as slow as a junker, so it also takes the next ones up and
   holds everybody back on the throttle by as much.
 - Rivals are cars as sold, on N3 tyres like the ones you buy (`gt4_run_stock`). GT4's own rows have S2 tyres, and half have an event's tuning.
+- Tyres are parts (kind 25, the front pair; the rear one is fitted with it). A parts stop has sports tyres 38% of the time, 60% for a car of 120 HP or more, and racing ones 1 to 8%, from the third stage on (`Candidates`).
+- Rygar Edition's used car dealer is left out while a run is on: the run's cars go into GT4's own lot, whose widgets it takes away (a crash as the lot opened).
 - The drivers' corner speed and braking go from 80 to 97 percent over the stages, 2 more in hard and elite races (the Sunday Cup has 85); there is no rubber band.
 
 To check a change, drive it: `GT4_AUTODRIVE=1 GT4_AUTODRIVE_AI=1` puts a rival's driver in your car, as quick as theirs, so the result is the

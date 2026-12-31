@@ -459,6 +459,7 @@ bool PageScript(std::string& d)
         )"),
         FunctionText("runFit", { "car", "kind", "stage" }, R"(
             car.getParts(kind, stage);
+            if (kind == 25) { car.getParts(26, stage); }
             TuningApplyRoot::set_parts_consistent(car, kind, stage);
             car.updateCurrentStatus();
         )"),
@@ -800,6 +801,7 @@ bool TuneScript(std::string& d)
         refreshMoney(TuningApplyRoot);
         car = TuningApplyRoot::current_car;
         car.getParts(kind, stage);
+        if (kind == 25) { car.getParts(26, stage); }
         ScrollBox::SelectBox::dummyProgress(context, 700);
         set_parts_consistent(car, kind, stage);
         car.updateCurrentStatus();
