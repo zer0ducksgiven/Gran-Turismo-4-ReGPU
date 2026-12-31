@@ -30,6 +30,13 @@ jobs:
       - name: tools\dev and the unit tests (tools\dev test)
         shell: cmd
         run: tools\dev test
+      - name: The unit tests' logs, to read a failure here
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs-windows
+          path: build/logs/test/
+          if-no-files-found: ignore
       - name: The launcher tells the player's game from its helpers (tests/launcher/RunningTests.cs)
         if: ${{ !cancelled() }}
         run: dotnet run --project tests/launcher/settings.csproj -- running

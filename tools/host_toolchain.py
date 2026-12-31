@@ -110,9 +110,9 @@ def runner():
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import gt4_auto
     env = dict(os.environ, WINEDEBUG=os.environ.get("WINEDEBUG", "-all"), PROTON_LOG="0")
-    folder = Path(os.environ.get("GT4_COMPATDATA") or ROOT / "build" / "test-compatdata")
     proton = gt4_auto.find_proton()
     if proton:
+        folder = gt4_auto.compat_data(proton, os.environ)  # (the same Wine folder per Proton the test games run in)
         folder.mkdir(parents=True, exist_ok=True)
         env.setdefault("STEAM_COMPAT_CLIENT_INSTALL_PATH", str(Path.home() / ".steam/steam"))
         env["STEAM_COMPAT_DATA_PATH"] = str(folder)
