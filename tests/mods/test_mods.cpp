@@ -107,6 +107,119 @@ static void TestSimplify()
     for (const uint32_t i : few.indices) CHECK(i < few.vertices.size());
 }
 
+// ---- a car: that body in two materials, hundreds of bolts on it, and what nobody sees inside
+
+static void Box(mods::Mesh& mesh, double x, double y, double z, double r)
+{
+    for (int side = 0; side < 6; side++)
+    {
+        const int k = side / 2;
+        const float out = side & 1 ? 1.0f : -1.0f;
+        const uint32_t first = uint32_t(mesh.vertices.size());
+        for (int c = 0; c < 4; c++)
+        {
+            float d[3];
+            d[k] = out, d[(k + 1) % 3] = c & 1 ? 1.0f : -1.0f, d[(k + 2) % 3] = c & 2 ? out : -out;
+            mods::Vertex v{ { float(x + d[0] * r), float(y + d[1] * r), float(z + d[2] * r) }, {}, { 0.5f, 0.5f } };
+            v.n[k] = out;
+            mesh.vertices.push_back(v);
+        }
+        mesh.indices.insert(mesh.indices.end(), { first, first + 1, first + 2, first + 1, first + 3, first + 2 });
+    }
+}
+static size_t Triangles(const std::vector<mods::Mesh>& meshes)
+{
+    size_t n = 0;
+    for (const mods::Mesh& m : meshes) n += m.indices.size() / 3;
+    return n;
+}
+// The body's halves, of a material each, and where they meet along x = 0.5
+static std::vector<mods::Mesh> Halves()
+{
+    const mods::Mesh whole = Body();
+    std::vector<mods::Mesh> two(2);
+    for (size_t k = 0; k < 2; k++) two[k].material = int(k), two[k].vertices = whole.vertices;
+    for (size_t i = 0; i < whole.indices.size(); i += 3)
+    {
+        const double x = (double(whole.vertices[whole.indices[i]].p[0]) + whole.vertices[whole.indices[i + 1]].p[0] + whole.vertices[whole.indices[i + 2]].p[0]) / 3;
+        mods::Mesh& half = two[x > 0.5];
+        half.indices.insert(half.indices.end(), whole.indices.begin() + long(i), whole.indices.begin() + long(i) + 3);
+    }
+    return two;
+}
+static std::set<float> Joint(const mods::Mesh& mesh)
+{
+    std::set<float> at;
+    for (const uint32_t i : mesh.indices)
+        if (mesh.vertices[i].p[0] == 0.5f) at.insert(mesh.vertices[i].p[1]);
+    return at;
+}
+static mods::Mesh Together(const mods::Mesh& a, const mods::Mesh& b)
+{
+    mods::Mesh both = a;
+    for (const uint32_t i : b.indices) both.indices.push_back(i + uint32_t(a.vertices.size()));
+    both.vertices.insert(both.vertices.end(), b.vertices.begin(), b.vertices.end());
+    return both;
+}
+
+static void TestCar()
+{
+    // the two stay shut where they meet, and share what there is
+    for (const size_t target : { 6000u, 2000u, 600u })
+    {
+        std::vector<mods::Mesh> two = Halves();
+        mods::Simplify(two, target);
+        CHECK(Triangles(two) <= target && Triangles(two) > target / 2);
+        CHECK(Joint(two[0]) == Joint(two[1]) && Joint(two[0]).size() < size_t(kCells));
+        Livery(Together(two[0], two[1]), 0.01);
+    }
+
+    // bolts can't get smaller than a few triangles: they go, not the body. (Of one material with it, as exporters have it)
+    mods::Mesh body = Body();
+    const size_t skin = body.vertices.size();
+    for (int i = 0; i < 900; i++) Box(body, (i % 30 + 0.5) / 30, (i / 30 + 0.5) / 30, 0.5, 0.0005);
+    mods::Simplify(body, 1500);
+    CHECK(body.indices.size() / 3 <= 1500);
+    mods::Mesh rest = body;
+    rest.indices.clear();
+    for (size_t i = 0; i < body.indices.size(); i += 3)
+        if (body.vertices[body.indices[i]].p[2] < 0.4f) rest.indices.insert(rest.indices.end(), body.indices.begin() + long(i), body.indices.begin() + long(i) + 3);
+    CHECK(skin > 0 && rest.indices.size() / 3 > 750);
+    Livery(rest, 0.01);
+}
+
+static void TestSeen()
+{
+    // a shut box with another in it; beside it a box behind glass; a hinged one hides nothing
+    enum { Shell, Engine, Glass, Seat, Flap, Lamp, Count };
+    const auto make = [&] {
+        std::vector<mods::Mesh> m(Count);
+        for (int k = 0; k < Count; k++) m[size_t(k)].material = k;
+        Box(m[Shell], 12, 0, 0, 1), Box(m[Engine], 12, 0, 0, 0.5); // (away from the seats, which are in the middle)
+        Box(m[Glass], 0, 0, 0, 1), Box(m[Seat], 0, 0, 0, 0.5);
+        Box(m[Flap], 3, 0, 0, 1), Box(m[Lamp], 3, 0, 0, 0.5);
+        m[Flap].mover = 0;
+        return m;
+    };
+    std::vector<char> clear(Count);
+    clear[Glass] = 1;
+    std::vector<mods::Mesh> car = make();
+    mods::Seen(car, clear);
+    const auto all = [&](int k, float least, float most) {
+        CHECK(car[size_t(k)].weight.size() == car[size_t(k)].indices.size() / 3);
+        for (const float w : car[size_t(k)].weight) CHECK(w >= least && w <= most);
+    };
+    all(Shell, 1, 1), all(Glass, 1, 1), all(Flap, 1, 1);
+    all(Engine, 0, 0);
+    all(Seat, 0.01f, 0.99f), all(Lamp, 0.01f, 0.99f);
+
+    // what nobody sees goes first, and the rest is as it was
+    const std::vector<mods::Mesh> before = make();
+    mods::Simplify(car, Triangles(car) - 1);
+    CHECK(car[Engine].indices.empty() && car[Engine].weight.empty());
+    for (const int k : { Shell, Glass, Seat, Flap, Lamp }) CHECK(car[size_t(k)].indices == before[size_t(k)].indices);
+}
+
 // ---- engine sounds
 
 struct Sound
@@ -155,6 +268,8 @@ static void TestEngine()
 int main()
 {
     TestSimplify();
+    TestCar();
+    TestSeen();
     TestEngine();
     std::printf("mods: %d checks passed\n", g_checks);
 }

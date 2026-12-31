@@ -31,6 +31,8 @@
 #include "hal/mod_script.h"
 #include "host/log.h"
 
+extern "C" int GT4_GAME_ABI gt4_grid_cars_host(void); // game.cpp
+
 namespace
 {
 using namespace mods;
@@ -234,7 +236,7 @@ uint64_t Hash(const Bytes& b, uint64_t h)
 Bytes Plain(const std::string& s) { return Bytes(s.begin(), s.end()); }
 uint64_t Hashed(std::initializer_list<const Bytes*> parts)
 {
-    uint64_t h = Hash(Plain("made models 24"), 14695981039346656037ull); // another number when the conversion changes
+    uint64_t h = Hash(Plain("made models 25"), 14695981039346656037ull); // another number when the conversion changes
     for (const Bytes* p : parts) h = Hash(*p, h);
     return h;
 }
@@ -304,6 +306,7 @@ Made MakeRim(const Rim& r, const Bytes& discRace, const Bytes& discMenu, const B
         Model model;
         if (!ReadGlb(file, model, m.error)) return Bytes{};
         Reshape(model, r);
+        SeeCar(model);
         return MakeWheel(disc, model, m.error, &m.full);
     };
     m.lod = one(race, discRace);
@@ -321,8 +324,20 @@ std::vector<Lamp> Lamps(const gt3r::race::ModLamps& l, size_t list)
     return out;
 }
 
+// How big a car's race file may be: each car of a race has a place as big as the biggest one's. 3 MB where the memory GuestRamSizeInit
+// (memory.cpp) made for them has it, else down to 2: with more than 46 cars, and beside a mod's track, which takes what is free.
+// (Measured on four of the disc's tracks with 6 to 64 cars: nine places and a bit more than the cars, 1 MB more a car, and 22 MB.
+// fits in src/game/runtime/grid_ext.c counts the same.)
+uint32_t CarFileMost(bool tracks)
+{
+    constexpr uint32_t kMB = 1 << 20;
+    const uint32_t ram = hal::GuestRamSize(), cars = uint32_t(std::max(gt4_grid_cars_host(), 6)), rest = (28 + cars) * kMB;
+    if (ram <= 32 * kMB) return 0x96000;
+    return tracks || ram <= rest ? 2 * kMB : std::clamp((ram - rest) / (2 * cars + 19) * 2 & ~0xFFFu, 2 * kMB, 3 * kMB);
+}
+
 // a car's model files from its donor's
-Made MakeBody(const gt4r::db::ModCarDef& d, Made donor, const Bytes& rimRace, const Bytes& rimMenu, const std::filesystem::path& cache)
+Made MakeBody(const gt4r::db::ModCarDef& d, Made donor, const Bytes& rimRace, const Bytes& rimMenu, const std::filesystem::path& cache, uint32_t most)
 {
     if (donor.lod.empty() || donor.menu.empty()) return donor.error = "its donor's files are not read", donor;
     if (!rimRace.empty())
@@ -335,12 +350,12 @@ Made MakeBody(const gt4r::db::ModCarDef& d, Made donor, const Bytes& rimRace, co
     const auto race = gt3r::read_host_file(raceFile), menu = gt3r::read_host_file(menuFile);
     if (!race || !menu) return donor.error = "cannot read " + (race ? menuFile : raceFile), donor;
     const bool roomy = hal::GuestRamSize() > 0x2000000; // (memory.cpp)
-    const Bytes ini = Plain(Text(d.file) + (roomy ? "roomy" : ""));
+    const Bytes ini = Plain(Text(d.file) + "most " + std::to_string(most));
     return Kept(cache, Hashed({ &donor.lod, &donor.menu, &*race, &*menu, &ini }), [&] {
         Made m;
         BodyOptions o;
         o.full = &m.full;
-        o.roomy = roomy, o.most = roomy ? 0x200000 : 0x96000;
+        o.roomy = roomy, o.most = most;
         o.lift = (d.ride_height_mm.value_or(0) + d.model_lower_mm) * 0.001f;
         for (const auto& [name, rgb] : d.paints)
         {
@@ -354,15 +369,17 @@ Made MakeBody(const gt4r::db::ModCarDef& d, Made donor, const Bytes& rimRace, co
         if (roomy && d.model_race_pictures > 0) o.side = uint32_t(std::clamp(d.model_race_pictures, 64, 512));
         Model model;
         if (!ReadGlb(*race, model, m.error, d.parts)) return m;
+        SeeCar(model);
         m.lod = MakeCar(donor.lod, model, o, m.pat, m.error);
         if (!m.error.empty()) return m;
         if (menuFile != raceFile)
         {
             model = {};
             if (!ReadGlb(*menu, model, m.error, d.parts)) return m;
+            SeeCar(model);
         }
         Bytes inside;
-        o.menu = true, o.side = 0, o.most = roomy ? 0x280000 : 0xB4000;
+        o.menu = true, o.side = 0, o.most = roomy ? 0x500000 : 0xB4000;
         m.menu = MakeCar(donor.menu, model, o, inside, m.error);
         return m;
     });
@@ -473,7 +490,7 @@ public:
                 rims[r->label] = *r;
                 Log("mods: rim %s: its mod isn't there: a stand-in keeps the saves that have it working", r->label.c_str());
             }
-        Models(wheelLabels);
+        Models(wheelLabels, std::any_of(files.begin(), files.end(), [](const TextFile& f) { return f.kind == "courses"; }));
         Tables(db);
         CarPictures();
         CarLists(db);
@@ -581,7 +598,7 @@ private:
         if (Bytes b = read(path); !b.empty()) AddToPack(b, add), out[path] = std::move(b);
     }
 
-    void Models(const gt4r::db::Labels* wheelLabels)
+    void Models(const gt4r::db::Labels* wheelLabels, bool tracks)
     {
         const Bytes wheelRace = read("wheel/lod/ruf_0003"), wheelMenu = read("wheel/menu/ruf_0003"); // what a rim's file starts from
         const auto file = [&](const std::string& from, const char* folder) {
@@ -626,6 +643,7 @@ private:
                 out["car/lod/" + code] = std::move(m.lod), out["car/menu/" + code] = std::move(m.menu), out["car/lod/" + code + ".pat"] = std::move(m.pat);
             }
         };
+        const uint32_t most = CarFileMost(tracks);
         const size_t atOnce = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
         for (const std::string& label : labels)
         {
@@ -649,7 +667,7 @@ private:
             // (an open car's race file, with its roof down and its seats, is in a folder of its own, and the race reads that one)
             const std::string race = RaceFile(disc);
             Made donor{ read(race), read("car/menu/" + disc), read(race + ".pat"), {} };
-            jobs.emplace_back(label, std::async(std::launch::async, [this, d, donor = std::move(donor), rimRace, rimMenu] { return MakeBody(d, donor, rimRace, rimMenu, cache); }));
+            jobs.emplace_back(label, std::async(std::launch::async, [this, d, most, donor = std::move(donor), rimRace, rimMenu] { return MakeBody(d, donor, rimRace, rimMenu, cache, most); }));
         }
         finish(0);
     }
