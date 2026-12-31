@@ -107,7 +107,7 @@ def spanner():
             out += flat([p(r0, T), p(r0, -T), p(r1, -T), p(r1, T)][::s], colour)
         return out
     tris = sector(0, 0.78, 0.17, 0.40, 128, 412, 18, B) + sector(0, -0.80, 0.13, 0.32, 0, 360, 22, B)
-    tris += box((-0.13, -0.55, -T * 0.8), (0.13, 0.45, T * 0.8), Y)
+    tris += box((-0.13, -0.55, -T * 0.65), (0.13, 0.45, T * 0.65), Y)
     tris = moved(tris, about_z(-38), np.zeros(3))
     low = min(p[1] for tri in tris for p, _, _ in tri)
     return lift(tris, 0.06 - low), [(214, 216, 220), (216, 60, 48), WHITE, WHITE], (0.0, 0.0, 2.6, 1.5)
@@ -134,7 +134,7 @@ def garage():
         tris += flat([tuple(v) for v in e[::s]], R)
     tris += box((-0.56, 0, z), (0.56, 0.62, z + 0.03), K)
     for i in range(4):  # its door's slats
-        tris += box((-0.51, 0.06 + 0.14 * i, z + 0.03), (0.51, 0.15 + 0.14 * i, z + 0.05), G)
+        tris += box((-0.51, 0.06 + 0.14 * i, z + 0.03), (0.51, 0.15 + 0.14 * i, z + 0.065), G)
     return tris, [WHITE, BLACK, (150, 152, 158), (206, 50, 44)], (0.0, 0.0, 2.7, 2.2)
 
 
@@ -172,7 +172,7 @@ def key():  # a car's key on its ring, with a red fob
     M, K, R = range(3)
     T = 0.075
     tris = slab([(-0.30, 0.98), (0.30, 0.98), (0.36, 1.12), (0.36, 1.46), (0.24, 1.62), (-0.24, 1.62), (-0.36, 1.46), (-0.36, 1.12)], 0.13, K)
-    tris += slab([(-0.18, 1.12), (0.18, 1.12), (0.18, 1.34), (-0.18, 1.34)], 0.15, R)
+    tris += slab([(-0.18, 1.12), (0.18, 1.12), (0.18, 1.34), (-0.18, 1.34)], 0.17, R)
     tris += box((-0.11, 0.12, -T), (0.11, 0.98, T), M) + slab([(-0.11, 0.12), (0.0, 0.0), (0.11, 0.12)], T, M)
     for y, w in ((0.22, 0.12), (0.42, 0.17), (0.62, 0.10)):
         tris += box((0.11, y, -T), (0.11 + w, y + 0.12, T), M)
@@ -226,15 +226,15 @@ def crates():  # a big one and a small one, with ribbons
     tris = []
     for x, z, w, h, turn in ((-0.34, -0.10, 0.50, 0.92, 14), (0.60, 0.22, 0.29, 0.52, -18)):
         t = 0.045
-        one = box((-w, 0, -w), (w, h, w), C)
+        one = box((-w, 0, -w), (w, h + 0.035, w), C)  # its lid stands clear of the band round it, or the two flicker
         for y in (0, h - 0.10):  # its battens
             one += box((-w - t, y, -w - t), (w + t, y + 0.10, w + t), D)
         r = 0.09 * (w / 0.5) ** 0.5
-        one += box((-r, -0.0, -w - t - 0.01), (r, h + 0.012, w + t + 0.01), R) + box((-w - t - 0.01, 0, -r), (w + t + 0.01, h + 0.012, r), R)
+        one += box((-r, 0, -w - t - 0.03), (r, h + 0.07, w + t + 0.03), R) + box((-w - t - 0.03, 0, -r), (w + t + 0.03, h + 0.07, r), R)
         k = 0.62 * w / 0.5
         for s in (-1, 1):  # the bow
             loop = bar(0, 0, 0.11 * k / 0.62, 0.17 * k / 0.62, 0, 360, 12, R, 0.05)
-            one += moved(loop, np.eye(3), np.array([s * 0.17 * k / 0.62, h + 0.13 * k / 0.62, 0]))
+            one += moved(loop, np.eye(3), np.array([s * 0.17 * k / 0.62, h + 0.06 + 0.13 * k / 0.62, 0]))
         tris += moved(one, about_y(turn), np.array([x, 0, z]))
     return tris, [(206, 160, 98), (150, 106, 58), (214, 44, 40), WHITE], (0.05, 0.0, 2.9, 2.2)
 
