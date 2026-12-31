@@ -10,7 +10,7 @@ const TILES = [
   ["saves", "Saves", "Memory cards, backups and cheats"],
   ["options", "Options", "The experience, graphics, sound, controls, race rules, your disc and this launcher"],
   ["report", "Report a bug", "Tell us what went wrong"],
-  ["update", "Update", ""],
+  ["update", "Update", "Your version, the latest one and what is new in it"],
   ["exit", "Exit", "Close the launcher"],
 ]
 const FIRST = { mods: "mods/installed" } // (a tile whose first group has a name of its own)
@@ -35,7 +35,7 @@ function groupsOf(p) {
 function go(to, quiet) {
   to = FIRST[to] || to
   if (to === "exit") return leave()
-  if (to === "update" && !(update && update.available) && place !== "home" && !quiet) return blip("disable")
+  if (to === "update" && !update) checkUpdates(true) // (GitHub wasn't reached when the launcher opened)
   if (place && document.activeElement !== document.body) wasOn[place] = document.activeElement
   if (place && !quiet) blip("ok")
   const before = place, from = document.activeElement, kind = from.classList.contains("cat") ? "cat" : from.classList.contains("t") ? "t" : ""
@@ -630,8 +630,7 @@ function shellRender() {
   $("head-xp-name").textContent = x.name
   const tile = $("bar").querySelector('[data-go="update"]')
   if (tile) {
-    block(tile, !ready && "You have the latest version. When there is a new one, you can install it from here.")
-    tile.dataset.help = ready ? `Update: Version ${update.latest} is ready. You have ${update.installed}` : "Update: You have the latest version"
+    tile.dataset.help = ready ? `Update: Version ${update.latest} is ready. You have ${update.installed}` : update && update.latest ? `Update: You have the latest version, ${update.installed}. See what is new in it` : "Update: Your version, the latest one and what is new in it"
     if (ready === !tile.querySelector(".badge")) ready ? tile.append(el("div", "badge", "1")) : tile.querySelector(".badge").remove()
   }
   choice("quality", QUALITY)

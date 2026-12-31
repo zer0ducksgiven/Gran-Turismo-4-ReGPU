@@ -81,7 +81,11 @@ try {
   const focus = `(document.activeElement.dataset.go || document.activeElement.id || document.activeElement.textContent)`
   same(await js(`return [place, ${$("title")}.textContent, ${$("g-days")}.textContent, ${$("g-cars")}.textContent, ${$("g-car")}.firstChild.data, ${$("g-xp")}.textContent, ${$("g-after")}.firstChild.data]`),
     ["home", "Rygar's Garage", "28", "5", "Honda CIVIC SiR-II (EG) '91", "Z-Tune", "Continue from day 28"], "the garage")
-  same(await js(`return [...${$("bar")}.children].map((t) => t.dataset.go + (t.dataset.why ? " off" : ""))`), ["home", "ztune", "mods", "saves", "options", "report", "update off", "exit"], "the bar, with no update")
+  same(await js(`return [...${$("bar")}.children].map((t) => t.dataset.go + (t.dataset.why ? " off" : ""))`), ["home", "ztune", "mods", "saves", "options", "report", "update", "exit"], "the bar, with no update")
+  await js(`test.update = { installed: "1.4.0", latest: "1.4.0", name: "GT4 ReGPU 1.4.0", notes: "## New\\n- **Tracks** from mods\\n- Faster crowded races", available: false }; await checkUpdates(true); document.querySelector('#bar [data-go=update]').click()`); await wait(300); await shot("update-latest")
+  same(await js(`return [place, $("v-installed").textContent, $("v-latest").textContent, $("update-state").textContent, [...$("notes").querySelectorAll("li")].map((x) => x.textContent), seen($("notes")), !!document.querySelector("#bar [data-go=update] .badge")]`),
+    ["update", "1.4.0", "1.4.0", "You're on the latest version.", ["Tracks from mods", "Faster crowded races"], true, false], "the latest version: its page opens all the same, with the release notes")
+  await js(`go("home")`); await wait(100)
   await js(`test.update = { installed: "1.3.2", latest: "1.4.0", available: true }; await checkUpdates(true); shellRender()`); await wait(100)
   same(await js(`const t = document.querySelector('#bar [data-go=update]'); return ["why" in t.dataset, !!t.querySelector(".badge")]`), [false, true], "an update")
   same(await js(`return [...document.querySelectorAll("#bar canvas[data-src]")].filter((c) => c.drawn).length`), 8, "a picture on every tile")
