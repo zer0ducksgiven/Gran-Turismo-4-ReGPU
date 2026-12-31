@@ -1892,6 +1892,22 @@ void Air(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Constants&
 // a tenth of the way in a hundred: along a street with crossings the shadows would get lighter and darker all the time, and a race that
 // stands keeps it. Afresh on another course only. After Shadows and Bind; leaves its own viewport
 constexpr D3D12_RESOURCE_STATES kReadAll = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+
+// Copies what this frame's memory got since `start` to the card's own memory, and points the pieces there. If Take() found
+// no room since then, `before` is not its memory any more: the new one is filled from its beginning.
+void ToCard(ID3D12GraphicsCommandList* list, Pass::Upload& u, const ID3D12Resource* before, UINT64 start, std::initializer_list<Piece*> pieces)
+{
+    if (u.memory.Get() != before)
+        start = 0;
+    if (!u.gpu || u.used <= start)
+        return;
+    Barrier(list, u.gpu.Get(), kReadAll, D3D12_RESOURCE_STATE_COPY_DEST);
+    list->CopyBufferRegion(u.gpu.Get(), start, u.memory.Get(), start, u.used - start);
+    Barrier(list, u.gpu.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kReadAll);
+    for (Piece* piece : pieces)
+        if (piece->memory == u.memory.Get()) // (one from before stays where it was written)
+            piece->memory = u.gpu.Get();
+}
 struct Shaded
 {
     uint32_t course = 0;
@@ -1983,14 +1999,10 @@ void envlight::DrawGround(ID3D12Device* device, ID3D12GraphicsCommandList* list,
     // Copy per-frame SRV data (lap) from UPLOAD to DEFAULT heap for GPU L2 caching
     Pass::Upload& u = g.uploads[t.slot % 8];
     const UINT64 copyStart = u.frame == t.frame ? u.used : 0;
+    const ID3D12Resource* const before = u.memory.Get();
     Piece lap = LapFor(device, t, *p, made);
-    if (lap.memory && u.gpu && u.used > copyStart)
-    {
-        Barrier(list, u.gpu.Get(), kReadAll, D3D12_RESOURCE_STATE_COPY_DEST);
-        list->CopyBufferRegion(u.gpu.Get(), copyStart, u.memory.Get(), copyStart, u.used - copyStart);
-        Barrier(list, u.gpu.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kReadAll);
-        lap.memory = u.gpu.Get();
-    }
+    if (lap.memory)
+        ToCard(list, u, before, copyStart, { &lap });
     if (!Bind(device, list, t, made, w, h, {}, {}, 0, {}, {}, 0, lap))
         return;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -2044,6 +2056,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     // Pack lights, tiles, field, lap and glass contiguously so one CopyBufferRegion moves them all to GPU-cached DEFAULT heap
     Pass::Upload& u = g.uploads[t.slot % 8];
     const UINT64 copyStart = u.frame == t.frame ? u.used : 0;
+    const ID3D12Resource* const before = u.memory.Get();
     D3D12_GPU_VIRTUAL_ADDRESS lightsAt, tilesAt;
     auto* l = Take(device, t, std::max<size_t>(lights.size(), 1) * sizeof(Light), lightsAt);
     Piece lightRows = l ? PieceAt(t, lightsAt) : Piece{};
@@ -2078,17 +2091,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         memcpy(to, glass.data(), glass.size() * sizeof(GlassCorner)), glassRows = PieceAt(t, glassAt);
     else
         glass.clear();
-    // If Take() grew u.memory mid-way, copyStart reset to 0 automatically because u.used wrapped
-    const UINT64 actualStart = copyStart <= u.used ? copyStart : 0;
-    if (u.gpu && u.used > actualStart)
-    {
-        Barrier(list, u.gpu.Get(), kReadAll, D3D12_RESOURCE_STATE_COPY_DEST);
-        list->CopyBufferRegion(u.gpu.Get(), actualStart, u.memory.Get(), actualStart, u.used - actualStart);
-        Barrier(list, u.gpu.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kReadAll);
-        for (Piece* pc : { &lightRows, &tileRows, &field, &lapRows, &glassRows })
-            if (pc->memory == u.memory.Get())
-                pc->memory = u.gpu.Get();
-    }
+    ToCard(list, u, before, copyStart, { &lightRows, &tileRows, &field, &lapRows, &glassRows });
     if (!Bind(device, list, t, made, w, h, lightRows, tileRows, UINT(packed.size()), field, glassRows, UINT(glass.size()), lapRows))
         return false;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
