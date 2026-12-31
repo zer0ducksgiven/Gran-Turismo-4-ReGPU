@@ -11,6 +11,7 @@
 #include "hal/rygar/page.h"
 #include "hal/rygar/texts.h"
 #include "hal/script_patch.h"
+#include "host/log.h"
 
 namespace
 {
@@ -71,14 +72,20 @@ const char kOpen[] = R"~(
         AUCTION("owned|" + mine[i].getCarLabel());
         i = i + 1;
     }
+    pic = AUCTION("mode") == "pic";
     i = 1;
     while (i <= 6) {
-        face = AuctionMenu::Pane["Car" + i]["CarFace"];
-        face.image_path = "image/gtmode/car/env_akasaka.png";
-        face.doInitialize(context);
-        face.action_type = "normal";
-        face.quality_level = 1;
-        face.mirror = 0;
+        card = AuctionMenu::Pane["Car" + i];
+        face = card["CarFace"];
+        face.visible = !pic;
+        card["CarPic"].visible = pic;
+        if (!pic) {
+            face.image_path = "image/gtmode/car/env_akasaka.png";
+            face.doInitialize(context);
+            face.action_type = "normal";
+            face.quality_level = 1;
+            face.mirror = 0;
+        }
         i = i + 1;
     }
 )~";
@@ -92,6 +99,7 @@ const char kRows[] = R"~(
         AuctionMenu::Pane::Week["label"].text = "Last week";
     }
     AuctionMenu::Pane::Title.adjustScale();
+    pic = AUCTION("mode") == "pic";
     shown = 0;
     i = 0;
     while (i < 6) {
@@ -109,10 +117,23 @@ const char kRows[] = R"~(
             power = main::menu::MUtility::GetFormatString("@usedpower", label);
             torque = main::menu::MUtility::GetFormatString("@usedtorque", label);
             BIDS("made|" + s);
-            face = card["CarFace"];
-            face.car_garage = cg;
-            if (face.car_model != nil) { face.car_model.alphaInterpolateSpeed = 0.2; }
-            UsedCarRoot::rygarTurn(face, 0);
+            if (pic) {
+                info = AUCTION("pict|" + label);
+                img = card["CarPic"];
+                if (info.substr(0, 2) == "p|") {
+                    img.x = 12.0; img.y = 26.0; img.w = 112.0; img.h = 70.0;
+                } else {
+                    img.x = 4.0; img.y = 27.0; img.w = 128.0; img.h = 68.0;
+                }
+                img.from_disk = 1;
+                img.image_path = info.substr(2);
+                img.doInitialize(context);
+            } else {
+                face = card["CarFace"];
+                face.car_garage = cg;
+                if (face.car_model != nil) { face.car_model.alphaInterpolateSpeed = 0.2; }
+                UsedCarRoot::rygarTurn(face, 0);
+            }
             card["chip"].setData(cg);
             card["Name"].text = cg.short_name;
             card["Name"].adjustScale();
@@ -236,6 +257,13 @@ std::string hal::rygar::AuctionPageText(const char* what)
         owned.clear();
     else if (w[0] == "owned")
         owned.insert(w[1]);
+    else if (w[0] == "mode")
+    {
+        Log("rygar: auction: %s", DealerPictures() ? "static picture" : "real car");
+        return DealerPictures() ? "pic" : "3d";
+    }
+    else if (w[0] == "pict")
+        return CarPicture(w[1]);
     else if (w[0] == "has")
         return owned.count(w[1]) ? "1" : "";
     else if (w[0] == "price") // "Cr. 1,000" as the dealer has it, "Cr.1,000"

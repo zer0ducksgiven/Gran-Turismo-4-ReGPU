@@ -6,7 +6,9 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <unordered_map>
 
+#include "hal/disc_volume.h"
 #include "hal/game_abi.h"
 #include "hal/mod_car4.h"
 #include "hal/mod_mesh.h"
@@ -80,6 +82,7 @@ std::string hal::rygar::Card(const char* name, int c, const std::string& face, c
         Plain("lit", at(0) + "0 " + N(kCardW) + " " + N(kCardH), Rgba(255, 255, 255, 120), "visible_condition digit {2}\nvisible_compare digit {2}\n"),
         Node("ColorChipFace", Box("chip", at(0) + "0 9 " + N(kCardH), "image_path0 string {\"image/arcade/car/chip_metalic.png\"}\nimage_path1 string {\"image/arcade/car/chip_solid.png\"}\n")),
         face,
+        Node("ImageFace", Box("CarPic", at(28) + "26 112 70", "visible digit {0}\nfrom_disk digit {1}\n")),
         Words("Name", at(16) + "5 178 20", Rgba(110, 0, 0, 255), "hb_24", "3", "0.72", "skew vector {-12 0}\n"),
         Words("Price", at(200) + "5 82 20", Rgba(0, 0, 0, 255), "hb_24", "5", "0.72"),
     };
@@ -212,22 +215,31 @@ const char kOpen[] = R"~(
     UsedCarRoot::rygarCars = all;
     UsedCarRoot::rygarIds = ids;
     UsedCarRoot::rygarWeek = week;
+    pic = DEALER("mode") == "pic";
+    UsedCarRoot::rygarPic = pic;
     i = 0;
     while (i < 6) {
-        face = UsedCarRoot::Cards["Card" + i]["CarFace"];
-        face.image_path = "image/gtmode/car/env_akasaka.png";
-        face.doInitialize(context);
-        face.action_type = "normal";
-        face.quality_level = 1;
-        face.mirror = 0;
+        card = UsedCarRoot::Cards["Card" + i];
+        face = card["CarFace"];
+        face.visible = !pic;
+        card["CarPic"].visible = pic;
+        if (!pic) {
+            face.image_path = "image/gtmode/car/env_akasaka.png";
+            face.doInitialize(context);
+            face.action_type = "normal";
+            face.quality_level = 1;
+            face.mirror = 0;
+        }
         i = i + 1;
     }
     rygarList(context, "");
-    i = 0;
-    while (i < 6) {
-        face = UsedCarRoot::Cards["Card" + i]["CarFace"];
-        if (face.car_model != nil) { face.car_model.alphaInterpolateSpeed = 24.2; }
-        i = i + 1;
+    if (!pic) {
+        i = 0;
+        while (i < 6) {
+            face = UsedCarRoot::Cards["Card" + i]["CarFace"];
+            if (face.car_model != nil) { face.car_model.alphaInterpolateSpeed = 24.2; }
+            i = i + 1;
+        }
     }
     rygarCursor(context);
 )~";
@@ -306,10 +318,23 @@ const char kShow[] = R"~(
             card.y = DEALER("y|" + c).toInt() + 0.0;
             if (DEALER("new|" + c) == "1") {
                 cg = UsedCarRoot::rygarCars[i];
-                face = card["CarFace"];
-                face.car_garage = cg;
-                if (face.car_model != nil) { face.car_model.alphaInterpolateSpeed = 0.2; }
-                rygarTurn(face, 0);
+                if (UsedCarRoot::rygarPic) {
+                    info = DEALER("pict|" + cg.getCarLabel());
+                    img = card["CarPic"];
+                    if (info.substr(0, 2) == "p|") {
+                        img.x = 12.0; img.y = 26.0; img.w = 112.0; img.h = 70.0;
+                    } else {
+                        img.x = 4.0; img.y = 27.0; img.w = 128.0; img.h = 68.0;
+                    }
+                    img.from_disk = 1;
+                    img.image_path = info.substr(2);
+                    img.doInitialize(context);
+                } else {
+                    face = card["CarFace"];
+                    face.car_garage = cg;
+                    if (face.car_model != nil) { face.car_model.alphaInterpolateSpeed = 0.2; }
+                    rygarTurn(face, 0);
+                }
                 card["chip"].setData(cg);
                 card["Name"].text = cg.short_name;
                 card["Name"].adjustScale();
@@ -501,7 +526,7 @@ bool hal::rygar::DealerScript(std::string& d)
         !InsertText(now, "onCancel", "ShopTable", 0, { { "context", 0 } }, Asking(kBack).c_str()) ||
         !InsertText(now, "closeUsedCar", "current_idx", 0, { { "context", 0 } }, Asking(kBought).c_str()) || !AddFunctions(now, P, page, false))
         return false;
-    for (const char* name : { "rygarCars", "rygarIds", "rygarWeek" })
+    for (const char* name : { "rygarCars", "rygarIds", "rygarWeek", "rygarPic" })
         if (!AddStatic(now, P, "GTmodeProject::UsedCarRoot", name))
             return false;
     const auto next = { "GTmodeProject", "UsedCarRoot", "ScrollBox", "SelectBox" };
@@ -612,7 +637,7 @@ std::string hal::rygar::DealerText(const char* what)
     else if (q == "refresh")
     {
         l.Refresh();
-        Log("rygar: dealer: %d of %d cars", l.Shown(), l.All());
+        Log("rygar: dealer: %d of %d cars (%s)", l.Shown(), l.All(), DealerPictures() ? "static picture" : "real car");
     }
     else if (q == "options" || q == "option" || q == "value" || q == "chosen" || q == "choose")
     {
@@ -701,6 +726,10 @@ std::string hal::rygar::DealerText(const char* what)
     }
     else if (q == "leave")
         g.open = w[1];
+    else if (q == "mode")
+        return DealerPictures() ? "pic" : "3d";
+    else if (q == "pict")
+        return CarPicture(w[1]);
     else if (q == "say")
         return Say(w[1].c_str());
     else if (q == "event")
@@ -726,6 +755,26 @@ std::string hal::rygar::DealerText(const char* what)
         }
     }
     return "";
+}
+
+bool hal::rygar::DealerPictures()
+{
+    return hal::ModuleOptionValue(hal::rygar::kId, "dealer_cars") < 0.5;
+}
+
+std::string hal::rygar::CarPicture(const std::string& label)
+{
+    if (label.empty())
+        return "";
+    static std::unordered_map<std::string, std::string> cache;
+    if (const auto it = cache.find(label); it != cache.end())
+        return it->second;
+    static const std::vector<uint8_t> standIn = hal::DiscVolumeFile("piece/car_pict/disable.img");
+    const std::string pict = "piece/car_pict/" + label + ".img";
+    const std::vector<uint8_t> bytes = hal::DiscVolumeFile(pict.c_str());
+    const std::string res = (!bytes.empty() && bytes != standIn) ? ("p|" + pict) : ("m|piece/car_mini/" + label + ".img");
+    cache[label] = res;
+    return res;
 }
 
 void hal::rygar::DealerFiles(const ReadVolume& read, std::vector<VolumeFile>& files)

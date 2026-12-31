@@ -220,5 +220,38 @@ class TestNoAuction(Auction):
         self.assertEqual(s.focus(s.ui()), "Card0")
 
 
+class TestCarPreviews(Auction):
+    """Default shows static car pictures in the Auction; rygar_dealer_cars = real_car restores live rotating 3D cars."""
+
+    def car1_crop(self, name):
+        from PIL import Image
+        path = self.s.screenshot(name)
+        im = Image.open(path).convert("RGB")
+        w, h = im.size
+        return im.crop((int(w * 44 / 640), int(h * 156 / 480), int(w * 156 / 640), int(h * 222 / 480)))
+
+    def test_static_default_and_real_car_option(self):
+        from PIL import ImageChops, ImageStat
+        self.enter()
+        self.s.look(1.2)
+        self.assertTrue(any("static picture" in l for l in self.s.logged("auction:")), "static picture should be the default in Auction")
+        a = self.car1_crop("pic_a")
+        self.s.look(0.7)
+        b = self.car1_crop("pic_b")
+        self.assertGreater(max(ImageStat.Stat(a).stddev), 10.0, "static car picture should be visible on Car1")
+        self.assertLess(sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3.0, 0.5, "static car picture must not rotate")
+        self.s.close(False)
+        self.s = Career.start("TestCarPreviews_auction_3d", self.variant, ini=("rygar = true", "rygar_dealer_cars = real_car"), card=self.card(), env=self.env)
+        self.s.boot_to_map()
+        self.enter()
+        self.s.look(1.2)
+        self.assertTrue(any("real car" in l for l in self.s.logged("auction:")), "real_car option should enable 3D cars in Auction")
+        c = self.car1_crop("live_a")
+        self.s.look(0.7)
+        d = self.car1_crop("live_b")
+        self.assertGreater(max(ImageStat.Stat(c).stddev), 10.0, "live 3D car should be visible on Car1")
+        self.assertGreater(sum(ImageStat.Stat(ImageChops.difference(c, d)).mean) / 3.0, 1.5, "focused live 3D car should rotate")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
