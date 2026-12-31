@@ -8,9 +8,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.11.6 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.6-beta)**
-(30 December 2026), which adds track mods, makes saved photos work, and lets you choose a rolling or standing start for time trials.
-The cockpit view described below isn't finished and isn't in 0.11.6. Its Extended Grid goes up to 64 cars; 128 comes in the next release.
+**Latest release: [0.11.7 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.7-beta)**
+(31 December 2026), which has grids of up to 128 cars, lights cars smoothly at night, and mends holes in car bodies with sharp textures on.
+The cockpit view described below isn't finished and isn't in 0.11.7.
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
