@@ -53,6 +53,36 @@ void gt4_debug_game_tick(void)
     gt4_debug_status((s32)func_004359E0(g_ul_game + 0x348 + 0xB8E8), func_0042F4F0(g_ul_game + 0x568));
 }
 
+const char *gt4_debug_text(const char *what)
+{
+    if (!what)
+        return "";
+    if (what[0] == 'n' && what[1] == 'o' && what[2] == 't' && what[3] == 'e' && what[4] == '|')
+    {
+        gt4_debug_note_host(what + 5);
+        return "";
+    }
+    if (what[0] == 'g' && what[1] == 'a' && what[2] == 'r' && what[3] == 'a' && what[4] == 'g' && what[5] == 'e' && what[6] == '|')
+    {
+        gt4_garage_report_host(what + 7);
+        return "";
+    }
+    if (what[0] == 'p' && what[1] == 'r' && what[2] == 'i' && what[3] == 'z' && what[4] == 'e' && what[5] == '|')
+    {
+        s64 add = 0;
+        const char *p = what + 6;
+        while (*p >= '0' && *p <= '9')
+            add = add * 10 + (*p++ - '0');
+        if (g_ul_game && add > 0)
+        {
+            *(s64 *)(g_ul_game + 0x390) += add;
+            gt4_debug_status((s32)func_004359E0(g_ul_game + 0x348 + 0xB8E8), func_0042F4F0(g_ul_game + 0x568));
+        }
+        return "";
+    }
+    return "";
+}
+
 /* The lot's cars: a car is known by where it is, its row and its mileage, so that another car made in its place later is not
  * taken for it. The lot makes a car and then writes its name, so the newest is the one a tag is asked for. */
 enum { kParts = 20 };

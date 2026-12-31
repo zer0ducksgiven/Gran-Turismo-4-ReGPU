@@ -53,6 +53,7 @@
 #include "host/gs_renderer.h"
 #include "hal/mod_car4.h"
 #include "hal/disc_volume.h"
+#include "hal/garage_snap.h"
 #include "hal/chase_camera.h"
 #include "hal/dmac.h"
 #include "hal/gs.h"
@@ -1758,6 +1759,7 @@ int wmain(int argc, wchar_t** argv)
 #endif
     WatchStart();
     ExecWatchStart();
+    hal::GarageStartWatchdog();
 #if !GT4_MACOS
     if (const char* t = getenv("GT4_THREAD_LIST"))
         ThreadListLater(atof(t));
@@ -1805,11 +1807,13 @@ int wmain(int argc, wchar_t** argv)
         }
     }
 #endif
+    if (!hal::GarageMode())
     {
         const char* e = getenv("GT4_MUSIC_DIR"); // test runs: another folder of extra menu songs
         hal::MusicPackStart(e && *e ? std::filesystem::path(e) : ExeDir() / "music");
     }
 #ifndef GT4_SPECII // its Jukebox doesn't ask here yet
+    if (!hal::GarageMode())
     {
         const char* e = getenv("GT4_MP3_DIR"); // test runs: another folder of your own songs
         hal::Mp3Start(e && *e ? std::filesystem::path(e) : ExeDir() / "mp3");

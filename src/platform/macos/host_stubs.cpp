@@ -65,7 +65,7 @@ void SeatPageCompose(float, const ChasePageRow*, int, int, uint32_t& w, uint32_t
 void LiveryPageCompose(float, const ChasePageRow*, int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
 void VrHudPageCompose(float, const ChasePageRow*, int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
 void TriplePageCompose(float, const ChasePageRow*, int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
-void DebugPanelCompose(float, const char*, const char*, const char (*)[32], int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
+void DebugPanelCompose(float, const char*, const char*, const char (*)[40], int, int, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba) { NoPicture(w, h, rgba); }
 bool LoadPackImage(const std::filesystem::path&, uint32_t, PackImage&, const char*& why) { why = "no image decoder on the Mac yet"; return false; }
 std::vector<UiGlyphImage> UiFontGlyphs(uint64_t, const hal::GsTexture&, uint32_t, uint64_t& id) { id = 0; return {}; }
 const std::wstring& UiFontName() { static const std::wstring none; return none; }
