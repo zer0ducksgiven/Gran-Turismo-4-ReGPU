@@ -34,6 +34,7 @@
 
 #include <windows.h>
 
+#include "hal/car_facts.h"
 #include "hal/cheats.h"
 #include "hal/course_photos.h"
 #include "hal/memory.h"
@@ -61,10 +62,7 @@ std::mutex g_lock;
 bool g_ready = false;
 
 // ---- the cars: what the rules ask of each
-struct CarFacts
-{
-    int year = 0, country = 0, maker = -1, drive = -1, asp = 0; // asp: 1 NA, 2 turbo, 3 supercharged
-};
+using hal::CarFacts;
 std::map<std::string, CarFacts> g_facts; // by GENERIC_CAR name
 
 // what GT4's tables do not say about a car: its body, and whether it is a concept. Our own lists, by GENERIC_CAR name.
@@ -1256,6 +1254,13 @@ std::string Prize() // the page's line under the rows: the season's prizes, esti
 }
 }
 
+const std::map<std::string, hal::CarFacts>& hal::AllCarFacts()
+{
+    static std::once_flag once;
+    std::call_once(once, ReadFacts);
+    return g_facts;
+}
+
 // ---- the series, made once at the start (src/hal/vspec_synth.cpp, SynthStart)
 void hal::ChampStart()
 {
@@ -1264,7 +1269,7 @@ void hal::ChampStart()
     std::map<std::string, uint32_t> races;
     if (!VspecNames("ENEMY_CARS", g_enemies) || !VspecNames("COURSE", g_courses) || !VspecNames("RACE", races) || !races.count(kBase))
         return Log("vspec: championship builder: the disc's tables did not read, no Championship Builder");
-    ReadFacts();
+    hal::AllCarFacts();
     // anyone may enter (the row's rules are set as each row is read); prizes and the rest are filled in then too
     const std::string open = " @0x45:u8=0 @0x46:u8=0 @0x48:u8=0 @0x49:u8=0 @0x4A:u8=0 @0x38:s16=0 @0x3A:s16=0 @0x92:u8=0 @0x94:u8=0 @0x95:u8=0 @0x96:u8=0 @0x3E:u8=6\n";
     for (const int n : kRoundCounts)

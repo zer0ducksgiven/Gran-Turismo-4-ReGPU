@@ -37,6 +37,16 @@ static int dialog(const char *name) {
     return end - name >= 6 && same(end - 6, "Dialog");
 }
 
+/* The pages that are the same for everybody, where a friend's pointer says something: not the showrooms, the garage, the
+   shops and the lists, where each player has another car, maker or place in the list before them and the pointer and its
+   name lay over what they were not meant for (the Purchase key). Where the friend is, the line at the bottom still says. */
+static int pointers_meet(const char *name) {
+    static const char *const pages[] = { "TopRoot", "HomeRoot", "CoopRoot", "RaceEventRoot", "PracticeRoot", "ChampionshipRoot", "PrizeRoot", "AfterRoot" };
+    for (int i = 0; i < (int)(sizeof pages / sizeof pages[0]); i++)
+        if (same(name, pages[i])) return 1;
+    return 0;
+}
+
 static char *map; /* the scrolling content seen since the last look, and its root window */
 static void *map_root;
 
@@ -525,7 +535,7 @@ void gt4_coop_menu(void *win) {
         }
     }
     if (where == 1) x = (x - b[0]) / b[2], y = (y - b[1]) / b[3];
-    gt4_coop_place(name, x, y, where);
+    gt4_coop_place(name, x, y, pointers_meet(name) ? where : 0);
 
     if (gtmode && frame++ % 60 == 0 && gt4_coop_role() == 1 && D_00622F4C)
         gt4_coop_own_week(cm_elapsed_week(D_00622F4C + 0x568) % 100);

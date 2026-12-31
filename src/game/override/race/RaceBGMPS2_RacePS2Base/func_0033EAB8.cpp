@@ -297,8 +297,6 @@ extern "C" void gt4_chase_view(f32 *m, s32 kind, const f32 *pivot0, const f32 *p
 extern "C" void gt4_chase_projection(f32 *p);
 /* port: the chase views moved along their view to make up for a changed field of view (chase_camera.cpp) */
 extern "C" void gt4_fov_distance(f32 *m, s32 kind, const f32 *pivot);
-/* port: the simulated engine's sound goes by the picture's camera (runtime/engine_synth.c) */
-extern "C" void gt4_engine_eye(const f32 *m, f32 t);
 /* port: the cockpit view's seat moved, tilted, its field of view (src/hal/cockpit_seat.cpp); mount: the camera's place in
    the car's table (the RaceCamera's +0x180) */
 extern "C" void gt4_seat_move(f32 *m, s32 mount, const f32 *ang);
@@ -366,7 +364,6 @@ static void look_view(char *cam, f32 t) {
     gt4_look_view(m, kind, kind ? pivot : 0, gt4port_hfr_serial, gt4port_hfr_t);
     gt4_seat_tilt(m, mount);
     gt4_fov_distance(m, kind, kind ? pivot : 0);
-    if (I(cam, 0x9BC) == 0) gt4_engine_eye(m, t); /* where its sound comes from */
     if (gt4port_view >= 0)
         gt4_view_adjust(m, gt4port_view);
     func_004A74B4(m);

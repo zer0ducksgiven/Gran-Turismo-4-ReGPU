@@ -86,7 +86,7 @@
 <div><div class="toggle-title">GT Mode co-op</div><div class="toggle-sub">Race GT Mode's events with friends, up to six players</div></div>
 <button class="switch" id="coop" role="switch"></button>
 </div>
-<div class="toggle-row" data-tip="You always start last, so a bigger grid is a harder race, and more laps give you more time to work up from the back. How many cars start every race: Arcade, GT Mode events and championships. The extra rivals are picked the way the game picks its own. Each extra car costs CPU time in the physics: past about 48 cars even a fast PC can slow down at times. You hear the engines of the six cars nearest you, as in a race of six; saved replays keep the first eight cars, and results, pit crews and B-spec show the first six.">
+<div class="toggle-row" data-tip="You always start last, so a bigger grid is a harder race, and more laps give you more time to work up from the back. How many cars start every race: Arcade, GT Mode events and championships. The extra rivals are picked the way the game picks its own. Each extra car costs CPU time in the physics: past about 48 cars even a fast PC can slow down at times, and the largest grids, up to 128, are there for the spectacle. You hear the engines of the six cars nearest you, as in a race of six; saved replays keep the first eight cars, and pit crews and B-spec show the first six.">
 <div><div class="toggle-title">Cars on the grid</div><div class="toggle-sub">In every race, Arcade and GT Mode alike</div></div>
 <select id="gridCars" aria-label="Cars on the grid"></select>
 </div>
@@ -549,17 +549,21 @@ time the game starts.</p>
 <div class="hint" id="sp-disc-note"></div>
 <div class="progress" id="sp-progress"><div class="bar"></div></div>
 <div class="status" id="sp-progress-text"></div>
-<div class="toggle-row" data-tip="The game reads Spec II's cars, Valencia and events from the disc image above while it runs. Off: Z-tune without them. Takes effect the next time the game starts.">
+<div class="toggle-row" data-tip="The game reads Spec II's cars, Valencia, events and engine sounds from the disc image above while it runs. Off: Z-tune without them. Takes effect the next time the game starts.">
 <div><div class="toggle-title">Use my Spec II disc image</div><div class="toggle-sub" id="evo-image-sub">Needs a checked Spec II 1.10 disc image</div></div>
 <button class="switch" id="useSpecIIImage" role="switch"></button>
 </div>
 <div id="specii-parts">
+<div class="toggle-row" data-tip="642 of GT4's cars take the recorded engine sound Spec II gives them. Off: GT4's own recordings.">
+<div><div class="toggle-title">Spec II's engine sounds</div><div class="toggle-sub">From your image</div></div>
+<button class="switch" id="specIISounds" role="switch"></button>
+</div>
 <div class="toggle-row" data-tip="208 of GT4's own races take the cars, laps and rules Spec II gave them. Off: GT4's own events, with Spec II's new events beside them.">
 <div><div class="toggle-title">GT4's events as Spec II changed them</div><div class="toggle-sub">From your image</div></div>
 <button class="switch" id="specIIEventChanges" role="switch"></button>
 </div>
 </div>
-<p class="hint">Add Spec II's content to Z-tune: its new cars, Circuit Valencia, and its events. The game reads them from your own Spec II disc image while it runs; nothing is copied or changed. Optional: Z-tune is complete without it.</p>
+<p class="hint">Add Spec II's content to Z-tune: its new cars, Circuit Valencia, its events and its engine sounds. The game reads them from your own Spec II disc image while it runs; nothing is copied or changed. Optional: Z-tune is complete without it.</p>
 <p class="hint">Your own Spec II 1.10 disc image: the GT4 Online Public Beta disc already patched with Spec II 1.10. Nothing from the beta or from Spec II comes with the port, and the launcher doesn't make the image: bring your own.</p>
 </section>
 <section class="panel " data-at="mods/installed" data-title="Your mods" hidden>
@@ -636,37 +640,37 @@ time the game starts.</p>
 <button class="ghost small close" id="evo-story-close" aria-label="Close">✕</button>
 </div>
 <h3 class="zt-title">Why it's called Z-tune</h3>
-<p class="zt-intro">NISMO took the best R34 GT-R Nissan built, stripped it to the shell and rebuilt it by hand. Z-tune does the same to Spec II: its ideas, rebuilt from scratch and taken further.</p>
+<p class="zt-intro">NISMO took used R34 GT-Rs, stripped them to the bare shell and rebuilt them by hand as the Z-tune. We did the same with the ideas behind Spec II: rebuilt from scratch for this port, then taken further.</p>
 <div class="zt-row-title">The car</div>
 <div class="zt-row">
 <div class="zt-card">
 <span class="zt-tag">Factory</span>
 <div class="zt-name">Skyline GT-R V-Spec II (R34)</div>
-<div class="zt-line">Nissan's track-focused GT-R, off the production line</div>
-<ul><li>2.6-litre RB26DETT, 280 PS</li><li>Carbon bonnet, firmer suspension</li></ul>
+<div class="zt-line">Nissan's track-focused GT-R</div>
+<ul><li>2.6-litre twin-turbo six, rated at 280 PS</li><li>Carbon bonnet and firmer suspension</li><li>Built on Nissan's production line</li></ul>
 </div>
 <div class="zt-arrow"><i></i><span>Rebuilt by hand</span></div>
 <div class="zt-card ours">
 <span class="zt-tag">NISMO</span>
 <div class="zt-name">R34 GT-R Z-tune</div>
-<div class="zt-line">Used V-Spec cars stripped to the shell and rebuilt</div>
-<ul><li>2.8-litre engine, about 500 PS</li><li>About 20 made</li></ul>
+<div class="zt-line">The same car, taken apart and done again</div>
+<ul><li>The same engine at 2.8 litres, about 500 PS</li><li>Body, brakes and suspension reworked to match</li><li>Built by hand, about 20 in all</li></ul>
 </div>
 </div>
 <div class="zt-row-title">The mod</div>
 <div class="zt-row">
 <div class="zt-card">
-<span class="zt-tag">The original</span>
+<span class="zt-tag">The starting point</span>
 <div class="zt-name">Gran Turismo 4 Spec II</div>
-<div class="zt-line">The best-known GT4 overhaul</div>
-<ul><li>Needs the GT4 Online beta disc, patched</li><li>One patch: all of its changes or none</li><li>Seasons are the ones it ships with</li><li>Source not published</li></ul>
+<div class="zt-line">The overhaul that gave GT4 a second life</div>
+<ul><li>Made for the PlayStation 2, on the GT4 Online beta disc</li><li>One patch, with all of its changes together</li><li>New cars, events, engine sounds and Circuit Valencia</li><li>A rebalanced career, with new parts and rules</li></ul>
 </div>
 <div class="zt-arrow"><i></i><span>Rebuilt and taken further</span></div>
 <div class="zt-card ours">
-<span class="zt-tag">Rebuilt</span>
+<span class="zt-tag">Our build</span>
 <div class="zt-name">Z-tune</div>
-<div class="zt-line">Spec II's ideas, rebuilt and taken further</div>
-<ul><li>Works with your own retail GT4 disc and save</li><li>56 changes, each with its own switch</li><li>A Championship Builder for seasons of your own, and randomizer seeds you can share</li><li>Open source (MIT)</li></ul>
+<div class="zt-line">A deeper GT4, made for this port</div>
+<ul><li>Runs on your own retail GT4 disc and save</li><li><span id="evo-story-count">Dozens of</span> features, each with its own switch</li><li>On the track: car damage, a cockpit view and exhaust flames to suit the car</li><li>In your career: a weekly Auction, trade-ins, random used cars and more tuning parts</li><li>Races and championships you build yourself</li><li>Can add Spec II's cars, events, sounds and Valencia from your own disc image of it</li></ul>
 </div>
 </div>
 <p class="zt-small">Skyline, GT-R, NISMO and Z-tune are Nissan's names. This mod isn't connected with Nissan or NISMO.</p>

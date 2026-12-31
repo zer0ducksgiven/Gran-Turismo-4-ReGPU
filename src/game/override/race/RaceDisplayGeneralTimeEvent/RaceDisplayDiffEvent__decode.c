@@ -1,0 +1,25 @@
+#include "types.h"
+#include "grid_ext.h"
+#define NULL 0
+void *memcpy(void *, const void *, unsigned int);
+
+struct RaceDisplayGeneralTimeEvent__virtual_02_arg0 {
+    s32 unk0;
+    char pad4[0x4];
+    s32 unk8;
+    s32 unkC;
+};
+
+void RaceDisplayDiffEvent__decode(struct RaceDisplayGeneralTimeEvent__virtual_02_arg0 *arg0, u32 arg1) {
+    if (gt4_grid_on()) {
+        int car, kind, val;
+        gt4_grid_diff_decode(arg1, &car, &kind, &val);
+        arg0->unk0 = (s32)car;
+        arg0->unkC = (s32)kind;
+        arg0->unk8 = (s32)val;
+        return;
+    }
+    arg0->unk0 = (s32) (arg1 & 0xF);
+    arg0->unkC = (s32) ((arg1 >> 4) & 3);
+    arg0->unk8 = (s32) ((s32) arg1 >> 6);
+}

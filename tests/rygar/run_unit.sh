@@ -18,3 +18,6 @@ build "$OUT/test_rules_unit" -std=c++20 -O1 -g $SANITIZE -Wall -Wextra $STRICT -
     -I"$ROOT/src" "$ROOT/tests/rygar/test_rules_unit.cpp"
 # shellcheck disable=SC2086
 run "$OUT/test_rules_unit" $NAMES
+# shellcheck disable=SC2086
+build "$OUT/test_tyres_unit" -std=c++20 -O1 -g $SANITIZE -Wall -Wextra $STRICT -I"$ROOT/src" "$ROOT/tests/rygar/test_tyres_unit.cpp"
+run "$OUT/test_tyres_unit"

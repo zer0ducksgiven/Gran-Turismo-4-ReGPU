@@ -37,6 +37,9 @@ extern "C" int gt4_coop_alive(void);
 extern "C" int gt4_coop_guests(void);
 extern "C" int gt4_coop_own_id(int cars);
 extern "C" const char *gt4_coop_car_code(int id, int cars);
+extern "C" void gt4_grid_extra_direct(const char *own, int want);
+extern "C" int gt4_direct_racing; /* (func_0010B290) */
+extern "C" const char *func_00445350(void *);
 extern "C" s32 func_004443A8(void *, void *);
 extern "C" s32 func_00445880(void *, s32);
 
@@ -62,6 +65,7 @@ extern "C" void func_00110938(Self *self) {
     if (gt4_grid_on() && n >= GT4_GRID_GAME) {
         const char *label;
         int colour;
+        if (gt4_direct_racing) gt4_grid_extra_direct(func_00445350(self->list->items[0] + 0x20), self->list->count - GT4_GRID_GAME);
         for (i = GT4_GRID_GAME; i < self->list->count; i++)
             if (gt4_grid_extra_enemy(i - GT4_GRID_GAME, &label, &colour)) {
                 char *c = self->list->items[i] + 0x20;

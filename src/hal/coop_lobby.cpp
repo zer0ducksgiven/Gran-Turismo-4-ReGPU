@@ -18,6 +18,7 @@
 #include "hal/coop.h"
 #include "hal/game_abi.h"
 #include "hal/disc_volume.h"
+#include "hal/map_icon.h"
 #include "hal/menu_text.h"
 #include "host/log.h"
 #include "host/presenter.h"
@@ -220,19 +221,19 @@ std::string KeyboardPage()
     return Node("RootWindow", Name("CoopKeyRoot") + Children(in) + " bgm string {\"keep\"}\n");
 }
 
-// the place on the world map, under the licence centre: made as the map's own are
+hal::MapIcon g_mapIcon{ "coop", "image/gtmode/map/coop.mdl", kHelmets, false }; // two drivers' helmets
+
+// the place on the world map, right of the used cars of the late 90s and under the beginners' hall: made as the map's own
+// are. (Up to 0.11 it lay under the licence centre, where Rygar Edition's Circuit Experience is now.) The map's arrows go by
+// a grid of their own; the cell is the right one of the two those used cars had (CoopMapPages leaves them the left one)
 std::string Island()
 {
     return Node("Composite",
-                Name("Coop") + " can_focus digit {1}\n tooltip digit {1}\n" + Rect(548, 766, 94, 124) +
-                    " navigate_source region {214 -126 356 -62}\n navigate_target region {292 -126 356 -62}\n" // (the map's arrows go by a grid of their own: between the licence centre and the beginner events)
+                Name("Coop") + " can_focus digit {1}\n tooltip digit {1}\n" + Rect(800, 806, 94, 124) +
+                    " navigate_source region {192 -70 256 -6}\n navigate_target region {192 -70 256 58}\n"
                     " tooltip_key string {\"Race GT Mode's events together with friends.\"}\n" +
                     Children({ Node("TextFace", Name("label") + Rect(0, 75, 94, 50) + " text_color RGBA {50 50 53 255}\n font string {\"tr_30\"}\n align digit {1}\n scale_x digit {0.75}\n scale_y digit {0.7}\n" + Words("Co-op")),
-                               Node("ModelFace", Name("bg") + Rect(0, 0, 94, 77) +
-                                                     " model_set_path string {\"image/gtmode/map/hall_M.mdl\"}\n model_rotate vector3 {15 140 0}\n view_angle digit {7.3}\n"
-                                                     " camera_trans [3] {\n digit {0}\n digit {7.2}\n digit {14}\n }\n camera_rotate [3] {\n digit {-25}\n digit {0}\n digit {0}\n }\n"
-                                                     " l0_pos [4] {\n digit {0}\n digit {0.629198}\n digit {0.777245}\n digit {0}\n }\n"
-                                                     " l0_amb RGBA {30 110 230 255}\n l0_dif RGBA {255 255 255 255}\n l0_spe RGBA {127 127 127 255}\n") }));
+                               hal::MapFace(g_mapIcon, { "-4 -6 102 83.45", "", 12 }, { "0 0 94 77", "image/gtmode/map/hall_M.mdl", 140, "30 110 230", "255 255 255", "127 127 127" }) }));
 }
 
 // drawn over every page, with the pointer: hidden until there is something to show
@@ -293,6 +294,16 @@ void CoopArt()
         Log("co-op: the disc's menu pictures are not as expected: no co-op in the menus");
 }
 
+// the map's pack with our icon in it (empty: as it is)
+std::vector<uint8_t> CoopMapPack(const std::vector<uint8_t>& pack)
+{
+    if (!g_art)
+        return {};
+    std::vector<hal::script::Picture> map = hal::script::Unpack(pack);
+    hal::AddMapIcon(map, g_mapIcon);
+    return g_mapIcon.on ? hal::script::Pack(map) : std::vector<uint8_t>{};
+}
+
 bool CoopMapPages(std::string& t)
 {
     if (!g_art)
@@ -303,6 +314,10 @@ bool CoopMapPages(std::string& t)
     if (at == std::string::npos || list == std::string::npos || list > at)
         return false;
     now.insert(at, Island());
+    if (const size_t used = now.find("name string {\"UsedCarEU\"}"); used != std::string::npos)
+        for (const char* wide : { "{207 -170 399 -106}", "{335 -170 399 -42}" })
+            if (const size_t cell = now.find(wide, used); cell != std::string::npos && cell - used < 600)
+                now.replace(cell, strlen(wide), "{207 -170 271 -106}");
     const size_t num = list + 10, end = now.find(']', num);
     now.replace(num, end - num, std::to_string(strtol(now.c_str() + num, nullptr, 10) + 1));
     if (!AddChildren(now, LobbyPage() + KeyboardPage(), 2))

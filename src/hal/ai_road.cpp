@@ -33,7 +33,7 @@ static thread_local const void* t_driving = nullptr;
 extern "C" void GT4_GAME_ABI gt4_ai_driving(const void* car) { t_driving = car; }
 extern "C" const void* GT4_GAME_ABI gt4_ai_driving_now() { return t_driving; }
 
-extern "C" void GT4_GAME_ABI gt4_ai_road(const void* runway, AiStation* at, int count)
+extern "C" void GT4_GAME_ABI gt4_ai_road(const void* runway, AiStation* at, int count, int limits)
 {
     hal::rygar::RoadMesh m;
     if (!hal::rygar::MeshOf(runway, m))
@@ -42,5 +42,9 @@ extern "C" void GT4_GAME_ABI gt4_ai_road(const void* runway, AiStation* at, int 
             at[i].minus = at[i].plus = 2.5f;
         return Log("ai: this course has no mesh: its road is taken to be 5 m wide");
     }
-    hal::MeasureRoad(m, at, count);
+    const uint8_t* legal = nullptr;
+    if (limits)
+        if (const auto& map = hal::rygar::LimitsOf(m, hal::rygar::RoadMeshHash(m.triangles, m.triangleCount)).legal; !map.empty())
+            legal = map.data();
+    hal::MeasureRoad(m, at, count, legal);
 }

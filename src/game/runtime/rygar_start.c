@@ -50,7 +50,7 @@ extern float func_004649F0(void *course, int line, int start, float *x, float *y
  * road is too narrow for two they drive one behind the other, the second file's cars half a row back as they are.
  * What the mesh doesn't show (a barrier that is one of the course's objects) is found by driving: a car that stays STUCK short of its file
  * for STUCK_S seconds on a straight has met one: its side's room becomes what it reached. That is kept for the course's next start, and in a replay's
- * header, in ROOM_STEP metres. (A replay from before the measuring has no survey: g.surveyed 0.) */
+ * header, in ROOM_STEP metres. (A replay from before the measuring has no survey: GT4_ROLL_FIRST.) */
 #define SURVEY 2.0f
 #define POINTS 768
 #define BEYOND 360.0f
@@ -75,7 +75,8 @@ static struct
     void *conductor; /* the race that starts this way */
     int cars, front, gap, go, legacy_go;
     float room[2];   /* side -1's, side +1's */
-    int surveyed, points, over; /* the road is measured, at so many points; nobody is in a file any more */
+    int way;                    /* GT4_ROLL_*: how this race's files go */
+    int points, over;           /* the road is measured, at so many points; nobody is in a file any more */
     float from, step;           /* where the first is, metres from the line, and how far apart they are */
     char course[32]; /* theirs */
     s8 side[GT4_GRID_MAX];
@@ -138,7 +139,7 @@ static void survey(void)
         a->heading = func_004649F0(conductor + 0xDA50, LINE, 0, &a->x, &a->y, &a->z, s);
         a->minus = a->plus = 0.0f;
     }
-    gt4_ai_road(CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), g_road, g.points);
+    gt4_ai_road(CourseData__getRunway(P(P(conductor, 0xCBD8), 4)), g_road, g.points, 0);
     for (i = 0; i < g.points; i++)
     {
         const int a = i > 1 ? i - 2 : 0, b = i < g.points - 2 ? i + 2 : g.points - 1;
@@ -163,9 +164,8 @@ static void survey(void)
     gt4_dbg("rygar: rolling start: the road measured at %d points from %d m, room for the files %d cm apart at least", g.points, (int)g.from, (int)(least * 100.0f));
 }
 
-/* conductor: a race set up, before its cars are put on the grid; 0: another start. room: a replay's, else 0; surveyed: whether that one's
- * files went by the road */
-void gt4_rygar_roll_begin(void *conductor, const u8 *room, int surveyed)
+/* conductor: a race set up, before its cars are put on the grid; 0: another start. room: a replay's, else 0; way: how that one's files went */
+void gt4_rygar_roll_begin(void *conductor, const u8 *room, int way)
 {
     const char *course;
     int i, rows;
@@ -173,8 +173,8 @@ void gt4_rygar_roll_begin(void *conductor, const u8 *room, int surveyed)
     g.conductor = conductor;
     g_driving = 0;
     g.points = g.over = 0;
-    g.surveyed = !room || surveyed;
-    g.legacy_go = room && !surveyed;
+    g.way = room ? way : GT4_ROLL_NOW;
+    g.legacy_go = g.way == GT4_ROLL_FIRST;
     if (!conductor)
         return;
     course = func_004472A0(P(P(conductor, 0), 0x70));
@@ -218,25 +218,26 @@ void gt4_rygar_roll_begin(void *conductor, const u8 *room, int surveyed)
     U8(conductor, 0xF887) = (u8)(g.gap / 2);
     gt4_dbg("rygar: rolling start in two files: %d cars, rows %d m apart from %d m, room %d and %d cm", g.cars, g.gap, g.front, (int)(g.room[0] * 100.0f), (int)(g.room[1] * 100.0f));
 }
-int gt4_rygar_roll_room(u8 room[2]) /* the race started this way, 2: and its files went by the road; the room they had */
+int gt4_rygar_roll_room(u8 room[2]) /* 0: another start, else the way its files went; the room they had */
 {
     int i;
     for (i = 0; g.conductor && i < 2; i++)
         room[i] = (u8)(g.room[i] / ROOM_STEP + 0.5f);
-    return !g.conductor ? 0 : g.surveyed ? 2 : 1;
+    return g.conductor ? g.way : 0;
 }
 
-/* Its place on the grid, 0 first: the metres from the line, and how far beside the racing line */
+/* Its place on the grid, 0 first: the metres from the line, and how far beside the racing line. 2: on the road there, however high above
+ * the line it is (func_00363B10.cpp) */
 int gt4_rygar_roll_place(void *conductor, int car, int place, int *distance, float *beside)
 {
     if (!g.conductor || conductor != g.conductor || car < 0 || car >= GT4_GRID_MAX)
         return 0;
-    if (g.surveyed && !g.points)
+    if (g.way >= GT4_ROLL_SURVEYED && !g.points)
         survey();
     g.side[car] = place & 1 ? -1 : 1;
     *distance = g.front - place / 2 * g.gap - (place & 1) * (g.gap / 2);
     *beside = lane(g.side[car], (float)*distance);
-    return 1;
+    return g.way >= GT4_ROLL_ON_ROAD ? 2 : 1;
 }
 
 static int index_of(const char *car) { return U8(car, BODY + 0x440); }

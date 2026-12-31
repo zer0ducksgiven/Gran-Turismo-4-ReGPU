@@ -42,6 +42,9 @@ extern "C" void RaceRankDisplay__render_main(Self *s,Ctx *ctx) {
  float wide=0.0f;
  if (s->current>=10.0f || s->rank>=10) wide=1.0f;
  else if (s->current>9.0f) wide=s->current-9.0f;
+ /* (a third digit from 100th: a field of 128) */
+ if (s->current>=100.0f || s->rank>=100) wide=2.0f;
+ else if (s->current>99.0f) wide=1.0f+s->current-99.0f;
  wide*=GROW;
  func_003AF108(s->tex,x-wide*0.5f,y,(float)s->w+wide,(float)s->h,0,0);
  Vec a,b,c,d;

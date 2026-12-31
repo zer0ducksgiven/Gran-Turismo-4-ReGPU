@@ -13,7 +13,7 @@ OUT = ROOT / "launcher/GT4Launcher/wwwroot/module_features.js"
 MODULES = ("rygar",)
 WORD = r'"((?:[^"\\]|\\.)*)"'
 NUMBER = r"(-?[0-9.]+)"
-FEATURE = re.compile(r"^\s*\{ " + ", ".join([WORD] * 5) + r" \},", re.M)
+FEATURE = re.compile(r"^\s*\{ " + ", ".join([WORD] * 5) + r"(?:, (true|false))? \},", re.M)
 OPTION = re.compile(r"^\s*\{ " + ", ".join([WORD] * 5 + [NUMBER] * 4) + f"(?:, {WORD})?" + r" \},", re.M)
 
 
@@ -34,7 +34,8 @@ def number(text):
 def module(key):
     text = (ROOT / "src/hal" / key / "features.h").read_text(encoding="utf-8")
     body, rows = table(text, "kFeatures")
-    features = [dict(zip(("key", "group", "name", "about", "when"), words(m, 1, 2, 3, 4, 5))) for m in FEATURE.finditer(body)]
+    features = [dict(zip(("key", "group", "name", "about", "when"), words(m, 1, 2, 3, 4, 5))) | ({"normal": False} if m.group(6) == "false" else {})
+                for m in FEATURE.finditer(body)]
     if len(features) != rows:
         sys.exit(f"module_features: {rows - len(features)} of {key}'s features are written in a way this can't read")
     body, rows = table(text, "kOptions")

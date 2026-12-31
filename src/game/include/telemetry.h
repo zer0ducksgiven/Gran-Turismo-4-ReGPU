@@ -11,8 +11,8 @@ typedef struct Gt4Telemetry
     unsigned step;            /* the simulation step's number */
     unsigned engine;          /* a number for the car's engine (the same for the same car and revs) */
     float rpm, rpmMax, rpmIdle;
-    int gear;                 /* 0 reverse, 1 first, ... */
-    float throttle, brake, handbrake; /* 0..1 */
+    int gear;                 /* 0 reverse, 1 first, ... 11 none (only with Rygar Edition's real gearboxes) */
+    float throttle, brake, handbrake, clutch; /* 0..1 */
     float steer;              /* -1 left .. 1 right */
     float speed;              /* m/s along the car (backwards: below 0) */
     float position[3];        /* GT4's world: y up, right-handed, metres */

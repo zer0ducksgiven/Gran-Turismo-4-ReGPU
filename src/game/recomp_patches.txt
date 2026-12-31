@@ -16,6 +16,20 @@
 - s0 = s0 + v1;
 + { extern void *gt4_grid_slot(void *, unsigned, unsigned, int); s0 = (int)gt4_grid_slot((void *)*(int *)(s2 + 4), 0xF8F8, 4, *(unsigned char *)(s1 + 1088)); }
 
+# Rygar Edition's real gearboxes (src/game/runtime/gearbox.c): what the player does with the clutch and the lever goes behind GT4's
+# six extra bytes of the control packet (the count at sp + 35, the bytes at sp + 48), and is read from the packet (sp), live or
+# in a replay
+@ func_00349FD0 x1
+- a3 = *(int *)(s2 + 12);
+- a2 = s3;
++ { extern int gt4_gearbox_controls(char *, unsigned char *, int); *(char *)(sp + 35) = gt4_gearbox_controls((char *)s2, (unsigned char *)(sp + 48), *(unsigned char *)(sp + 35)); }
++ a3 = *(int *)(s2 + 12);
++ a2 = s3;
+@ func_00349FD0 x1
+- v0 = *(unsigned char *)(sp + 16);
++ { extern void gt4_gearbox_packet(char *, unsigned char *); gt4_gearbox_packet((char *)s2, (unsigned char *)sp); }
++ v0 = *(unsigned char *)(sp + 16);
+
 # AI driving: the car's start delay (s16 at +0xF878, 2 a car)
 @ func_00465078 x2
 - a0 = 0x00010000;
@@ -58,17 +72,17 @@
 
 # race car rendering: the cars to draw this picture are depth-sorted in a list on the stack (entries [6] at sp+16,
 # count sp+64, view direction sp+68, time sp+72; func_00340738 adds, func_003407D8 sorts). It moves past the end of
-# a bigger frame with room for GT4_GRID_MAX (64) cars: entries at sp+1056, count +1568, direction +1572, time +1576.
+# a bigger frame with room for GT4_GRID_MAX (128) cars: entries at sp+1056, count +2080, direction +2084, time +2088.
 @ RacePS2Base__render_cars x1
 - char fr[1056] __attribute__((aligned(16)));
-+ char fr[1600] __attribute__((aligned(16)));
++ char fr[2112] __attribute__((aligned(16)));
 @ RacePS2Base__render_cars x1
 - *(int *)(sp + 64) = 0;
 - *(int *)(sp + 68) = sp;
 - *(int *)(sp + 72) = f20;
-+ *(int *)(sp + 1568) = 0;
-+ *(int *)(sp + 1572) = sp;
-+ *(int *)(sp + 1576) = f20;
++ *(int *)(sp + 2080) = 0;
++ *(int *)(sp + 2084) = sp;
++ *(int *)(sp + 2088) = f20;
 @ RacePS2Base__render_cars x1
 - { int c_ = v0 == 0; v0 = sp + 16; if (c_) goto L_00340AA4; }
 + { int c_ = v0 == 0; v0 = sp + 1056; if (c_) goto L_00340AA4; }
@@ -80,7 +94,7 @@
 + v0 = sp + 1056;
 @ RacePS2Base__render_cars x2
 - v0 = *(int *)(sp + 64);
-+ v0 = *(int *)(sp + 1568);
++ v0 = *(int *)(sp + 2080);
 @ RacePS2Base__render_cars x1
 - a0 = sp + 16;
 + a0 = sp + 1056;
@@ -96,7 +110,60 @@
 - v0 = cf_002C5928(a0, a1, a2, f12, f13, f14, f15, a3);
 + { extern void gt4_keyboard_opened(void *, int); const int kb = a0; v0 = cf_002C5928(a0, a1, a2, f12, f13, f14, f15, a3); gt4_keyboard_opened((void *)kb, v0); }
 
+# ... and only for the cars near the object: 128 cars' planes for each of a course's objects were 5% of the game's thread
+@ func_003E3C48 x1
+- a0 = *(int *)(s1 + 1104);
+- s2 = (int)((unsigned)s3 << 2);
++ { extern int gt4_planes_skip(const void *, const void *, float, int, int); const int j_ = gt4_planes_skip((void *)t2, (void *)(s0 + 16), FL(*(int *)(s7 + 144)), s3, s5); if (j_ != s3) { extern void *gt4_grid_item(void *); s6 = s6 + (j_ - s3) * 80; s3 = j_; if (j_ >= s5) goto L_003E3E98; s1 = (int)gt4_grid_item((void *)(*(int *)(0x006D0000 + 24656) + 12 + s3 * 1264)); } }
++ a0 = *(int *)(s1 + 1104);
++ s2 = (int)((unsigned)s3 << 2);
+
 # Rygar Edition: which of the course's movable objects a car runs into, before the car is told of it (runtime/rygar_race.c)
 @ func_003E3C48 x1
 - v0 = cf_00350530(a0, a1, a2, f12, a3, t0, t1, t2);
 + { extern void gt4_rygar_object(void *); gt4_rygar_object((void *)s0); } v0 = cf_00350530(a0, a1, a2, f12, a3, t0, t1, t2);
+
+# Rygar Edition: how much sun a car is in, and its shadow with it, goes by the sun that goes round and not by what is painted on the
+# road (runtime/rygar_scene.c); s2 is the car's light, s3 the car, f20 the moment
+@ func_0038E7F8 x1
+- *(int *)(s2 + 576) = f1;
+- *(int *)(s2 + 580) = f0;
++ *(int *)(s2 + 576) = f1;
++ *(int *)(s2 + 580) = f0;
++ { extern void gt4_rygar_scene_car_sun(void *, void *, float); gt4_rygar_scene_car_sun((void *)s2, (void *)s3, FL(f20)); }
+
+# a car's place in the race is a byte: unsigned, or the 128th of a field of 128 reads as -128 (state +0x4AF, car +0x5B3)
+@ DynamicsConductor__ReportTimeDifference_Race x1
+- L_00359238:;
++ L_00359238:;
++ { extern int gt4_grid_cars(void); extern void gt4_grid_report_time_diff(void *); if (gt4_grid_cars() > 6) { gt4_grid_report_time_diff((void *)a0); return 0; } }
+@ DynamicsConductor__ReportTimeDifference_Race x2
+- v1 = *(signed char *)(v0 + 1459);
++ v1 = *(unsigned char *)(v0 + 1459);
+@ func_003FA508 x1
+- L_003FA508:;
++ L_003FA508:;
++ { extern int gt4_grid_cars(void); extern int gt4_grid_car_closing(void *, int, int); if (gt4_grid_cars() > 6) return gt4_grid_car_closing((void *)a0, a1, a2); }
+@ func_003F8D70 x1
+- if (v1 == v0) { v0 = *(signed char *)(s3 + 1459); goto L_003F8F00; }
++ if (v1 == v0) { v0 = *(unsigned char *)(s3 + 1459); goto L_003F8F00; }
+@ func_003F8D70 x1
+- v1 = *(signed char *)(s2 + 1199);
++ v1 = *(unsigned char *)(s2 + 1199);
+@ func_00465078 x1
+- a0 = *(signed char *)(s6 + 1199);
++ a0 = *(unsigned char *)(s6 + 1199);
+
+# the arc tangent: both of its reductions were divided out before it was known which one counts (a division is 25 steps here)
+@ func_0057D008 x1
+- f5 = FI(FDIV(FL(f7), FL(f4)));
+- f8 = a0;
++ f8 = a0;
+@ func_0057D008 x1
+- f9 = FI(FDIV(FL(f3), FL(f1)));
+@ func_0057D008 x1
+- f4 = f5;
++ f4 = FI(FDIV(FL(f7), FL(f4)));
+@ func_0057D008 x1
+- f4 = f9;
++ f4 = FI(FDIV(FL(f3), FL(f1)));

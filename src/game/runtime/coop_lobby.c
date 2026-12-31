@@ -624,7 +624,7 @@ void gt4_coop_lobby_frame(char *win, char *page, const float *bounds)
         }
     }
     gt4_coop_drawn(l, t, sizeof l);
-    if (page && named(page, "CarViewRoot")) *l = 0; /* (the car's figures are there) */
+    if (page && (named(page, "CarViewRoot") || named(page, "BuyCarRoot"))) *l = 0; /* (the car's figures, the showroom's keys are there) */
     if (!root || !named(root, "CursorRoot") || !member(root, "CoopStrip")) return;
     all = root != was; /* (the pointer's project was read anew) */
     was = root;

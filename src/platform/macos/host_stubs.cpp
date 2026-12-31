@@ -71,7 +71,7 @@ std::vector<UiGlyphImage> UiFontGlyphs(uint64_t, const hal::GsTexture&, uint32_t
 const std::wstring& UiFontName() { static const std::wstring none; return none; }
 D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*) { return {}; }
 ID3D12Resource* SsLightDepthCopyTexture() { return nullptr; }
-void SsLightPrepare(ID3D12Device*) {}
+void SsLightPrepare(ID3D12Device*, bool) {}
 void SsLightDraw(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_CPU_DESCRIPTOR_HANDLE, ID3D12Resource*, const SsLightFrame&, bool, const float*, UINT, UINT) {}
 extern "C" void GT4_GAME_ABI gt4_ui_font_seen(const void*, uint64_t) {}
 
@@ -99,6 +99,7 @@ int WheelPull(const wchar_t*) { return 1; }
 extern "C" void GT4_GAME_ABI gt4_wheel_gear_shown(int) {}
 extern "C" int GT4_GAME_ABI gt4_wheel_handbrake(void) { return 0; }
 extern "C" int GT4_GAME_ABI gt4_wheel_shift(void) { return 0; }
+extern "C" int GT4_GAME_ABI gt4_wheel_rig(int* clutch, int* lever) { *clutch = *lever = 0; return 0; }
 
 // ---- VR (xr.cpp, OpenXR on D3D12) ----
 void XrStart() {}

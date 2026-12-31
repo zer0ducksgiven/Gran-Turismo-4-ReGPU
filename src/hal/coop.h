@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace hal { struct GsTexture; }
 
@@ -34,6 +35,7 @@ std::shared_ptr<const hal::GsTexture> CoopNameTexture(uint32_t which);
 
 // ---- hal/coop_lobby.cpp ----
 uint32_t CoopColour(int row); // a player's, by their row in the list: red in the low byte
+std::vector<uint8_t> CoopMapPack(const std::vector<uint8_t>& pack); // the World Map's pictures with the Co-op icon; empty: no change
 void CoopArt(); // the lobby's pictures, off the disc: before DiscModsStart
 bool CoopMapPages(std::string& project);    // GT Mode's menu project, with the lobby; false: left as it is
 bool CoopCursorPages(std::string& project); // the pointer's, with what is drawn over every page

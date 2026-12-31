@@ -1,7 +1,7 @@
 #pragma once
 // Real shadows of what stands on a course (src/hal/rygar/casters.h), for the night and weather pass (envlight.cpp): the course seen
-// from the sun, three times around the camera, each wider and coarser than the one before, and once from straight above, for how much
-// of the sky a place sees. GT4's sun never moves and its shadows are painted (they are taken away: gt4_rygar_course_paint).
+// from the sun, three times around the camera, each wider and coarser than the one before, once as far as one sees, and once from
+// straight above, for how much of the sky a place sees. GT4's sun never moves and its shadows are painted (they are taken away: gt4_rygar_course_paint).
 #include <cstdint>
 
 #include <d3d12.h>
@@ -12,7 +12,7 @@ struct CourseGround;
 }
 namespace castshadow
 {
-constexpr int kNear = 3, kMaps = kNear + 1; // the last one is the sky's
+constexpr int kNear = 3, kSky = 3, kWide = 4, kMaps = 5; // the three around the camera, the one from above, the one of the whole course
 struct Map
 {
     float rows[3][4]{}; // a place in the world to the map: x and y 0..1, z the depth in it

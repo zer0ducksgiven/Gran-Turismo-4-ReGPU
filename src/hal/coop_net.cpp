@@ -215,6 +215,7 @@ struct Link
     std::mt19937 rng{ std::random_device{}() };
     unsigned sent = 0, dropped = 0, received = 0, bad = 0;
     uint64_t sentBytes = 0;
+    int64_t deafUntil = 0; // the session just ended: what still comes is not heard
     bool log = false;
     // the race being set up or run
     bool shared = false; // with other copies
@@ -491,6 +492,8 @@ void Receive(const uint8_t* p, int n, int link, const sockaddr_in& from)
         }
         return;
     }
+    if (link >= 0 && Ticks() < g.deafUntil)
+        return;
     if (link < 0)
     {
         const auto same = [&](const Peer& o) { return o.way && from.sin_addr.s_addr == o.addr.sin_addr.s_addr && from.sin_port == o.addr.sin_port; };
@@ -761,6 +764,12 @@ void RoomWork()
             for (int i = 0; i < kSeats; i++)
                 g.p[i].way = false, g.p[i].session = 0;
             RoomLeave();
+            // the host's last packets, still on their way, would have it back until they are missed. In a race only those are
+            // passed over: a host who is cut off from the service alone goes on sending, and the race with them
+            if (g.shared)
+                g.deafUntil = now + 500 * 3;
+            else
+                PathClose();
             State(CoopLink::Ended);
         }
         else if (seat < 0 || seat >= kSeats || seat == g.seat)
@@ -2421,7 +2430,7 @@ bool CoopShow(CoopView& v)
         unsigned in = 0;
         for (int i = 0; i < kSeats; i++)
             in |= unsigned(i != g.seat && InEvent(i)) << i;
-        v.line = in ? "Racing with " + Few(in) : "";
+        v.line = in ? (Count(in) > 1 ? "With " : "Racing with ") + Few(in) : ""; // (short: the course's length is beside it)
     }
     else
         v.line = "Playing with " + Few(friends);
@@ -2454,7 +2463,7 @@ extern "C" int GT4_GAME_ABI gt4_coop_pointer(int row, char* name, int n, float* 
     const int seat = RowSeat(row);
     Peer& p = g.p[seat];
     const MenuMsg& q = p.menu;
-    if (!GetSettings().coopPointer || now - g.menuAt > 1500 || !Alive(seat) || !q.where || strcmp(q.page, g.menu.page) || (q.where == 2) != (g.menu.where == 2))
+    if (!GetSettings().coopPointer || now - g.menuAt > 1500 || !Alive(seat) || g.dialog || !g.menu.where || !q.where || strcmp(q.page, g.menu.page) || (q.where == 2) != (g.menu.where == 2))
         return 0;
     const float dt = float(now - p.shownAt) / 3000.0f;
     const float k = dt > 0.5f || p.where != q.where ? 1.0f : 1.0f - std::exp(-dt / 0.05f);

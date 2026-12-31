@@ -1,6 +1,6 @@
 # Spec II assets from the user's own image
 
-Optional. With a Spec II image chosen in the launcher, Vspec loads its Tourist Trophy
+Optional. With a Spec II image chosen in the launcher, Vspec loads Spec II's engine sounds, its Tourist Trophy
 course, its extra events and the cars retail GT4 lacks straight from that image. Nothing from Spec II is in this
 repository or in a release; without an image, Vspec runs as it does now.
 
@@ -90,11 +90,10 @@ stripe), Lexus IS200 GT1, Mazda MX-5 GMS '05, Nissan Primera 2.0Te '90, Vauxhall
 `memcard` beside the cards (2026-12-23), and either is used when the image is not there: a save that has one of these cars
 crashes in the garage without them. To move a save to another folder or computer, take the whole `memcard` folder along.
 
-**4. Engine sounds: taken out (2026-12-28).** Z-tune's own simulated engines (feature `engine_sounds`,
-`src/hal/engine_synth.cpp`) are the sound of the player's car now, and none of Spec II's recordings are read from the image
-any more. The disc's cars keep the disc's sounds, and Spec II's ten cars take those of the disc's nearest car
-(`kSpecIICarSounds` in `src/hal/vspec.cpp`), also from a `specii_cars.bin` made earlier, whose recordings are left out.
-`specii_sounds` and `GT4_SPECII_SOUNDS` are gone. What follows is how it was, until 0.10.12: Spec II's ENGINE table gives 642 of the disc's 723 engines another sound
+**4. Engine sounds (2026-12-19; out of 0.11.0 and 0.11.1, back in 0.11.2).** With `specii_sounds` (on by default with an image;
+`GT4_SPECII_SOUNDS=0` turns it off for a test) every recorded engine is Spec II's. With `specii_sounds`
+off, or without the image, Spec II's ten cars take the sounds of the disc's nearest car (`kSpecIICarSounds` in
+`src/hal/vspec.cpp`): `specii_cars.bin` holds none of the recordings. Spec II's ENGINE table gives 642 of the disc's 723 engines another sound
 number (187 sounds); with the image, those rows take Spec II's number (+0x18), and every sound the cars use is served
 from `carsound/` as the disc's `sound/engine/<n>`, `sound/normal0/<n>` and `sound/turbo0/<n>`. Retail's sound plays the
 engine layer plus normal0 (turbo0 for turbo engines); many of Spec II's sounds have no such layer, only its exhaust
@@ -142,7 +141,7 @@ JGTC rows): they stay, as results in saves name them. `specii_event_changes=fals
 runs at Hong Kong, Grand Valley and Motegi, and raced at Motegi with Spec II's rivals.
 Spec II's Special Car hall is empty in 1.10 (its list has only the hall's picture pack), so there is nothing to add.
 
-**Exhaust layers (2026-12-19, taken out with the engine sounds).** The race's second engine layer is the exhaust, one folder per muffler: `normal0`-`3`
+**Exhaust layers (2026-12-19).** The race's second engine layer is the exhaust, one folder per muffler: `normal0`-`3`
 (0 the car's own) and `turbo0`-`3` with a turbo kit (func_003923D0). Spec II's executable names only these eight; its
 `exh0`-`3` files are never loaded by its own game, and are nearly all copies of one another (1,073 of 1,105) and of
 `normal0`. All eight muffler layers are now served for each Spec II sound, so an upgraded muffler or kit plays Spec II's

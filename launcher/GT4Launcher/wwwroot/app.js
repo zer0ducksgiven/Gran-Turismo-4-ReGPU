@@ -163,7 +163,7 @@ function render() {
   const other = set.padLayout === "custom" ? [{ value: "custom", name: "My own (set in the game)" }] : o.padLayouts.some((l) => l.value === set.padLayout) ? [] : [{ value: set.padLayout, name: "As in the save" }]
   fill($("padLayout"), [...o.padLayouts, ...other], set.padLayout)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
-  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "coop", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
+  for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "coop", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
   renderEvo(set)
   renderModules()
   const oldSpecII = state.checks.specii && set.legacySpecII // the old Spec II build: only where it is installed already
@@ -326,7 +326,7 @@ $("stickDeadzones").onclick = () => {
 }
 for (const k of ["stickDeadzoneLeft", "stickDeadzoneRight"]) $(k).oninput = (e) => change({ [k]: +e.target.value })
 $("display").onchange = (e) => change({ fullscreen: e.target.value === "1" })
-for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "coop", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
+for (const k of ["vsync", "frameInterpolation", "clarity", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "coop", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).onclick = () => change({ [k]: !state.settings[k] })
 $("telemetryFormat").onchange = (e) => change({ telemetryFormat: e.target.value })
 $("telemetryTarget").onchange = (e) => change({ telemetryTarget: e.target.value })
 
@@ -356,7 +356,6 @@ const EVO_MORE = {
   confirm_theater: "Asks before the Replay Theater opens, so that a wrong press doesn't take you there.",
   arcade_laps: "Up to 99 laps in Arcade and 2 Player races, where GT4 stops at 50. Set in the game's Options.",
   modern_pad: "Accelerate with R2 and brake with L2, shift up with Cross and down with Square. A button layout you set up yourself, or chose on the launcher's Controls page, stays as it is.",
-  engine_sounds: "Your car's engine is simulated as you drive, not played from a recording. Exhausts, turbos and other tuning parts change its sound, and race cars' gearboxes whine. The other cars keep GT4's sounds. Off: GT4's own sound for your car too. Made with Firing Order, by Meenic.",
   synth: "Make your own races: the course, laps, difficulty, rivals and number of cars.",
   champ: "Make your own championships: the courses, entry rules, length and difficulty. They are saved, and winning one wins a prize car.",
   awd: "All-wheel drive for two-wheel-drive road cars, 25,000 Cr. in the tune shop.",
@@ -369,13 +368,17 @@ const GAUGE_TIPS = {
   heritage: "A painted dial, as in classic sports cars, with the speed on a drum counter.",
   ring: "The gear, large, with a thin line for the revs round it.",
 }
-const evoOffSet = (set) => new Set((set.evoOff || "").split(",").map((k) => k.trim()).filter(Boolean))
+const keysOf = (list) => (list || "").split(",").map((k) => k.trim()).filter(Boolean)
+const evoOffAtFirst = () => EVO_FEATURES.filter((f) => f.offAtFirst).map((f) => f.key)
+// the features that are off: those turned off, and those off at first (evo_on lists the ones turned on)
+const evoOffSet = (set) => { const on = keysOf(set.evoOn); return new Set([...keysOf(set.evoOff), ...evoOffAtFirst().filter((k) => !on.includes(k))]) }
+const evoSet = (off) => { const first = evoOffAtFirst(); change({ evoOff: [...off].filter((k) => !first.includes(k)).join(","), evoOn: first.filter((k) => !off.has(k)).join(",") }) }
 // Z-tune's pages: which groups each has, in how many columns, and whether what a feature does is on its row (else in the help below)
 const EVO_PAGES = [
   { at: "rules", name: "GT Mode rules", about: "Licences, entry rules, prices and prizes", groups: ["GT Mode rules"], cols: 2, full: true },
   { at: "cars", name: "Cars and parts", about: "The dealers, the tune shop and GT Auto", groups: ["Cars and parts", "GT Auto"], cols: 3 },
   { at: "menus", name: "Menus", about: "Shortcuts, and what the game's pages show", groups: ["Menus"], cols: 3 },
-  { at: "races", name: "Races", about: "Races of your own, engine sounds and damage", groups: null, cols: 2, full: true }, // (and any other group)
+  { at: "races", name: "Races", about: "Races of your own and damage", groups: null, cols: 2, full: true }, // (and any other group)
 ]
 const evoOf = (page) => EVO_FEATURES.filter((f) => page.groups ? page.groups.includes(f.group) : !EVO_PAGES.some((p) => p.groups && p.groups.includes(f.group)))
 // a feature's row: its name alone, or full, with what it does
@@ -391,7 +394,7 @@ function evoRow(f, full) {
   sw.onclick = () => {
     const off = evoOffSet(state.settings)
     if (off.has(f.key)) off.delete(f.key); else off.add(f.key)
-    change({ evoOff: [...off].join(",") })
+    evoSet(off)
   }
   row.append(text, sw)
   return row
@@ -524,7 +527,7 @@ function evoRows() {
 function evoAll(features) {
   const off = evoOffSet(state.settings), on = features.some((f) => off.has(f.key))
   for (const f of features) if (on) off.delete(f.key); else off.add(f.key)
-  change({ evoOff: [...off].join(",") })
+  evoSet(off)
 }
 function renderEvo(set) {
   evoRows()
@@ -567,7 +570,7 @@ function renderEvo(set) {
   $("useSpecIIImage").classList.toggle("on", set.vspec && set.useSpecIIImage && image)
   const noImage = !set.vspec ? NEED_ZTUNE : !image && "This reads your own Spec II 1.10 disc image. Choose it first, on this page."
   block($("useSpecIIImage"), noImage)
-  for (const k of ["specIIEventChanges"]) {
+  for (const k of ["specIISounds", "specIIEventChanges"]) {
     $(k).classList.toggle("on", set.vspec && set.useSpecIIImage && image && set[k])
     block($(k), noImage || !set.useSpecIIImage && "Turn on the Spec II disc image first.")
   }
@@ -575,6 +578,7 @@ function renderEvo(set) {
   $("evo-image-sub").textContent = !set.vspec ? "Turn Z-tune on first" : image ? `Reads ${spec.discName}` : "Choose your Spec II 1.10 disc image first"
 }
 $("evo-all").onclick = () => evoAll(EVO_FEATURES)
+$("evo-story-count").textContent = EVO_FEATURES.length
 $("evo-story-open").onclick = () => openLayer($("evo-story"))
 $("evo-story-close").onclick = () => closeLayer()
 
@@ -762,7 +766,7 @@ function renderMods() {
     const facts = [m.author && "by " + m.author, m.version && "version " + m.version, (m.files || !(m.adds.length || m.switches)) && `${m.files} file${m.files === 1 ? "" : "s"}`, size(m.bytes)].filter(Boolean).join(" · ")
     main.append(title, el("div", "meta", facts))
     if (m.about) main.append(el("div", "meta", m.about))
-    if (m.adds.length) main.append(el("div", "meta", "Adds " + m.adds.map((a) => ({ car: "the car ", maker: "the maker ", rim: "the rim " })[a.kind] + a.name).join(", ") + "."))
+    if (m.adds.length) main.append(el("div", "meta", "Adds " + m.adds.map((a) => ({ car: "the car ", maker: "the maker ", rim: "the rim ", course: "the track " })[a.kind] + a.name).join(", ") + "."))
     if (m.beaten) main.append(el("div", "meta", `${m.beaten === m.files ? "Not used" : `${m.beaten} of its files not used`}: ${m.by} changes the same ${m.beaten === 1 ? "file" : "files"}.`))
     if (m.on && m.clashes && m.clashes.length) main.append(el("div", "meta bad", `Can't be used together with ${m.clashes.map((c) => c.title).join(", ")}: switch one of them off.`))
     const options = el("button", "ghost small", "Options")

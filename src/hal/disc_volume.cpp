@@ -29,9 +29,12 @@
 
 #include <zlib.h>
 
+#include "hal/coop.h"
+#include "hal/map_icon.h"
 #include "hal/game_abi.h"
 #include "hal/iop.h"
 #include "hal/mod_cars.h"
+#include "hal/mod_courses.h"
 #include "hal/texpack.h"
 #include "host/log.h"
 
@@ -494,6 +497,13 @@ void hal::DiscModsStart()
         return;
     for (const auto& [path, bytes] : made)
         AddFile(*volume, path, { 0, bytes, nullptr, bytes.size() });
+    for (const auto& [path, file] : mods::CourseFiles()) // (read from where they are kept: they are big)
+    {
+        const HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        LARGE_INTEGER size = {};
+        if (h != INVALID_HANDLE_VALUE && GetFileSizeEx(h, &size))
+            AddFile(*volume, path, { 0, {}, h, uint64_t(size.QuadPart) });
+    }
     DiscSetOverlay(Overlay);
 #endif
 }
@@ -874,6 +884,15 @@ void PlaceFiles()
             at->bytes = std::move(f.bytes);
         else
             own.push_back({ f.path, std::move(f.bytes) });
+#ifndef GT4_SPECII
+    if (std::vector<uint8_t> map = CoopMapPack(readNow(hal::kMapPack)); !map.empty())
+    {
+        if (const auto at = ours(hal::kMapPack); at != own.end())
+            at->bytes = std::move(map);
+        else
+            own.push_back({ hal::kMapPack, std::move(map) });
+    }
+#endif
     if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
         own.push_back({ "menu/common/pause.strb", std::move(pause) });
     if (hal::VspecOn() && hal::SpecIIOn())
@@ -886,7 +905,7 @@ void PlaceFiles()
     decltype(own) repainted;
     for (const auto& [path, theirs] : specIICars) // Spec II's cars (vspec.cpp): what the disc has stays, but their CARS/ files
     {
-        const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/"); // (Spec II's take the place of the disc's)
+        const bool own = !path.compare(0, 23, "specdb/GT4_US2560/CARS/") || !path.compare(0, 6, "sound/"); // (Spec II's take the place of the disc's)
         if (g_added.count(Lower(path)))
             continue;
         if (!own && known.count(Lower(path)))

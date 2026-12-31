@@ -503,9 +503,12 @@ class GT4Client:
         buttons: int = 0,
         hat: int = 0xFF,
         active: bool = True,
+        **rig: Any,
     ) -> Dict[str, Any]:
+        """rig: a clutch pedal and an H-shifter: rig=True, clutch=0..1, lever=0 (out of gear), 1.. or -1 (reverse)."""
         return self.call(
             "set_wheel",
+            **rig,
             active=active,
             steer=float(steer),
             throttle=float(throttle),
@@ -941,13 +944,16 @@ class GT4Instance:
 
     def _connect(self, port_file: Path, startup_timeout: float) -> None:
         """Waits for the game's control server and connects to it."""
-        deadline = time.monotonic() + startup_timeout
-        port = 0
-        while port <= 0:
+        def gone() -> None:
             if self.proc.poll() is not None:
                 texts = [p.read_text(errors="ignore") for p in (self.log_path, self.work_dir / "runner.log") if p.is_file()]
                 tail = "\n".join(next((t for t in texts if t), "").splitlines()[-25:])
                 raise GT4AutoError(f"gt4pc exited early (rc={self.proc.returncode}; {self.work_dir}){self.why_gone()}:\n{tail}")
+
+        deadline = time.monotonic() + startup_timeout
+        port = 0
+        while port <= 0:
+            gone()
             if time.monotonic() > deadline:
                 raise GT4AutoError(f"timed out after {startup_timeout:.1f}s waiting for GT4_CONTROL_PORT_FILE ({self.work_dir})")
             txt = port_file.read_text(errors="ignore").strip() if port_file.is_file() else ""
@@ -963,7 +969,8 @@ class GT4Instance:
                     break
             except (OSError, GT4AutoError):
                 pass
-            if time.monotonic() > deadline or self.proc.poll() is not None:
+            gone()
+            if time.monotonic() > deadline:
                 raise GT4AutoError(f"could not connect to GT4 control server on 127.0.0.1:{port} ({self.work_dir}){self.why_gone()}")
             time.sleep(0.1)
         self.record["port"] = port

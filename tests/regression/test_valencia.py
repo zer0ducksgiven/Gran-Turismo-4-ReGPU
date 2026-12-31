@@ -20,7 +20,6 @@ from __future__ import annotations
 import shutil
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from typing import List, Optional, Sequence
@@ -45,11 +44,6 @@ class CoursePage:
         return [t["words"].strip() for t in self.s.ui()["words"] if t["name"] == name]
 
     def open(self) -> None:
-        # Not before the renderer's shaders are made: a page opened during it can be left without its thread, for want of
-        # memory below 2 GB ("low memory: no thread with a stack"), and the game stands still. Not what is tested here.
-        limit = time.monotonic() + 40
-        while time.monotonic() < limit and not any("envlight: shaders ready" in line for line in self.s.game_log()):
-            time.sleep(0.2)
         self.s.open_map_icon("RealCircuit", "CourseEntryRoot")
 
     def last_course(self) -> str:

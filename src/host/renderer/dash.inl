@@ -521,6 +521,7 @@ static void OutsideCabins(hal::GsFrame& f)
             float error = 0;
             std::vector<float> off;
             std::vector<int> who;
+            ListShapes(f);
             const int b = LiveryPlayerBody(f, places, race, error, off, who);
             player = b >= 0 ? of[size_t(b)] : -1;
         }
@@ -914,6 +915,11 @@ void MirrorPrims(hal::GsFrame& f)
     // Another has begun when the view ahead was drawn since, a thousand of the game's shapes; at night it draws some hundred
     // others amid one, none of them shapes
     static size_t since = SIZE_MAX / 2; // (the game's shapes since the last of the world behind, of the frames before too)
+    if (!Drawn())
+    {
+        since = SIZE_MAX / 2;
+        return;
+    }
     static std::vector<size_t> begins;
     begins.clear();
     size_t n = 0;
@@ -947,7 +953,7 @@ void MirrorPrims(hal::GsFrame& f)
 // (apart from it: MirrorPrims may run ahead on a thread of its own, GsPrepareWith, and this uses what the renderer draws with)
 void MirrorOwnCar(hal::GsFrame& f)
 {
-    if (!Cockpits())
+    if (!Cockpits() || !mirrors::Drawn())
         return;
     using namespace mirrors;
     OwnCarAside(f, uint64_t(kLeft) | uint64_t(kLeft + kWide - 1) << 16 | uint64_t(kTop) << 32 | uint64_t(kTop + kHigh - 1) << 48);
@@ -1635,6 +1641,8 @@ struct WorldBehindAside
     explicit WorldBehindAside(hal::GsFrame& f) : f(f)
     {
         Kept().clear(), Many().clear();
+        if (!mirrors::Drawn())
+            return;
         size_t to = 0, n = f.prims.size();
         for (size_t k = 0; k < n;)
         {

@@ -35,6 +35,7 @@ extern "C" s32 func_00107878(s32);
 extern "C" int gt4_hfr_render_behind(void);
 extern "C" int gt4_hfr_render_wait(int k, int n); /* src/hal/gs.cpp */
 extern "C" int gt4_hfr_limit(int which);
+extern "C" int gt4_thread_waits(void); /* src/hal/kernel.cpp */
 extern "C" void gt4_race_step_mark(void); /* src/hal/gs.cpp */
 extern "C" void gt4_loop_mark(int phase); /* src/hal/stall_log.cpp (tests) */
 extern "C" void func_004A0690(void);
@@ -291,7 +292,10 @@ extern "C" void func_001016E8(void) {
             gt4_loop_mark(0);
             func_004A0690();
             func_001077F8();
-            if (v != 0) func_00578B10(1000);
+            /* A frame that came late leaves the loaders and the other low threads no wait of its own to run in, so it
+               sleeps 1 ms here. An uncapped race is late by this measure at every step: there only when one of them
+               does want to run (0.9 ms of a crowded race's 16.7 on an FX-8350 went by with every thread asleep). */
+            if (v != 0 && (!gt4port_hfr_race || gt4_thread_waits())) func_00578B10(1000);
             /* triple screen / VR stereo (src/hal/triple.h): in races the render list runs once a
                screen (left, centre, right) or eye, each pass with its own projection and view
                (func_0033EAB8); the high frame rate loop's pictures are off */

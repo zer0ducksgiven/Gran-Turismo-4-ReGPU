@@ -863,8 +863,84 @@ DWORD ProfCaller(const CONTEXT& c, DWORD eip)
 // (read before anything is sampled: read here, a thread stopped inside getenv of its own held the lock this one then waited for)
 const bool g_profWaits = getenv("GT4_PROF_WAITS") != nullptr, g_profGame = g_profWaits && atoi(getenv("GT4_PROF_WAITS")) == 2;
 const int g_profDepth = getenv("GT4_PROF_DEPTH") ? atoi(getenv("GT4_PROF_DEPTH")) : 1;
+// GT4_PROF_STACK=file: each sample's whole stack goes there too (dwords: the thread, how many, the addresses, innermost first), for
+// the time of a function with all it calls: who the time belongs to, where a profile by function is a long flat list. The game's
+// own functions have no unwind data: from one of them, the next return address up the stack whose call leads to it
+const char* const g_profStack = getenv("GT4_PROF_STACK");
+std::vector<DWORD> g_profStacks;
+std::atomic<DWORD> g_profWalking{ 0 }; // the sampler's thread while it walks: its faults are its own, not crashes
+void ProfWalk(const CONTEXT& c, DWORD* to, int most, int& n)
+{
+#if defined(_M_X64)
+    CONTEXT u = c;
+    // (inside the stack it is on, whatever a half-made frame says: beyond it is another thread's guard page)
+    MEMORY_BASIC_INFORMATION mem;
+    if (!VirtualQuery(reinterpret_cast<const void*>(c.Rsp), &mem, sizeof mem) || mem.State != MEM_COMMIT || mem.Protect != PAGE_READWRITE)
+        return;
+    const DWORD64 low = c.Rsp, high = std::min<DWORD64>(DWORD64(uintptr_t(mem.BaseAddress)) + mem.RegionSize, low + 0x100000) - 512;
+    __try // (a thread stopped where its frame is no frame yet: the walk reads anywhere)
+    {
+        for (int frame = 0; frame < 96 && u.Rip && n < most && u.Rsp >= low && u.Rsp < high; frame++)
+        {
+            const bool ours = u.Rip >= 0x60001000 && u.Rip < 0x64000000;
+            if (ours)
+                to[n++] = DWORD(u.Rip);
+            DWORD64 image = 0, establisher = 0;
+            void* handler = nullptr;
+            if (const PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(u.Rip, &image, nullptr))
+            {
+                const uint8_t* info = reinterpret_cast<const uint8_t*>(image + f->UnwindData);
+                if (const int by = info[3] & 15; by && ((&u.Rax)[by] < low || (&u.Rax)[by] >= high))
+                    return;
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, u.Rip, f, &u, &handler, &establisher, nullptr);
+                continue;
+            }
+            if (!ours)
+            {
+                u.Rip = *reinterpret_cast<const DWORD64*>(u.Rsp), u.Rsp += 8; // (a leaf)
+                continue;
+            }
+            DWORD64 next = 0;
+            for (int k = 0; k < 1024 && !next && u.Rsp < high; k++, u.Rsp += 8)
+            {
+                const DWORD64 r = *reinterpret_cast<const DWORD64*>(u.Rsp);
+                if (r < 0x60001008 || r >= 0x64000000)
+                    continue;
+                const uint8_t* b = reinterpret_cast<const uint8_t*>(r);
+                if (b[-5] == 0xE8)
+                {
+                    const DWORD64 target = r + *reinterpret_cast<const int*>(b - 4);
+                    if (target <= u.Rip && u.Rip < target + 0x6000)
+                        next = r;
+                }
+                else if ((b[-2] == 0xFF && (b[-1] & 0xF8) == 0xD0) || (b[-3] == 0xFF && (b[-2] & 0xF8) == 0x50) || (b[-6] == 0xFF && (b[-5] & 0xF8) == 0x90) ||
+                    (b[-3] == 0x41 && b[-2] == 0xFF && (b[-1] & 0xF8) == 0xD0))
+                    next = r;
+            }
+            u.Rip = next;
+        }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+#endif
+}
+void ProfStack(const CONTEXT& c, DWORD tid)
+{
+    DWORD at[64];
+    int n = 0;
+    g_profWalking = GetCurrentThreadId();
+    ProfWalk(c, at, 64, n);
+    g_profWalking = 0;
+    if (g_profStacks.size() + 66 > g_profStacks.capacity())
+        return; // (no memory is asked for while a thread stands still: it may hold the heap's lock)
+    g_profStacks.push_back(tid), g_profStacks.push_back(DWORD(n));
+    g_profStacks.insert(g_profStacks.end(), at, at + n);
+}
 void ProfCount(const CONTEXT& c, DWORD tid = 0)
 {
+    if (g_profStack)
+        ProfStack(c, tid);
     DWORD eip = ProfCaller(c, c.Eip);
     if (eip < 0x60001000 || eip >= 0x64000000)
     {
@@ -873,6 +949,35 @@ void ProfCount(const CONTEXT& c, DWORD tid = 0)
         // GT4_PROF_WAITS=1: under the first address of ours on its stack that follows a call, tagged "w"
         if (!g_profWaits)
             return;
+#if defined(_M_X64)
+        // the frames themselves: what lies on the stack may be an earlier call's (a fifth of the game thread's waiting was put
+        // down to a queue it had left long before)
+        {
+            CONTEXT u = c;
+            eip = 0;
+            for (int frame = 0, found = 0; frame < 40 && u.Rip && !eip; frame++)
+            {
+                if (u.Rip >= 0x60001000 && u.Rip < (g_profGame ? 0x6076E000u : 0x64000000u) && ++found >= g_profDepth)
+                {
+                    eip = DWORD(u.Rip);
+                    break;
+                }
+                DWORD64 image = 0, establisher = 0;
+                void* handler = nullptr;
+                if (PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(u.Rip, &image, nullptr))
+                    RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, u.Rip, f, &u, &handler, &establisher, nullptr);
+                else if (!IsBadReadPtr(reinterpret_cast<const void*>(u.Rsp), 8))
+                    u.Rip = *reinterpret_cast<const DWORD64*>(u.Rsp), u.Rsp += 8; // (a leaf)
+                else
+                    break;
+            }
+            if (!eip)
+                return;
+            eip |= 0x80000000u;
+        }
+        for (DWORD h = ((eip ^ tid * 40503u) * 2654435761u) >> 16;; h = (h + 1) & 0xFFFF)
+            if ((g_prof[h].eip == eip && g_prof[h].tid == tid) || !g_prof[h].eip) { g_prof[h].eip = eip; g_prof[h].tid = tid; g_prof[h].n++; return; }
+#endif
         DWORD st[256];
         SIZE_T got = 0;
         for (SIZE_T want = sizeof st; want >= 256 && !got; want /= 2) // (near the stack's top less is there)
@@ -938,6 +1043,12 @@ void ProfDump()
             Log("prof: thread %lu used %llu ms CPU", g_profThreads[k].id, c - g_profThreads[k].cpu);
         g_profThreads[k].cpu = c;
     }
+    if (g_profStack)
+    {
+        if (FILE* f = fopen(g_profStack, "ab"))
+            fwrite(g_profStacks.data(), 4, g_profStacks.size(), f), fclose(f);
+        g_profStacks.clear();
+    }
     bool used[1 << 16] = {};
     for (int k = 0; k < 3000; k++)
     {
@@ -1000,7 +1111,7 @@ DWORD WINAPI X87Sampler(void*)
     {
         Sleep(1);
         const bool prof = profAt >= 0 && hal::GameSeconds() >= profAt;
-        if (prof && !profNext) profNext = GetTickCount64() + 10000, ProfThreadsRefresh();
+        if (prof && !profNext) profNext = GetTickCount64() + 10000, ProfThreadsRefresh(), g_profStacks.reserve(g_profStack ? 16 << 20 : 0);
         if (prof && GetTickCount64() >= profNext) { profNext += 10000; ProfDump(); ProfThreadsRefresh(); }
         if (prof)
         {
@@ -1008,7 +1119,7 @@ DWORD WINAPI X87Sampler(void*)
             {
                 if (SuspendThread(g_profThreads[i].h) == DWORD(-1)) continue;
                 CONTEXT c = {};
-                c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+                c.ContextFlags = CONTEXT_FULL;
                 if (GetThreadContext(g_profThreads[i].h, &c)) ProfCount(c, g_profThreads[i].id);
                 ResumeThread(g_profThreads[i].h);
             }
@@ -1201,6 +1312,8 @@ LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
         info->ContextRecord->Dr6 = 0;
         return EXCEPTION_CONTINUE_EXECUTION;
     }
+    if (g_profWalking && g_profWalking == GetCurrentThreadId())
+        return EXCEPTION_CONTINUE_SEARCH;
     if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_INT_DIVIDE_BY_ZERO &&
         code != EXCEPTION_STACK_OVERFLOW && code != EXCEPTION_BREAKPOINT && code != 0xC000001D && code != EXCEPTION_PRIV_INSTRUCTION)
         return EXCEPTION_CONTINUE_SEARCH;
@@ -1641,6 +1754,9 @@ int wmain(int argc, wchar_t** argv)
         LogFlush();
         return 3;
     }
+#if defined(_M_X64) && !GT4_MACOS
+    hal::HoldLowMemory();
+#endif
     WatchStart();
     ExecWatchStart();
 #if !GT4_MACOS
@@ -1675,8 +1791,10 @@ int wmain(int argc, wchar_t** argv)
     { // Spec II's own image, the user's (docs/SPECII-ASSETS.md); test runs: GT4_SPECII_IMAGE
         const char* e = getenv("GT4_SPECII_IMAGE");
         const std::string& set = GetSettings().specIIImage;
+        if (!GetSettings().specIISounds && !getenv("GT4_SPECII_SOUNDS"))
+            SetEnvironmentVariableA("GT4_SPECII_SOUNDS", "0"); // read by vspec.cpp
         if (!GetSettings().specIIEventChanges && !getenv("GT4_SPECII_EVENT_CHANGES"))
-            SetEnvironmentVariableA("GT4_SPECII_EVENT_CHANGES", "0"); // read by vspec.cpp
+            SetEnvironmentVariableA("GT4_SPECII_EVENT_CHANGES", "0");
         if (e && *e)
             hal::SpecIIImage(std::filesystem::path(e));
         else if (!set.empty())
@@ -1723,11 +1841,34 @@ int wmain(int argc, wchar_t** argv)
         {
 #if GT4_HAVE_GAME
             std::filesystem::path disc = i + 1 < argc && argv[i + 1][0] != L'-' ? std::filesystem::path(argv[i + 1]) : GetSettings().disc;
-            if (disc.empty() || !hal::LoadGame(disc) || !hal::StartGame())
-                return 1;
             const bool headless = getenv("GT4_HEADLESS") != nullptr;
+            if (disc.empty() || !hal::LoadGame(disc))
+                return 1;
+            // The game runs before there is a screen. A graphics driver can take seconds to start (8 on an FX, when two games
+            // did at once), and with nobody to wait for, the pictures of a race were kept in one, 5 GB of it, until there was
+            // no memory: so the renderer is said to be starting from before the game's first picture (a minute at most)
+            std::atomic<bool> screen{ headless };
+            std::thread starting;
             if (!headless)
+            {
+                hal::GsRendererAlive();
+                starting = std::thread([&screen] {
+                    for (int i = 0; i < 600 && !screen; i++, Sleep(100))
+                        hal::GsRendererAlive();
+                });
+            }
+            const bool started = hal::StartGame();
+            if (started && !headless)
+            {
+                if (const char* slow = getenv("GT4_TEST_SCREEN_SLOW")) // (ms: a driver that takes this long)
+                    Sleep(DWORD(atoi(slow)));
                 PresenterInit(), XrStart(); // (VR: its headset thread, src/host/xr.h)
+            }
+            screen = true;
+            if (starting.joinable())
+                starting.join();
+            if (!started)
+                return 1;
             AudioStart();
             // GT4_RUN_SECONDS: stop after that long and describe the kernel state (headless runs)
             const char* runFor = getenv("GT4_RUN_SECONDS");
