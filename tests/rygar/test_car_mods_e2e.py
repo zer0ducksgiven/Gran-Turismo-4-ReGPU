@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cars that a mod adds (docs/MODS.md, "New cars, makers and rims") in the game: engine sounds bigger than the disc's, and `[raw.…]`
-sections. The mod is made here: no file of anybody's is in it. What is made of its models: tests/mods.
+sections, and a detailed model with a livery. The mod is made here: no file of anybody's is in it. What is made of models: tests/mods.
 
   python3 tests/rygar/test_car_mods_e2e.py -v [Class…]
 """
@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common  # noqa: E402
+import made_car  # noqa: E402
 from career import Career, gone_wrong, gt4_auto, gtmode, rich  # noqa: E402
 
 BIG, BROKEN = 61990, 61991  # the numbers of its engine sounds: none of the disc's
@@ -54,20 +55,39 @@ def engine(recordings=18, blocks=1000):
     return head + rows + one * recordings
 
 
-def make(mods):
-    """The mod, in a folder of mods."""
+def make(mods, model=False):
+    """The mod, in a folder of mods. model: its first car has one of its own (made_car.py)."""
     root = mods / "Big Engines"
     good = engine()
     assert struct.unpack_from("<I", good, 0x14)[0] > 0x100 and struct.unpack_from("<I", good, 0x10)[0] * 2 > 0x25800
     bad = bytearray(good)
     struct.pack_into("<I", bad, 0x18, 5000)  # more recordings than there are
     files = {"mod.ini": "name = Big Engines\n", **{f"cars/{label}.ini": text for label, text in CARS.items()}}
+    if model:
+        files["models/made.glb"] = made_car.glb()
+        files["cars/test_big.ini"] += "[model]\nfile = models/made.glb\n"
     for folder in ("engine", "normal0", "normal1", "normal2", "normal3"):
         files[f"files/sound/{folder}/{BIG}"], files[f"files/sound/{folder}/{BROKEN}"] = good, bytes(bad)
     for name, data in files.items():
         file = root / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(data.encode() if isinstance(data, str) else data)
+
+
+def livery(png):
+    """How many of a picture's pixels are of the made car's paint, and how many between them are of the green that is between its pieces: there
+    where the livery is torn."""
+    from PIL import Image
+    paint = torn = 0
+    with Image.open(png) as im:
+        width, pixels = im.width, list(im.convert("RGB").getdata())
+    for at in range(0, len(pixels), width):
+        row = pixels[at:at + width]
+        car = [x for x, (r, g, b) in enumerate(row) if r > 1.5 * g and b > 1.5 * g and r > 40]
+        if car:
+            paint += len(car)
+            torn += sum(g > 1.25 * max(r, b) and g > 40 for r, g, b in row[car[0]:car[-1]])
+    return paint, torn
 
 
 def voices(lines):
@@ -77,7 +97,7 @@ def voices(lines):
 
 class Race(unittest.TestCase):
     """Six cars on the grid, raced for a while."""
-    variant, ini, mods, cars = "ztune", (), False, ()
+    variant, ini, mods, model, cars = "ztune", (), False, False, ()
 
     def setUp(self):
         if self.variant == "ztune_specii" and gtmode.specii_image() is None:
@@ -86,7 +106,7 @@ class Race(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         env = {"GT4_SPECII_IMAGE": None, "GT4_SPU_LOG": "1"}
         if self.mods:
-            make(self.dir / "mods")
+            make(self.dir / "mods", self.model)
             env["GT4_MODS_DIR"] = gt4_auto.to_wine_path(self.dir / "mods")
         spec = {"course": "autumn", "race": "am_sunday_0001", "car": self.cars[0], "opponents": list(self.cars[1:]), "grid_cars": len(self.cars), "skip_countdown": True}
         self.inst = common.launch(direct_race=spec, hidden=True, speed=common.FAST, physics_hz=60, clock_seed=42, ini_extra=[*gtmode.variant_ini(self.variant), *self.ini],
@@ -136,6 +156,46 @@ class TestRaceSpecII(TestRace):
     variant = "ztune_specii"
 
 
+class TestModel(Race):
+    """A detailed model, close by: 200,000 triangles, most of them inside, where nobody sees them. The livery is whole (report 161)."""
+    ini, mods, model, cars = ("rygar = true",), True, True, ("ka_01", "test_big", "test_big")
+
+    def test_it(self):
+        c = self.inst.client
+        common.ready(c, min(len(self.cars), 32))  # (as many as it tells of)
+        c.pause()
+        for name, side, ahead, up in (("left", 4.6, -0.6, 1.0), ("behind", -4.0, -4.0, 1.5), ("before", 3.5, 4.5, 1.5), ("above", 1.0, -3.0, 5.0)):
+            for _ in range(2):  # (the camera settles)
+                car = c.get_race_state()["cars"][1]
+                (x, y, z), turn = car["pos"], car.get("heading", car.get("yaw", 0))
+                c.set_camera([x + side * math.cos(turn) + ahead * math.sin(turn), y + up, z - side * math.sin(turn) + ahead * math.cos(turn)], [x, y + 0.4, z], fov=50)
+                c.step(4)
+            c.screenshot(self.dir / f"{name}.png")
+            paint, torn = livery(self.dir / f"{name}.png")
+            print(f"{name}: {paint} pixels of the livery, {torn} torn")
+            with self.subTest(name):
+                self.assertGreater(paint, 5000)
+                self.assertLess(torn, paint / 100)
+        log = self.inst.log_path.read_text(errors="replace")
+        self.assertIn(f"mods: new car: {NAME}", log)
+        self.assertNotIn("its own model can't be used", log)
+
+
+class TestModelSpecII(TestModel):
+    """The same with Spec II's content."""
+    variant = "ztune_specii"
+
+
+class TestModelBigGrid(TestModel):
+    """A grid of them, of 64 cars: the race loads."""
+    ini, cars = ("rygar = true", "grid_cars = 64"), ("ka_01",) + ("test_big",) * 63
+
+
+class TestModelBiggestGrid(TestModelBigGrid):
+    """128 cars asked for, more than there is memory for with models like that: as many as fit, and the race loads."""
+    ini, cars = ("rygar = true", "grid_cars = 128"), ("ka_01",) + ("test_big",) * 127
+
+
 class TestNoMods(Race):
     """GT4 as it was: its engines are where they always were."""
     variant, ini, cars = "original", ("rygar = false",), ("ka_01", "today_g_85") * 3
@@ -168,6 +228,11 @@ class TestGone(unittest.TestCase):
                 break
             s.press("right", settle=0.6)
         self.assertIn(NAME, " ".join(s.words("Name")))
+        s.look(3.0)
+        s.c.screenshot(self.dir / "dealer.png")
+        paint, torn = livery(self.dir / "dealer.png")
+        self.assertGreater(paint, 5000)
+        self.assertLess(torn, paint / 100)
         for button, page, focus in (("cross", "BuyCarRoot", "ColItem"), ("cross", "BuyCarRoot", "Buy"), ("cross", "BuyCarDialog", "Cancel"), ("right", "BuyCarDialog", None),
                                     ("cross", "GetCarRoot", "Yes"), ("cross", "GetCarRoot", "OK"), ("cross", "BuyCarRoot", None)):
             s.press(button, settle=1.5)
@@ -189,7 +254,7 @@ class TestGone(unittest.TestCase):
     def test_it(self):
         self.dir = Path(tempfile.mkdtemp(prefix="gt4_car_mods."))
         self.addCleanup(shutil.rmtree, self.dir, True)
-        make(self.dir / "mods")
+        make(self.dir / "mods", model=True)
         s = self.start("TestGone_with", rich())
         self.buy(s)
         card = s.save_card(self.dir / "card")

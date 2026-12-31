@@ -113,8 +113,8 @@ figures, and has the looks of the disc's car it is based on until the mod is bac
 needs for this is in the folder `mods_known` beside `gt4pc.exe`: keep that folder, and take it along if you move your
 save to another computer. Without it, or in an earlier version of the port, a save with such a car crashes the game.
 
-The first start with a new mod takes a little longer, while its models are made into GT4's form. They are kept in a
-folder named `mod_cache` beside `gt4pc.exe`, which can be deleted at any time.
+The first start with a new mod takes longer (with a pack of 13 detailed cars about 20 seconds), while its models are made
+into GT4's form. They are kept in a folder named `mod_cache` beside `gt4pc.exe`, which can be deleted at any time.
 
 ### What is used
 
@@ -139,8 +139,11 @@ and the exhaust's four, `files/sound/normal0/<number>` to `normal3` (or `turbo0`
 recordings than the disc's: a table of up to 4 KB and 512 KB of recordings in each file. One that is damaged or bigger is left
 out, and the car keeps its donor's sound.
 
-With a car mod installed, the game gets more memory than a PS2 has, so cars keep their models' triangles: up to 40,000,
-if the car's file stays under 2 MB in a race and 2.5 MB in the menus. Bigger ones are simplified until they fit. Textures
+With a car mod installed, the game gets more memory than a PS2 has, so cars keep much more of their models: up to 60,000
+triangles close by, if the car's file stays under 3 MB in a race and 5 MB in the menus. Bigger models are simplified until they
+fit. What nobody sees goes first (an engine under its bonnet, the mechanics inside), what is behind the glass is next, and the
+body with its livery is kept the longest. With more than 46 cars in a race, or a track mod installed, a race's files are
+under 2 MB. Of cars with files that big, about 65 fit in a race: with a bigger grid chosen, that is how many race. Textures
 are reduced to 256 pixels a side in a race and 512 in the menus for the game's own memory, but drawn from the `.glb`'s full pictures
 (up to 2048 pixels a side) while `texture_packs` is on, as it is by default. A picture whose transparency varies stays reduced.
 

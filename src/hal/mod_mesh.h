@@ -43,6 +43,7 @@ struct Mesh // the triangles of one material at one level of detail
     int mover = -1; // Model::movers
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
+    std::vector<float> weight; // by triangle: how much its shape matters (Seen); empty: all 1
 };
 
 struct Mover // a hinged part (a pop-up headlamp): shut as it is in the file, turned by the car's lights
@@ -64,8 +65,13 @@ struct Model
 // becomes a Mover.
 bool ReadGlb(const Bytes& file, Model& out, std::string& error, const std::vector<std::pair<std::string, std::string>>& fitted = {});
 
-// Edges collapsed, the least visible first, until no more than target triangles are left (open borders
-// stay put, and the pieces of its picture stay apart)
+// How much each triangle of a car can be seen, into Mesh::weight: 1 from outside, less through the glass, kFromSeats from the seats
+// alone, 0 not at all. clear: the see-through materials, by material
+constexpr float kFromSeats = 0.1f;
+void Seen(std::vector<Mesh>& meshes, const std::vector<char>& clear);
+// Edges collapsed over all the meshes, the least visible first, until no more than target triangles are left. Open borders and
+// the edges two materials share stay put, the pieces of a picture stay apart, and what nobody sees (weight 0) goes first
+void Simplify(std::vector<Mesh>& meshes, size_t target);
 void Simplify(Mesh& mesh, size_t target);
 // Triangles as strips of vertex numbers
 std::vector<std::vector<uint32_t>> Strips(const Mesh& mesh);

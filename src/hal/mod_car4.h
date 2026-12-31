@@ -49,9 +49,11 @@ struct BodyOptions
     float size[3] = {};                           // the car across, up and along, metres (0: the donor's shape to hit)
     size_t most = 0x96000;                        // the biggest the file may be (gt4_car_room)
     uint32_t side = 0;                            // the largest a picture may be a side (0: 256 in a race, 512 in the menus)
-    bool roomy = false;                           // more RAM than the PS2's: the model keeps its triangles
+    bool roomy = false;                           // more RAM than the PS2's: the model keeps what shows of its triangles
     std::vector<FullPicture>* full = nullptr;     // out: the pictures a texture was made smaller from
 };
+// How much of the model can be seen (Seen, mod_mesh.h), before it is made into a car or a rim
+void SeeCar(Model& model);
 // donor: a car's unpacked car/lod or car/menu file. paints: the Pat0 for car/lod/<model>.pat (in the menu file itself
 // the paints are inside). Empty, with why in error, when it can't be made.
 Bytes MakeCar(const Bytes& donor, const Model& model, const BodyOptions& options, Bytes& paints, std::string& error);
