@@ -111,8 +111,10 @@ rygar_on =
 # the real gearbox: whether what is mistreated stays worn for the race, and your own car's clutch until GT Auto renews it
 #rygar_gearbox_wear = on
 
-# Used car dealership and auction car previews: static_picture (default) or real_car.
-#rygar_dealer_cars = static_picture
+# Used car dealership and auction car previews: picture (default) or real_car.
+#rygar_dealer_cars = picture
+# Launcher-only flag: whether the Rygar Edition performance warning modal has been acknowledged.
+#rygar_warning_seen = false
 # What the controller's buttons do in a race, in every save: modern (RT and LT are the pedals, X shifts down and A up; what
 # the launcher gives a new player), forza (RT and LT are the pedals, X shifts down and B up), shoulder (RT and LT are the pedals,
 # LB shifts down and RB up), original (GT4's), or custom with a list of its own. auto: modern while Z-tune's feature modern_pad is on, else original. Without a line

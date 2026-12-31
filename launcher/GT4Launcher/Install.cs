@@ -196,6 +196,7 @@ public sealed class GameSettings
     /// <summary>Mods tab, Built in: Rygar Edition (rygar), its features turned off (rygar_off) and its options (rygar_&lt;key&gt;;
     /// src/hal/rygar/features.h). An option at its normal value has no line.</summary>
     public bool Rygar { get; set; }
+    public bool RygarWarningSeen { get; set; }
     public string RygarOff { get; set; } = "";
     /// <summary>Its features that are off as shipped and turned on (rygar_on).</summary>
     public string RygarOn { get; set; } = "";
@@ -350,6 +351,7 @@ public sealed class GameSettings
         s.LauncherSetup = entries.Any(k => k.Key is not ("disc" or "memory_card" or "settings_version" or "profile"));
         s.SettingsReset = s.LauncherSetup ? 0 : Resets; // (nothing chosen yet: nothing to reset)
         string w = "1920", h = "1080";
+        bool sawRygarWarning = false;
         foreach (var (k, v) in entries)
             switch (k)
             {
@@ -426,6 +428,7 @@ public sealed class GameSettings
                 case "evo_off": s.EvoOff = EvoOffOf(v); break;
                 case "evo_on": s.EvoOn = EvoOffOf(v); break;
                 case "rygar": s.Rygar = Bool(v); break;
+                case "rygar_warning_seen": s.RygarWarningSeen = Bool(v); sawRygarWarning = true; break;
                 case "rygar_off": s.RygarOff = EvoOffOf(v); break;
                 case "rygar_on": s.RygarOn = EvoOffOf(v); break;
                 case var o when o.StartsWith("rygar_") && ModuleValue(o, v): s.RygarValues[o["rygar_".Length..]] = v; break;
@@ -470,6 +473,7 @@ public sealed class GameSettings
             s.FrameInterpolation = false;
         }
         if (legacy && version < 3) s.ClearSound = true; // before 3 the PS2's filter was the default, written out the same way
+        if (!sawRygarWarning && s.Rygar) s.RygarWarningSeen = true; // existing users with Rygar Edition enabled skip the warning modal
         s.Resolution = $"{(int.TryParse(w, out var wi) ? Math.Max(320, wi) : 1920)}x{(int.TryParse(h, out var hi) ? Math.Max(240, hi) : 1080)}";
         return s;
     }
@@ -560,6 +564,7 @@ public sealed class GameSettings
             ("evo_off", EvoOffOf(EvoOff)),
             ("evo_on", EvoOffOf(EvoOn)),
             ("rygar", B(Rygar)),
+            ("rygar_warning_seen", B(RygarWarningSeen)),
             ("rygar_off", EvoOffOf(RygarOff)),
             ("rygar_on", EvoOffOf(RygarOn)),
             ("use_specii_image", B(UseSpecIIImage)),
@@ -641,7 +646,7 @@ public sealed class GameSettings
         .Where(k => k.Length is > 0 and <= 40 && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')).Distinct());
 
     /// <summary>A built-in mod's option as the game reads it: a number or a word.</summary>
-    static bool ModuleValue(string k, string v) => k.Length <= 40 && k is not ("rygar_off" or "rygar_on") && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')
+    static bool ModuleValue(string k, string v) => k.Length <= 40 && k is not ("rygar_off" or "rygar_on" or "rygar_warning_seen") && k.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_')
         && v.Length is > 0 and <= 20 && v.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-');
 
     /// <summary>A telemetry target as IPv4:port (a port alone: this PC), or null when it isn't one.</summary>

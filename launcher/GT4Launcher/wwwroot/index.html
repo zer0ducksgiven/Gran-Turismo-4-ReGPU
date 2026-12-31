@@ -726,7 +726,16 @@ time the game starts.</p>
 <button class="primary" id="convert-play" data-help="Play this card: GT4 plays it from its next start">Play this card</button>
 </div>
 </div>
-</div><div class="modal" id="confirm" hidden>
+</div><div class="modal" id="rygar-warning" hidden>
+<div class="dialog rygar-warning-dialog" role="dialog" aria-labelledby="rygar-warning-title">
+<h2 id="rygar-warning-title">Performance warning</h2>
+<p>Rygar Edition adds dynamic weather, lighting, and shadows. It is graphically intensive and may reduce performance, especially on integrated graphics.</p>
+<div class="buttons">
+<button class="primary rygar-ok" id="rygar-warning-ok" disabled><canvas class="rygar-ring" id="rygar-warning-ring" width="72" height="72" aria-hidden="true"></canvas><span>OK</span></button>
+</div>
+</div>
+</div>
+<div class="modal" id="confirm" hidden>
 <div class="dialog">
 <h2 id="confirm-title"></h2>
 <p id="confirm-text"></p>

@@ -35,6 +35,6 @@ inline constexpr ModuleOption kOptions[] = {
     { "restart_key", "circuit", "Restart key", "The same on the keyboard.", "", 0, 5, 1, 0, "backspace|t|g|x|f|z" },
     { "arcade_time", "weather", "Arcade: time of day", "The hour of Arcade mode's single races.", "", 0, 5, 1, 0, "random|dawn|morning|noon|dusk|night" },
     { "arcade_sky", "weather", "Arcade: weather", "The weather of Arcade mode's single races.", "", 0, 6, 1, 0, "random|clear|clouds|rain|storm|snow|fog" },
-    { "dealer_cars", "dealer", "Car previews", "Show a static picture or the real 3D car on each card in the Used Car Dealership and Auction. Static pictures use far less graphics power.", "", 0, 1, 1, 0, "static_picture|real_car" },
+    { "dealer_cars", "dealer", "Car previews", "Show a static picture or the real 3D car on each card in the Used Car Dealership and Auction. Static pictures use far less graphics power.", "", 0, 1, 1, 0, "picture|real_car" },
 };
 }

@@ -100,7 +100,89 @@ function rygarPage(on) {
   rygarOpen = on
   if (on) moduleShow(() => builtIn(MODULES[0]), $("rygar-page")); else if (was) modulePage = null
 }
-$("rygar").onclick = () => change({ rygar: !state.settings.rygar })
+const RYGAR_WARNING_MS = 3000
+let rygarWarn = null
+
+function drawRygarRing(progress, left) {
+  const c = $("rygar-warning-ring")
+  const dpr = Math.max(1, window.devicePixelRatio || 1)
+  const css = Math.max(24, Math.round(c.getBoundingClientRect().width || 38))
+  const px = Math.round(css * dpr)
+  if (c.width !== px || c.height !== px) { c.width = px; c.height = px }
+  const g = c.getContext("2d")
+  g.clearRect(0, 0, px, px)
+  const mid = px / 2, lw = Math.max(2, px * 0.115), r = mid - lw * 0.7
+  g.beginPath()
+  g.arc(mid, mid, r, 0, Math.PI * 2)
+  g.strokeStyle = "rgba(17, 17, 19, 0.24)"
+  g.lineWidth = lw
+  g.stroke()
+  if (progress > 0) {
+    g.beginPath()
+    g.arc(mid, mid, r, -Math.PI / 2, -Math.PI / 2 + Math.min(1, progress) * Math.PI * 2)
+    g.strokeStyle = "#111113"
+    g.lineWidth = lw
+    g.lineCap = "round"
+    g.stroke()
+  }
+  if (left > 0) {
+    g.fillStyle = "#111113"
+    g.font = `800 ${Math.round(px * 0.52)}px Archivo, sans-serif`
+    g.textAlign = "center"
+    g.textBaseline = "middle"
+    g.fillText(String(left), mid, mid + px * 0.03)
+  }
+}
+
+function stopRygarWarning() {
+  if (!rygarWarn) return
+  if (rygarWarn.raf) cancelAnimationFrame(rygarWarn.raf)
+  if (rygarWarn.iv) clearInterval(rygarWarn.iv)
+  if (rygarWarn.to) clearTimeout(rygarWarn.to)
+  rygarWarn = null
+}
+
+function openRygarWarning() {
+  stopRygarWarning()
+  const box = $("rygar-warning"), ok = $("rygar-warning-ok"), ring = $("rygar-warning-ring")
+  ok.disabled = true
+  ring.hidden = false
+  openLayer(box)
+  if (document.activeElement && !box.contains(document.activeElement)) document.activeElement.blur()
+  const start = performance.now()
+  const finish = () => {
+    stopRygarWarning()
+    drawRygarRing(1, 0)
+    ring.hidden = true
+    ok.disabled = false
+    if (!box.hidden) { focusOn(ok, true); keys() }
+  }
+  const tick = () => {
+    if (box.hidden) return stopRygarWarning()
+    const elapsed = performance.now() - start
+    if (elapsed >= RYGAR_WARNING_MS) return finish()
+    const p = Math.max(0, Math.min(1, elapsed / RYGAR_WARNING_MS))
+    drawRygarRing(p, Math.ceil((RYGAR_WARNING_MS - elapsed) / 1000))
+    if (!slowBeat()) rygarWarn.raf = requestAnimationFrame(tick)
+  }
+  rygarWarn = { raf: 0, iv: 0, to: setTimeout(finish, RYGAR_WARNING_MS + 20) }
+  drawRygarRing(0, Math.ceil(RYGAR_WARNING_MS / 1000))
+  if (slowBeat()) rygarWarn.iv = setInterval(tick, 33)
+  else rygarWarn.raf = requestAnimationFrame(tick)
+}
+
+function rygarWarningClosed() {
+  stopRygarWarning()
+  if (state && !state.settings.rygarWarningSeen) change({ rygarWarningSeen: true })
+}
+$("rygar-warning-ok").onclick = () => closeLayer($("rygar-warning"))
+
+function toggleRygar() {
+  const on = !state.settings.rygar
+  change({ rygar: on })
+  if (on && !state.settings.rygarWarningSeen) openRygarWarning()
+}
+$("rygar").onclick = toggleRygar
 const moduleRefresh = () => { if (modulePage) moduleRender() }
 const moduleClosed = () => { modulePage = null }
 
@@ -208,7 +290,7 @@ function moduleRender() {
     }
   }
 }
-$("module-on").onclick = () => { const m = modulePage(); m.change({ on: !m.on }) }
+$("module-on").onclick = () => { const m = modulePage(); if (m.id === "rygar") return toggleRygar(); m.change({ on: !m.on }) }
 $("module-preset").onchange = (e) => {
   const m = modulePage(), p = modulePresets(m).find(([key]) => key === e.target.value)
   if (p) m.change({ off: new Set(p[2]), values: tipsKept(m) })

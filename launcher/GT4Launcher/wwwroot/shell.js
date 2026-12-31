@@ -111,7 +111,10 @@ for (const p of document.querySelectorAll('.panel[data-way*="cols"]')) {
 }
 function back() {
   if (edit) { blip("cancel"); return editOff(false) }
-  if (layer()) { blip("cancel"); return closeLayer() }
+  if (layer()) {
+    if (layer().id === "rygar-warning" && $("rygar-warning-ok").disabled) return blip("disable")
+    blip("cancel"); return closeLayer()
+  }
   if (layoutStart()) return driveBack()
   if (at("home")) return
   blip("cancel")
@@ -127,7 +130,7 @@ async function leave() {
 
 // ---- boxes over the page
 
-const LAYERS = ["picker", "confirm", "music-box", "stick-box", "module-modal", "card-modal", "convert-box", "evo-story"]
+const LAYERS = ["picker", "confirm", "rygar-warning", "music-box", "stick-box", "module-modal", "card-modal", "convert-box", "evo-story"]
 const layer = () => LAYERS.map($).find((e) => !e.hidden) || null
 const under = [] // the open boxes, each with what was pointed at when it opened
 function openLayer(box, on, sound) { under.push([box, document.activeElement]); box.hidden = false; blip(sound || "ok"); if (on) focusOn(on, true); else land(); keys() }
@@ -135,8 +138,10 @@ function openLayer(box, on, sound) { under.push([box, document.activeElement]); 
 function closeLayer(box = layer()) {
   if (!box || box.hidden) return
   if (box.id === "confirm" && answer) return answer(false)
+  if (box.id === "rygar-warning" && $("rygar-warning-ok").disabled) return
   box.hidden = true
   if (box.id === "module-modal") moduleClosed()
+  if (box.id === "rygar-warning") rygarWarningClosed()
   if (box.id === "stick-box") call("pads.fine", { on: false }).catch(() => { })
   const n = under.findIndex(([b]) => b === box), was = n < 0 ? null : under.splice(n, 1)[0][1]
   if (!layer() || layer().contains(was)) { if (was && was.isConnected && seen(was)) focusOn(was, true); else land() }
@@ -169,7 +174,7 @@ document.addEventListener("mousedown", (e) => {
   const s = e.target.closest && e.target.closest("select")
   if (s) { e.preventDefault(); if (!e.button) pick(s) }
 }, true)
-document.addEventListener("click", (e) => { if (LAYERS.includes(e.target.id) && e.target.id !== "confirm") closeLayer() })
+document.addEventListener("click", (e) => { if (LAYERS.includes(e.target.id) && e.target.id !== "confirm" && e.target.id !== "rygar-warning") closeLayer() })
 
 // ---- the pointer
 
@@ -311,6 +316,7 @@ function arrow(dx, dy) {
 }
 function press() {
   const e = document.activeElement
+  if (layer() && (!e || !layer().contains(e))) return land()
   if (out(e)) return focusOn(e, true)
   if (e.dataset.why) return whyNot(e)
   if (e.tagName === "SELECT") return pick(e)
@@ -591,10 +597,11 @@ function keys() {
     if (!layer() && !at("home") && !edit) groupsOf(place).length > 1 ? key(n.l, n.r, "Group") : $("bar").hidden || key(n.l, n.r, "Page")
     if (!edit && scrollPage()) key(...n.look, "Scroll")
     if (edit) { key(n.side, "Change"); key(n.ok, "Keep"); key(n.back, "Undo") } else {
-      key(n.ok, document.activeElement.type === "range" ? "Adjust" : "Select")
+      const locked = layer() && layer().id === "rygar-warning" && $("rygar-warning-ok").disabled
+      if (!locked) key(n.ok, document.activeElement.type === "range" ? "Adjust" : "Select")
       const other = !layer() && creatorOtherHint()
       if (other) key(n.other, other)
-      if (!at("home") || layer()) key(n.back, layer() ? "Close" : plainOf(place) || PARENT[place] ? "Back" : "Play")
+      if ((!at("home") || layer()) && !locked) key(n.back, layer() ? "Close" : plainOf(place) || PARENT[place] ? "Back" : "Play")
     }
   }
   const now = out.map((k) => k.innerHTML).join()

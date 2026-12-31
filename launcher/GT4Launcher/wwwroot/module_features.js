@@ -27,7 +27,7 @@ const MODULES = [
       {"key": "restart_key", "feature": "circuit", "name": "Restart key", "about": "The same on the keyboard.", "unit": "", "least": 0, "most": 5, "step": 1, "normal": 0, "choices": ["backspace", "t", "g", "x", "f", "z"]},
       {"key": "arcade_time", "feature": "weather", "name": "Arcade: time of day", "about": "The hour of Arcade mode's single races.", "unit": "", "least": 0, "most": 5, "step": 1, "normal": 0, "choices": ["random", "dawn", "morning", "noon", "dusk", "night"]},
       {"key": "arcade_sky", "feature": "weather", "name": "Arcade: weather", "about": "The weather of Arcade mode's single races.", "unit": "", "least": 0, "most": 6, "step": 1, "normal": 0, "choices": ["random", "clear", "clouds", "rain", "storm", "snow", "fog"]},
-      {"key": "dealer_cars", "feature": "dealer", "name": "Car previews", "about": "Show a static picture or the real 3D car on each card in the Used Car Dealership and Auction. Static pictures use far less graphics power.", "unit": "", "least": 0, "most": 1, "step": 1, "normal": 0, "choices": ["static_picture", "real_car"]},
+      {"key": "dealer_cars", "feature": "dealer", "name": "Car previews", "about": "Show a static picture or the real 3D car on each card in the Used Car Dealership and Auction. Static pictures use far less graphics power.", "unit": "", "least": 0, "most": 1, "step": 1, "normal": 0, "choices": ["picture", "real_car"]},
     ],
   },
 ]
