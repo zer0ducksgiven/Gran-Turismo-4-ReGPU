@@ -577,7 +577,7 @@ struct Constants // the shader's C
     Vec fallFlake; float flakeSpeed;
     Vec flakeAt; float nearMost;
     float blown[2], castWide[2];
-    uint32_t roofOpen; float dayPaint, normals, pad;
+    uint32_t roofOpen; float dayPaint, normals, roofMaxY;
 };
 static_assert(sizeof(Constants) == 55 * 16);
 
@@ -585,7 +585,7 @@ struct Pass
 {
     std::atomic<int> state{ 0 }; // 0 nothing yet, 1 on its way, 2 ready, 3 failed
     ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> ground, drops, holds, env, most, dark, rest, half, dryMost, dryDark, dryHalf, dryRest, dryEnv, dryNight, shade, panes; // (env, by night dryNight: every pixel; most or dark, then rest: the same in two goes, see Env)
+    ComPtr<ID3D12PipelineState> ground, drops, holds, env, most, dark, wet, wetDay, wetDark, wetNight, skyPso, skyDay, skyNight, rest, half, dryMost, dryDark, drySky, drySkyDay, drySkyNight, dryHalf, dryRest, dryEnv, dryNight, shade, panes; // (env, by night dryNight: every pixel; most/dark, wet, sky, then rest: the same in specialized passes, see Env)
     ComPtr<ID3D12DescriptorHeap> srvs, rtvs;
     UINT srvStep = 0, next = 0;
     ComPtr<ID3D12Resource> mask, maskDepth, falling, sky, held; // and the depths it was made with; the drops in the air; the sky alone; a pixel a light (HeldPS)
@@ -595,10 +595,10 @@ struct Pass
     ComPtr<ID3D12DescriptorHeap> marksAt;
     UINT maskW = 0, maskH = 0, airW = 0, airH = 0;
     uint32_t grounded = 0, skyOf = 0; // the pictures whose road and whose sky are in them already
-    // memory a frame slot: a new frame starts at its beginning
+    // memory a frame slot: a new frame starts at its beginning; gpuBuf mirrors per-frame SRV data in DEFAULT heap for GPU L2 caching
     struct Upload
     {
-        ComPtr<ID3D12Resource> memory;
+        ComPtr<ID3D12Resource> memory, gpu;
         uint8_t* at = nullptr;
         UINT64 size = 0, used = 0, frame = ~0ull;
     } uploads[8];
@@ -606,6 +606,7 @@ struct Pass
     // the course's corners
     ComPtr<ID3D12Resource> corners, staging, roofs, shine, shineStaging;
     UINT64 roofTiles = 0, roofTops = 0; // how many of each: the tiles' numbers (32 bits), then the heights (16)
+    float roofMaxY = -1e9f;
     std::vector<float> fieldAlong; // of the rain's map: where on the lap the road nearest to each place is
     std::vector<uint8_t> showers;  // the map of the last showers (Showers), and what it is of
     uint32_t showersOf = 0, showersAt = 0, showersSeed = 0;
@@ -619,11 +620,12 @@ constexpr int kField = 128; // the rain's map: places a side
 constexpr int kShowers = 64; // since way 5: showers have no sharp edges
 constexpr UINT kHeld = 2048; // lamps
 std::atomic<uint32_t> g_lit{ 0 }, g_unlit{ 0 }, g_cars{ 0 }; // (Counted)
-constexpr UINT kViews = 23, kRing = 256 * kViews; // descriptors, so many a pass, two passes a world
+constexpr UINT kViews = 24, kRing = 256 * kViews; // descriptors, so many a pass, two passes a world
 
 // GT4_GPU_SECTIONS: what the GPU does from here on is counted as `line 90NN` (0 the sky's copy, 1 the course's shadows, 2 the road's
-// mask, 3 the rain, 4 the lamps' masts, 5 the lamps at half size, 6 the first light pass, 7 the second, 8 the depths' copy they read,
-// 9 the rest of the picture, 10 the picture's copy they read, 11 the ground they light, drawn again, 12 which way the cars' surfaces face)
+// mask, 3 the rain, 4 the lamps' masts, 5 the lamps at half size, 6 the first light pass (opaque dry), 7 the final pass (rest), 8 the depths' copy they read,
+// 9 the rest of the picture, 10 the picture's copy they read, 11 the ground they light, drawn again, 12 which way the cars' surfaces face,
+// 13 the wet road pass, 14 the sky pass)
 void Mark(uint32_t step) { PresenterGpuMark((9000 + step) << 16); }
 void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to)
 {
@@ -674,7 +676,7 @@ bool Make(ID3D12Device* device)
             fclose(f);
             source = file.data(), length = file.size();
         }
-    ComPtr<ID3DBlob> full, envVs, groundVs, groundPs, dropVs, dropPs, heldPs, envPs, mostPs, darkPs, airPs, dryMostPs, dryDarkPs, dryAirPs, dryEnvPs, dryNightPs, shadePs, glassVs, glassPs, err, sig;
+    ComPtr<ID3DBlob> full, envVs, groundVs, groundPs, dropVs, dropPs, heldPs, envPs, mostPs, darkPs, wetPs, wetDayPs, wetDarkPs, wetNightPs, skyPs, skyDayPs, skyNightPs, airPs, dryMostPs, dryDarkPs, drySkyPs, drySkyDayPs, drySkyNightPs, dryAirPs, dryEnvPs, dryNightPs, shadePs, glassVs, glassPs, err, sig;
     const auto compile = [source, length](const char* entry, const char* target, ComPtr<ID3DBlob>& out, bool dry = false) {
         ComPtr<ID3DBlob> err;
         static constexpr D3D_SHADER_MACRO kDry[] = { { "DRY", "1" }, {} };
@@ -688,8 +690,18 @@ bool Make(ID3D12Device* device)
         std::async(std::launch::async, compile, "EnvPS", "ps_5_0", std::ref(envPs), false),
         std::async(std::launch::async, compile, "EnvMostPS", "ps_5_0", std::ref(mostPs), false),
         std::async(std::launch::async, compile, "EnvDarkPS", "ps_5_0", std::ref(darkPs), false),
+        std::async(std::launch::async, compile, "EnvWetPS", "ps_5_0", std::ref(wetPs), false),
+        std::async(std::launch::async, compile, "EnvWetDayPS", "ps_5_0", std::ref(wetDayPs), false),
+        std::async(std::launch::async, compile, "EnvWetDarkPS", "ps_5_0", std::ref(wetDarkPs), false),
+        std::async(std::launch::async, compile, "EnvWetNightPS", "ps_5_0", std::ref(wetNightPs), false),
+        std::async(std::launch::async, compile, "EnvSkyPS", "ps_5_0", std::ref(skyPs), false),
+        std::async(std::launch::async, compile, "EnvSkyDayPS", "ps_5_0", std::ref(skyDayPs), false),
+        std::async(std::launch::async, compile, "EnvSkyNightPS", "ps_5_0", std::ref(skyNightPs), false),
         std::async(std::launch::async, compile, "AirPS", "ps_5_0", std::ref(airPs), false),
         std::async(std::launch::async, compile, "EnvMostPS", "ps_5_0", std::ref(dryMostPs), true),
+        std::async(std::launch::async, compile, "EnvSkyPS", "ps_5_0", std::ref(drySkyPs), true),
+        std::async(std::launch::async, compile, "EnvSkyDayPS", "ps_5_0", std::ref(drySkyDayPs), true),
+        std::async(std::launch::async, compile, "EnvSkyNightPS", "ps_5_0", std::ref(drySkyNightPs), true),
         std::async(std::launch::async, compile, "EnvPS", "ps_5_0", std::ref(dryEnvPs), true),
         std::async(std::launch::async, compile, "EnvDarkPS", "ps_5_0", std::ref(dryDarkPs), true),
         std::async(std::launch::async, compile, "EnvNightPS", "ps_5_0", std::ref(dryNightPs), true),
@@ -743,13 +755,14 @@ bool Make(ID3D12Device* device)
             for (UINT k = 0; k < 3; k++)
                 pd.RTVFormats[k] = DXGI_FORMAT_R16G16B16A16_FLOAT, pd.BlendState.RenderTarget[k].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
         }
-        if (&out == &g.most || &out == &g.dark || &out == &g.dryMost || &out == &g.dryDark || &out == &g.rest || &out == &g.dryRest) // (what the first has drawn is marked, and the second leaves it alone)
+        if (&out == &g.most || &out == &g.dark || &out == &g.wet || &out == &g.wetDay || &out == &g.wetDark || &out == &g.wetNight || &out == &g.skyPso || &out == &g.skyDay || &out == &g.skyNight || &out == &g.dryMost || &out == &g.dryDark || &out == &g.drySky || &out == &g.drySkyDay || &out == &g.drySkyNight || &out == &g.rest || &out == &g.dryRest) // (each specialized pass marks its pixels with stencil 1; later passes skip them)
         {
             pd.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
             pd.DepthStencilState.StencilEnable = TRUE;
             pd.DepthStencilState.StencilReadMask = pd.DepthStencilState.StencilWriteMask = 0xFF;
-            const bool first = &out != &g.rest && &out != &g.dryRest;
-            pd.DepthStencilState.FrontFace = pd.DepthStencilState.BackFace = { D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP, first ? D3D12_STENCIL_OP_REPLACE : D3D12_STENCIL_OP_KEEP, first ? D3D12_COMPARISON_FUNC_ALWAYS : D3D12_COMPARISON_FUNC_NOT_EQUAL };
+            const bool first = &out == &g.most || &out == &g.dark || &out == &g.dryMost || &out == &g.dryDark;
+            const bool last = &out == &g.rest || &out == &g.dryRest;
+            pd.DepthStencilState.FrontFace = pd.DepthStencilState.BackFace = { D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP, last ? D3D12_STENCIL_OP_KEEP : D3D12_STENCIL_OP_REPLACE, first ? D3D12_COMPARISON_FUNC_ALWAYS : D3D12_COMPARISON_FUNC_NOT_EQUAL };
         }
         if (ps == shadePs.Get()) // (a share of the new, the rest stays)
             pd.BlendState.RenderTarget[0] = { TRUE, FALSE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, D3D12_LOGIC_OP_NOOP, D3D12_COLOR_WRITE_ENABLE_ALL };
@@ -759,8 +772,8 @@ bool Make(ID3D12Device* device)
             pd.BlendState.RenderTarget[0] = { TRUE, FALSE, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_LOGIC_OP_NOOP, D3D12_COLOR_WRITE_ENABLE_ALL };
         return SUCCEEDED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&out)));
     };
-    if (!pipeline(groundVs.Get(), groundPs.Get(), g.ground, true) || !pipeline(dropVs.Get(), dropPs.Get(), g.drops, false, DXGI_FORMAT_R8G8_UNORM) || !pipeline(full.Get(), heldPs.Get(), g.holds, false, DXGI_FORMAT_R8_UNORM) || !pipeline(envVs.Get(), envPs.Get(), g.env) || !pipeline(envVs.Get(), mostPs.Get(), g.most) || !pipeline(envVs.Get(), darkPs.Get(), g.dark) || !pipeline(envVs.Get(), envPs.Get(), g.rest) || !pipeline(full.Get(), airPs.Get(), g.half) ||
-        !pipeline(envVs.Get(), dryMostPs.Get(), g.dryMost) || !pipeline(envVs.Get(), dryDarkPs.Get(), g.dryDark) || !pipeline(full.Get(), dryAirPs.Get(), g.dryHalf) || !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryRest) ||
+    if (!pipeline(groundVs.Get(), groundPs.Get(), g.ground, true) || !pipeline(dropVs.Get(), dropPs.Get(), g.drops, false, DXGI_FORMAT_R8G8_UNORM) || !pipeline(full.Get(), heldPs.Get(), g.holds, false, DXGI_FORMAT_R8_UNORM) || !pipeline(envVs.Get(), envPs.Get(), g.env) || !pipeline(envVs.Get(), mostPs.Get(), g.most) || !pipeline(envVs.Get(), darkPs.Get(), g.dark) || !pipeline(envVs.Get(), wetPs.Get(), g.wet) || !pipeline(envVs.Get(), wetDayPs.Get(), g.wetDay) || !pipeline(envVs.Get(), wetDarkPs.Get(), g.wetDark) || !pipeline(envVs.Get(), wetNightPs.Get(), g.wetNight) || !pipeline(envVs.Get(), skyPs.Get(), g.skyPso) || !pipeline(envVs.Get(), skyDayPs.Get(), g.skyDay) || !pipeline(envVs.Get(), skyNightPs.Get(), g.skyNight) || !pipeline(envVs.Get(), envPs.Get(), g.rest) || !pipeline(full.Get(), airPs.Get(), g.half) ||
+        !pipeline(envVs.Get(), dryMostPs.Get(), g.dryMost) || !pipeline(envVs.Get(), dryDarkPs.Get(), g.dryDark) || !pipeline(envVs.Get(), drySkyPs.Get(), g.drySky) || !pipeline(envVs.Get(), drySkyDayPs.Get(), g.drySkyDay) || !pipeline(envVs.Get(), drySkyNightPs.Get(), g.drySkyNight) || !pipeline(full.Get(), dryAirPs.Get(), g.dryHalf) || !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryRest) ||
         !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryEnv) || !pipeline(envVs.Get(), dryNightPs.Get(), g.dryNight) ||
         !pipeline(full.Get(), shadePs.Get(), g.shade, false, DXGI_FORMAT_R32_FLOAT) || !pipeline(glassVs.Get(), glassPs.Get(), g.panes))
         return Log("envlight: pipelines failed"), false;
@@ -810,11 +823,14 @@ uint8_t* Take(ID3D12Device* device, const envlight::Target& t, UINT64 size, D3D1
     {
         if (u.memory)
             PresenterRetire(u.memory.Detach());
+        if (u.gpu)
+            PresenterRetire(u.gpu.Detach());
         u.size = std::max(u.size * 2, std::max(size, UINT64(1) << 19)), u.used = 0, u.at = nullptr;
         u.memory = Buffer(device, u.size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+        u.gpu = Buffer(device, u.size, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         const D3D12_RANGE none{ 0, 0 };
-        if (!u.memory || FAILED(u.memory->Map(0, &none, reinterpret_cast<void**>(&u.at))))
-            return u.memory.Reset(), u.size = 0, nullptr;
+        if (!u.memory || !u.gpu || FAILED(u.memory->Map(0, &none, reinterpret_cast<void**>(&u.at))))
+            return u.memory.Reset(), u.gpu.Reset(), u.size = 0, nullptr;
     }
     gpu = u.memory->GetGPUVirtualAddress() + u.used;
     uint8_t* at = u.at + u.used;
@@ -997,7 +1013,7 @@ void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal:
 {
     if (!ground || g.course == ground->serial)
         return;
-    g.course = ground->serial, g.cornerCount = 0, g.roofTiles = g.roofTops = 0;
+    g.course = ground->serial, g.cornerCount = 0, g.roofTiles = g.roofTops = 0, g.roofMaxY = -1e9f;
     for (ComPtr<ID3D12Resource>* old : { std::addressof(g.corners), std::addressof(g.roofs), std::addressof(g.shine), std::addressof(g.shineStaging) })
         if (*old)
             PresenterRetire(old->Detach());
@@ -1026,6 +1042,12 @@ void CourseFor(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal:
     }
     if (all)
     {
+        uint16_t maxV = 0;
+        for (uint16_t v : roofs.tops)
+            if (v > 1 && v > maxV)
+                maxV = v;
+        if (maxV > 1)
+            g.roofMaxY = roofs.low + float(maxV) * .05f + .01f;
         g.roofs = Buffer(device, all, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
         memcpy(reinterpret_cast<uint8_t*>(to) + size, roofs.tiles.data(), tiles);
         memset(reinterpret_cast<uint8_t*>(to) + size + tiles, 0, blank);
@@ -1262,58 +1284,157 @@ void LightsOf(const Picture& p, float width, std::vector<Light>& out)
     }
     out.insert(out.end(), glows.begin(), glows.end());
 }
-// Which of them each part of the picture needs: to be lit by, and to see the lamp itself (LIT, SEEN in the shader)
-void TilesOf(const std::vector<Light>& lights, const float cam[4], uint32_t* tiles)
+// Which of them each part of the picture needs: separated into [boxes][lit][seen] behind a 2-word header per tile.
+// Uses exact conservative sphere-vs-tile-frustum-plane culling (works even when spheres surround the camera or fx < 0 in mirror).
+void TilesOf(const std::vector<Light>& lights, const float cam[4], bool hasWet, std::vector<uint32_t>& packed)
 {
-    constexpr uint32_t kLit = 0x10000, kSeen = 0x20000, kBox = 0x40000;
-    for (int k = 0; k < kTilesX * kTilesY; k++) // (what is past a tile's count is never read)
-        tiles[k * kTile] = 0;
-    struct Range
+    constexpr int kNumTiles = kTilesX * kTilesY;
+    struct TileBuf
     {
-        int x0 = 0, x1 = -1, y0 = 0, y1 = -1;
+        std::vector<uint32_t> boxes, lit, seen;
+        void Clear() { boxes.clear(), lit.clear(), seen.clear(); }
     };
-    const auto cover = [&](const Vec& p, float r) { // the tiles a ball is in
+    static std::vector<TileBuf> scratch(kNumTiles);
+    for (TileBuf& b : scratch)
+        b.Clear();
+    // Precompute view-space plane coefficients for the 33 X-boundaries and 19 Y-boundaries:
+    // ndc_x >= nx  <==>  fx * x + (ox - nx) * z >= 0  (for z > 0, regardless of sign of fx)
+    const float fx = cam[0], ox = cam[1], fy = cam[2], oy = cam[3];
+    float dx[kTilesX + 1], lx[kTilesX + 1], dy[kTilesY + 1], ly[kTilesY + 1];
+    for (int i = 0; i <= kTilesX; i++)
+    {
+        const float nx = float(i) * (2.0f / kTilesX) - 1.0f;
+        dx[i] = ox - nx, lx[i] = std::hypot(fx, dx[i]);
+    }
+    for (int j = 0; j <= kTilesY; j++)
+    {
+        const float ny = 1.0f - float(j) * (2.0f / kTilesY);
+        dy[j] = oy - ny, ly[j] = std::hypot(fy, dy[j]);
+    }
+    struct Range { int x0 = 0, x1 = -1, y0 = 0, y1 = -1; };
+    const auto cover = [&](const Vec& p, float r) {
         Range k;
         if (p.z + r < .1f)
             return k;
-        k = { 0, kTilesX - 1, 0, kTilesY - 1 };
-        if (p.z - r > .3f)
+        int x0 = kTilesX, x1 = -1, y0 = kTilesY, y1 = -1;
+        const float px = fx * p.x, py = fy * p.y;
+        for (int tx = 0; tx < kTilesX; tx++)
+            if (px + dx[tx] * p.z >= -r * lx[tx] && px + dx[tx + 1] * p.z <= r * lx[tx + 1])
+                x0 = std::min(x0, tx), x1 = std::max(x1, tx);
+        if (x1 < x0)
+            return k;
+        for (int ty = 0; ty < kTilesY; ty++)
+            // tile ty has ndc_y in [ny(ty+1), ny(ty)], so lower plane is ty+1 and upper plane is ty
+            if (py + dy[ty + 1] * p.z >= -r * ly[ty + 1] && py + dy[ty] * p.z <= r * ly[ty])
+                y0 = std::min(y0, ty), y1 = std::max(y1, ty);
+        if (y1 < y0)
+            return k;
+        return Range{ x0, x1, y0, y1 };
+    };
+    const auto coverHull = [&](const Vec pts[8]) {
+        Range k;
+        bool inFront = false;
+        for (int m = 0; m < 8; m++)
+            inFront |= pts[m].z >= .1f;
+        if (!inFront)
+            return k;
+        int x0 = kTilesX, x1 = -1, y0 = kTilesY, y1 = -1;
+        for (int tx = 0; tx < kTilesX; tx++)
         {
-            const float n = 1 / (p.z - r), f = 1 / (p.z + r);
-            const auto range = [&](float v, float scale, float o, int count, bool down, int& a, int& b) {
-                float lo = std::min((v - r) * n, (v - r) * f) * scale + o, hi = std::max((v + r) * n, (v + r) * f) * scale + o;
-                if (down)
-                    std::swap(lo, hi), lo = -lo, hi = -hi;
-                a = std::clamp(int(std::floor((lo + 1) * .5f * count)), 0, count), b = std::clamp(int(std::floor((hi + 1) * .5f * count)), -1, count - 1);
-            };
-            range(p.x, cam[0], cam[1], kTilesX, false, k.x0, k.x1);
-            range(p.y, cam[2], cam[3], kTilesY, true, k.y0, k.y1);
+            bool rightOfLeft = false, leftOfRight = false;
+            for (int m = 0; m < 8; m++)
+            {
+                const float v0 = fx * pts[m].x + dx[tx] * pts[m].z;
+                const float v1 = fx * pts[m].x + dx[tx + 1] * pts[m].z;
+                rightOfLeft |= v0 >= 0;
+                leftOfRight |= v1 <= 0;
+            }
+            if (rightOfLeft && leftOfRight)
+                x0 = std::min(x0, tx), x1 = std::max(x1, tx);
         }
-        return k;
+        if (x1 < x0)
+            return k;
+        for (int ty = 0; ty < kTilesY; ty++)
+        {
+            bool aboveBottom = false, belowTop = false;
+            for (int m = 0; m < 8; m++)
+            {
+                const float v0 = fy * pts[m].y + dy[ty + 1] * pts[m].z;
+                const float v1 = fy * pts[m].y + dy[ty] * pts[m].z;
+                aboveBottom |= v0 >= 0;
+                belowTop |= v1 <= 0;
+            }
+            if (aboveBottom && belowTop)
+                y0 = std::min(y0, ty), y1 = std::max(y1, ty);
+        }
+        if (y1 < y0)
+            return k;
+        return Range{ x0, x1, y0, y1 };
     };
     for (size_t i = 0; i < std::min<size_t>(lights.size(), 0xFFFF); i++)
     {
         const Light& l = lights[i];
-        // the ball around what it lights: a beam's reaches forward only, a cone's sits before its lamp
-        Vec at = l.pos;
-        float r = l.reach;
-        if (l.kind == 1)
-            at = l.pos + l.dir * (l.reach * .5f), r = l.reach * .56f;
-        else if (l.kind == 0 && l.cosOuter > 0 && !OnlySeen(l))
-            at = l.pos + l.dir * (l.reach * std::min(l.cosOuter, .7071f)), r = l.reach * (l.cosOuter < .7071f ? std::sqrt(1 - l.cosOuter * l.cosOuter) : .7071f);
-        const Range lit = OnlySeen(l) ? Range{} : cover(at, r), seen = l.kind < 3 && !OnlyLit(l) ? cover(l.pos, 5) : Range{};
-        const uint32_t own = uint32_t(i) | (l.kind > 2.5f ? kBox : 0);
-        for (int y = 0; y < kTilesY; y++)
+        const bool isBox = l.kind > 2.5f;
+        Range lit;
+        if (!OnlySeen(l) && (hasWet || !(l.kind > 1.5f && l.kind < 2.5f)))
         {
-            const bool lights_ = y >= lit.y0 && y <= lit.y1 && lit.x1 >= lit.x0, sees = y >= seen.y0 && y <= seen.y1 && seen.x1 >= seen.x0;
-            if (!lights_ && !sees)
-                continue;
-            const int from = !lights_ ? seen.x0 : !sees ? lit.x0 : std::min(lit.x0, seen.x0), to = !lights_ ? seen.x1 : !sees ? lit.x1 : std::max(lit.x1, seen.x1);
-            uint32_t* t = tiles + (y * kTilesX + from) * kTile;
-            for (int x = from; x <= to; x++, t += kTile)
-                if (const uint32_t what = (lights_ && x >= lit.x0 && x <= lit.x1 ? kLit : 0) | (sees && x >= seen.x0 && x <= seen.x1 ? kSeen : 0); what && t[0] < uint32_t(kTile - 1))
-                    t[++t[0]] = own | what;
+            if (l.kind == 1 && !hasWet)
+            {
+                // Exact conservative frustum hull for headlight beam in dry weather (no specular hemisphere):
+                // z in [0, reach], |x| <= 2.2*z + 0.5, y in [-1.0*z - 0.5, 0.45*z + 0.5] (outside: Beam < 1e-5)
+                const Vec side = l.up.Cross(l.dir).Unit(), up = l.dir.Cross(side);
+                const Vec base = l.pos, farC = l.pos + l.dir * l.reach;
+                const float fxFar = 2.2f * l.reach + .5f, fyLo = -1.0f * l.reach - .5f, fyHi = .45f * l.reach + .5f;
+                const Vec pts[8] = {
+                    base + side * -.5f + up * -.5f, base + side * .5f + up * -.5f,
+                    base + side * -.5f + up * .5f,  base + side * .5f + up * .5f,
+                    farC + side * -fxFar + up * fyLo, farC + side * fxFar + up * fyLo,
+                    farC + side * -fxFar + up * fyHi, farC + side * fxFar + up * fyHi,
+                };
+                lit = coverHull(pts);
+            }
+            else if (l.kind == 1)
+            {
+                // Wet weather: tight forward bounding sphere for specular hemisphere
+                lit = cover(l.pos + l.dir * (l.reach * .5f), l.reach * .56f);
+            }
+            else
+            {
+                Vec at = l.pos;
+                float r = l.reach;
+                if (l.kind == 0 && l.cosOuter > 0)
+                    at = l.pos + l.dir * (l.reach * std::min(l.cosOuter, .7071f)), r = l.reach * (l.cosOuter < .7071f ? std::sqrt(1 - l.cosOuter * l.cosOuter) : .7071f);
+                lit = cover(at, r);
+            }
         }
+        const Range seen = !isBox && !OnlyLit(l) ? cover(l.pos, 5) : Range{};
+        const uint32_t id = uint32_t(i);
+        if (lit.x1 >= lit.x0)
+            for (int y = lit.y0; y <= lit.y1; y++)
+                for (int x = lit.x0; x <= lit.x1; x++)
+                {
+                    auto& dst = isBox ? scratch[y * kTilesX + x].boxes : scratch[y * kTilesX + x].lit;
+                    if (dst.size() < 255)
+                        dst.push_back(id);
+                }
+        if (seen.x1 >= seen.x0)
+            for (int y = seen.y0; y <= seen.y1; y++)
+                for (int x = seen.x0; x <= seen.x1; x++)
+                {
+                    auto& dst = scratch[y * kTilesX + x].seen;
+                    if (dst.size() < 255)
+                        dst.push_back(id);
+                }
+    }
+    packed.resize(kNumTiles * 2);
+    for (int k = 0; k < kNumTiles; k++)
+    {
+        const TileBuf& b = scratch[k];
+        packed[k * 2] = uint32_t(packed.size());
+        packed[k * 2 + 1] = uint32_t(b.boxes.size()) | (uint32_t(b.lit.size()) << 8) | (uint32_t(b.seen.size()) << 16);
+        packed.insert(packed.end(), b.boxes.begin(), b.boxes.end());
+        packed.insert(packed.end(), b.lit.begin(), b.lit.end());
+        packed.insert(packed.end(), b.seen.begin(), b.seen.end());
     }
 }
 
@@ -1406,8 +1527,10 @@ void Fill(Constants& c, const Picture& p, const envlight::Target& t, const float
     if (p.ground && g.roofTops && p.ground->serial == g.course)
     {
         const hal::rygar::RoofMap& r = p.ground->roofs;
-        c.roofAt[0] = r.x0, c.roofAt[1] = r.z0, c.roofLow = r.low, c.roofX = uint32_t(r.nx), c.roofZ = uint32_t(r.nz), c.roofOpen = r.open.empty() ? 0 : uint32_t(g.roofTops / 2);
+        c.roofAt[0] = r.x0, c.roofAt[1] = r.z0, c.roofLow = r.low, c.roofX = uint32_t(r.nx), c.roofZ = uint32_t(r.nz), c.roofOpen = r.open.empty() ? 0 : uint32_t(g.roofTops / 2), c.roofMaxY = g.roofMaxY;
     }
+    else
+        c.roofMaxY = -1e9f;
     // a metre up, how far back to where a drop or a flake was
     const float white = p.rain + p.snow > 0 ? p.snow / (p.rain + p.snow) : 0;
     if (p.fall.y < -.01f && p.fallFlake.y < -.01f) // (else nothing comes down)
@@ -1656,6 +1779,12 @@ bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight:
     picture(g.shine.Get(), DXGI_FORMAT_R8_UNORM), picture(g.eyes.Get(), DXGI_FORMAT_R32_FLOAT);
     rows(glass.memory, glass.at, inGlass, sizeof(GlassCorner)), rows(lap.memory, lap.at, lap.memory ? RW_CELLS * 2 : 0, 16);
     picture(t.normals, DXGI_FORMAT_R10G10B10A2_UNORM);
+    {
+        D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+        sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY, sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, sd.Format = DXGI_FORMAT_R32G32_FLOAT;
+        sd.Texture2DArray.MipLevels = ~0u, sd.Texture2DArray.ArraySize = castshadow::kMaps;
+        device->CreateShaderResourceView(castshadow::Bounds(), &sd, cpu), cpu.ptr += g.srvStep;
+    }
 
     ID3D12DescriptorHeap* heaps[] = { g.srvs.Get() };
     list->SetDescriptorHeaps(1, heaps);
@@ -1680,7 +1809,7 @@ void Road(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Constants
     const float nothing[4]{};
     for (const D3D12_CPU_DESCRIPTOR_HANDLE& rtv : rtvs)
         list->ClearRenderTargetView(rtv, nothing, 0, nullptr);
-    if (g.cornerCount && (made.wet > 0 || made.wetSoak > 0 || made.wetOut > 0 || made.wetIn > 0 || made.white > 0 || made.coverOut > 0 || made.coverIn > 0 || (made.roadShine.x > 0 && made.night < 1)))
+    if (g.cornerCount && (made.wet > 0 || made.wetSoak > 0 || made.wetOut > 0 || made.wetIn > 0 || made.white > 0 || made.coverOut > 0 || made.coverIn > 0 || (made.roadShine.x > 0 && made.night < 1 && made.sunOn > 0) || made.debug > 0))
     {
         list->SetPipelineState(g.ground.Get());
         list->DrawInstanced(g.cornerCount, 1, 0, 0);
@@ -1851,10 +1980,21 @@ void envlight::DrawGround(ID3D12Device* device, ID3D12GraphicsCommandList* list,
     CourseFor(device, list, p->ground.get());
     Constants made;
     Fill(made, *p, t, p->camera, w, h);
-    if (!Bind(device, list, t, made, w, h, {}, {}, 0, {}, {}, 0, LapFor(device, t, *p, made)))
+    // Copy per-frame SRV data (lap) from UPLOAD to DEFAULT heap for GPU L2 caching
+    Pass::Upload& u = g.uploads[t.slot % 8];
+    const UINT64 copyStart = u.frame == t.frame ? u.used : 0;
+    Piece lap = LapFor(device, t, *p, made);
+    if (lap.memory && u.gpu && u.used > copyStart)
+    {
+        Barrier(list, u.gpu.Get(), kReadAll, D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyBufferRegion(u.gpu.Get(), copyStart, u.memory.Get(), copyStart, u.used - copyStart);
+        Barrier(list, u.gpu.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kReadAll);
+        lap.memory = u.gpu.Get();
+    }
+    if (!Bind(device, list, t, made, w, h, {}, {}, 0, {}, {}, 0, lap))
         return;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    Road(device, list, made);
+    Mark(2), Road(device, list, made), Mark(9);
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     g.grounded = picture;
 }
@@ -1892,11 +2032,6 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     g_cars = uint32_t(p->cars.size());
     std::vector<Light> lights;
     LightsOf(*p, float(p->mirror ? p->rect[2] * t.sx : w), lights);
-    D3D12_GPU_VIRTUAL_ADDRESS lightsAt, tilesAt;
-    auto* l = Take(device, t, std::max<size_t>(lights.size(), 1) * sizeof(Light), lightsAt);
-    const Piece lightRows = l ? PieceAt(t, lightsAt) : Piece{};
-    if (!l)
-        return false;
     Constants made;
     Fill(made, *p, t, cam, w, h);
     LitFlakes(made, *p);
@@ -1905,28 +2040,32 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     if (g_debug && g.next % 60 == 0 && !p->cars.empty())
         Log("envlight: car 0 at %.3f %.3f %.3f, up %.3f %.3f %.3f, eye %.3f %.3f %.3f, view up %.4f %.4f %.4f", p->cars[0].at.x, p->cars[0].at.y, p->cars[0].at.z, p->cars[0].up.x, p->cars[0].up.y, p->cars[0].up.z, p->eye.x, p->eye.y, p->eye.z, p->to[0][1], p->to[1][1], p->to[2][1]);
     made.lights = uint32_t(lights.size()), made.skyKept = g.skyOf == picture ? 1.0f : 0.0f;
+    const bool dry = Dry(made);
+    // Pack lights, tiles, field, lap and glass contiguously so one CopyBufferRegion moves them all to GPU-cached DEFAULT heap
+    Pass::Upload& u = g.uploads[t.slot % 8];
+    const UINT64 copyStart = u.frame == t.frame ? u.used : 0;
+    D3D12_GPU_VIRTUAL_ADDRESS lightsAt, tilesAt;
+    auto* l = Take(device, t, std::max<size_t>(lights.size(), 1) * sizeof(Light), lightsAt);
+    Piece lightRows = l ? PieceAt(t, lightsAt) : Piece{};
+    if (!l)
+        return false;
     memcpy(l, lights.data(), lights.size() * sizeof(Light));
-    // the tiles' lights one after the other, behind a word for each tile: where its own begin, and how many (TileOf in the shader). Only
-    // what is there goes to the upload memory, which is slow
-    static std::vector<uint32_t> table(size_t(kTilesX) * kTilesY * kTile), packed;
-    TilesOf(lights, cam, table.data());
-    packed.resize(kTilesX * kTilesY);
-    for (size_t k = 0; k < size_t(kTilesX) * kTilesY; k++)
-    {
-        const uint32_t *own = &table[k * kTile], n = own[0];
-        packed[k] = uint32_t(packed.size()) << 8 | n;
-        packed.insert(packed.end(), own + 1, own + 1 + n);
-    }
+    // the tiles' lights one after the other, behind two words per tile: offset and packed (nBox, nLit, nSeen) counts (TileHeader in the shader).
+    static std::vector<uint32_t> packed;
+    TilesOf(lights, cam, !dry, packed);
     if (static uint32_t most = 0; g_debug)
         for (size_t k = 0; k < size_t(kTilesX) * kTilesY; k++)
-            if (table[k * kTile] > most)
-                most = table[k * kTile], Log("envlight: %u lights in a tile, of %zu (room for %d)", most, lights.size(), kTile - 1);
+        {
+            const uint32_t c = packed[k * 2 + 1], total = (c & 255) + ((c >> 8) & 255) + ((c >> 16) & 255);
+            if (total > most)
+                most = total, Log("envlight: %u lights in a tile, of %zu", most, lights.size());
+        }
     uint8_t* tiles = Take(device, t, packed.size() * 4, tilesAt);
     if (!tiles)
         return false;
     memcpy(tiles, packed.data(), packed.size() * 4);
-    const Piece tileRows = PieceAt(t, tilesAt);
-    const Piece field = FieldFor(device, t, *p, made), lapRows = LapFor(device, t, *p, made);
+    Piece tileRows = PieceAt(t, tilesAt);
+    Piece field = FieldFor(device, t, *p, made), lapRows = LapFor(device, t, *p, made);
     if (p->shown.plan.way < 5)
         made.nearMost = std::max(made.rainMost, made.snowMost), made.snowShare = made.snowMost > made.rainMost ? 1.0f : 0.0f;
     Mark(1), Shadows(device, list, *p, made), ShadeStep(device, *p, made);
@@ -1934,16 +2073,27 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     static std::vector<GlassCorner> glass;
     glass.clear(), GlassOf(*p, glass);
     D3D12_GPU_VIRTUAL_ADDRESS glassAt;
+    Piece glassRows;
     if (uint8_t* to = glass.empty() ? nullptr : Take(device, t, glass.size() * sizeof(GlassCorner), glassAt))
-        memcpy(to, glass.data(), glass.size() * sizeof(GlassCorner));
+        memcpy(to, glass.data(), glass.size() * sizeof(GlassCorner)), glassRows = PieceAt(t, glassAt);
     else
         glass.clear();
-    if (!Bind(device, list, t, made, w, h, lightRows, tileRows, UINT(packed.size()), field, glass.empty() ? Piece{} : PieceAt(t, glassAt), UINT(glass.size()), lapRows))
+    // If Take() grew u.memory mid-way, copyStart reset to 0 automatically because u.used wrapped
+    const UINT64 actualStart = copyStart <= u.used ? copyStart : 0;
+    if (u.gpu && u.used > actualStart)
+    {
+        Barrier(list, u.gpu.Get(), kReadAll, D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyBufferRegion(u.gpu.Get(), actualStart, u.memory.Get(), actualStart, u.used - actualStart);
+        Barrier(list, u.gpu.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kReadAll);
+        for (Piece* pc : { &lightRows, &tileRows, &field, &lapRows, &glassRows })
+            if (pc->memory == u.memory.Get())
+                pc->memory = u.gpu.Get();
+    }
+    if (!Bind(device, list, t, made, w, h, lightRows, tileRows, UINT(packed.size()), field, glassRows, UINT(glass.size()), lapRows))
         return false;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    Mark(2);
-    if (g.grounded != picture)
-        Road(device, list, made);
+    if (g.grounded != picture && !(dry && made.sunOn <= 0 && made.debug <= 0))
+        Mark(2), Road(device, list, made);
     g.grounded = 0;
     Mark(3), Falling(device, list, made);
     Mark(4), Holds(device, list, made);
@@ -1956,11 +2106,11 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         list->RSSetViewports(1, &vp), list->RSSetScissorRects(1, &rect);
     }
     static const bool whole = getenv("GT4_ENV_WHOLE") != nullptr; // (all in one go: to compare the two)
-    const char* used = Dry(made) ? "dry weather" : "wet weather";
+    const char* used = dry ? "dry weather" : "wet weather";
     if (whole || made.quality > 1 || made.debug > 0 || !MarksFor(device, t.scene))
     {
         list->OMSetRenderTargets(1, &t.rtv, FALSE, nullptr);
-        const bool quick = !whole && made.debug <= 0 && Dry(made);
+        const bool quick = !whole && made.debug <= 0 && dry;
         used = !quick ? "wet weather, every pixel" : made.sunOn > 0 ? "dry weather, every pixel" : "dry weather, every pixel by night";
         list->SetPipelineState(!quick ? g.env.Get() : made.sunOn > 0 ? g.dryEnv.Get() : g.dryNight.Get());
         list->DrawInstanced(3, 1, 0, 0);
@@ -1971,13 +2121,24 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         list->OMSetRenderTargets(1, &t.rtv, FALSE, &marks);
         list->ClearDepthStencilView(marks, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 1, 0, 0, nullptr);
         list->OMSetStencilRef(1);
-        list->SetPipelineState(Dry(made) ? made.sunOn > 0 ? g.dryMost.Get() : g.dryDark.Get() : made.sunOn > 0 ? g.most.Get() : g.dark.Get());
+        // Pass 1: opaque dry world (no Sky/Hills/Wet/SSR/Ripples/Lamps/Veil VGPRs)
+        list->SetPipelineState(dry ? (made.sunOn > 0 ? g.dryMost.Get() : g.dryDark.Get()) : (made.sunOn > 0 ? g.most.Get() : g.dark.Get()));
         list->DrawInstanced(3, 1, 0, 0);
-        if (made.bare <= 0) // (else the first has done them all)
+        // Pass 2: wet road (only when wet surfaces can exist; coherent waves, no Hills/ClearSky/Lamps/Veil)
+        if (!dry && (made.wet > 0 || made.wetSoak > 0 || made.wetOut > 0 || made.wetIn > 0))
         {
-            Mark(7), list->SetPipelineState(Dry(made) ? g.dryRest.Get() : g.rest.Get());
+            ID3D12PipelineState* wetPso = made.sunOn > 0 ? (made.night <= 0 ? g.wetDay.Get() : g.wet.Get()) : (made.night >= 1 ? g.wetNight.Get() : g.wetDark.Get());
+            Mark(13), list->SetPipelineState(wetPso);
             list->DrawInstanced(3, 1, 0, 0);
         }
+        // Pass 3: sky and flat distant scenery (no Shadows/Roofs/Wet/SSR/Lamps/Veil; specialized by day/night)
+        ID3D12PipelineState* sky = dry ? (made.night <= 0 ? g.drySkyDay.Get() : made.night >= 1 ? g.drySkyNight.Get() : g.drySky.Get())
+                                       : (made.night <= 0 ? g.skyDay.Get() : made.night >= 1 ? g.skyNight.Get() : g.skyPso.Get());
+        Mark(14), list->SetPipelineState(sky);
+        list->DrawInstanced(3, 1, 0, 0);
+        // Pass 4: remaining edge/foliage pixels (Hi-Stencil skips already-shaded tiles)
+        Mark(7), list->SetPipelineState(dry ? g.dryRest.Get() : g.rest.Get());
+        list->DrawInstanced(3, 1, 0, 0);
         list->OMSetRenderTargets(1, &t.rtv, FALSE, nullptr);
     }
     Panes(list, t, UINT(glass.size()));

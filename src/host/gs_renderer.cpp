@@ -6094,6 +6094,7 @@ struct SsLightGround
     D3D12_RECT rect;
     float consts[kConsts];
     size_t from = 0, to = 0; // native shapes: the primitives, instead of vertices
+    bool noTest = false;     // alpha test never discards: depth-only PSO with null PS
 };
 std::vector<SsLightGround> g_sslGround;
 // The race's worlds in a frame that get Rygar Edition's night and weather (envlight.h), each from its own marks (GsPrim::Mark):
@@ -6665,12 +6666,13 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             SetConsts(list, gr.consts, kConsts, 0);
                             uint32_t cull = ~0u;
                             bool drawable = false;
+                            const uint32_t noTest = gr.noTest ? kNoTestBit : 0;
                             for (size_t k = gr.from; k < gr.to; k++)
                             {
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
                                 if (sd.cull != cull)
-                                    cull = sd.cull, drawable = g_bound.Pso(list, PsoFor(0, gr.ztst, true, 0, NativeKey(cull)));
+                                    cull = sd.cull, drawable = g_bound.Pso(list, PsoFor(0, gr.ztst, true, 0, NativeKey(cull) | noTest));
                                 if (!drawable)
                                     continue;
                                 list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
@@ -8088,6 +8090,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         memcpy(gr.consts, consts, sizeof consts);
                         if (shapes)
                             gr.from = i, gr.to = j;
+                        gr.noTest = !(p0.test & 1) || ((p0.test >> 1) & 7) == 1;
                         if (sslHere)
                             g_sslGround.push_back(gr);
                         if (envHere)
