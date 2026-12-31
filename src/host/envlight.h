@@ -35,6 +35,8 @@ Count Counted();
 // Before Draw, once the course is drawn and nothing that stands on it: where the road is wet or white (t.scene and t.rtv aren't used).
 // A picture that didn't have it finds its road from the finished world
 bool HasGround(uint32_t picture);
+float Dials(uint32_t picture); // how brightly the instruments of a car are lit in it: with the cars' lamps, most by night. 0: the lamps are off
+bool Aside(uint32_t picture); // the world behind for the cockpit's mirrors (hal/mirrors.h), which is not in the scene
 void DrawGround(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, const Target& t);
 // Before those, once the sky is drawn and nothing of the course: a copy of it from the target (in COPY_SOURCE)
 void KeepSky(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint32_t picture, ID3D12Resource* target, const Target& t);

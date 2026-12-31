@@ -39,6 +39,7 @@ struct Live
     enum Shows : uint8_t { kOfRevs, kOfKmh, kOfMph, kOfBoost } shows = kOfRevs;
     float yaw = 0; // (kNeedle: its dial turned about the upright after that, radians)
     float angle[2] = {}, at[3] = {}, lean = 0; // (kWater: at its middle, lean its radius, from how far it stands below the rim)
+    int litPicture = -1; // (glow: with the lamps on by night: what of its picture shines, the marks and figures or a white face, a picture more. -2: nothing does)
     int place = 0, figure = 0; // kSpeed; kUnit: figure 1 mph, 0 km/h; kGear: 0 reverse
 };
 struct Cabin
@@ -82,6 +83,10 @@ struct Cabin
     // the cabin has none
     Place wheelIs;
     bool gt4s = false;
+    // Its instruments with the lamps on by night (Rygar Edition): "dial_light = <r> <g> <b> [<needles' r> <g> <b>]" (0..1), how the
+    // marks and figures (or a white face) shine and how the needles do. What has a light of its own, a clock or a digital dash, keeps its colours
+    float dialLight[3] = { 0.80f, 0.78f, 0.66f }, needleLight[3] = { 0.9f, 0.9f, 0.9f };
+    float dialDark[3] = { -1, -1, -1 }; // "dial_dark = <r> <g> <b>" (0..255): the pale metal its instruments are set in, which stays dark
     bool closed = false; // (with either: the model is the whole cabin, so no other dials or wheel of ours)
     // The driver's arms of ours (cockpit_arms.inl): "arms = <wider> <higher> <further back> [<arm length scale>]" moves both
     // shoulders (metres), "arms = off" leaves them out; "suit = <r> <g> <b>" (0..1) the sleeves' colour

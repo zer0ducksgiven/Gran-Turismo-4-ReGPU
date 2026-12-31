@@ -6814,7 +6814,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         };
         // its sky, before anything comes before it
         const auto envSky = [&](uint32_t picture) {
-            if (!envlight::Has(picture))
+            if (!envlight::Has(picture) || envlight::Aside(picture))
                 return;
             Target& t = TargetFor(env->fbp, list);
                 t.writes++;
@@ -6825,7 +6825,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         };
         // its road, before anything stands on it
         const auto envGround = [&](uint32_t picture) {
-            if (Depth* zb = Find(g_r.depths, g_r.depthAt, env->zbp, false) ? &DepthFor(env->zbp, list, env->w, env->h) : nullptr; zb && zb->tex && envlight::HasGround(picture))
+            if (Depth* zb = Find(g_r.depths, g_r.depthAt, env->zbp, false) ? &DepthFor(env->zbp, list, env->w, env->h) : nullptr; zb && zb->tex && envlight::HasGround(picture) && !envlight::Aside(picture))
             {
                 Target& t = TargetFor(env->fbp, list);
                 t.writes++;
@@ -6912,7 +6912,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 // the world before the mirror's picture goes over a part of it; then nothing is lit twice
                 else if (env && p0.Mark() == hal::GsPrim::kMarkWorldDrawn && !envDone)
                     envApply(p0.MarkId()), envDone = true;
-                else if (env && p0.Mark() == hal::GsPrim::kMarkMirrorDrawn && envDone)
+                // (not that of the cockpit's mirrors: their world is in a picture of its own, MirrorPrims, and its weather lay as a dark
+                // bar over the view ahead)
+                else if (env && p0.Mark() == hal::GsPrim::kMarkMirrorDrawn && envDone && !envlight::Aside(p0.MarkId()))
                     envApply(p0.MarkId());
                 segEnd = ++i; // (the next draws' extent from them)
                 continue;

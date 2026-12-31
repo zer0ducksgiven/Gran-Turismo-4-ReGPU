@@ -21,6 +21,7 @@
 #include "cabin_pack.h"
 #include "hal/cockpit_seat.h"
 #include "hal/mod_mesh.h"
+#include "hal/modules.h"
 #include "livery.h"
 #include "log.h"
 #include "settings.h"
@@ -46,6 +47,8 @@ struct Note // an .ini's
     bool leather = false; // (its seats)
     std::string made; // (what the car's own seats, dash, doors, pillars, roof and rim are made of: "seats:leather dash:vinyl")
     float eye[3] = {}, wheelTilt = 0; bool feet = false; // (Cabin's)
+    float light[6] = { 0.80f, 0.78f, 0.66f, 0.9f, 0.9f, 0.9f }; // (Cabin::dialLight, needleLight)
+    float dark[3] = { -1, -1, -1 }; // (dialDark)
     float gauge[4] = {}; // where a boost gauge stands (metres) and how far it is turned (degrees); all 0: nowhere
     int wheelStyle = 1; // (a racing one's: which of its steering wheels is its standard)
     uint64_t ownLever = 0, ownWheel = 0; // (an open car's racing one's: GT4's own, which the street one may have kept, and which go)
@@ -221,6 +224,19 @@ void LookThrough(const std::filesystem::path& folder, std::vector<Note>& notes)
             {
                 std::istringstream v(value);
                 for (float& q : n.gauge)
+                    v >> q;
+            }
+            else if (key == "diallight")
+            {
+                std::istringstream v(value);
+                for (float& q : n.light)
+                    if (float x = 0; v >> x)
+                        q = std::clamp(x, 0.0f, 1.0f);
+            }
+            else if (key == "dialdark")
+            {
+                std::istringstream v(value);
+                for (float& q : n.dark)
                     v >> q;
             }
             else if (key == "eye")
@@ -948,6 +964,56 @@ void MeasureWheel(Cabin& c)
     Log("cabin: %s: wheel rim %.3f m (outer %.3f)%s", c.name.c_str(), c.rim, most, c.shaped ? ", a GT wheel: 240 degrees" : "");
 }
 
+// What shines of an instrument by night: its bright ink, or its white face with the figures dark on it; a grey plate or a dark dial does not
+void LitPictures(Cabin& c)
+{
+    std::unordered_map<int, int> made;
+    const size_t many = c.model.pieces.size();
+    for (size_t i = 0; i < many; i++)
+    {
+        const ownwheel::Piece& p = c.model.pieces[i];
+        Live& l = c.live[i];
+        if (!l.glow || l.kind == Live::kNeedle)
+            continue;
+        const auto is = [&](const char* name) { return p.material.rfind(name, 0) == 0; };
+        const bool dial = is("glow:dials") || is("glow:gauge"), panel = is("glow:keys") || is("glow:radio") || is("glow:clock") || is("glow:screen");
+        if (is("glow:hub")) // (a needle's cap)
+            l.litPicture = -2;
+        if ((!dial && !panel) || p.picture < 0 || size_t(p.picture) >= c.model.pictures.size() || !c.model.pictures[size_t(p.picture)])
+            continue;
+        const auto [at, fresh] = made.try_emplace(p.picture, -2);
+        if (fresh)
+        {
+            auto t = std::make_shared<hal::GsTexture>(*c.model.pictures[size_t(p.picture)]);
+            size_t bright = 0;
+            for (uint32_t& q : t->pixels)
+            {
+                const uint32_t most = std::max({ q & 255, q >> 8 & 255, q >> 16 & 255 });
+                const float x = std::clamp((float(most) / 255 - 0.42f) / 0.30f, 0.0f, 1.0f);
+                float s = x * x * (3 - 2 * x);
+                if (c.dialDark[0] >= 0)
+                {
+                    float off = 0;
+                    for (int k = 0; k < 3; k++)
+                        off = std::max(off, std::fabs(float(q >> k * 8 & 255) - c.dialDark[k]));
+                    s *= std::clamp((off - 14) / 14, 0.0f, 1.0f);
+                }
+                // in the lamps' colour; what has a colour of its own, a red zone, keeps that
+                const uint32_t least = std::min({ q & 255, q >> 8 & 255, q >> 16 & 255 });
+                const float own = most ? std::clamp((float(most - least) / float(most) - 0.25f) / 0.45f, 0.0f, 1.0f) : 0;
+                uint32_t to = q & 0xFF000000;
+                for (int k = 0; k < 3; k++)
+                    to |= uint32_t(float(q >> k * 8 & 255) * s * (dial || is("glow:keys") ? c.dialLight[k] + (0.75f - c.dialLight[k]) * own : 0.5f)) << k * 8;
+                q = to;
+                bright += s > 0.5f && q >> 24 > 128;
+            }
+            t->hash = (t->hash ^ 0x4C4954ull) * 0x100000001B3ull;
+            if (dial || bright < t->pixels.size() * 2 / 5) // (a radio with a silver front is lit by nothing)
+                at->second = int(c.model.pictures.size()), c.model.pictures.push_back(std::move(t));
+        }
+        l.litPicture = at->second;
+    }
+}
 std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, const fit::Fit& f = {})
 {
     const ULONGLONG t0 = GetTickCount64();
@@ -965,6 +1031,7 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
     if (c->outside.empty() && !n.leverAt.set && !n.wheelAt.set) // (an open car's own list, made before "outside_hide": GT4's dashboard alone)
         c->outside = n.hidden;
     c->leverAt = n.leverAt, c->wheelAt = n.wheelAt, c->closed = n.leverAt.set || n.wheelAt.set;
+    std::copy(n.light, n.light + 3, c->dialLight), std::copy(n.light + 3, n.light + 6, c->needleLight), std::copy(n.dark, n.dark + 3, c->dialDark);
     c->arms = n.arms, c->wheelTilt = n.wheelTilt, c->feet = n.feet;
     std::copy(n.eye, n.eye + 3, c->eye);
     c->vintage = Vintage(n);
@@ -995,6 +1062,8 @@ std::shared_ptr<const Cabin> Read(const Note& n, const Note* racing = nullptr, c
                     c->live.back().stuff = Live::kMetal, c->live.back().shine = 4;
             }
             Colours(*c);
+            if (hal::ModuleFeatureOn("rygar", "weather"))
+                LitPictures(*c);
         }
     }
     catch (const std::exception& e) // (a broken file's sizes)

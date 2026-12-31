@@ -25,7 +25,6 @@
 
 #include "castshadow.h"
 #include "envlight_hlsl.h"
-#include "hal/challenge.h"
 #include "hal/game_abi.h"
 #include "hal/memory.h"
 #include "hal/modules.h"
@@ -34,6 +33,7 @@
 #include "hal/rygar/sun.h"
 #include "hal/rygar/weather.h"
 #include "log.h"
+#include "hal/mirrors.h"
 #include "presenter.h"
 #include "settings.h"
 #include "shader_cache.h"
@@ -220,14 +220,8 @@ Eye g_eyes[5]; // the screens or eyes, the ordinary view, the mirror
 
 bool envlight::On()
 {
-    static const bool mod = hal::ModuleFeatureOn("rygar", "weather"), old = OldRenderer();
-    return !old && (mod || hal::rygar::RunSky().load(std::memory_order_relaxed));
-}
-
-bool envlight::Due()
-{
-    static const bool old = OldRenderer();
-    return On() || (!old && hal::RunOn());
+    static const bool on = hal::ModuleFeatureOn("rygar", "weather") && !OldRenderer();
+    return on;
 }
 
 // The game's thread: a picture of the race's world begins
@@ -1899,6 +1893,22 @@ void Air(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Constants&
 // a tenth of the way in a hundred: along a street with crossings the shadows would get lighter and darker all the time, and a race that
 // stands keeps it. Afresh on another course only. After Shadows and Bind; leaves its own viewport
 constexpr D3D12_RESOURCE_STATES kReadAll = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+
+// Copies what this frame's memory got since `start` to the card's own memory, and points the pieces there. If Take() found
+// no room since then, `before` is not its memory any more: the new one is filled from its beginning.
+void ToCard(ID3D12GraphicsCommandList* list, Pass::Upload& u, const ID3D12Resource* before, UINT64 start, std::initializer_list<Piece*> pieces)
+{
+    if (u.memory.Get() != before)
+        start = 0;
+    if (!u.gpu || u.used <= start)
+        return;
+    Barrier(list, u.gpu.Get(), kReadAll, D3D12_RESOURCE_STATE_COPY_DEST);
+    list->CopyBufferRegion(u.gpu.Get(), start, u.memory.Get(), start, u.used - start);
+    Barrier(list, u.gpu.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kReadAll);
+    for (Piece* piece : pieces)
+        if (piece->memory == u.memory.Get()) // (one from before stays where it was written)
+            piece->memory = u.gpu.Get();
+}
 struct Shaded
 {
     uint32_t course = 0;
@@ -1971,6 +1981,16 @@ float envlight::Normals(uint32_t picture)
         }));
     return lit ? 150 * std::max(1.0f, std::fabs(p->camera[0]) / kPlainLens) : 0;
 }
+float envlight::Dials(uint32_t picture)
+{
+    const auto p = Of(picture);
+    return p && p->shown.plan.lamps ? .15f + .85f * std::sqrt(std::clamp(NightOf(p->shown.plan), 0.0f, 1.0f)) : 0;
+}
+bool envlight::Aside(uint32_t picture)
+{
+    const auto p = Of(picture);
+    return p && p->mirror && p->rect[0] == float(mirrors::kLeft) && p->rect[1] == float(mirrors::kTop) && p->rect[2] == float(mirrors::kWide) && p->rect[3] == float(mirrors::kHigh);
+}
 bool envlight::HasGround(uint32_t picture)
 {
     const auto p = Of(picture);
@@ -1990,15 +2010,10 @@ void envlight::DrawGround(ID3D12Device* device, ID3D12GraphicsCommandList* list,
     // Copy per-frame SRV data (lap) from UPLOAD to DEFAULT heap for GPU L2 caching
     Pass::Upload& u = g.uploads[t.slot % 8];
     const UINT64 copyStart = u.frame == t.frame ? u.used : 0;
-    ID3D12Resource* const before = u.memory.Get();
+    const ID3D12Resource* const before = u.memory.Get();
     Piece lap = LapFor(device, t, *p, made);
-    if (const UINT64 from = u.memory.Get() == before ? copyStart : 0; lap.memory && u.gpu && u.used > from) // (from its start where Take made it anew)
-    {
-        Barrier(list, u.gpu.Get(), kReadAll, D3D12_RESOURCE_STATE_COPY_DEST);
-        list->CopyBufferRegion(u.gpu.Get(), from, u.memory.Get(), from, u.used - from);
-        Barrier(list, u.gpu.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kReadAll);
-        lap.memory = u.gpu.Get();
-    }
+    if (lap.memory)
+        ToCard(list, u, before, copyStart, { &lap });
     if (!Bind(device, list, t, made, w, h, {}, {}, 0, {}, {}, 0, lap))
         return;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -2052,7 +2067,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     // Pack lights, tiles, field, lap and glass contiguously so one CopyBufferRegion moves them all to GPU-cached DEFAULT heap
     Pass::Upload& u = g.uploads[t.slot % 8];
     const UINT64 copyStart = u.frame == t.frame ? u.used : 0;
-    ID3D12Resource* const before = u.memory.Get();
+    const ID3D12Resource* const before = u.memory.Get();
     D3D12_GPU_VIRTUAL_ADDRESS lightsAt, tilesAt;
     auto* l = Take(device, t, std::max<size_t>(lights.size(), 1) * sizeof(Light), lightsAt);
     Piece lightRows = l ? PieceAt(t, lightsAt) : Piece{};
@@ -2087,17 +2102,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
         memcpy(to, glass.data(), glass.size() * sizeof(GlassCorner)), glassRows = PieceAt(t, glassAt);
     else
         glass.clear();
-    // (Take may have made both anew part of the way: nothing of the new one is copied yet)
-    const UINT64 actualStart = u.memory.Get() == before ? copyStart : 0;
-    if (u.gpu && u.used > actualStart)
-    {
-        Barrier(list, u.gpu.Get(), kReadAll, D3D12_RESOURCE_STATE_COPY_DEST);
-        list->CopyBufferRegion(u.gpu.Get(), actualStart, u.memory.Get(), actualStart, u.used - actualStart);
-        Barrier(list, u.gpu.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kReadAll);
-        for (Piece* pc : { &lightRows, &tileRows, &field, &lapRows, &glassRows })
-            if (pc->memory == u.memory.Get())
-                pc->memory = u.gpu.Get();
-    }
+    ToCard(list, u, before, copyStart, { &lightRows, &tileRows, &field, &lapRows, &glassRows });
     if (!Bind(device, list, t, made, w, h, lightRows, tileRows, UINT(packed.size()), field, glassRows, UINT(glass.size()), lapRows))
         return false;
     Barrier(list, t.depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

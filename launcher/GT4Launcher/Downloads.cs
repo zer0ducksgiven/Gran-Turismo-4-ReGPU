@@ -11,8 +11,8 @@ namespace GT4Launcher;
 public static class Downloads
 {
     /// <summary>The cockpit view's 3D interiors, by braaap-stututu (made by tools/cabin_pack.py, read by src/host/cabin_pack.cpp).</summary>
-    public static readonly Download Interiors = new("interiors", "cabins.pak", "v0.99.1-rc1", 382352211,
-        "ab2b4663e55dca9598278ccdbb01fc427d9e898c32523105a814d36e13423264", "GT4_INTERIORS_URL");
+    public static readonly Download Interiors = new("interiors", "cabins.pak", "v0.99.1-rc1", 382354736,
+        "5ca301045b815c1c4eaa4667e4af040b7fcb06e3d33c1c1a197aed3ac0ec12fc", "GT4_INTERIORS_URL");
     /// <summary>Rygar Edition's photos of the used cars, each in every paint (made by tools/car_photos.py, read by src/hal/rygar/car_photos.cpp).</summary>
     public static readonly Download CarPhotos = new("car pictures", "car_photos.pak", "v0.11.8-beta", 189485308,
         "90874582d77a808c578f780367db6be1a065e68efed45db3510ae27034b4ea5e", "GT4_CAR_PHOTOS_URL");

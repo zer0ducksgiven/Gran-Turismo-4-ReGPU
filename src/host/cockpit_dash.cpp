@@ -1178,7 +1178,16 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
                 continue;
         }
         if (live.glow)
+        {
             p.own = 0.24f + 0.26f * day; // (seen by day, not dazzling at night)
+            const std::string& m = from.material;
+            if (live.litPicture >= 0)
+                p.nightPicture = kCabinPictures + live.litPicture;
+            const bool needle = live.kind == cabin::Live::kNeedle, radio = m.rfind("glow:radio", 0) == 0 || m.rfind("glow:screen", 0) == 0;
+            const bool face = m.rfind("glow:dials", 0) == 0 || m.rfind("glow:gauge", 0) == 0 || m.rfind("glow:keys", 0) == 0;
+            for (int c = 0; c < 3; c++)
+                p.night[c] = live.litPicture == -2 ? 0 : live.litPicture >= 0 ? 1 : needle ? g_cabin->needleLight[c] : face ? g_cabin->dialLight[c] : radio ? 0.45f : 0.75f;
+        }
         else
         {
             // (an open car's stands under the whole sky: as bright as a closed one's, black vinyl would be a plain grey)
@@ -1404,11 +1413,12 @@ void Parts(std::vector<Part>& out, const float eyeNow[3], float light, bool& tur
         const float high = std::min(0.70f * r * s, 0.19f);
         lit(part(kHood, fx, fy, fz, face, high), 3, 20, 6, 10);
         Part& f = part(kFace, fx, fy, fz, face, high);
-        f.picture = 0, f.own = glow;
+        f.picture = 0, f.own = glow, f.night[0] = 0.80f, f.night[1] = 0.78f, f.night[2] = 0.66f;
         const auto hand = [&](float to, float share) {
             const float a = (std::clamp(share, -0.01f, 1.03f) * 2 - 1) * kSweep * kPi / 180, c = std::cos(a), d = std::sin(a), size = kDialR * high;
             const V3 at = face + fx * (to * kDialX * high) + fz * (0.030f * high);
-            part(kNeedle, fx * c - fy * d, fx * d + fy * c, fz, at, size).own = glow * 1.15f;
+            Part& n = part(kNeedle, fx * c - fy * d, fx * d + fy * c, fz, at, size);
+            n.own = glow * 1.15f, n.night[0] = n.night[1] = n.night[2] = 0.9f;
             lit(part(kCap, fx, fy, fz, at, size), 5, 26, 8, 20);
         };
         hand(-1, g_rpm / float(g_scale.RevTop()));
@@ -1416,7 +1426,7 @@ void Parts(std::vector<Part>& out, const float eyeNow[3], float light, bool& tur
         if (g_gear >= -1 && g_gear < 10)
         {
             Part& g = part(kGear + (g_gear < 0 ? kCells - 1 : g_gear), fx, fy, fz, face + fy * (0.31f * high) + fz * (0.004f * high), 0.24f * high);
-            g.picture = 1, g.own = glow;
+            g.picture = 1, g.own = glow, g.night[0] = g.night[1] = g.night[2] = 0.75f;
         }
     }
     g_shown = !open;
