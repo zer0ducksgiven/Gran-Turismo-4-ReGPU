@@ -1,3 +1,4 @@
+#include "campaign.h"
 #include "types.h"
 #include "grid_ext.h"
 #include "mod_events.h"
@@ -52,6 +53,7 @@ extern "C" void func_001140C0(S *self) {
         V *r = slot(self, 0x98);
         n = gt4_modevent_cars(*gp + 0x44, ((R *(*)(void *))r->fn)(self_at(self, r))->count, n);
     }
+    n = gt4_campaign_field(*gp + 0x44, n); /* GT4 port: a campaign's own field */
     V *e9 = slot(self, 0x50);
     ((void (*)(void *, s32))e9->fn)(self_at(self, e9), n);
     char *t = *gp + 0x13938;

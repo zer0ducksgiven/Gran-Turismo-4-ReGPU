@@ -10,6 +10,7 @@ namespace GT4Launcher;
 /// install. Files of the running launcher are renamed to *.old first (Windows lets a running exe be renamed, not
 /// overwritten); the next start deletes them. On a Mac the release's GT4-ReGPU-Mac-x.y.z.zip, the whole game folder, is
 /// installed instead (ApplyMac): a folder dropped onto the old one in Finder would replace it, memory cards and all.
+/// Not every release carries a Mac build, so on a Mac the update walks the releases back to the newest one that does.
 /// </summary>
 public static class Updater
 {
@@ -53,11 +54,33 @@ public static class Updater
 
     public static async Task<Release> LatestAsync()
     {
+        if (Platform.Mac)
+        {
+            // Not every release carries a Mac build (0.11.3 has Windows and Linux only): walk the releases back,
+            // newest first, to the newest one with a Mac zip that is newer than the install, so a release in
+            // between without one doesn't strand Mac users on an old version. 20 is ample headroom.
+            using var listed = await Http.GetAsync($"https://api.github.com/repos/{Repo}/releases?per_page=20");
+            listed.EnsureSuccessStatusCode();
+            using var doc = JsonDocument.Parse(await listed.Content.ReadAsStringAsync());
+            var installed = InstalledVersion();
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                foreach (var r in doc.RootElement.EnumerateArray())
+                {
+                    if (r.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True) continue; // (as /releases/latest does)
+                    var release = Parse(r);
+                    if (release.PatchUrl is not null && IsNewer(release.Version, installed)) return release;
+                }
+        }
         using var response = await Http.GetAsync($"https://api.github.com/repos/{Repo}/releases/latest");
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound) throw new InvalidOperationException("No releases on GitHub yet.");
         response.EnsureSuccessStatusCode();
-        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var r = doc.RootElement;
+        using var latest = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return Parse(latest.RootElement);
+    }
+
+    /// <summary>One release as GitHub's API describes it; PatchUrl is its platform's zip (a Mac one on a Mac).</summary>
+    static Release Parse(JsonElement r)
+    {
         string tag = r.GetProperty("tag_name").GetString() ?? "";
         string? url = null, specii = null, speciiName = null;
         long bytes = 0, speciiBytes = 0;

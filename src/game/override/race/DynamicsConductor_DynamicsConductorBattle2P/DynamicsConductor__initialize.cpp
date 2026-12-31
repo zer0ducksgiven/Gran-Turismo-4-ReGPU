@@ -127,6 +127,7 @@ static inline I128 vhi(I128 v) {
     return r;
 }
 
+#include "campaign.h"
 #include "grid_ext.h"
 /* GT4 port: grid > 6 cars: per-car arrays 6.. live in overflow storage (identical addresses for i < 6) */
 #define GRID_EVA(c, i) ((Event *)gt4_cslot((c), 0xF910, sizeof(Event), (i)))
@@ -202,12 +203,15 @@ static void gt4_choose_damage(Conductor *self) {
                      self->vtbl == DynamicsConductorSinglePlayer__vtable || self->vtbl == DynamicsConductorBattle2P__vtable
                          || self->vtbl == DynamicsConductorMission__vtable);
 }
+extern "C" char *D_00622F4C;
 static int gt4_choose_start(Conductor *self) { /* 1: the race rolls */
     char *base = *(char **)((char *)self->owner + 0x84); /* RaceBase */
     const int replay = base && *(unsigned *)(base + 0xCC8) >= 2;
     const char *info = *(const char **)((char *)self->owner + 0x70);
     int want = replay ? gt4port_start_used : gt4_start_type();
-    if (!replay && want == GT4_START_GAME) /* the player's own choice comes first, then the cup's rule */
+    if (!replay && gt4_campaign_start((const char *)D_00622F4C + 0x44)) /* GT4 port: a campaign's own start comes before the player's */
+        want = GT4_START_GAME;
+    else if (!replay && want == GT4_START_GAME) /* the player's own choice comes first, then the cup's rule */
         want = gt4_rygar_start(self);
     const int rolls = self->code[0] != 0 && self->xF886 != 0;
     int i;

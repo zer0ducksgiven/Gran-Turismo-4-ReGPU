@@ -23,6 +23,7 @@ internal static class Program
             try
             {
                 if (Game.Running) throw new InvalidOperationException("Close the game first.");
+                Game.EndHelpers(); // an open launcher's campaign editor would lock gt4pc.exe
                 var r = Updater.Apply(Path.GetFullPath(args[apply + 1]), deleteZip: false);
                 File.WriteAllText(log, $"ok: {r.Files} files, launcher changed: {r.LauncherChanged}");
                 return 0;
@@ -102,6 +103,7 @@ internal static class Program
         window.WaitForClose();
         // closed by its X: a garage picture or the wheel's inputs may still be running (Exit has stopped them already)
         var garage = Garage.Stop();
+        Campaigns.Stop();
         Game.EndHelpers();
         try { garage.Wait(TimeSpan.FromSeconds(3)); } catch { } // (its copy of the save, in the temp folder)
         return 0;

@@ -1,5 +1,6 @@
 /* compiler: ee-gcc2.96-no-strict-aliasing */
 #include "grid_ext.h"
+#include "campaign.h"
 extern "C" void gt4_dtor_func_00339348(void *, int) __asm__("_func_00339348");
 extern "C" void gt4_dtor_func_003394F8(void *, int) __asm__("_func_003394F8");
 typedef unsigned long long U64;
@@ -48,7 +49,7 @@ extern "C" void func_0010ED60(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
         info.b0 = (v < 0) ? info.u43 : v;
         int m = cfg->c0;
         /* GT4 port: grid > 6 cars: a full 6-car race gets the grid option's count, no row clamp */
-        RaceInformation__setEntryCars(&info, (gt4_grid_on() && m >= GT4_GRID_GAME && info.u3E >= GT4_GRID_GAME) ? gt4_grid_cars() : (info.u3E < m) ? info.u3E : m);
+        RaceInformation__setEntryCars(&info, gt4_campaign_field(D_00622F4C + 0x44, (gt4_grid_on() && m >= GT4_GRID_GAME && info.u3E >= GT4_GRID_GAME) ? gt4_grid_cars() : (info.u3E < m) ? info.u3E : m));
         func_003D63A8(info.sub130, D_00622F4C + 0xD8);
         course = func_003B7850(&info);
         {

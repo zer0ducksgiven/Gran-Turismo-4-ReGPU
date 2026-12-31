@@ -11,6 +11,7 @@ namespace GT4Launcher;
 /// files (gt4pc --list-files), so nothing is ever written outside the mod's folder. Mods that add cars, in the form
 /// GT3 and GT4 Revisited use, go in as they are (CarMods.cs). A mod can have switches and options of its own, for the
 /// data patches and events in it (ModSwitches.cs).
+/// A mod with campaigns (campaigns/<id>/campaign.ini, the editor's export) keeps that tree as it is.
 /// </summary>
 public static class Mods
 {
@@ -19,8 +20,10 @@ public static class Mods
 
     /// <summary>A mod. Beaten: how many of its files another mod's take the place of, and By: that mod (or mods).
     /// Clashes: the mods in use it says it can't be used with, or that say so of it (their folders, and titles).</summary>
-    public sealed record Mod(string Name, string Title, string Author, string Version, string About, bool On, int Files, long Bytes, int Beaten, string By, CarMods.Item[] Adds, ModSwitches.Shown? Switches, Clash[] Clashes);
+    public sealed record Mod(string Name, string Title, string Author, string Version, string About, bool On, int Files, long Bytes, int Beaten, string By, CarMods.Item[] Adds, ModSwitches.Shown? Switches, Clash[] Clashes, InCampaign[] Campaigns);
     public sealed record Clash(string Name, string Title);
+    /// <summary>A campaign a mod holds, and how many saved games it has (they stay when the mod is removed).</summary>
+    public sealed record InCampaign(string Id, string Name, int Saves);
     /// <summary>What an install did, or (dry) would do: each file's place, and what is odd about it.</summary>
     public sealed record Report(string Name, string Folder, bool Replaces, Placed[] Files, string[] Left, string[] Warnings, CarMods.Item[] Adds);
     public sealed record Placed(string From, string To, long Bytes);
@@ -86,10 +89,14 @@ public static class Mods
             return list;
         }
         var says = ModSwitches.Of(dir.FullName);
+        bool campaigns = Directory.Exists(Path.Combine(dir.FullName, "campaigns"));
         foreach (var f in dir.EnumerateFiles("*", SearchOption.AllDirectories))
         {
             var parts = Path.GetRelativePath(dir.FullName, f.FullName).Split('\\', '/');
             if (says.Uses(string.Join('/', parts))) continue; // (its own patches and events)
+            // (a campaign's folders are its own, whatever their names)
+            if (Array.FindIndex(parts, p => p.Equals("campaigns", StringComparison.OrdinalIgnoreCase)) is >= 0 and var c && c < parts.Length - 2) continue;
+            if (campaigns && CampaignFolders.Contains(parts[0])) continue;
             int at = Array.FindIndex(parts, 0, parts.Length - 1, VolumeFolders.Contains);
             if (at >= 0) list.Add(string.Join('/', parts[at..]));
         }
@@ -99,8 +106,16 @@ public static class Mods
     static Mod Read(DirectoryInfo dir, bool on, int files, int beaten, string by)
     {
         var i = Info(dir.FullName);
-        return new Mod(dir.Name, i.Title, i.Author, i.Version, i.About, on, files, dir.EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length), beaten, by, CarMods.Read(dir).Adds, ModSwitches.Show(dir.Name, ModSwitches.Of(dir.FullName)), []);
+        var campaigns = Campaigns.In(dir.FullName).Select(c => new InCampaign(c.Id, c.Name, Campaigns.Slots(c.Id).Count)).ToArray();
+        // the mod's details name them, and say what removing it leaves
+        var about = i.About;
+        if (campaigns.Length > 0)
+            about = $"{about} {(campaigns.Length == 1 ? "Campaign" : "Campaigns")}: {string.Join(", ", campaigns.Select(c => c.Name))}.{Kept(campaigns)}".Trim();
+        return new Mod(dir.Name, i.Title, i.Author, i.Version, about, on, files, dir.EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length), beaten, by, CarMods.Read(dir).Adds, ModSwitches.Show(dir.Name, ModSwitches.Of(dir.FullName)), [], campaigns);
     }
+
+    static string Kept(InCampaign[] campaigns) => campaigns.Sum(c => c.Saves) is var n && n == 0 ? ""
+        : $" {(n == 1 ? "1 saved game" : $"{n} saved games")} of {(campaigns.Length == 1 ? "it" : "them")}: kept if the mod is removed.";
 
     /// <summary>mod.ini: name, author, version, description (key = value). All of it optional.</summary>
     static (string Title, string Author, string Version, string About) Info(string dir)
@@ -151,6 +166,7 @@ public static class Mods
     static void NotRunning()
     {
         if (Game.Running) throw new InvalidOperationException("The game is running: close it first.");
+        Campaigns.Stop(); // it has read the mods as they were
     }
 
     public static void Set(string name, bool on)
@@ -164,16 +180,23 @@ public static class Mods
         Directory.Move(from, to);
     }
 
-    public static void Remove(string name)
+    /// <summary>Removes a mod. What it returns is a warning to show, or null: campaign saves it leaves behind.</summary>
+    public static string? Remove(string name)
     {
         NotRunning();
-        Directory.Delete(Existing(name), recursive: true);
+        var dir = Existing(name);
+        var kept = Campaigns.In(dir).Select(c => (c.Name, Saves: Campaigns.Slots(c.Id).Count)).Where(c => c.Saves > 0).ToArray();
+        Directory.Delete(dir, recursive: true);
         ModSwitches.Forget(name);
+        return kept.Length == 0 ? null : $"The saved games of {string.Join(", ", kept.Select(c => c.Name))} are kept. Install the mod again to play them.";
     }
 
     /// <summary>What the player wants of the mod's own switches and options; the game reads them at its next start.</summary>
-    public static void Choose(string name, IReadOnlyDictionary<string, bool> features, IReadOnlyDictionary<string, string> options) =>
+    public static void Choose(string name, IReadOnlyDictionary<string, bool> features, IReadOnlyDictionary<string, string> options)
+    {
         ModSwitches.Set(name, ModSwitches.Of(Existing(name)), features, options);
+        Campaigns.Stop();
+    }
     public static ModSwitches.Shown Switches(string name) =>
         ModSwitches.Show(name, ModSwitches.Of(Existing(name))) ?? throw new ArgumentException($"{name} has no switches or options.");
     public static void Defaults(string name)
@@ -193,6 +216,7 @@ public static class Mods
         public bool Named, Replace;
         public bool Part;                     // one of several in its zip
         public bool Rest;                     // what else was beside such mods: nothing wrong if it's of no use
+        public string? Link;                  // a link among its files: no campaign may have one
         public List<(string Path, long Bytes, Func<Stream> Open)> Files = [];
         public Dictionary<string, string> Picked = []; // a file here: its place in GT4.VOL
         public void Dispose() { _zip?.Dispose(); _zip = null; }
@@ -221,6 +245,8 @@ public static class Mods
             {
                 if (p.Files.Count >= 50000) throw new InvalidDataException($"{dir.Name} has too many files to be a mod. Pick the mod's own folder.");
                 p.Files.Add((Path.GetRelativePath(dir.Parent?.FullName ?? dir.FullName, f.FullName), f.Length, () => File.OpenRead(f.FullName)));
+                for (FileSystemInfo? at = f; at is not null && at.FullName.Length > dir.FullName.Length; at = Path.GetDirectoryName(at.FullName) is { } up ? new DirectoryInfo(up) : null)
+                    if (at.LinkTarget is not null) p.Link ??= Path.GetRelativePath(dir.FullName, at.FullName);
             }
             Waiting.Enqueue(p);
             return;
@@ -239,7 +265,11 @@ public static class Mods
                     p.Zip(zip);
                     Waiting.Enqueue(p);
                     foreach (var e in zip.Entries)
-                        if (e.Name.Length > 0 && !e.FullName.StartsWith("__MACOSX/")) p.Files.Add((e.FullName, e.Length, e.Open));
+                        if (e.Name.Length > 0 && !e.FullName.StartsWith("__MACOSX/"))
+                        {
+                            p.Files.Add((e.FullName, e.Length, e.Open));
+                            if (((e.ExternalAttributes >> 16) & 0xF000) == 0xA000) p.Link ??= e.FullName; // (a unix link)
+                        }
                     break;
                 case ".7z" or ".rar":
                     Cancel();
@@ -277,14 +307,15 @@ public static class Mods
     /// <summary>A package that holds mods which add cars: one for each of them, and one for whatever else is there.</summary>
     static void Split(Package p)
     {
-        var roots = CarMods.Roots(p.Files.Select(f => f.Path.Replace('\\', '/')));
-        bool cars = roots.Length > 0;
-        if (!cars) // several mods with switches, each in a folder of its own
-        {
-            roots = [.. p.Files.Select(f => f.Path.Replace('\\', '/')).Where(f => f.EndsWith("/mod.ini", StringComparison.OrdinalIgnoreCase)).Select(f => f[..^"mod.ini".Length])
-                .Where(r => Switches(p, r).Format > 1).OrderByDescending(r => r.Length)];
-            if (roots.Length < 2) return;
-        }
+        var carRoots = CarMods.Roots(p.Files.Select(f => f.Path.Replace('\\', '/')));
+        var campaigns = CampaignRoots(p);
+        if (campaigns.Length > 0) CheckCampaigns(p, p.Source, campaigns); // (before the split cuts the paths down)
+        var roots = carRoots.Concat(campaigns);
+        if (carRoots.Length == 0) // several mods with campaigns or switches, each in a folder of its own
+            roots = roots.Concat(p.Files.Select(f => f.Path.Replace('\\', '/')).Where(f => f.EndsWith("/mod.ini", StringComparison.OrdinalIgnoreCase)).Select(f => f[..^"mod.ini".Length])
+                .Where(r => Switches(p, r).Format > 1));
+        roots = roots.Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(r => r.Length).ToArray();
+        if (carRoots.Length == 0 && roots.Count() < 2) return;
         var found = roots.ToDictionary(r => r, _ => new List<(string Path, long Bytes, Func<Stream> Open)>(), StringComparer.OrdinalIgnoreCase);
         var rest = new List<(string Path, long Bytes, Func<Stream> Open)>();
         foreach (var f in p.Files)
@@ -297,10 +328,69 @@ public static class Mods
         foreach (var (root, files) in found.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
         {
             var name = root.TrimEnd('/').Split('/')[^1] is { Length: > 0 } n ? n : p.Name;
-            Waiting.Enqueue(cars ? new Package { Source = p.Source, Name = name, Folder = FolderName(name), Named = true, Files = files } : new Package { Source = p.Source, Name = name, Part = true, Files = files });
+            Waiting.Enqueue(carRoots.Contains(root, StringComparer.OrdinalIgnoreCase)
+                ? new Package { Source = p.Source, Name = name, Folder = FolderName(name), Named = true, Link = p.Link, Files = files }
+                : new Package { Source = p.Source, Name = name, Part = true, Link = p.Link, Files = files });
         }
         p.Files = rest;
         p.Rest = true;
+    }
+
+    // ---- campaigns: the editor's export is <id>/mod.ini, <id>/campaigns/<id>/..., <id>/liveries/...
+
+    static readonly HashSet<string> CampaignFolders = new(StringComparer.OrdinalIgnoreCase) { "campaigns", "events", "liveries" };
+
+    /// <summary>The folders in a package that hold a campaigns folder with a campaign in it ("" the top, else ending in /).</summary>
+    static string[] CampaignRoots(Package p) => [.. p.Files.Select(f => f.Path.Replace('\\', '/').Split('/'))
+        .Where(s => s.Length >= 3 && s[^1].Equals("campaign.ini", StringComparison.OrdinalIgnoreCase) && s[^3].Equals("campaigns", StringComparison.OrdinalIgnoreCase))
+        .Select(s => string.Concat(s[..^3].Select(x => x + "/"))).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    static bool SafeName(string n) => n.Trim('.', ' ').Length > 0 && n.TrimEnd('.', ' ') == n && n.TrimStart(' ') == n && n.IndexOfAny(Platform.BadNameChars) < 0;
+
+    /// <summary>A package with campaigns is taken whole or not at all: no path that leaves its folder, no link, no file
+    /// too big to be one of a campaign's.</summary>
+    static void CheckCampaigns(Package p, string what, string[] roots)
+    {
+        if (p.Link is not null) throw new InvalidDataException($"{what} has a link in it ({p.Link}): a campaign can't have one.");
+        long total = 0;
+        foreach (var (path, bytes, _) in p.Files)
+        {
+            var parts = path.Replace('\\', '/').Split('/');
+            if (parts.Any(n => n is "" or "." or "..") || path.Contains(':')) throw new InvalidDataException($"{what} has a file with an unsafe path: {path}.");
+            var root = roots.FirstOrDefault(r => path.Replace('\\', '/').StartsWith(r, StringComparison.OrdinalIgnoreCase));
+            if (root is null || CampaignFile(root, path) is not { } to) continue;
+            if (!to.Split('/').All(SafeName)) throw new InvalidDataException($"{what} has a file with an unsafe name: {path}.");
+            total += bytes;
+            if (bytes > (to.EndsWith(".ini", StringComparison.OrdinalIgnoreCase) ? 1 << 20 : 64 << 20) || total > 512L << 20)
+                throw new InvalidDataException($"{what} is too big for a campaign: {path}.");
+        }
+        if (p.Files.Count > 20000) throw new InvalidDataException($"{what} has too many files for a campaign.");
+    }
+
+    /// <summary>A path in the mod's folder that is its campaigns' (or their events and liveries), or null.</summary>
+    static string? CampaignFile(string root, string path)
+    {
+        path = path.Replace('\\', '/');
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return null;
+        path = path[root.Length..];
+        int slash = path.IndexOf('/');
+        return slash > 0 && CampaignFolders.Contains(path[..slash]) ? path : null;
+    }
+
+    /// <summary>The campaigns among the files to be placed, and what in them can't work.</summary>
+    static List<(string Folder, string Id, string Name)> FoundCampaigns(Dictionary<string, (string From, long Bytes, Func<Stream> Open)> place, List<string> odd)
+    {
+        var found = new List<(string, string, string)>();
+        foreach (var (to, f) in place.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (to.Split('/') is not [var top, var folder, var file] || !top.Equals("campaigns", StringComparison.OrdinalIgnoreCase)
+                || !file.Equals("campaign.ini", StringComparison.OrdinalIgnoreCase)) continue;
+            using var r = new StreamReader(f.Open(), Encoding.UTF8);
+            var (id, name) = Campaigns.Ini(r);
+            if (!Campaigns.ValidId(id)) odd.Add($"{to} has no usable id: the game will not offer this campaign.");
+            else found.Add((folder, id, name));
+        }
+        return found;
     }
 
     /// <summary>Installs what can be: { ask } with a question for Answer, or { installed, left } when all of it is done.</summary>
@@ -357,6 +447,8 @@ public static class Mods
     static object? Install(Package p, Dictionary<string, string> all, ILookup<string, string> byName)
     {
         var what = p.Source.Length > 0 ? p.Source : "These files";
+        var campaignRoots = CampaignRoots(p);
+        if (campaignRoots.Length > 0) CheckCampaigns(p, what, campaignRoots);
         if (p.Folder.Length > 0) return InstallCars(p, what);
         // each file's place: its path there with the folders above it (the zip's, the mod's) passed over; else by its
         // name and as many of its folders as agree
@@ -365,9 +457,17 @@ public static class Mods
         var left = new List<string>();
         var root = p.Files.Select(f => f.Path.Replace('\\', '/')).Where(f => f.Equals("mod.ini", StringComparison.OrdinalIgnoreCase) || f.EndsWith("/mod.ini", StringComparison.OrdinalIgnoreCase)).MinBy(f => f.Length)?[..^"mod.ini".Length] ?? "";
         var says = Switches(p, root);
+        // (one root here: several were split into mods of their own)
+        var campaignRoot = campaignRoots.Length == 1 ? campaignRoots[0] : null;
+        if (campaignRoot is not null) says = Switches(p, root = campaignRoot);
         foreach (var (path, bytes, open) in p.Files)
         {
             var parts = path.Split('/', '\\');
+            if ((campaignRoot is null ? null : CampaignFile(campaignRoot, path)) is { } theirs)
+            {
+                if (!place.TryAdd(theirs, (path, bytes, open))) throw new InvalidDataException($"{what}: there are two files for {theirs}.");
+                continue;
+            }
             if (SwitchFile(says, root, path) is { } own)
             {
                 place.TryAdd(own, (path, bytes, open));
@@ -405,16 +505,27 @@ public static class Mods
         }
         if (place.Count == 0 && p.Rest) { Left.AddRange(left); return null; }
         if (place.Count == 0) throw new InvalidDataException(What(p, what));
+        var split = p.Part ? p.Name : null; // (before mod.ini's title takes the name's place)
 
         if (!p.Named && keep.FirstOrDefault(k => k.Name.Equals("mod.ini", StringComparison.OrdinalIgnoreCase)) is { Name: not null } ini)
         {
             using var r = new StreamReader(ini.Open(), Encoding.UTF8);
             if (Values(r.ReadToEnd()).GetValueOrDefault("name", "") is { Length: > 0 } n) p.Name = n;
         }
+        var odd = new List<string>();
+        var found = FoundCampaigns(place, odd);
+        string? own_folder = null;
+        if (found.Count > 0)
+        {
+            // the folder's name is the mod's ID, which campaigns name each other's parts by: the zip's own folder, else
+            // the campaign's ID. Never the title in mod.ini.
+            own_folder = campaignRoot!.TrimEnd('/').Split('/')[^1] is { Length: > 0 } top ? top : split ?? (found.Count == 1 ? found[0].Id : null);
+            if (p.Name.Length == 0) p.Name = found[0].Name;
+        }
         if (p.Name.Length == 0) return new { kind = "name", file = "", name = Path.GetFileNameWithoutExtension(place.Values.First().From) };
-        var folder = FolderName(p.Name);
+        var folder = FolderName(own_folder ?? p.Name);
 
-        return Put(p, what, folder, place.ToDictionary(f => f.Key, f => f.Value), keep, left, [.. Odd(place), .. OddSwitches(says, place.Keys)], []);
+        return Put(p, what, folder, place.ToDictionary(f => f.Key, f => f.Value), keep, left, [.. Odd(place), .. OddSwitches(says, place.Keys), .. odd], []);
     }
 
     /// <summary>A mod that adds cars: every file of it as it is, in a folder of its own name.</summary>
@@ -423,8 +534,9 @@ public static class Mods
         var place = new Dictionary<string, (string From, long Bytes, Func<Stream> Open)>(StringComparer.OrdinalIgnoreCase);
         var left = new List<string>();
         var says = Switches(p, "");
+        bool campaigns = CampaignRoots(p).Contains("");
         foreach (var (path, bytes, open) in p.Files)
-            if ((SwitchFile(says, "", path) ?? CarMods.Place(path)) is { } to) { if (!place.TryAdd(to, (path, bytes, open))) throw new InvalidDataException($"{what}: there are two files for {to}."); }
+            if (((campaigns ? CampaignFile("", path) : null) ?? SwitchFile(says, "", path) ?? CarMods.Place(path)) is { } to) { if (!place.TryAdd(to, (path, bytes, open))) throw new InvalidDataException($"{what}: there are two files for {to}."); }
             else left.Add(path.Split('/')[^1]);
         if (place.TryGetValue("mod.ini", out var ini))
         {
@@ -436,7 +548,14 @@ public static class Mods
             .Concat(Directory.Exists(Root) ? Folders(Root).SelectMany(d => CarMods.Read(d).Adds).Where(a => a.Kind == "rim").Select(a => a.Label) : [])
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var has = CarMods.Read(place.ToDictionary(f => f.Key, f => f.Value.Open, StringComparer.OrdinalIgnoreCase), rims.Contains);
-        return Put(p, what, p.Folder, place, [], left, [.. has.Warnings, .. CarMods.Unused(p.Files.Select(f => f.Path).Where(f => !place.ContainsKey(f.Replace('\\', '/')))), .. OddSwitches(says, place.Keys)], has.Adds);
+        return Put(p, what, p.Folder, place, [], left, [.. has.Warnings, .. FoundWarnings(place), .. CarMods.Unused(p.Files.Select(f => f.Path).Where(f => !place.ContainsKey(f.Replace('\\', '/')))), .. OddSwitches(says, place.Keys)], has.Adds);
+    }
+
+    static List<string> FoundWarnings(Dictionary<string, (string From, long Bytes, Func<Stream> Open)> place)
+    {
+        var odd = new List<string>();
+        FoundCampaigns(place, odd);
+        return odd;
     }
 
     static object? Put(Package p, string what, string folder, Dictionary<string, (string From, long Bytes, Func<Stream> Open)> place, List<(string Name, long Bytes, Func<Stream> Open)> keep, List<string> left, string[] odd, CarMods.Item[] adds)

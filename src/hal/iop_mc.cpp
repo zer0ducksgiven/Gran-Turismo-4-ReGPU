@@ -5,6 +5,8 @@
 // {port, slot, a2, a3, pointer, path[1024]}, for path calls. Every call answers one int.
 #include <windows.h>
 
+#include "hal/campaign/records.h"
+
 #include <cstdint>
 #include <cstring>
 #include <cerrno>
@@ -41,6 +43,7 @@ struct File
     fs::path path;
     bool write = false;
     uint32_t pos = 0;
+    bool wrote = false, failed = false; // any write to it, and whether one fell short
 };
 std::map<int32_t, File> g_files;
 std::string g_cwd = "/";
@@ -49,8 +52,22 @@ fs::path Root()
 {
     static fs::path root = [] {
         wchar_t buf[MAX_PATH] = {};
-        if (GetEnvironmentVariableW(L"GT4_MEMCARD", buf, MAX_PATH))
-            return fs::path(buf);
+        if (const DWORD size = GetEnvironmentVariableW(L"GT4_MEMCARD", nullptr, 0); size > 1)
+        {
+            std::wstring card(size, L'\0');
+            card.resize(GetEnvironmentVariableW(L"GT4_MEMCARD", card.data(), size));
+#if !GT4_MACOS
+            // a long folder (a campaign's save folders go deep): the \\?\ form, which has no length limit
+            if (card.size() > 180 && card.compare(0, 4, L"\\\\?\\") != 0)
+                if (const DWORD n = GetFullPathNameW(card.c_str(), 0, nullptr, nullptr))
+                {
+                    std::wstring full(n, L'\0');
+                    full.resize(GetFullPathNameW(card.c_str(), n, full.data(), nullptr));
+                    card = full.compare(0, 2, L"\\\\") == 0 ? L"\\\\?\\UNC\\" + full.substr(2) : L"\\\\?\\" + full;
+                }
+#endif
+            return fs::path(card);
+        }
         GetModuleFileNameW(nullptr, buf, MAX_PATH);
         // the card picked on the launcher's Saves page: a plain folder name in memcard
         std::string name = GetSettings().memoryCard;
@@ -68,7 +85,7 @@ fs::path Root()
 }
 
 // What the port and its mods keep beside the saves, which the game is not shown (turbo_sounds.ini: from 0.11.1 to 0.11.3)
-bool Ours(const std::string& name) { return name == hal::kCheatsFile || name == hal::kModEventsFile || name == hal::kUsedLotsFile || name == hal::rygar::kKeptFile || name == "xp.ini" || name == "turbo_sounds.ini" || name == "converted.txt"; }
+bool Ours(const std::string& name) { return name == hal::kCheatsFile || name == hal::kModEventsFile || name == hal::kUsedLotsFile || name == hal::rygar::kKeptFile || name == "xp.ini" || name == "turbo_sounds.ini" || name == "converted.txt" || name == "campaign.save" || name == "campaign.save.new" || name == "campaign.save.old"; }
 
 // The card's free 1 KB clusters as a formatted 8 MB card counts them (8000 when empty): each file
 // takes its size in whole clusters, each directory a cluster per two entries ("." and ".." too);
@@ -120,7 +137,11 @@ std::string CardPath(const char* name)
 
 fs::path HostPath(const std::string& card)
 {
-    return card == "/" ? Root() : Root() / fs::path(card.substr(1));
+    if (card == "/")
+        return Root();
+    fs::path rest(card.substr(1));
+    rest.make_preferred(); // (a \\?\ folder takes no "/")
+    return Root() / rest;
 }
 
 bool Match(const char* pat, const char* s)
@@ -228,7 +249,7 @@ int32_t Open(const PathCall& c)
     int32_t fd = 0;
     while (g_files.count(fd))
         fd++;
-    g_files[fd] = { host, (mode & 2) != 0, 0 };
+    g_files[fd] = { host, (mode & 2) != 0, 0, false, false };
     return fd;
 }
 
@@ -274,8 +295,10 @@ int32_t Write(const uint8_t* s)
     if (done != head + rest)
     {
         Log("mc: write: %u of %u bytes (error %lu)", done, head + rest, GetLastError());
+        it->second.failed = true;
         return kNoSpace;
     }
+    it->second.wrote = true;
     it->second.pos += head + rest;
     return int32_t(head + rest);
 }
@@ -434,6 +457,12 @@ int McServ(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
     {
         int32_t fd;
         memcpy(&fd, s, 4);
+#if !GT4_SPECII
+        // a campaign's results go with the game's own save: once that file is written whole (not its icon, not a replay)
+        if (const auto f = g_files.find(fd); f != g_files.end() && f->second.wrote && !f->second.failed)
+            if (const fs::path dir = f->second.path.parent_path().filename(); dir == f->second.path.filename() && dir.string().ends_with("GAMEDATA"))
+                hal::campaign::CommitRecords();
+#endif
         result = g_files.erase(fd) ? 0 : kBadFd;
         break;
     }
@@ -446,7 +475,9 @@ int McServ(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
         int32_t fd;
         memcpy(&fd, s, 4);
         if (const auto f = g_files.find(fd); f != g_files.end() && f->second.path.parent_path().filename().string().ends_with("GAMEDATA")) // (not a replay's)
+        {
             hal::rygar::SaveKept();
+        }
         break;
     }
     case 10: result = 0; break; // Flush: host writes are already through

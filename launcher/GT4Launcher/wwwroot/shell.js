@@ -6,6 +6,7 @@
 const TILES = [
   ["home", "Play", "Your garage, your car and your career, and the start of the game"],
   ["ztune", "Z-tune", "Our GT Mode overhaul: its features, Spec II content, the randomizer and Rygar Edition"],
+  ["campaigns", "Campaigns", "Your own GT Mode careers, and the creator that makes them"],
   ["mods", "Mods", "The mods you install"],
   ["saves", "Saves", "Memory cards, backups and cheats"],
   ["options", "Options", "The experience, graphics, sound, controls, race rules, your disc and this launcher"],
@@ -16,7 +17,8 @@ const TILES = [
 const FIRST = { mods: "mods/installed" } // (a tile whose first group has a name of its own)
 const BARE = ["options/graphics", "options/controls"] // a few choices on the page itself, and all the rest after its "Advanced…"
 const plainOf = (p) => BARE.find((b) => p.startsWith(b + "/")) // an advanced page's simple one
-const ROOMY = ["ztune", "mods", "saves", "options", "report"] // (what has much to show gets the whole screen, without the bar)
+const ROOMY = ["ztune", "campaigns", "mods", "saves", "options", "report"] // (what has much to show gets the whole screen, without the bar)
+const PARENT = { "campaigns/creator": "campaigns" } // a page under another: not one of its groups, and back walks its own pages
 let place = ""
 const at = (p) => place === p
 const area = (p) => p.split("/")[0]
@@ -30,7 +32,7 @@ const panelAt = (p) => document.querySelector(`#panels > [data-at="${p}"]`)
 const usable = (p) => !(state.platform !== "windows" && p.classList.contains("win-only")) && !(state.platform === "mac" && p.classList.contains("not-mac"))
 function groupsOf(p) {
   const b = plainOf(p)
-  return [...document.querySelectorAll("#panels > [data-at]")].filter((e) => { const x = e.dataset.at; return (b ? plainOf(x) === b : area(x) === area(p) && !plainOf(x)) && usable(e) && (x !== "options/legacy" || state.checks.specii) })
+  return [...document.querySelectorAll("#panels > [data-at]")].filter((e) => { const x = e.dataset.at; return (b ? plainOf(x) === b : area(x) === area(p) && !plainOf(x)) && !PARENT[x] && usable(e) && (x !== "options/legacy" || state.checks.specii) })
 }
 function go(to, quiet) {
   to = FIRST[to] || to
@@ -46,14 +48,18 @@ function go(to, quiet) {
   $("head-back").hidden = home || start || drive || !$("bar").hidden
   $("steps").hidden = !(start || (drive && firstTime())) || discOnly
   stepNames()
-  $("head-car").hidden = !home; $("head-xp").hidden = home || start || !$("steps").hidden
+  const camp = area(to) === "campaigns"
+  $("head-car").hidden = !home; $("head-xp").hidden = home || start || camp || !$("steps").hidden
+  $("head-camp").hidden = !camp; $("head-camp").textContent = ""
+  $("cr-foot").hidden = to !== "campaigns/creator"; $("cm-foot").hidden = to !== "campaigns"
+  document.body.classList.toggle("camp", camp)
   if (!start && !drive && !home) {
     const p = panelAt(to), groups = groupsOf(to), tile = TILES.find(([k]) => k === area(to))
     for (const e of document.querySelectorAll("#panels > .panel")) e.hidden = e !== p
     $("title").textContent = plainOf(to) ? panelAt(plainOf(to)).dataset.title + ", advanced" : tile[1]
     $("body-title").textContent = p.dataset.title
     const full = p.classList.contains("full") || p.classList.contains("wide"), way = p.dataset.way || "" // (cols2, cols3: in columns; under: the help below the page; noside: none)
-    $("s-set").className = "s" + (full ? " full" : "") + (p.classList.contains("plain") ? " plain" : "") + (groups.length < 2 ? " nogroups" : " withgroups") + ($("bar").hidden && !full ? " roomy" : "") + (way ? " " + way : "")
+    $("s-set").className = "s" + (full ? " full" : "") + (p.classList.contains("plain") ? " plain" : "") + (groups.length < 2 ? " nogroups" : " withgroups") + ($("bar").hidden && !full ? " roomy" : "") + (camp ? " camp" : "") + (way ? " " + way : "")
     $("group-list").replaceChildren(...groups.map((g) => { const b = el("button", "cat" + (g === p ? " now" : ""), g.dataset.title); b.dataset.go = g.dataset.at; return b }))
     let side = null
     for (const e of document.querySelectorAll("[data-side]")) { const on = e.dataset.side.split(" ").includes(to); e.hidden = !on; if (on) side = e }
@@ -87,6 +93,8 @@ function entered(to, before) {
   if (to === "saves" || to === "saves/backups") loadSaves()
   else if (to === "options/legacy" || to === "ztune" || to === "ztune/specii") loadSpecII()
   else if (to === "report") guarded(loadReport)
+  else if (to === "campaigns") campaignsEnter()
+  else if (to === "campaigns/creator") creatorEnter()
   else if (to === "options/sound") { gt2Status(""); loadGt2() }
   else if (to === "mods/installed") { if (!modsBusy) modsSay(""); loadMods() }
   else if (to === "home" && before) { refresh(); garageLook() }
@@ -107,6 +115,7 @@ function back() {
   if (layoutStart()) return driveBack()
   if (at("home")) return
   blip("cancel")
+  if (at("campaigns/creator")) return creatorBack()
   go(plainOf(place) || "home", true)
 }
 $("head-back").onclick = back
@@ -209,13 +218,15 @@ function out(e) {
 function move(dx, dy) {
   const from = document.activeElement, all = stops()
   if (!all.includes(from)) return land()
-  const a = from.getBoundingClientRect(), home = from.closest(".scroll"), away = !!out(from) // (scrolled away from with the stick: the view comes back to the pointer)
+  // (a slider of the creator's is its whole row: it sits at the right, and going down would step over it)
+  const rect = (e) => (e.closest("#cr-rows .cr-row.slider") || e).getBoundingClientRect()
+  const a = rect(from), home = from.closest(".scroll"), away = !!out(from) // (scrolled away from with the stick: the view comes back to the pointer)
   // (beside: only what is on the same line)
   const best = (list, beside) => {
     let found = null, least = Infinity
     for (const e of list) {
       if (e === from) continue
-      const b = e.getBoundingClientRect()
+      const b = rect(e)
       const ahead = dx ? (dx > 0 ? b.left - a.right : a.left - b.right) : dy > 0 ? b.top - a.bottom : a.top - b.bottom
       if (ahead < -2) continue
       const aside = dx ? Math.max(0, b.top - a.bottom, a.top - b.bottom) : Math.max(0, b.left - a.right, a.left - b.right)
@@ -235,6 +246,8 @@ function move(dx, dy) {
   // the list of groups is what is to the left of a page, and the row one came from is what is to the right of the list
   const list = !layer() && !$("s-set").hidden && $("group-list").querySelector(".now"), inPage = from.closest("#panels")
   const inside = home && best(all.filter((e) => e.closest(".scroll") === home), !!dx)
+  // back from a campaign's buttons: to the campaign they belong to, not to whichever row is level with them
+  if (dx < 0 && at("campaigns") && from.closest("#cm-side") && !inside) { const row = $("cm-rows").querySelector(".cm-row.on"); if (row) return focusOn(row) }
   if (dx < 0 && inPage && !inside && list && seen(list)) { leftAt = from; return focusOn(list) }
   if (dx > 0 && from.classList.contains("cat")) return intoPage()
   if (dy < 0 && from.classList.contains("t") && list && seen(list)) return focusOn(list)
@@ -306,7 +319,7 @@ function press() {
   if (!e || e === document.body) land()
 }
 function group(d) {
-  if (layer() || editing()) return
+  if (layer() || editing() || PARENT[place]) return
   if (layoutStart()) return driveGroup(d)
   const list = groupsOf(place).map((e) => e.dataset.at)
   if (list.length > 1) return go(list[(list.indexOf(place) + d + list.length) % list.length])
@@ -351,7 +364,7 @@ document.addEventListener("keydown", (e) => {
   if (typing) return
   if (e.key === "PageUp" || e.key === "PageDown") { e.preventDefault(); use("board"); const p = !edit && scrollPage(); if (p) p.scrollBy(0, (e.key === "PageUp" ? -.8 : .8) * p.clientHeight); return }
   const k = e.key.toLowerCase()
-  if (k === "q" || k === "e") { use("board"); group(k === "q" ? -1 : 1) } else if (k === "m") { use("board"); song() } else if (e.key === "Tab") use("board")
+  if (k === "x") { use("board"); creatorOther() } else if (k === "q" || k === "e") { use("board"); group(k === "q" ? -1 : 1) } else if (k === "m") { use("board"); song() } else if (e.key === "Tab") use("board")
 })
 let mouseAt = null // (a window that opens under a resting mouse is told where it is: that is no move)
 document.addEventListener("mousedown", () => use("mouse"))
@@ -392,7 +405,7 @@ function readPads() {
   }))
 }
 const held = {} // button → when it is said again
-const PAD = { 0: press, 1: back, 4: () => group(-1), 5: () => group(1), 9: () => at("home") && !layer() && $("launch").click(), 10: song, 12: () => arrow(0, -1), 13: () => arrow(0, 1), 14: () => arrow(-1, 0), 15: () => arrow(1, 0) }
+const PAD = { 0: press, 1: back, 2: () => creatorOther(), 4: () => group(-1), 5: () => group(1), 9: () => at("home") && !layer() && $("launch").click(), 10: song, 12: () => arrow(0, -1), 13: () => arrow(0, 1), 14: () => arrow(-1, 0), 15: () => arrow(1, 0) }
 // at once when the launcher says something changed, and every few milliseconds for what is held down
 setInterval(() => { readPads(); padTick() }, 10)
 const look = { rest: 0, at: 0 }
@@ -560,8 +573,9 @@ function infoXp(key) {
 const SIGN = {
   o: '<svg viewBox="0 0 17 17"><circle cx="8.5" cy="8.5" r="6.8" fill="none" stroke="#ddd" stroke-width="2.4"/></svg>', x: '<svg viewBox="0 0 17 17"><path d="M3 3l11 11M14 3L3 14" stroke="#ddd" stroke-width="2.4" fill="none"/></svg>',
 }
+SIGN.sq = '<svg viewBox="0 0 17 17"><path d="M3 3h11v11H3z" fill="none" stroke="#ddd" stroke-width="2.4"/></svg>'
 SIGN.look = '<svg viewBox="0 0 17 17"><path d="M8.5 0l3.4 4H5.100zM8.500 17l3.4-4H5.100z" fill="#ddd"/><circle cx="8.500" cy="8.500" r="3.400" fill="none" stroke="#ddd" stroke-width="1.8"/></svg>'
-const NAMES = { ps: { ok: SIGN.x, back: SIGN.o, l: "L1", r: "R1", look: ["R", SIGN.look], music: "L3", side: "◀▶" }, xb: { ok: "A", back: "B", l: "LB", r: "RB", look: ["RS", SIGN.look], music: "LS", side: "◀▶" }, board: { ok: "Enter", back: "Esc", l: "Q", r: "E", look: ["PgUp", "PgDn"], music: "M", side: "◀▶" } }
+const NAMES = { ps: { ok: SIGN.x, back: SIGN.o, other: SIGN.sq, l: "L1", r: "R1", look: ["R", SIGN.look], music: "L3", side: "◀▶" }, xb: { ok: "A", back: "B", other: "X", l: "LB", r: "RB", look: ["RS", SIGN.look], music: "LS", side: "◀▶" }, board: { ok: "Enter", back: "Esc", other: "X", l: "Q", r: "E", look: ["PgUp", "PgDn"], music: "M", side: "◀▶" } }
 function keySign(...signs) {
   const k = el("span", "k")
   for (const s of signs.slice(0, -1)) { const e = el("em", /^[A-Z][A-Za-z0-9]+$/.test(s) ? "p" : ""); e.innerHTML = s; k.append(e) }
@@ -578,7 +592,9 @@ function keys() {
     if (!edit && scrollPage()) key(...n.look, "Scroll")
     if (edit) { key(n.side, "Change"); key(n.ok, "Keep"); key(n.back, "Undo") } else {
       key(n.ok, document.activeElement.type === "range" ? "Adjust" : "Select")
-      if (!at("home") || layer()) key(n.back, layer() ? "Close" : plainOf(place) ? "Back" : "Play")
+      const other = !layer() && creatorOtherHint()
+      if (other) key(n.other, other)
+      if (!at("home") || layer()) key(n.back, layer() ? "Close" : plainOf(place) || PARENT[place] ? "Back" : "Play")
     }
   }
   const now = out.map((k) => k.innerHTML).join()
