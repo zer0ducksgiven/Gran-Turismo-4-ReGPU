@@ -63,13 +63,26 @@ bool Unmake(const Block& b, std::vector<uint8_t>& d)
     return true;
 }
 
-const Pack& Opened()
+const std::filesystem::path& Cabins()
 {
-    static const Pack pack = [] {
-        Pack p;
+    static const std::filesystem::path path = [] {
         wchar_t exe[MAX_PATH * 4] = {};
         GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)) - 1);
-        const std::filesystem::path path = std::filesystem::path(exe).parent_path() / L"cabins.pak";
+        return std::filesystem::path(exe).parent_path() / L"cabins.pak";
+    }();
+    return path;
+}
+
+const Pack& Opened(const std::filesystem::path& path)
+{
+    static std::mutex lock;
+    static std::map<std::filesystem::path, Pack> packs;
+    std::lock_guard hold(lock);
+    if (const auto it = packs.find(path); it != packs.end())
+        return it->second;
+    return packs[path] = [&] {
+        Pack p;
+        const std::string called = path.filename().string();
         std::ifstream in(path, std::ios::binary | std::ios::ate);
         if (!in)
             return p;
@@ -79,7 +92,7 @@ const Pack& Opened()
         in.seekg(0);
         if (!in.read(magic, 8) || memcmp(magic, "GT4CABIN", 8) || !in.read(reinterpret_cast<char*>(h), 16) || h[0] != 1 || h[1] > kMost || h[2] > kMost || h[1] + 24ull > whole)
         {
-            Log("cabins.pak: not a file this version can read");
+            Log("%s: not a file this version can read", called.c_str());
             return p;
         }
         std::vector<uint8_t> small(h[1]), d(h[2]);
@@ -116,33 +129,36 @@ const Pack& Opened()
         }
         if (!ok)
         {
-            Log("cabins.pak: it is damaged");
+            Log("%s: it is damaged", called.c_str());
             return Pack{};
         }
         p.path = path, p.body = body;
-        Log("cabins.pak: %zu files, %llu MB", p.files.size(), whole >> 20);
+        Log("%s: %zu files, %llu MB", called.c_str(), p.files.size(), whole >> 20);
         return p;
     }();
-    return pack;
 }
 }
 
-std::vector<std::string> Names(const std::string& folder)
+std::vector<std::string> Names(const std::string& folder) { return Names(Cabins(), folder); }
+std::vector<uint8_t> Read(const std::string& name) { return Read(Cabins(), name); }
+
+std::vector<std::string> Names(const std::filesystem::path& pack, const std::string& folder)
 {
     std::vector<std::string> out;
-    for (const auto& [name, runs] : Opened().files)
+    for (const auto& [name, runs] : Opened(pack).files)
         if (const size_t at = name.rfind('/'); folder == (at == std::string::npos ? "" : name.substr(0, at)))
             out.push_back(name);
     return out;
 }
 
-std::vector<uint8_t> Read(const std::string& name)
+std::vector<uint8_t> Read(const std::filesystem::path& pack, const std::string& name)
 {
     // (the blocks last read: the .ini files, all in one, are asked for one after another)
     static std::mutex lock;
     static uint32_t kept = ~0u;
+    static const Pack* keptOf = nullptr;
     static std::vector<uint8_t> keptBytes;
-    const Pack& p = Opened();
+    const Pack& p = Opened(pack);
     const auto f = p.files.find(name);
     if (f == p.files.end())
         return {};
@@ -152,7 +168,7 @@ std::vector<uint8_t> Read(const std::string& name)
     std::lock_guard hold(lock);
     for (const Run& r : f->second)
     {
-        const std::vector<uint8_t>* d = r.block == kept ? &keptBytes : nullptr;
+        const std::vector<uint8_t>* d = r.block == kept && keptOf == &p ? &keptBytes : nullptr;
         if (const auto o = open.find(r.block); !d && o != open.end())
             d = &o->second;
         if (!d)
@@ -169,15 +185,15 @@ std::vector<uint8_t> Read(const std::string& name)
                 whole = std::move(small);
             if (!ok)
             {
-                Log("cabins.pak: %s could not be read", name.c_str());
+                Log("%s: %s could not be read", pack.filename().string().c_str(), name.c_str());
                 return {};
             }
             d = &(open[r.block] = std::move(whole));
         }
         out.insert(out.end(), d->begin() + r.from, d->begin() + r.from + r.bytes);
     }
-    if (f->second.size() == 1 && f->second[0].block != kept && p.blocks[f->second[0].block].way)
-        kept = f->second[0].block, keptBytes = std::move(open[kept]);
+    if (f->second.size() == 1 && (f->second[0].block != kept || keptOf != &p) && p.blocks[f->second[0].block].way)
+        kept = f->second[0].block, keptOf = &p, keptBytes = std::move(open[kept]);
     return out;
 }
 }

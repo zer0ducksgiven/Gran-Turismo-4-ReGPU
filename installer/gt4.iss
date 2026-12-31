@@ -83,6 +83,8 @@ Type: files; Name: "{app}\gt4.log"
 Type: files; Name: "{app}\gt4_shaders.cache"
 Type: files; Name: "{app}\gt4_shaders64.cache"
 Type: files; Name: "{app}\cabins.pak"
+Type: files; Name: "{app}\car_photos.pak"
+Type: filesandordirs; Name: "{app}\car_photos"
 Type: files; Name: "{app}\launcher\*.old"
 Type: files; Name: "{app}\*.old"
 

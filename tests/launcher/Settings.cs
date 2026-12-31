@@ -114,6 +114,7 @@ static class Tests
         File.WriteAllText(file, "# mine\nrygar = true\nrygar_off = Payouts, qualifying,, bad key\nrygar_on = Gearbox,, bad key\nrygar_gearbox_wear = off\nrygar_penalty_s = 7\nrygar_dq_g = 4.5\nrygar_payout = 1.5 # half more\nsome_key = kept\n");
         var s = GameSettings.Load(file);
         Same(true, s.Rygar, "on");
+        Same(true, s.RygarWarningSeen, "existing user with Rygar Edition on skips the warning modal");
         Same("payouts,qualifying", s.RygarOff, "off");
         Same("gearbox", s.RygarOn, "on, though off as shipped");
         Same("dq_g=4.5 gearbox_wear=off payout=1.5 penalty_s=7", string.Join(" ", s.RygarValues.OrderBy(v => v.Key).Select(v => $"{v.Key}={v.Value}")), "values");
@@ -127,6 +128,7 @@ static class Tests
         s.Rygar = false;
         s.Save(file);
         Same("rygar = false", Line(file, "rygar"), "switched off");
+        Same("rygar_warning_seen = true", Line(file, "rygar_warning_seen"), "warning flag persisted");
         Same("rygar_off = payouts,qualifying", Line(file, "rygar_off"), "off is kept");
         Same("rygar_on = gearbox", Line(file, "rygar_on"), "on is kept");
         Same("rygar_gearbox_wear = off", Line(file, "rygar_gearbox_wear"), "its option too");
@@ -139,8 +141,14 @@ static class Tests
         Same(false, File.ReadAllText(file).Contains("evil"), "a key of another kind");
         File.WriteAllText(file, "disc = x\n");
         Same(false, GameSettings.Load(file).Rygar, "off in a gt4.ini from before it");
+        Same(false, GameSettings.Load(file).RygarWarningSeen, "warning not yet seen when Rygar Edition was off");
         Same("", GameSettings.Load(file).RygarOn, "nothing that is off as shipped is on by itself");
         Same(false, new GameSettings().Rygar, "off for a new player");
+        Same(false, new GameSettings().RygarWarningSeen, "warning not yet seen for a new player");
+        File.WriteAllText(file, "rygar = true\nrygar_warning_seen = false\n");
+        var explicitUnseen = GameSettings.Load(file);
+        Same(false, explicitUnseen.RygarWarningSeen, "explicit rygar_warning_seen = false is respected");
+        Same(false, explicitUnseen.RygarValues.ContainsKey("warning_seen"), "warning flag stays out of RygarValues");
         s.Save(file);
         var again = File.ReadAllText(file);
         GameSettings.Load(file).Save(file);

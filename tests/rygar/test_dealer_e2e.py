@@ -581,5 +581,46 @@ class TestSpecII(Page):
         self.s.wait_page("BuyCarRoot", focus="Buy", timeout=20)
 
 
+class TestCarPreviews(Page):
+    """Default shows static car pictures; rygar_dealer_cars = real_car restores live rotating 3D cars."""
+
+    def card0_crop(self, name):
+        from PIL import Image
+        path = self.s.screenshot(name)
+        im = Image.open(path).convert("RGB")
+        # Card0 car slot excluding cursor arrow on the left (logical 640x480: x=44..156, y=156..222)
+        w, h = im.size
+        return im.crop((int(w * 44 / 640), int(h * 156 / 480), int(w * 156 / 640), int(h * 222 / 480)))
+
+    def test_static_default_and_real_car_option(self):
+        from PIL import ImageChops, ImageStat
+        self.lot()
+        self.number()
+        self.s.look(1.2)
+        self.assertTrue(any("(static picture)" in l for l in self.s.logged("dealer:")), "static picture should be the default")
+        end = time.monotonic() + 30  # (without car_photos.pak the game takes the picture first)
+        while max(ImageStat.Stat(a := self.card0_crop("pic_a")).stddev) <= 10 and time.monotonic() < end:
+            self.s.look(0.5)
+        self.s.look(1.0)
+        a = self.card0_crop("pic_a")
+        self.s.look(0.7)
+        b = self.card0_crop("pic_b")
+        # A car picture is rendered (high contrast) and stays static (no 3D turntable rotation)
+        self.assertGreater(max(ImageStat.Stat(a).stddev), 10.0, "static car picture should be visible on Card0")
+        self.assertLess(sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3.0, 0.5, "static car picture must not rotate")
+        self.s.close(False)
+        self.s = Career.start("TestCarPreviews_3d", self.variant, ini=("rygar = true", "rygar_dealer_cars = real_car"), card=self.card())
+        self.s.boot_to_map()
+        self.lot()
+        self.number()
+        self.s.look(1.2)
+        self.assertTrue(any("(real car)" in l for l in self.s.logged("dealer:")), "real_car option should enable 3D cars")
+        c = self.card0_crop("live_a")
+        self.s.look(0.7)
+        d = self.card0_crop("live_b")
+        self.assertGreater(max(ImageStat.Stat(c).stddev), 10.0, "live 3D car should be visible on Card0")
+        self.assertGreater(sum(ImageStat.Stat(ImageChops.difference(c, d)).mean) / 3.0, 1.5, "focused live 3D car should rotate")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

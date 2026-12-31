@@ -27,6 +27,7 @@ constexpr float kShift[castshadow::kMaps] = { 14, 48, 130, 0, 0 }; // metres pus
 constexpr float kDepth[castshadow::kMaps] = { 1200, 1200, 1200, 1200, 8000 }; // metres from its nearest place to its farthest (DepthOf in the shader)
 constexpr float kTurned[castshadow::kMaps] = { .0003f, .0008f, .002f, 9, .003f }; // how far the sun goes before one is drawn again (radians)
 constexpr float kAlphaCut = .45f; // LeafPS alpha clip threshold
+constexpr UINT kSkyBoundsSide = 32; // 32x32 blocks for SKY cascade (SkySeen wide radius up to +-32 texels at 2048, +-16 at 1024)
 const char kShader[] = R"(
 cbuffer C : register(b0) { float4 rows[3]; };
 Texture2DArray<float> pictures : register(t0);
@@ -45,14 +46,49 @@ Out LeafVS(float3 p : POSITION, float2 uv : TEXCOORD0, uint picture : TEXCOORD1)
     return o;
 }
 void LeafPS(Out i) { clip(pictures.Sample(wrap, float3(i.uv, i.picture)) - .45); }
+
+// Exact (min, max) depth pyramid: 8x8 -> mid (256 or 128), then 8x8 or 4x4 -> bounds (32x32)
+// Reduce1PS reads pictures (t0 = g.maps); Reduce2PS reads midMap (t1 = g.mid)
+Texture2DArray<float2> midMap : register(t1);
+float4 FullVS(uint id : SV_VertexID) : SV_Position
+{
+    const float2 uv = float2((id << 1) & 2, id & 2);
+    return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+float2 Reduce1PS(float4 sv : SV_Position) : SV_Target
+{
+    const int slice = int(rows[0].x);
+    const int2 base = int2(sv.xy) * 8;
+    float lo = 1.0, hi = 0.0;
+    [unroll] for (int y = 0; y < 8; y++)
+        [unroll] for (int x = 0; x < 8; x++)
+        {
+            const float d = pictures.Load(int4(base + int2(x, y), slice, 0));
+            lo = min(lo, d), hi = max(hi, d);
+        }
+    return float2(lo, hi);
+}
+float2 Reduce2PS(float4 sv : SV_Position) : SV_Target
+{
+    const int slice = int(rows[0].x), stepN = int(rows[0].y);
+    const int2 base = int2(sv.xy) * stepN;
+    float lo = 1.0, hi = 0.0;
+    [loop] for (int y = 0; y < stepN; y++)
+        [loop] for (int x = 0; x < stepN; x++)
+        {
+            const float2 m = midMap.Load(int4(base + int2(x, y), slice, 0));
+            lo = min(lo, m.x), hi = max(hi, m.y);
+        }
+    return float2(lo, hi);
+}
 )";
 struct Shadows
 {
     ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> solid, leaf;
-    ComPtr<ID3D12DescriptorHeap> dsvs, srvs;
-    ComPtr<ID3D12Resource> maps, corners, pictures, staging;
-    UINT side = 0, dsvStep = 0;
+    ComPtr<ID3D12PipelineState> solid, leaf, reduce1, reduce2;
+    ComPtr<ID3D12DescriptorHeap> dsvs, srvs, rtvs;
+    ComPtr<ID3D12Resource> maps, mid, bounds, corners, pictures, staging;
+    UINT side = 0, dsvStep = 0, rtvStep = 0, srvStep = 0;
     uint32_t course = 0;
     float roadSpanY = 40, casterSpanY = 60; // vertical elevation spans of the course (metres), for tight low-sun v extents
     bool has = false; // the course's corners are there
@@ -89,10 +125,11 @@ ComPtr<ID3D12Resource> Buffer(ID3D12Device* device, UINT64 size, D3D12_HEAP_TYPE
 }
 bool MapsFor(ID3D12Device* device, UINT side)
 {
-    if (g.maps && g.side == side)
+    if (g.maps && g.mid && g.bounds && g.side == side)
         return true;
-    if (g.maps)
-        PresenterRetire(g.maps.Detach());
+    for (ComPtr<ID3D12Resource>* old : { std::addressof(g.maps), std::addressof(g.mid), std::addressof(g.bounds) })
+        if (*old)
+            PresenterRetire(old->Detach());
     for (auto& d : g.done)
         d.drawn = false;
     D3D12_HEAP_PROPERTIES hp{};
@@ -106,14 +143,46 @@ bool MapsFor(ID3D12Device* device, UINT side)
     if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(&g.maps))))
         return g.maps.Reset(), false;
     PresenterName(g.maps, L"the shadow maps");
+    D3D12_RESOURCE_DESC bd{};
+    bd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    bd.Width = side / 8, bd.Height = side / 8, bd.DepthOrArraySize = castshadow::kMaps, bd.MipLevels = 1, bd.SampleDesc.Count = 1, bd.Format = DXGI_FORMAT_R32G32_FLOAT;
+    bd.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_CLEAR_VALUE bclear{};
+    bclear.Format = DXGI_FORMAT_R32G32_FLOAT, bclear.Color[0] = 1.0f, bclear.Color[1] = 0.0f;
+    if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &bclear, IID_PPV_ARGS(&g.mid))))
+        return g.mid.Reset(), false;
+    PresenterName(g.mid, L"the shadow maps mid bounds");
+    // Bounds texture: side/16 (128x128 at 2048, 64x64 at 1024) with mips down to 32x32 (SKY uses the 32x32 mip; sun cascades use mip 0: 16x16 texels/block -> +-8 texels >= 7.5 max PCF)
+    const UINT boundsSide = side / 16, boundsMips = boundsSide == 128 ? 3 : 2;
+    bd.Width = boundsSide, bd.Height = boundsSide, bd.MipLevels = UINT16(boundsMips);
+    if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &bclear, IID_PPV_ARGS(&g.bounds))))
+        return g.bounds.Reset(), false;
+    PresenterName(g.bounds, L"the shadow maps bounds");
     D3D12_CPU_DESCRIPTOR_HANDLE to = g.dsvs->GetCPUDescriptorHandleForHeapStart();
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
+    host::list_thread::Drain();
     for (UINT k = 0; k < castshadow::kMaps; k++, to.ptr += g.dsvStep)
     {
         D3D12_DEPTH_STENCIL_VIEW_DESC vd{};
         vd.Format = DXGI_FORMAT_D32_FLOAT, vd.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
         vd.Texture2DArray.FirstArraySlice = k, vd.Texture2DArray.ArraySize = 1;
-        host::list_thread::Drain(), device->CreateDepthStencilView(g.maps.Get(), &vd, to);
+        device->CreateDepthStencilView(g.maps.Get(), &vd, to);
+        D3D12_RENDER_TARGET_VIEW_DESC rv{};
+        rv.Format = DXGI_FORMAT_R32G32_FLOAT, rv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
+        rv.Texture2DArray.FirstArraySlice = k, rv.Texture2DArray.ArraySize = 1;
+        device->CreateRenderTargetView(g.mid.Get(), &rv, { rtv.ptr + SIZE_T(k) * g.rtvStep });
+        rv.Texture2DArray.MipSlice = k == castshadow::kSky ? boundsMips - 1 : 0;
+        device->CreateRenderTargetView(g.bounds.Get(), &rv, { rtv.ptr + SIZE_T(castshadow::kMaps + k) * g.rtvStep });
     }
+    // SRV slots 8 and 9: g.maps (R32_FLOAT) and g.mid (R32G32_FLOAT) for the reduction passes
+    D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY, sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    sd.Texture2DArray.MipLevels = 1, sd.Texture2DArray.ArraySize = castshadow::kMaps;
+    D3D12_CPU_DESCRIPTOR_HANDLE srvAt = g.srvs->GetCPUDescriptorHandleForHeapStart();
+    sd.Format = DXGI_FORMAT_R32_FLOAT;
+    device->CreateShaderResourceView(g.maps.Get(), &sd, { srvAt.ptr + SIZE_T(8) * g.srvStep });
+    sd.Format = DXGI_FORMAT_R32G32_FLOAT;
+    device->CreateShaderResourceView(g.mid.Get(), &sd, { srvAt.ptr + SIZE_T(9) * g.srvStep });
     g.side = side;
     return true;
 }
@@ -338,6 +407,48 @@ void DrawOne(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Caster
         draw(c.leafPieces);
     }
     Barrier(list, g.maps.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, UINT(k));
+    // Build exact (min, max) depth bounds for slice k (only runs when cascade k updates):
+    // Sun cascades (0,1,2,4) -> mip 0 at side/16 (128x128 or 64x64, exact 16x16 texels/block); SKY (3) -> 32x32 mip.
+    if (g.reduce1 && g.reduce2 && g.mid && g.bounds)
+    {
+        ID3D12DescriptorHeap* heaps[] = { g.srvs.Get() };
+        list->SetDescriptorHeaps(1, heaps);
+        list->SetGraphicsRootSignature(g.root.Get());
+        const UINT midSide = g.side / 8, boundsSide = g.side / 16, boundsMips = boundsSide == 128 ? 3 : 2;
+        const bool isSky = k == castshadow::kSky;
+        const UINT outSide = isSky ? kSkyBoundsSide : boundsSide;
+        const UINT outSub = (isSky ? boundsMips - 1 : 0) + UINT(k) * boundsMips;
+        const float rc[12] = { float(k), float(midSide / outSide) };
+        list->SetGraphicsRoot32BitConstants(0, 12, rc, 0);
+        // Pass 1: maps[k] -> mid[k] (8x8 reduction)
+        Barrier(list, g.mid.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET, UINT(k));
+        D3D12_CPU_DESCRIPTOR_HANDLE rtv1 = g.rtvs->GetCPUDescriptorHandleForHeapStart();
+        rtv1.ptr += SIZE_T(k) * g.rtvStep;
+        list->OMSetRenderTargets(1, &rtv1, FALSE, nullptr);
+        const D3D12_VIEWPORT vp1{ 0, 0, float(midSide), float(midSide), 0, 1 };
+        const D3D12_RECT rect1{ 0, 0, LONG(midSide), LONG(midSide) };
+        list->RSSetViewports(1, &vp1), list->RSSetScissorRects(1, &rect1);
+        D3D12_GPU_DESCRIPTOR_HANDLE srv1 = g.srvs->GetGPUDescriptorHandleForHeapStart();
+        srv1.ptr += UINT64(8) * g.srvStep;
+        list->SetGraphicsRootDescriptorTable(1, srv1);
+        list->SetPipelineState(g.reduce1.Get());
+        list->DrawInstanced(3, 1, 0, 0);
+        Barrier(list, g.mid.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, UINT(k));
+        // Pass 2: mid[k] -> bounds[k, mip] (2x2 for sun cascades, 8x8 or 4x4 for SKY)
+        Barrier(list, g.bounds.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET, outSub);
+        D3D12_CPU_DESCRIPTOR_HANDLE rtv2 = g.rtvs->GetCPUDescriptorHandleForHeapStart();
+        rtv2.ptr += SIZE_T(castshadow::kMaps + k) * g.rtvStep;
+        list->OMSetRenderTargets(1, &rtv2, FALSE, nullptr);
+        const D3D12_VIEWPORT vp2{ 0, 0, float(outSide), float(outSide), 0, 1 };
+        const D3D12_RECT rect2{ 0, 0, LONG(outSide), LONG(outSide) };
+        list->RSSetViewports(1, &vp2), list->RSSetScissorRects(1, &rect2);
+        D3D12_GPU_DESCRIPTOR_HANDLE srv2 = g.srvs->GetGPUDescriptorHandleForHeapStart();
+        srv2.ptr += UINT64(8) * g.srvStep;
+        list->SetGraphicsRootDescriptorTable(1, srv2);
+        list->SetPipelineState(g.reduce2.Get());
+        list->DrawInstanced(3, 1, 0, 0);
+        Barrier(list, g.bounds.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, outSub);
+    }
 }
 }
 
@@ -345,16 +456,17 @@ bool castshadow::Make(ID3D12Device* device)
 {
     if (g.leaf)
         return true;
-    ComPtr<ID3DBlob> solidVs, leafVs, leafPs, err, sig;
+    ComPtr<ID3DBlob> solidVs, leafVs, leafPs, fullVs, red1Ps, red2Ps, err, sig;
     const auto compile = [&](const char* entry, const char* target, ComPtr<ID3DBlob>& out) {
         if (SUCCEEDED(D3DCompile(kShader, sizeof kShader - 1, "castshadow", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &err)))
             return true;
         Log("castshadow: shader %s: %s", entry, err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
         return false;
     };
-    if (!compile("SolidVS", "vs_5_0", solidVs) || !compile("LeafVS", "vs_5_0", leafVs) || !compile("LeafPS", "ps_5_0", leafPs))
+    if (!compile("SolidVS", "vs_5_0", solidVs) || !compile("LeafVS", "vs_5_0", leafVs) || !compile("LeafPS", "ps_5_0", leafPs) ||
+        !compile("FullVS", "vs_5_0", fullVs) || !compile("Reduce1PS", "ps_5_0", red1Ps) || !compile("Reduce2PS", "ps_5_0", red2Ps))
         return false;
-    const D3D12_DESCRIPTOR_RANGE range{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0 };
+    const D3D12_DESCRIPTOR_RANGE range{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 0, 0, 0 };
     D3D12_ROOT_PARAMETER params[2]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     params[0].Constants = { 0, 0, 12 };
@@ -388,14 +500,33 @@ bool castshadow::Make(ID3D12Device* device)
         pd.SampleMask = ~0u, pd.SampleDesc.Count = 1;
         return SUCCEEDED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&out)));
     };
-    const D3D12_DESCRIPTOR_HEAP_DESC dh{ D3D12_DESCRIPTOR_HEAP_TYPE_DSV, castshadow::kMaps, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 }, sh{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 8, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0 };
+    const auto reducePso = [&](ID3DBlob* ps, ComPtr<ID3D12PipelineState>& out) {
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
+        pd.pRootSignature = g.root.Get();
+        pd.VS = { fullVs->GetBufferPointer(), fullVs->GetBufferSize() };
+        pd.PS = { ps->GetBufferPointer(), ps->GetBufferSize() };
+        pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID, pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+        pd.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        pd.NumRenderTargets = 1, pd.RTVFormats[0] = DXGI_FORMAT_R32G32_FLOAT;
+        pd.SampleMask = ~0u, pd.SampleDesc.Count = 1;
+        return SUCCEEDED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&out)));
+    };
+    const D3D12_DESCRIPTOR_HEAP_DESC dh{ D3D12_DESCRIPTOR_HEAP_TYPE_DSV, castshadow::kMaps, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 },
+        sh{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 10, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0 },
+        rh{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, castshadow::kMaps * 2, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
     g.dsvStep = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
-    if (!pipeline(solidVs.Get(), nullptr, 1, g.solid) || FAILED(device->CreateDescriptorHeap(&dh, IID_PPV_ARGS(&g.dsvs))) || FAILED(device->CreateDescriptorHeap(&sh, IID_PPV_ARGS(&g.srvs))) || !pipeline(leafVs.Get(), leafPs.Get(), 3, g.leaf))
+    g.rtvStep = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    g.srvStep = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    if (!pipeline(solidVs.Get(), nullptr, 1, g.solid) || FAILED(device->CreateDescriptorHeap(&dh, IID_PPV_ARGS(&g.dsvs))) ||
+        FAILED(device->CreateDescriptorHeap(&sh, IID_PPV_ARGS(&g.srvs))) || FAILED(device->CreateDescriptorHeap(&rh, IID_PPV_ARGS(&g.rtvs))) ||
+        !pipeline(leafVs.Get(), leafPs.Get(), 3, g.leaf) || !reducePso(red1Ps.Get(), g.reduce1) || !reducePso(red2Ps.Get(), g.reduce2))
         return Log("castshadow: pipelines failed"), false;
     return true;
 }
 
 ID3D12Resource* castshadow::Texture() { return g.maps.Get(); }
+ID3D12Resource* castshadow::Bounds() { return g.bounds.Get(); }
 
 bool castshadow::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, const hal::rygar::CourseGround& ground, const float centre[3], const float forward[3], bool reuse, const float sun[3], bool sunny, int quality, Maps& out)
 {

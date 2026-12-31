@@ -420,7 +420,7 @@ const mirrorsOn = (set) => ["on", "follow"].includes(set.cockpitMirrors)
 const cockpitMirrorsRow = (full) => subRow(full, "Working mirrors",
   "The mirrors in the cockpit view show the road behind you. This lowers the frame rate, so leave it off on a slower PC.",
   "cockpitMirrors", () => change({ cockpitMirrors: mirrorsOn(state.settings) ? "off" : "on" }))
-// The cockpit view's 3D interiors: a download of their own (Interiors.cs), its button here, under the cockpit view
+// The cockpit view's 3D interiors: a download of their own (Downloads.cs), its button here, under the cockpit view
 let interiors = null, interiorsAt = null // (the state; how far a download is, 0 to 1)
 function interiorsRow(full) {
   const row = el("div", "toggle-row evo-row"), text = el("div"), b = el("button", "ghost small")

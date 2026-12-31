@@ -113,6 +113,7 @@ Page RygarNumbers()
             {
                 const std::string words = o.choices, word = words.substr(at, words.find('|', at) - at);
                 std::string shown = word;
+                std::replace(shown.begin(), shown.end(), '_', ' ');
                 shown[0] = char(toupper(uint8_t(shown[0])));
                 choices.push_back({ Keep(shown), double(i), Keep(word) });
                 at += word.size() + 1;
