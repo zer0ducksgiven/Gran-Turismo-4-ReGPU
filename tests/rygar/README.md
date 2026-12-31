@@ -29,6 +29,7 @@ What the mod is and how it is built: [docs/RYGAR-EDITION-PLAN.md](../../docs/RYG
 | `test_settings_e2e.py` | The pages on the game's Options screen, everything switched off, tips | the same |
 | `test_mods_e2e.py` | Installed mods with switches of their own | the same |
 | `test_car_mods_e2e.py` | Cars a mod adds, with engine sounds bigger than the disc's: in a race without mods, with them, and in a career whose mod is gone since | the same |
+| `test_garage_e2e.py` | GT Mode's garage page and its buttons with most of Z-tune's features off, with all on, without mods and with a car whose mod is gone; the garage opened from an event, the Event Synthesizer and the Championship Builder, and back | the same |
 | `test_newsave_e2e.py` | A new career's first hour: no car, no licence, the first cup, the first car bought | the same |
 | `test_synth_e2e.py` | Z-tune's Event Synthesizer and Championship Builder with the edition on | the same |
 
