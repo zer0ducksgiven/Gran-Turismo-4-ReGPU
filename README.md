@@ -8,10 +8,9 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [0.11.7 beta](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v0.11.7-beta)**
-(31 December 2026), which has grids of up to 128 cars, mends holes in car bodies with sharp textures on, and plays the bigger engine sounds of car mods.
-This is the README of the **1.0 release candidate**, which adds the cockpit view with 3D interiors, GT Mode co-op,
-[Carzlocke](#carzlocke) and [campaigns](docs/CAMPAIGNS.md). None of those four is in 0.11.7.
+**Latest release: [1.0](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v1.0.0)**, which adds the
+cockpit view with 3D interiors, [Carzlocke](#carzlocke), [campaigns](docs/CAMPAIGNS.md) and, as a beta,
+[GT Mode co-op](#gt-mode-co-op-beta).
 [Install it](#installing), see
 [what Z-tune adds](#z-tune), or read the [known issues](#known-issues).
 
@@ -48,7 +47,7 @@ from 0.5.2, all at render scale 4.
 
 ## Status
 
-A playable beta. The
+The game is playable, with everything below working. The
 [release notes](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases) say what changed in each
 version. Parts of the game that haven't been played through yet will have bugs: please send them from the
 launcher's **Report a bug** page, or open an [issue](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/issues).
@@ -136,7 +135,9 @@ the ones you like and leave the rest.
 - **More cars to buy:** cars hidden on the disc, a Vauxhall dealership, weekly 20% sales at three makers, and prize cars
   on sale once you've won them. The hidden cars are in Arcade too.
 
-### GT Mode co-op
+### GT Mode co-op (beta)
+
+**Co-op is a beta feature:** it needs more testing between real PCs, so expect some bugs, and please report them.
 
 Play GT Mode with up to five friends, each with your own save, garage and cars. **Co-op** is a place on the World Map: one player
 starts a session and gives the others its join code, and Discord's Join button works too. You see each other's pointers on the
