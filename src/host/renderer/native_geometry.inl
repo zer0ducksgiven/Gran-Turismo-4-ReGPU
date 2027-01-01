@@ -306,7 +306,8 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
 // have filled `from` in): every small draw reads its 256 bytes before it can start, and over PCIe that showed
 D3D12_GPU_VIRTUAL_ADDRESS ShapeConstants(ID3D12GraphicsCommandList* list, ID3D12Resource* from, UINT64 off, UINT64 bytes, int which = 0)
 {
-    static const bool direct = getenv("GT4_NATIVE_CB") && atoi(getenv("GT4_NATIVE_CB")) == 0; // (tests)
+    // (graphics in the processor read either from the same memory: the copy would only cost them. GT4_NATIVE_CB=0, 1: tests)
+    static const bool direct = getenv("GT4_NATIVE_CB") ? atoi(getenv("GT4_NATIVE_CB")) == 0 : SharedMemoryGpu();
     static struct { ComPtr<ID3D12Resource> buf; UINT64 size = 0; } own[2][kFrames]; // (which 1: the merged shapes' indices)
     auto& o = own[which][g_r.frame];
     if (direct)

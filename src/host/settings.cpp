@@ -351,6 +351,8 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "ss_lighting_strength") s.ssLightingStrength = ParseFloat(value, 0.0f, 2.0f, s.ssLightingStrength);
         else if (key == "rt_shadows") s.rtShadows = ParseBool(value);
         else if (key == "paint_coat") s.paintCoat = ParseFloat(value, 0.0f, 1.0f, s.paintCoat);
+        else if (key == "adaptive_resolution") s.adaptiveResolution = value == "auto" ? 2u : ParseBool(value) ? 1u : 0u;
+        else if (key == "quick_shading") s.quickShading = value == "auto" ? 2u : ParseBool(value) ? 1u : 0u;
         else if (key == "native_lines") s.nativeLines = ParseBool(value);
         else if (key == "scene_lines") s.sceneLines = ParseFloat(value, 1.0f, 2.0f, s.sceneLines);
         else if (key == "msaa") s.msaa = uint32_t(std::clamp(std::atoi(value.c_str()), 0, 8));
