@@ -879,6 +879,12 @@ void Copy(uint8_t* dst, size_t from, size_t bytes)
         memcpy(dst, g_blob.data() + from, bytes);
 }
 
+bool AllZero(size_t from, size_t bytes)
+{
+    std::lock_guard lock(g_m);
+    return !bytes || g_blob.size() < from + bytes || (!g_blob[from] && !memcmp(g_blob.data() + from, g_blob.data() + from + 1, bytes - 1));
+}
+
 bool On()
 {
     uint32_t a, b;

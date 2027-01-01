@@ -270,7 +270,8 @@ struct Renderer
     std::vector<UINT> deadSrv[kFrames]; // slots of grown targets' old views, free once the frame retires
     ComPtr<ID3D12Resource> white;
     ComPtr<ID3D12Resource> abSink; // RT1 of draws that write no alpha (their target's alpha bytes may be read)
-    UINT abSinkRtv = 0;
+    UINT abSinkRtv = 0, abSinkW = 0, abSinkH = 0;
+    UINT abSinkMostW = 0, abSinkMostH = 0, abSinkUses = 0; // asked of it in the last abSinkUses pictures (AbSinkFor)
     // targets as they were before a draw that reads them (SelfCopy), one per size: a draw's view is
     // read when the GPU runs it, so a copy's view must not be pointed elsewhere later in the frame
     struct SelfCopyTex { Target t; std::chrono::steady_clock::time_point lastUse{}; };
@@ -578,6 +579,12 @@ bool SharedMemoryGpu()
     }();
     return is;
 }
+// where less is kept for later, for a picture held up a little now and then: those, and cards with under 3 GB to use
+bool TightMemory()
+{
+    static const bool is = SaveMemory(16) && (SharedMemoryGpu() || (PresenterVideoMemoryBudget() > 0 && uint64_t(PresenterVideoMemoryBudget()) < (3ull << 30)));
+    return is;
+}
 struct TexHeaps
 {
     UINT64 heapBytes = 64ull << 20; // (a heap's)
@@ -761,7 +768,8 @@ ComPtr<ID3D12Heap> MakeTexHeap(UINT64 bytes, D3D12_HEAP_FLAGS flags)
 // A target in a heap of its own (BigHeaps): a kept one that fits with at most an eighth over, else a new one
 ComPtr<ID3D12Resource> BigTarget(D3D12_RESOURCE_DESC rd, UINT64 bytes, D3D12_RESOURCE_STATES state, const D3D12_CLEAR_VALUE* clear)
 {
-    const UINT64 size = (bytes + BigHeaps::kStep - 1) & ~(BigHeaps::kStep - 1);
+    const UINT64 step = TightMemory() && bytes < (8ull << 20) ? BigHeaps::kStep / 4 : BigHeaps::kStep;
+    const UINT64 size = (bytes + step - 1) & ~(step - 1);
     ComPtr<ID3D12Heap> heap;
     UINT64 got = size;
     {
@@ -1423,6 +1431,7 @@ constexpr int kDeadPrim = hal::GsPrim::kDeadPrim; // GsPrim::type: left out (tak
 struct PixelSize { UINT w = 0, h = 0; };
 struct PictureGrids { uint64_t at = ~0ull; Grid whole, scene, wide; bool race = false; }; // race: one runs, or its replay
 void AbSinkHolds(const PictureGrids& g);
+D3D12_CPU_DESCRIPTOR_HANDLE AbSinkFor(const Target& t);
 PixelSize NativeSize();
 Grid g_makeGrid;       // (of a target or Z buffer made now; 0: Scale(), ScaleY())
 PixelSize g_native;    // (this picture's: DrawPicture)
@@ -1696,11 +1705,12 @@ bool Init()
         }
     }
     if (SaveMemory(8))
-        g_rtHeaps.heapBytes = 16ull << 20, g_texHeaps.heapBytes = (SharedMemoryGpu() ? 16ull : 64ull) << 20;
+        g_rtHeaps.heapBytes = (TightMemory() ? 4ull : 16ull) << 20, g_texHeaps.heapBytes = 16ull << 20;
     g_texHeaps.spare = MakeTexHeap(g_texHeaps.heapBytes, g_texHeaps.heapFlags); // (the first heap: made when the first texture comes, it takes this one)
     g_rtHeaps.heapFlags = D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES,
-        // (targets over 4 MB get a heap each: BigHeaps. GT4_RT_OWN=0: committed ones, as up to 0.7.3)
-        g_rtHeaps.maxShift = 22, g_rtHeaps.ownHeaps = !getenv("GT4_RT_OWN") || atoi(getenv("GT4_RT_OWN")) != 0, g_rtHeaps.what = "target";
+        // (targets over 4 MB get a heap each: BigHeaps; over 1 MB where memory is tight, which makes and frees more of them: two
+        // pictures of 23 and 154 ms in eleven races, none in nine without. GT4_RT_OWN=0: committed ones, as up to 0.7.3)
+        g_rtHeaps.maxShift = TightMemory() ? 20 : 22, g_rtHeaps.ownHeaps = !getenv("GT4_RT_OWN") || atoi(getenv("GT4_RT_OWN")) != 0, g_rtHeaps.what = "target";
     g_rtHeaps.spare = MakeTexHeap(g_rtHeaps.heapBytes, g_rtHeaps.heapFlags);
     Log("gs renderer: shaders ready in %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileT0).count());
     PrecompilePsos();
@@ -1883,6 +1893,7 @@ UINT ExtentW(UINT n)
 }
 UINT ExtentH(UINT n)
 {
+    // (half the step holds whole samples too, and 640 x 224 is 704 x 336 for it; but then a wet road's reflections round otherwise)
     const UINT h = g_native.h, step = !h ? 32 : h % 4 == 0 ? 112 : h % 2 == 0 ? 224 : 448;
     return std::min((kTargetH + step - 1) / step * step, (n / step + 1) * step);
 }
@@ -4616,7 +4627,7 @@ void DropDrawnOver(uint64_t before)
     for (const auto& [k, d] : g_r.depths)
         if (d.lastUse < before && DrawnOver(d, k))
             gone.push_back({ k, true });
-    // and of those drawn over lately, all but the last three of a size: enough for the next new ones to take over (a race of 24
+    // and of those drawn over lately, all but the last three of a size (the last, where memory is tight): enough for the next new ones to take over (a race of 24
     // cars had a dozen of the screen's size, 360 MB)
     if (SaveMemory(16))
     {
@@ -4635,7 +4646,7 @@ void DropDrawnOver(uint64_t before)
             int later = 0;
             for (size_t k = 0; k < i; k++)
                 later += spare[k].z == spare[i].z && spare[k].w == spare[i].w && spare[k].h == spare[i].h && spare[k].sx == spare[i].sx && spare[k].sy == spare[i].sy;
-            if (later >= 3)
+            if (later >= (TightMemory() ? 1 : 3))
                 gone.push_back({ spare[i].key, spare[i].z });
         }
     }
@@ -4708,7 +4719,7 @@ void TrimTargets()
     // GT4_TARGET_MB: the share in MB (test runs)
     static const uint64_t kMax = getenv("GT4_TARGET_MB") ? uint64_t(atoi(getenv("GT4_TARGET_MB"))) << 20 : budget / 2;
     const uint64_t kKeep = kMax * 3 / 4;
-    TrimBigHeaps(SaveMemory(16) ? std::min<uint64_t>(budget / 16, 96ull << 20) : budget / 16);
+    TrimBigHeaps(TightMemory() ? 24ull << 20 : SaveMemory(16) ? std::min<uint64_t>(budget / 16, 96ull << 20) : budget / 16);
     if (SaveMemory(8))
         TrimHeaps(g_rtHeaps), TrimHeaps(g_texHeaps);
     if (SaveMemory(16))
@@ -4805,8 +4816,40 @@ const PictureGrids& GridsNow()
 namespace
 {
 // where draws that write no alpha send it: as large as any target (a larger one made when the window's grows)
+void AbSinkMake(UINT w, UINT h)
+{
+    if (g_r.abSink)
+        g_r.uploads[g_r.frame].push_back(std::move(g_r.abSink));
+    const D3D12_CLEAR_VALUE zero8{ DXGI_FORMAT_R8_UNORM, { 0, 0, 0, 0 } };
+    g_r.abSink = Texture2D(w, h, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &zero8, DXGI_FORMAT_R8_UNORM);
+    host::list_thread::Drain(), g_r.device->CreateRenderTargetView(g_r.abSink.Get(), nullptr, Rtv(g_r.abSinkRtv));
+    g_r.abSinkW = w, g_r.abSinkH = h;
+    g_bound.Forget();
+}
+// it, at least as large as the target drawn beside it
+D3D12_CPU_DESCRIPTOR_HANDLE AbSinkFor(const Target& t)
+{
+    const UINT w = UINT(std::lround(t.w * t.sx)), h = UINT(std::lround(t.h * t.sy));
+    g_r.abSinkMostW = std::max(g_r.abSinkMostW, w), g_r.abSinkMostH = std::max(g_r.abSinkMostH, h);
+    if (w > g_r.abSinkW || h > g_r.abSinkH)
+        AbSinkMake(std::max(w, g_r.abSinkW), std::max(h, g_r.abSinkH));
+    return Rtv(g_r.abSinkRtv);
+}
 void AbSinkHolds(const PictureGrids& g)
 {
+    if (SaveMemory(16))
+    {
+        // (as large as the targets of the last 600 pictures: the boot's and the menus' are three times a race's)
+        if (!g_r.abSink)
+            AbSinkMake(1600, 1024);
+        else if (++g_r.abSinkUses >= 600)
+        {
+            if (g_r.abSinkMostW && uint64_t(g_r.abSinkMostW) * g_r.abSinkMostH * 2 < uint64_t(g_r.abSinkW) * g_r.abSinkH)
+                AbSinkMake(g_r.abSinkMostW, g_r.abSinkMostH);
+            g_r.abSinkUses = g_r.abSinkMostW = g_r.abSinkMostH = 0;
+        }
+        return;
+    }
     const UINT w = std::min(16384u, std::max(1600u, UINT(std::ceil(float(kTargetW) * std::max({ float(Scale()), g.scene.x, g.wide.x }))))),
                h = std::min(16384u, UINT(std::ceil(float(kTargetH) * std::max({ float(ScaleY()), g.scene.y, g.wide.y }))));
     if (g_r.abSink)
@@ -4814,11 +4857,8 @@ void AbSinkHolds(const PictureGrids& g)
         const D3D12_RESOURCE_DESC d = g_r.abSink->GetDesc();
         if (d.Width >= w && d.Height >= h)
             return;
-        g_r.uploads[g_r.frame].push_back(std::move(g_r.abSink));
     }
-    const D3D12_CLEAR_VALUE zero8{ DXGI_FORMAT_R8_UNORM, { 0, 0, 0, 0 } };
-    g_r.abSink = Texture2D(w, h, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET, &zero8, DXGI_FORMAT_R8_UNORM);
-    host::list_thread::Drain(), g_r.device->CreateRenderTargetView(g_r.abSink.Get(), nullptr, Rtv(g_r.abSinkRtv));
+    AbSinkMake(w, h);
 }
 }
 // The cars' reflections, a picture of 256 x 256 for each of them at night (the surroundings copied, the lamps drawn over it):
@@ -6804,7 +6844,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (const D3D12_CPU_DESCRIPTOR_HANDLE zc = SsLightDepthCopy(g_r.device, list, zb->tex.Get()); zc.ptr)
                 {
                     copy = true, PresenterGpuMark(9011u << 16);
-                    const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), Rtv(g_r.abSinkRtv) };
+                    const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), AbSinkFor(t) };
                     list->OMSetRenderTargets(2, rtvs, FALSE, &zc);
                     const D3D12_VIEWPORT vp{ 0, 0, float(kTargetW * s), float(kTargetH * sy), 0, 1 };
                     list->RSSetViewports(1, &vp);
@@ -7778,7 +7818,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     bb.Flush(list);
                 }
                 const D3D12_RESOURCE_DESC msd = msNow ? t.ms->GetDesc() : D3D12_RESOURCE_DESC{};
-                const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(msNow ? t.msRtv : t.rtv), msNow ? (writesAlpha ? Rtv(t.msAbRtv) : MsAbSink(UINT(msd.Width), msd.Height)) : Rtv((writesAlpha && !onceDirect) || photo ? t.abRtv : g_r.abSinkRtv) },
+                const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(msNow ? t.msRtv : t.rtv), msNow ? (writesAlpha ? Rtv(t.msAbRtv) : MsAbSink(UINT(msd.Width), msd.Height)) : (writesAlpha && !onceDirect) || photo ? Rtv(t.abRtv) : AbSinkFor(t) },
                                                   dsv = msNow ? (usesZ && zFits ? Dsv(zb.msDsv) : MsNoDsv()) : Dsv(zFits ? zb.dsv : NoDsv());
                 const D3D12_CPU_DESCRIPTOR_HANDLE cRtv = rtvs[0], cAb = msNow ? Rtv(t.msAbRtv) : Rtv(t.abRtv); // (the fills as clears, below)
                 const uint32_t msBit = msNow ? kMsaaBit : 0;

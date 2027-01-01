@@ -97,11 +97,22 @@ void PullMeshes()
 // them all of it is made at once).
 bool g_meshReserved = false;
 constexpr UINT64 kMeshChunk = 2ull << 20, kMeshHeap = 8ull << 20;
+std::vector<bool> g_meshHas; // by chunk
+// Whether nothing was ever written there, so that it reads as 0
+bool MeshBlank(UINT64 at, UINT64 bytes)
+{
+    if (!g_meshReserved || !bytes)
+        return false;
+    for (UINT64 k = at / kMeshChunk; k <= (at + bytes - 1) / kMeshChunk; k++)
+        if (k < g_meshHas.size() && g_meshHas[k])
+            return false;
+    return true;
+}
 void MeshRoom(UINT64 at, UINT64 bytes)
 {
     if (!g_meshReserved || !bytes)
         return;
-    static std::vector<bool> has;
+    std::vector<bool>& has = g_meshHas;
     static std::vector<ComPtr<ID3D12Heap>> heaps;
     static UINT64 used = kMeshHeap; // of the last one
     const UINT64 whole = (g_meshRing->GetDesc().Width + 65535) >> 16; // tiles
@@ -277,6 +288,9 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
         for (const auto& [start, bytes] : { std::pair{ livery::kPaintOffset + face * livery::kPaintFaceBytes, size_t(livery::kPaintFaceBytes) },
                                             std::pair{ livery::kMetalOffset + face * livery::kMetalFaceBytes, size_t(livery::kMetalFaceBytes) } })
         {
+            // (all of them come once at boot, unpainted: 75 MB of zeros. What nothing was written to reads as that already)
+            if (MeshBlank(native::kMeshRing + start, bytes) && livery::AllZero(start, bytes))
+                continue;
             uint8_t* at;
             const auto [from, off] = RingAlloc(bytes, at);
             livery::Copy(at, start, bytes);
