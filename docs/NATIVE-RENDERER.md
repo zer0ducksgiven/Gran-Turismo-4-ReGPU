@@ -164,33 +164,65 @@ under 60 as many still are as the GPU draws in the time a picture is up. A race 
 (above). `GT4_MERGE_MENU=0`: as before. The Mac build has a rule of its own there. `tests/renderer/merge_most.cpp`,
 `tests/rygar/test_slow_gpu_menus_e2e.py` (`set_setting test_menu_slow`).
 
-## Where a picture's time goes on integrated graphics
+## Integrated graphics and pixel-exact pass reductions
 
-Report #113's class of card (graphics in the processor; a Radeon 610M here, two compute units on system memory), a 1920x1080
-window, native scale, a night race with Rygar Edition, six cars, 360 Hz: 21-23 ms a picture on the GPU and 98-99% busy, 40-53
-pictures presented a second (the picture's load changes along the course), the race itself at its full 60 steps (the waits
-above), pictures 61-87 ms old. The same picture takes 0.7 ms on a Radeon RX 7900 XT: the 610M is some 27x slower on identical
-work. At 640x360 the race costs 5.85 ms, so 17.8 ms of the 21.6 at 1080p is pixels that scale with the picture and 3.8 ms is
-not. With `render_scale = 1` (the scene at 640x448) the same card runs the race at its full 60: 8 ms a picture.
+Report 113's class of card (graphics in the processor; a Radeon 610M here, two RDNA2 compute units on system memory), a
+1920x1080 window, native scale (`1411x1058` 4:3, `1920x1058` 16:9), six cars, 360 Hz: before these changes, pictures took
+19.9-31.2 ms on the GPU (98-99% busy, 32-50 pictures a second), against 0.52-0.62 ms on a Radeon RX 7900 XT. The renderer's
+thread is mostly idle — what holds the pictures up is fill rate, full-screen passes, barrier drains and shader register
+pressure. With `render_scale = 1` (640x448) the 610M already runs at a full 60 (8 ms a picture).
 
-What the picture is (`GT4_PROF`, `GT4_GPU_SECTIONS`, `GT4_FRAMELOG`; ms a picture at 1080p): the world's shapes and sprites
-about 8, Rygar's light over it (envlight's passes, its depths' copy and the ground's redraws) 5-7, the display buffer's copy,
-the night's glares and the curves 3.3, the HUD 0.8, the readbacks 0.4, barriers and the gaps between the draws the rest. Every
-draw shows: there is no pixel-exact work to take out, and the card is at its limit for it. The renderer's thread is some 96%
-idle in it (two thirds of it waiting for a buffer's last picture) — what holds the pictures up is the GPU's own work, not the
-port's. To look on such a card: `MESA_VK_DEVICE_SELECT=<pci id>!` picks it (vulkaninfo lists the ids), the switches above log
-the picture's parts.
+To profile on an iGPU on Linux: `MESA_VK_DEVICE_SELECT=<pci id>!` picks it (`vulkaninfo` lists the ids), and `GT4_PROF=1
+GT4_GPU_SECTIONS=3` breaks down every pass.
 
-The switches were checked one by one on this card (a fresh run each, its steady five-second windows against each other; runs of
-one build differ by up to 4%): `GT4_SHAPE_MERGE=1` 6% slower, `GT4_COPY_RUNS=0` 5% slower, `GT4_FOLD_SCENE=0` 3-4% slower,
-`GT4_LAMP_TESTS=0` and `GT4_DEPTH_FIRST=0` within the spread. The defaults are the right ones here.
+Pixel-exact changes made (every one verified against `origin/main` with `tools/render_race.py --tolerance 0 --fraction 0`
+at native 1080p on the 610M: 0 changed pixels across Hong Kong, Tsukuba clear night, Tsukuba 16:9 night, Tsukuba cloudy day,
+Tsukuba storm night, Mid-Field sky hills, and Route 5 high-quality dusk & night, plus `command replay: PASS`):
 
-Tried and not kept: envlight's copy of all of the target (`SelfCopy`) replaced by writing its light into a second texture that
-becomes the target, the glare's `OtherOf` pattern, no copy at all. Every pixel matched main (night, wet, day, `original_hd`:
-exact RGB, cameras, 360-frame physics, GPU replays), but it measured 1.0 ms a picture slower (+3.7%: one run alternating each
-second, 1510 pictures against 1519, 24 of 25 blocks): the copy runs by the copy engine and costs the GPU almost nothing, while
-the target's texture changing every picture costs more than the copy saved. `tools/render_race.py --ini` passes a line of
-gt4.ini to both runs (these comparisons needed `rygar = true`).
+- Integrated-GPU detection (`PresenterIntegratedGpu` -> `SharedMemoryGpu`): checks `D3D12_FEATURE_ARCHITECTURE::UMA`,
+  dedicated VRAM <= 512 MB, and AMD APUs under Linux/VKD3D-Proton (`"AMD Radeon(TM) Graphics"`, where vkd3d exposes GTT as
+  `DEVICE_LOCAL`). On shared-memory GPUs:
+  - `GT4_PS_MERGE` defaults to `0` (keeps Early-Z `NOTEST` and `FILTERED`/`REPEATED` specialized shaders on fill-bound iGPUs).
+  - `GT4_PING_PONG` defaults to `0` on non-macOS shared-memory GPUs (`SelfCopy` into a non-RT copy texture avoids RADV/RDNA2
+    DCC decompress penalties on render-target identity swaps while keeping `alphaDirect`, `onceDirect`, and `SelfCopyAlpha` on).
+  - `CarBoxOn()` defaults to on (showroom/garage 4x car draws box their background and blend to the car).
+- Dedicated `darkenps` (`psoDarken`) for untextured `BlendFloors` sprites (`Cd * 0x7F >> 7`), replacing the general 1500-line
+  `ps` shader (`1.80 -> 0.59 ms` on the 610M).
+- `DropDead` & `DropZeroOverlay`:
+  - Drops dead Z-format target copies whose destination is never read as color or depth (`fbTex < 0`), and marks depth-only
+    Z-copies with `kZCopyOnly` to skip the redundant color draw (`psoZCopy` alone runs).
+  - Drops provably no-op zero-RGB `0x58` sun-glare passes whose alpha is overwritten by a later full-cover pass before any
+    reader (e.g. Rygar races where the game's sun glare is zeroed), even across `kMarkCourseDrawn` / `kMarkWorldDrawn`.
+  - Drops empty all-zero off-screen overlay clears immediately additively blended (`Cs + Cd = Cd`) onto a 24-bit `PSMCT24`
+    display buffer (`DropZeroOverlay`, before `TileSets`), letting `FoldCurves` fold colour curves directly into the scene copy
+    instead of falling back to a separate `kCurvePass` on wet Rygar races.
+- Boxed copies & boot PSOs: `SsLightDepthCopy` copies only the active screen rect (`CopyTextureRegion`), `envApply` boxes
+  `SelfCopy(t)` to the active picture rect, `kCurvePass` clamps its `SelfCopy` box and scissor to the curve rect when ping-pong
+  is off, and `PsoKeysFor` precompiles the non-instanced `kNoTestBit` ground-depth PSO (`0x0B006000`) at boot.
+- `envlight` (`src/host/envlight.cpp`, `src/host/envlight_hlsl.h`, `src/host/renderer/car_normals.inl`):
+  - Conservative 32x18 `carTiles` bitmask computed on CPU in `DrawCarNormals` and packed into bit 24 of the existing `tile`
+    header, skipping full-res `carFaces.Load` in `Round()` across ~95% of the screen at zero GPU pass cost.
+  - Horizon-banded `R8_UNORM` 1/4 -> 1/16 `Tile4PS` / `Tile16PS` summary of `skyWas` hill scores, skipping all 14 `skyWas.Load`
+    taps in `Hills()` wherever no hill pixel is reachable.
+  - Two-RT `AirNoShinePS` when dry with no fog (cuts `AirPS` writes/barriers by a third); `AirCore` skips depth normals and
+    `Round()` on unlit tiles; `#ifdef DRY` strips dead specular/wet code from `Lamps()` and skips `nearLit.Load` on sky pixels
+    in `Around()`.
+  - `Env` hoists frame constants (`ambientLit`, `raySB`, `fallLight`) to `EnvVS`, handles pure-rain flat scenery in `EnvSky*PS`
+    instead of discarding into `EnvRestPS`, discards on `wetness` before 4x `DepthAt`/`scene.Load`/`Around()` in wet mode 1/2,
+    and guards star/moon ALU in `Sky()` with exact branches.
+
+Measured GPU time per picture (1920x1080 window, native scale, 6 cars, 360 Hz):
+
+- Radeon 610M iGPU: Hong Kong `20.08 -> 15.79 ms` (63.3 fps, -21.4%), Tsukuba day clouds `19.92 -> 17.55 ms` (57.0 fps, -11.9%),
+  Tsukuba clear night `22.44 -> 18.73 ms` (53.4 fps, -16.5%), Tsukuba 16:9 night `30.00 -> 20.51 ms` (48.8 fps, -31.6%),
+  Tsukuba storm night `31.17 -> 22.55 ms` (44.3 fps, -27.7%).
+- Radeon RX 7900 XT dGPU control: Tsukuba clear night `0.521 -> 0.429 ms` (-17.7%), Tsukuba storm night `0.616 -> 0.447 ms`
+  (-27.4%), Tsukuba day clouds `0.624 -> 0.416 ms` (-33.3%), Hong Kong `0.550 -> 0.524 ms` (-4.7%).
+
+Tried and not kept: replacing `envlight`'s `SelfCopy` with `OtherOf` RT ping-pong measured 1.0 ms/picture slower (+3.7%,
+alternating each second on the 610M, 24 of 25 blocks), confirming the same RADV RT-swap penalty behind `GT4_PING_PONG=0`;
+storing `carTiles` in `cbuffer C` with dynamic indexing caused VGPR spill in `AirNoShinePS` (+0.91 ms) and was replaced by
+bit 24 of `tile`. `tools/render_race.py --ini` passes a line of `gt4.ini` to both runs.
 
 ## Historical performance notes
 
