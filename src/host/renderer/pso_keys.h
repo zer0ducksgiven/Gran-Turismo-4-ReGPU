@@ -39,6 +39,8 @@ inline uint32_t PsoDrawn(uint32_t key, int merge, bool quick = false)
     uint32_t kinds = key >> kPlainShift & 31;
     if (!kinds)
         return key;
+    if (quick && OwnShaders(key)) // (liveries and interiors have no quick shader: the bit would ask for their SHARP one)
+        key &= ~kQuickBit;
     if (quick && key & kQuickBit) // (where the GPU is what a picture waits for: its clamps are constants, the alpha test is not merged)
         return kinds < 8 ? key & ~(4u << kPlainShift) : key;
     if (merge && kinds < 8)
