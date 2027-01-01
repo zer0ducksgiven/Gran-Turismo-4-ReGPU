@@ -430,7 +430,10 @@ static gt4_dmg_model *adopt(u32 model, u32 mdls)
     return m;
 }
 
-/* RaceCarModel::virtual_08 (this): find the MDLS the car draws, one or two pointers deep */
+/* RaceCarModel::virtual_08 (this): find the MDLS the car draws, one or two pointers deep.
+   From its car_model on: +0xC and +0x10 before it are the driver's and the mechanic's own models, there in an open car (the dents went
+   into the driver, and the bodywork had none). */
+#define CAR_MODEL 0x18
 void gt4_dmg_car_model(u32 self)
 {
     u32 off, found = 0, foundAt = 0;
@@ -440,7 +443,7 @@ void gt4_dmg_car_model(u32 self)
     for (k = 0; k < g_nm; k++)
         if (g_m[k].model == self)
             return;
-    for (off = 0; off < 0x5E0 && !found; off += 4) {
+    for (off = CAR_MODEL; off < 0x5E0 && !found; off += 4) {
         u32 w = RD32(self + off);
         if (inram(w, 0x80) && RD32(w) == MDLS_MAGIC) {
             found = w;
@@ -448,7 +451,7 @@ void gt4_dmg_car_model(u32 self)
         }
     }
     if (!found) {
-        for (off = 0; off < 0x5E0 && !found; off += 4) {
+        for (off = CAR_MODEL; off < 0x5E0 && !found; off += 4) {
             u32 w = RD32(self + off), o2;
             if (!inram(w, 0x200))
                 continue;

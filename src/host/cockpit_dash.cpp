@@ -679,6 +679,12 @@ uint64_t Wheel()
     std::lock_guard lock(g_lock);
     return SeatViewShown() && g_cabin && cabin::On() && !g_cabinRange.empty() && !Replacing() ? g_cabin->wheel : 0;
 }
+bool WheelStands(float at[3])
+{
+    std::lock_guard lock(g_lock);
+    at[0] = g_car.wheel.x, at[1] = g_car.wheel.y, at[2] = g_car.wheel.z;
+    return SeatViewShown() && g_cabin && cabin::On() && !g_cabinRange.empty() && !g_cabin->gt4s;
+}
 bool Replaced(const float at[3])
 {
     std::lock_guard lock(g_lock);

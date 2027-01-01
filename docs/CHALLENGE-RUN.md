@@ -60,6 +60,8 @@ The rest is GT4's own pages, given the run's things while one is on: a lot is `U
 `GetCarRoot`, parts `TuningApplyRoot`, the garage `GarageRoot`. `start_page` brings them back to the map (`WayBack`). The game
 asks `gt4_run_price` what a lot's car costs. `runNext` asks what is due (`State`) and opens it.
 
+SELECT on the map gives the run up for a new one, asked twice (`RunMenu`'s `onKeyPress`, then `run:renew`, as after a finished run).
+
 Whenever the map comes up (`runSync`) the game's money and garage and the run's are made one: what was won, bought or sold on the
 game's pages counts for the run, lost cars leave the garage (`lost.N` in `run.ini`), sold ones leave the run.
 

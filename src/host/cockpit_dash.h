@@ -96,6 +96,7 @@ struct CarPiece { std::vector<CarPoint> points; std::vector<uint16_t> order; boo
 void OwnCar(std::vector<CarPiece>&& pieces);
 uint64_t Lever(); // the texture of its gear lever, when the 3D dashboard has one of its own; 0: none
 uint64_t Wheel(); // the same of its steering wheel; 0 as well while one of ours is drawn in its stead
+bool WheelStands(float at[3]); // where GT4 has it, if the cabin has one of its own: what stands there is GT4's, whatever its texture (cars that share a cabin, other paints)
 // GT4's own wheel in an open car whose 3D dashboard has none, as it is drawn now: its middle, and its ways to the right (metres, any
 // length); where its gear lever's foot is
 bool WantsWheel(float at[3]); // whether that is asked for, and about where it is

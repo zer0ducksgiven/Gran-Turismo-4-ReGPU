@@ -1114,6 +1114,14 @@ void InsideCar(const hal::GsFrame& f)
     }
     moving(dash::Lever(), 0, 0.25, 0.5, g_insideLever);
     moving(dash::Wheel(), 0, 0.6, 1.3, g_insideWheel);
+    if (float want[3]; dash::WheelStands(want))
+        for (const hal::GsPrim& p : f.prims)
+            if (double at[3]; Gt4Shape(f, p) && InsideOf(p.shapeIndex) == 0 && PlaceInCar(f, p.shapeIndex, at) && std::fabs(at[0] - want[0]) + std::fabs(at[1] - want[1]) + std::fabs(at[2] - want[2]) < 0.012)
+            {
+                g_insideSkip[p.shapeIndex] = 1;
+                if (g_insideWheel == UINT32_MAX)
+                    g_insideWheel = p.shapeIndex;
+            }
     // (the driver of ours needs to know where the lever is, and how GT4's own wheel is turned where the dashboard has none)
     if (double at[3]; g_insideLever < f.shapes.size() && PlaceInCar(f, g_insideLever, at))
         dash::LeverIs(at);

@@ -167,7 +167,7 @@ std::string MapPage()
             in.push_back(m::Node("ImageFace", m::Name("W" + n + kind) + " visible digit {0}\n" + m::Rect(w.x, w.y, w.w, w.h) + m::Color({ colour }) + " image_path string {\"image/run/way" + n + ".png\"}\n"));
         }
     const auto stop = [&](const std::string& name, run_art::Spot at, int w, int h, int foot) {
-        in.push_back(m::Node("Composite", m::Name(name) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(at.x - w / 2, at.y - foot, w, h) + " tooltip_key string {\"Choose the next stop.\"}\n" +
+        in.push_back(m::Node("Composite", m::Name(name) + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(at.x - w / 2, at.y - foot, w, h) + " tooltip_key string {\"Choose the next stop, or press SELECT to start a new run.\"}\n" +
             m::Children({ m::Node("ImageFace", m::Name("open") + " visible digit {0}\n" + m::Rect(w / 2 - w * 42 / 72, foot - w * 18 / 72, w * 84 / 72, w * 40 / 72) + m::Color({ "240 160 0 255" }) + " image_path string {\"image/run/ring.png\"}\n"),
                 m::Node("ImageFace", m::Name("done") + " visible digit {0}\n" + m::Rect(w / 2 - w * 40 / 72, foot - w * 17 / 72, w * 80 / 72, w * 38 / 72) + m::Color({ "46 44 48 255" }) + " image_path string {\"image/run/done.png\"}\n"),
                 Model("", "0 0 " + std::to_string(w) + " " + std::to_string(h), 25) })));
@@ -413,6 +413,17 @@ bool PageScript(std::string& d)
             main::sound.play("cancel");
             if (!openConfirmDialog(context, 1, "Leave the run for now? It is saved.")) { return 2; }
             runLeave(context);
+            return 2;
+        )"),
+        // Select: this run given up for a new one
+        FunctionText("onKeyPress", { "context", "event" }, R"(
+            if (event.keysym != 65379) { return 0; }
+            if (event.repeat) { return 2; }
+            main::sound.play("ok");
+            if (!openConfirmDialog(context, 1, "Start a new run? This one ends here, and its cars and money are gone.")) { return 2; }
+            if (!openConfirmDialog(context, 1, "Are you sure? You can't get this run back.")) { return 2; }
+            main::menu::MUtility::GetFormatString("@synth", "run:renew");
+            start_page(context, RunMenu);
             return 2;
         )"),
         FunctionText("onFocusEnter", { "context", "event" }, R"(
