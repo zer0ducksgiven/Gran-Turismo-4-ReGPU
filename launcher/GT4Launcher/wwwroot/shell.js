@@ -429,13 +429,27 @@ function padTick(wheelMuted) {
   const trying = layer() === $("stick-box") // (the sticks are being tried there: only the D-pad moves)
   const now = performance.now(), front = document.hasFocus()
   const down = new Set()
-  let view = 0
+  let view = 0, stickKind = null
   for (const p of padsNow) {
     p.buttons.forEach((v, i) => { if (v > .5) down.add(i) })
     const [x, y] = p.axes
-    if (trying) { if (front && p.axes.some((v) => Math.abs(v) > .6)) use("pad", p.kind) } else if (Math.abs(x) > .6 && Math.abs(x) > Math.abs(y)) down.add(x < 0 ? 14 : 15); else if (Math.abs(y) > .6) down.add(y < 0 ? 12 : 13)
-    if (!trying && Math.abs(p.axes[3]) > Math.max(.2, Math.abs(view))) { view = p.axes[3]; if (front) use("pad", p.kind) }
+    if (trying) {
+      if (p.axes.some((v) => Math.abs(v) > .6)) stickKind = p.kind
+    } else {
+      if (Math.abs(x) > .6 && Math.abs(x) > Math.abs(y)) down.add(x < 0 ? 14 : 15)
+      else if (Math.abs(y) > .6) down.add(y < 0 ? 12 : 13)
+      if (Math.abs(p.axes[3]) > Math.max(.2, Math.abs(view))) {
+        view = p.axes[3]
+        stickKind = p.kind
+      }
+    }
     if (front && down.size && !held.any) use("pad", p.kind)
+  }
+  // A fresh push takes over from the mouse. Keep the finer scroll range once the pad is in use.
+  if (!stickKind) held.stick = false
+  else if (!held.stick) {
+    held.stick = trying || Math.abs(view) > .6
+    if (front && (held.stick || using !== "mouse")) use("pad", stickKind)
   }
   const wDown = typeof wheelNavButtons === "function" ? wheelNavButtons() : new Set()
   const wMuted = !!wheelMuted || !!wmListen || (at("drive/wheel/1") && !wz.said)
@@ -444,7 +458,7 @@ function padTick(wheelMuted) {
     if (front && !held.any) use("pad", "ps")
   }
   held.any = down.size > 0 || (wMuted && wDown.size > 0)
-  if (front) { drivePad(padsNow); lookAbout(view, now) }
+  if (front) { drivePad(padsNow); lookAbout(using === "mouse" ? 0 : view, now) }
   for (const k of Object.keys(PAD)) {
     const i = +k
     if (wMuted && wDown.has(i) && !down.has(i)) { held[i] = held[i] || Infinity; continue }
