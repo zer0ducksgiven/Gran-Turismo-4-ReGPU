@@ -749,7 +749,12 @@ D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12Graphic
         list->ResourceBarrier(2, b);
     };
     both(D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_DEST);
-    if (copyW && copyH && (copyW < UINT(dd.Width) || copyH < dd.Height))
+    // (part of a depth buffer may be copied only where the sample positions can be set; the rest copy it whole)
+    static const bool parts = [&] {
+        D3D12_FEATURE_DATA_D3D12_OPTIONS2 o{};
+        return SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS2, &o, sizeof o)) && o.ProgrammableSamplePositionsTier != D3D12_PROGRAMMABLE_SAMPLE_POSITIONS_TIER_NOT_SUPPORTED;
+    }();
+    if (parts && copyW && copyH && (copyW < UINT(dd.Width) || copyH < dd.Height))
     {
         const D3D12_BOX box{ 0, 0, 0, std::min(copyW, UINT(dd.Width)), std::min(copyH, dd.Height), 1 };
         const D3D12_TEXTURE_COPY_LOCATION to{ g.zcopy.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {} };
