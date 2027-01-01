@@ -1082,6 +1082,42 @@ void InsideCar(const hal::GsFrame& f)
                     keep(k, f.shapes[at].indices / 3, [&](uint32_t n) { return gone[n] != 0 || std::none_of(left.begin(), left.end(), [&](const auto& r) { return n * 3 >= r.first && n * 3 < r.first + r.second; }); });
                 }
             }
+    // (on dirt and snow GT4 puts an open car's roof up: another body, whose dark inside no open car's list knows. What of it is
+    // below the eyes goes, the pillars and the roof's lining stay, as do pieces wholly ahead of the windscreen: wipers)
+    if (const auto c = cabin::Now(); c && !c->wheelAt.set && dash::CabinThere() && !dash::OwnFigure())
+        for (const size_t k : g_insideRun)
+        {
+            const hal::GsPrim& p = f.prims[k];
+            const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
+            if (((p.prim >> 6) & 1) || sd.light < 1 || sd.light > 4 || p.tex < 0 || g_insideSkip[p.shapeIndex] == 1)
+                continue;
+            // (a 206cc's shares its sheet with the tail lamps: the colour is theirs, most of it black)
+            if (const auto look = LiveryTexLook(f, p); !(look.black >= 0.5f && look.solid <= 0.45f) && !(look.solid <= 0.25f && std::max({ look.rgb[0], look.rgb[1], look.rgb[2] }) <= 0.1f))
+                continue;
+            bool ahead = true;
+            for (uint32_t v = 0; v < sd.verts && ahead; v++)
+            {
+                float q[3];
+                ShapePoint(sd, v, q);
+                ahead = q[2] * (turned[k] ? -1.0f : 1.0f) / g_insideUnit < g_insideEye[2] - 0.8f;
+            }
+            if (ahead)
+                continue;
+            std::vector<std::pair<uint32_t, uint32_t>> left{ { 0, sd.indices } };
+            if (const auto t = std::find_if(g_insideTrim.begin(), g_insideTrim.end(), [&](const InsideTrim& o) { return o.prim == k; }); t != g_insideTrim.end())
+                left = std::move(t->runs), g_insideTrim.erase(t);
+            g_insideCabin = std::min(g_insideCabin, k);
+            keep(k, sd.indices / 3, [&](uint32_t n) {
+                bool below = true;
+                for (uint32_t i = 0; i < 3 && below; i++)
+                {
+                    float q[3];
+                    ShapePoint(sd, (reinterpret_cast<const uint16_t*>(g_meshMirror) + sd.index)[n * 3 + i], q);
+                    below = q[1] / g_insideUnit < g_insideEye[1] + 0.06f;
+                }
+                return below || std::none_of(left.begin(), left.end(), [&](const auto& r) { return n * 3 >= r.first && n * 3 < r.first + r.second; });
+            });
+        }
     if (g_insideCabin != SIZE_MAX) // (and the few that have a matrix of their own: an Impreza's black plates, which it draws once it moves)
         for (const hal::GsPrim& p : f.prims)
             if (double at[3]; Gt4Shape(f, p) && InsideOf(p.shapeIndex) == 0 && f.shapes[p.shapeIndex].verts <= 64 && (!pictureOf(p) || (pictureOf(p) != dash::Wheel() && pictureOf(p) != dash::Lever())) && dash::Hides(pictureOf(p), f.shapes[p.shapeIndex].indices / 3, f.shapes[p.shapeIndex].verts, nullptr, &only) && only.empty() &&
