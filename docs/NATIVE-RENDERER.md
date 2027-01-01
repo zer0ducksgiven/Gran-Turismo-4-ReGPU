@@ -172,7 +172,8 @@ select an adapter with `MESA_VK_DEVICE_SELECT=<pci id>!` and set `GT4_PROF=1 GT4
 The log reports GPU time, draws, barriers, waits and copies per picture. Set `GT4_FRAMELOG` to a file
 path for individual frame timings.
 
-The following defaults apply to every adapter. The choice depends on what the draw needs. These passes
+The first and the last of these defaults are for integrated graphics (`WeakGpu`) alone: a graphics card keeps
+`GT4_PS_MERGE=2` and `GT4_PING_PONG=1`, as an FX with a GTX 970 lost 6 to 11% of its frames without them. The rest apply to every adapter. The choice depends on what the draw needs. These passes
 leave the user's resolution and shading settings alone.
 
 - `GT4_PS_MERGE=0` keeps separate shaders for filtered and repeated sampling and for shapes whose alpha

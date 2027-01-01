@@ -2810,7 +2810,9 @@ const PsoWays& Ways()
     static const PsoWays ways = [] {
         const auto env = [](const char* name, int otherwise) { const char* e = getenv(name); return e ? atoi(e) : otherwise; };
         PsoWays w;
-        w.merge = env("GT4_PS_MERGE", w.merge);
+        // (A graphics card mostly waits for the drawing thread, where fewer pipeline changes count: an FX with a GTX 970 lost
+        // 6 to 11% of its frames without the two defaults that WeakGpu decides, this and PingPong's.)
+        w.merge = env("GT4_PS_MERGE", GT4_MACOS || WeakGpu() ? 0 : 2);
         // On Mac, indirect draws are played back one by one, so per-instance shape numbers save nothing.
         w.instanced = env("GT4_SHAPE_INDIRECT", GT4_MACOS ? 0 : 1) != 0 && env("GT4_SHAPE_MERGE", 0) != 1;
         w.sharp = env("GT4_SHARP", GetSettings().sharpTextures) != 0;
@@ -2997,8 +2999,8 @@ ID3D12PipelineState* PsoFast(unsigned blend, unsigned ztst, bool zwrite, unsigne
         return PsoFor(blend, ztst, zwrite, mask, nat & ~(kNoTestBit | kSharpBit));
     static const uint32_t only = getenv("GT4_PLAIN_KINDS") ? uint32_t(atoi(getenv("GT4_PLAIN_KINDS"))) : 31u; // (tests)
     kinds &= only;
-    // Keep FILTERED, REPEATED and NOTEST specialized by default. To trade pixel work for fewer pipeline
-    // switches on a CPU-bound run, GT4_PS_MERGE=1 shares sampling code and 2 also shares the alpha test.
+    // FILTERED, REPEATED and NOTEST have shaders of their own on a Mac and on graphics in the processor. Elsewhere they are
+    // merged for fewer pipeline switches: GT4_PS_MERGE=1 shares sampling code, 2 (the default there) the alpha test as well.
     static const int merge = Ways().merge;
     const uint32_t key = PsoDrawn(PsoKey(blend, ztst, zwrite, mask) | kinds << kPlainShift | nat, merge, Ways().quick);
     if (!(key >> kPlainShift & 1))
@@ -3993,12 +3995,12 @@ void CompareCopy(ID3D12GraphicsCommandList* list, Target& from, Target& to, cons
     checks.push_back(std::move(c));
 }
 
-// A boxed copy keeps the target and the pixels outside the draw intact. GT4_PING_PONG=1 tries a
-// second render target where the pass can replace the whole picture. 2 alternates every second.
+// A boxed copy keeps the target and the pixels outside the draw intact: the default on graphics in the processor.
+// GT4_PING_PONG=1, the default elsewhere: a second render target where the pass can replace the whole picture. 2 alternates.
 bool PingPong()
 {
     static const int mode = getenv("GT4_PING_PONG") ? atoi(getenv("GT4_PING_PONG")) : 0;
-    return mode == 2 ? (int(hal::GameSeconds()) & 1) != 0 : GT4_AB_SWITCH("GT4_PING_PONG", false);
+    return mode == 2 ? (int(hal::GameSeconds()) & 1) != 0 : GT4_AB_SWITCH("GT4_PING_PONG", !WeakGpu());
 }
 
 // A draw whose texture is the frame buffer it draws into (GT4's car thumbnails: the picture drawn
