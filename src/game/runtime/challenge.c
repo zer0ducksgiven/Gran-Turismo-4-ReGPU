@@ -149,10 +149,10 @@ void gt4_run_step(char *conductor)
     if (rule == RUN_RULE_FAST_WEAR)
     {
         const float all = (float)gt4_run_wear();
-        F(wear, 8) = -9900.0f + all * 0.35f, F(wear, 0x10) = -9900.0f + all * 0.6f, F(wear, 0x18) = -9900.0f + all * 1.8f;
+        F(wear, 8) = -9900.0f + all * 0.35f, F(wear, 0x10) = -9900.0f + all * 0.6f, F(wear, 0x18) = -9900.0f + all * 3.0f;
     }
     if (rule == RUN_RULE_WORN_TYRES) {
         const int wheels = U8(func_00359510(data), 1);
-        for (i = 0; i < wheels; i++) F(car, 0x164 + i * 0xEC + 0xAC) = F(wear, 0x10);
+        for (i = 0; i < wheels; i++) F(car, 0x164 + i * 0xEC + 0xAC) = F(wear, 0x10) + (F(wear, 0x18) - F(wear, 0x10)) * 0.23f; /* (a cold new tyre already costs what the second pair does) */
     }
 }

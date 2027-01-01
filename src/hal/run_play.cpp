@@ -373,7 +373,7 @@ std::string Launch(const Own& o, const Race& r, bool boss)
     }
     live.pace = std::min(100, 80 + 5 * StageNow() / 2 + (r.target >= 3 && (StageNow() || Step()) ? 2 : 0)); // (85 is GT4's Sunday Cup, 100 its hardest races)
     live.twist = r.twist;
-    live.wear = int(r.minutes * 60 * (8 + o.hp / 15.0)); // (a 75 HP car wears a tyre by 6 to 13 a second)
+    live.wear = int(r.minutes * 60 * (4 + o.hp / 25.0)); // (57 HP driven gently wears a tyre by 4 a second)
     double most;
     const std::vector<Near> close = Rivals(o, r, boss, most);
     if (close.size() < size_t(live.cars - 1))
