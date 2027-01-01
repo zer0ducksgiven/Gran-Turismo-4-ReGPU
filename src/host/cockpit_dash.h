@@ -66,7 +66,8 @@ bool Deck(DeckTop& out);
 bool Room(float out[3], bool turned);
 // The same for the damage's code, which keeps the dents out of it (game/runtime/damage_model.c): in tenths of a millimetre, 3: 1
 // for a car turned half round, 4 to 7: DoorMirrorsAt's (7: 0 without). 0 all: not known (GT4_INSIDE_ROOM=0, tests)
-int RoomPart(int which);
+int RoomPart(int which); // (8, 9: told by the damage code, whether the player's car has no dents, or some)
+bool Dented();
 bool LooksTurned(const float eye[3]); // whether the eye, as the pieces give it, is that of the car turned half round
 // The cabin's parts for the views from outside (renderer/dash.inl OutsideCabins): as Parts' own, but none that moves by a piece
 // of GT4's (an open car's wheel and lever: GT4 draws its own there)

@@ -571,13 +571,23 @@ static const std::vector<uint8_t>& LampPiece(const std::shared_ptr<const cabin::
     const auto mix = [](uint64_t h, uint64_t v) { return (h ^ v) * 0x100000001B3ull; };
     uint64_t key = mix(mix(mix(0xCBF29CE484222325ull, texture), uint64_t(sd.indices) << 32 | sd.verts), std::hash<std::string>{}(c->name) * 2 + (&list == &c->hiddenTri) + list.size() * 1024); // (its size: a racing interior has more than the street one)
     const uint8_t* mesh = g_meshMirror + sd.mesh;
+    // (dents move its points, but not up or down: by their heights it is known for what it was before)
+    static std::unordered_map<uint64_t, uint64_t> whole_; // by heights -> the key it had undented
+    uint64_t heights = key;
     for (const uint32_t v : { 0u, uint32_t(sd.verts) / 2, uint32_t(sd.verts) - 1 })
     {
         uint32_t q[3];
         memcpy(q, mesh + v * native::kVertexBytes, 12);
+        heights = mix(heights, q[1]);
         for (const uint32_t x : q)
             key = mix(key, x);
     }
+    if (whole_.size() > 20000)
+        whole_.clear();
+    if (!dash::Dented())
+        whole_[heights] = key;
+    else if (const auto was = whole_.find(heights); was != whole_.end() && known.contains(was->second))
+        key = was->second;
     const auto [it, fresh] = known.try_emplace(key);
     if (!fresh)
         return it->second;

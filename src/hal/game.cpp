@@ -624,6 +624,9 @@ extern "C" int GT4_GAME_ABI gt4_damage_param_host(int which)
     static const int steer = getenv("GT4_DAMAGE_STEER_SIGN") ? atoi(getenv("GT4_DAMAGE_STEER_SIGN")) : 1; // -1 flips the steering pull
     static const int scale = getenv("GT4_DAMAGE_SCALE") ? atoi(getenv("GT4_DAMAGE_SCALE")) : 150;
     static const int fric = getenv("GT4_DAMAGE_FRICTION") ? atoi(getenv("GT4_DAMAGE_FRICTION")) : 100;
+    static const int sides = getenv("GT4_DAMAGE_SIDES") ? atoi(getenv("GT4_DAMAGE_SIDES")) : 0; // (so many hits along the first car's sides)
+    if (which == 5)
+        return sides;
     if (which == 4)
         return fric;
     if (which == 3)

@@ -623,7 +623,7 @@ static u32 pick(const gt4_dmg_model *m, const gt4_damage_car *c, const gt4_blk *
    stays as it is. Half its width at the door trims' top, that top, its front there (metres; the front is at -z, or at +z for a
    car turned half round); it narrows upwards, as the windows and the windscreen lean, and goes on ahead under the dashboard.
    Then where its door mirrors are: from how far out, their middle's height and place along the car, how far they reach from it.
-   The cabin has its own there: one bent out of place stood before it. (Torn off they go as ever.) */
+   The cabin has its own there: one bent out of place stood before it. */
 static int in_room(const float *p, float dx, float dz)
 {
     float x = p[0] + dx, z = (p[2] + dz) * g_room[3], up = p[1] - g_room[1], over = up > 0.06f ? up - 0.06f : 0.0f, front;
@@ -639,6 +639,8 @@ static int at_mirror(const float *p)
     float y = p[1] - g_room[5], z = p[2] * g_room[3] - g_room[6];
     return (p[0] > g_room[4] || p[0] < -g_room[4]) && y < g_room[7] && y > -g_room[7] && z < g_room[7] && z > -g_room[7];
 }
+/* (the cabin's mirrors stay on: GT4's own, torn loose, hung aslant through them, its glass before theirs) */
+static int cabin_mirrors(const gt4_dmg_model *m) { return g_roomOf == m && g_room[7] > 0.0f; }
 static void keep_out(const float *p, float *o)
 {
     float dx = o[0] - p[0], dz = o[2] - p[2], lo = 0.0f, hi = 1.0f;
@@ -956,7 +958,7 @@ static void tear_loose(gt4_dmg_model *m, const gt4_damage_car *c, int car)
             }
         }
         for (p = 1; p < 8; p++)
-            if (!m->pst[p] && worst[p] > g_partThr[p]) {
+            if (!m->pst[p] && worst[p] > g_partThr[p] && !(p >= 6 && cabin_mirrors(m))) {
                 m->pst[p] = 1;
                 m->pt[p] = 0;
                 m->pspeed[p] = gt4_damage_speed(car);
@@ -1069,6 +1071,7 @@ static void tick_car(gt4_dmg_model *m, int car)
         return;
     if (car == 0) {
         int other = 0;
+        gt4_damage_room_host(8 + (c->ndents != 0)); /* (told before its points move: the renderer knows its pieces by them) */
         for (p = 0; p < 8; p++) {
             float v = p == 3 ? (gt4_damage_room_host(3) ? -1.0f : 1.0f) : gt4_damage_room_host(p) * 0.0001f;
             other |= v != g_room[p];
@@ -1077,6 +1080,10 @@ static void tick_car(gt4_dmg_model *m, int car)
         if (other && m->dented) /* the dents there are, once more */
             m->hitsApplied = c->hits - 1;
         g_roomOf = g_room[0] > 0.0f ? m : 0;
+        if (other && cabin_mirrors(m)) { /* (torn off before the cabin was there: back on) */
+            m->pst[6] = m->pst[7] = 0;
+            m->pt[6] = m->pt[7] = 0;
+        }
     }
     for (p = 1; p < 8; p++)
         anim |= m->pst[p] == 1 || m->pst[p] == 2;
@@ -1142,6 +1149,13 @@ static void tick_hits(void)
     u32 lo = 0xFFFFFFFFu;
     int i, k;
     g_budget = FRAME_WORK;
+    if (gt4_damage_param_host(5)) { /* (tests: hits along both of the first car's sides, one a second, from 25 seconds on) */
+        static int tick;
+        if (++tick % 60 == 0 && tick > 1500 && (tick - 1500) / 60 <= gt4_damage_param_host(5)) {
+            const int n = (tick - 1500) / 60, side = n & 1 ? 1 : -1;
+            gt4_damage_hit(0, 8, 1.5f, 0.9f * side, 0.9f - 0.3f * (n / 2 % 6), -0.8f * side, n % 3 ? -0.6f : 0.6f);
+        }
+    }
     for (k = 0; k < g_nm; k++)
         if (g_m[k].model - 0x11F0u < lo)
             lo = g_m[k].model - 0x11F0u;

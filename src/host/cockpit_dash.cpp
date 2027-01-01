@@ -539,6 +539,7 @@ bool CabinThere()
     std::lock_guard lock(g_lock);
     return SeatViewShown() && g_cabin && cabin::On() && !g_cabinRange.empty();
 }
+static std::atomic<bool> g_dented{ false }; // the player's car has dents (RoomPart)
 bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* first, std::vector<std::pair<uint32_t, uint32_t>>* only)
 {
     std::lock_guard lock(g_lock);
@@ -560,6 +561,33 @@ bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* f
             }
             runs.insert(runs.end(), h.only.begin(), h.only.end());
         }
+    // (a dent moves a piece's first point up to 45 cm, never up or down: GT4's own mirror stood before ours from the first hit that
+    // did. The nearest entry for a piece just like it, at its height)
+    if (!any && first && g_dented)
+    {
+        const cabin::Cabin::Hidden* nearest = nullptr;
+        float least = 0.5f;
+        const auto bent = [&](const cabin::Cabin::Hidden& h) {
+            return h.placed && (h.texture == texture || h.texture == ~0ull) && h.triangles && h.triangles == triangles && h.points && h.points == points && std::fabs(first[1] - h.at[1]) < 0.015f;
+        };
+        for (const auto* list : { &g_cabin->hidden, &g_cabin->doorMirrors })
+            for (const cabin::Cabin::Hidden& h : *list)
+                if (const float off = std::hypot(first[0] - h.at[0], first[2] - h.at[2]); bent(h) && off < least)
+                    least = off, nearest = &h;
+        for (const auto* list : { &g_cabin->hidden, &g_cabin->doorMirrors })
+            for (const cabin::Cabin::Hidden& h : *list)
+                if (nearest && bent(h) && std::hypot(nearest->at[0] - h.at[0], nearest->at[2] - h.at[2]) < 0.015f)
+                {
+                    any = true;
+                    if (h.only.empty())
+                    {
+                        if (only)
+                            only->clear();
+                        return true;
+                    }
+                    runs.insert(runs.end(), h.only.begin(), h.only.end());
+                }
+    }
     if (any && only)
     {
         std::sort(runs.begin(), runs.end());
@@ -954,8 +982,11 @@ bool Deck(DeckTop& out)
     return top.picture != nullptr;
 }
 static std::atomic<int> g_room[8]; // (RoomPart)
+bool Dented() { return g_dented; }
 int RoomPart(int which)
 {
+    if (which == 8 || which == 9)
+        return g_dented = which == 9, 0;
     static const bool off = getenv("GT4_INSIDE_ROOM") && !atoi(getenv("GT4_INSIDE_ROOM"));
     return off ? 0 : g_room[which & 7].load();
 }
