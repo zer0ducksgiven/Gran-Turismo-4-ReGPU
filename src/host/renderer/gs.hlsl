@@ -23,6 +23,7 @@ Texture2D dstc : register(t4); // TEST.DATE: the target as it was before the dra
 SamplerState samp : register(s0);
 SamplerState sampA : register(s2); // SHARP: anisotropic over the mipmaps, repeating
 SamplerState sampW : register(s3); // and bilinear, repeating
+SamplerState sampQ : register(s8); // QUICK: bilinear, repeating, no mipmaps (a driver told to filter better than it is asked to leaves it alone)
 SamplerState sampL : register(s1); // linear, clamped: targets read at their own resolution, the picture to the window
 SamplerState packRR : register(s4); // a texture pack's pictures (Packed): repeat or clamp along U and V
 SamplerState packCC : register(s5);
@@ -941,7 +942,68 @@ float WindowsIn(float3 r, float3 key, float rough) {
 
 // SV_Target1: the alpha byte as the GS writes it (Target::ab), beside the target's own alpha (0x80 = 1.0 at most)
 PO ps(P i) {
-#ifdef LEAN
+#ifdef QUICK
+    // (quick_shading: GT4's own shapes, with the GPU's filter for the GS's. The places in the texture are the GS's sixteenths of
+    // a texel, so the weights are the GS's too; its rounding down at each of three steps is one here: a level or two at most
+    // between them. For graphics that ps, exact, is too much for: a third of its instructions, one read of the texture for four)
+    const float3 qc = floor(i.c.rgb * 255.0 + 0.01);
+    const float qa = floor(i.c.a * 128.0 + 0.5);
+    float3 v = qc;      // (bytes)
+    float ga = i.c.a * 128.0; // (GS units)
+    if (i.t.w > 0.5) {
+#ifdef TARGET
+#ifdef NATIVE
+        const float2 qst = i.t.xy;
+#else
+        const float2 qst = i.t.xy / i.t.z;
+#endif
+        const float2 qat = clamp(qst, m9.xy, m9.zw); // (m9: what CLAMP leaves of it)
+        float4 t = FbAlpha(tex.SampleLevel(sampL, qat, 0), m6.z > 1.5 ? abi.SampleLevel(sampL, qat, 0).r : 0.0);
+#else
+#ifdef NATIVE
+        const float2 qt = i.t.xy * m1.xy;
+#else
+        const float2 qt = i.t.xy / i.t.z * m1.xy;
+#endif
+#ifdef FILTERED
+        const float2 qat = floor(qt * 16.0 + (1.0 / 64.0 - 8.0)) / 16.0 + 0.5;
+#else
+        #ifdef NATIVE
+        const float qw = i.t.z;
+#else
+        const float qw = 1.0 / max(abs(i.t.z), 1e-30);
+#endif
+        const float lod = m5.z > 0.5 ? m5.w : log2(max(abs(qw), 1e-30)) * exp2(m0.w) + m5.w;
+        const float2 qat = (lod <= 0.0 ? m5.x : m5.y) > 0.5 ? floor(qt * 16.0 + (1.0 / 64.0 - 8.0)) / 16.0 + 0.5 : floor(qt + 1.0 / 64.0) + 0.5;
+#endif
+        // (frac: the sampler keeps fewer bits of a place many repeats off)
+        float4 t = tex.SampleLevel(sampQ, frac(clamp(qat, m9.xy, m9.zw) / m1.xy), 0);
+#endif
+        if (mode.w > 0.5) t.a = mode.w - 1.0;
+        const float3 tc = floor(t.rgb * 255.0 + 0.05);
+        const float ta = t.a * 128.0;
+        v = mode.x > 0.5 && mode.x < 1.5 ? tc : floor(tc * qc / 128.0) + (mode.x > 1.5 ? i.c.a * 128.0 : 0.0);
+        if (mode.y > 0.5)
+            ga = mode.x < 0.5 ? floor(floor(ta + 0.5) * qa / 128.0) : mode.x > 1.5 && mode.x < 2.5 ? ta + i.c.a * 128.0 : ta;
+        v = min(v, 255.0);
+    }
+#ifndef NOTEST
+    const float a8 = floor(min(ga, 255.0) + 0.5), d8 = a8 - pad.y;
+    const bool ok = pad.x < 0.5 ? false : pad.x < 1.5 ? true : pad.x < 2.5 ? d8 < 0.0 : pad.x < 3.5 ? d8 <= 0.0 : pad.x < 4.5 ? d8 == 0.0 : pad.x < 5.5 ? d8 >= 0.0 : pad.x < 6.5 ? d8 > 0.0 : d8 != 0.0;
+    if (ok == (mode.z > 0.5)) discard;
+#endif
+    const uint fc = uint(m7.z);
+    const float3 fog = float3(fc & 255u, (fc >> 8) & 255u, fc >> 16);
+    v = floor((v - fog) * (i.f < 0.0 ? 256.0 : floor(i.f * 255.0 + 0.5)) / 256.0) + fog;
+    PO qo;
+    qo.c = float4(v / 255.0, mode.y > 0.5 ? saturate(ga / 128.0) : i.c.a);
+    if (m7.w < -0.5) { // (the blend's rounding a floor: below)
+        const float C = m7.w > -1.5 ? saturate(qo.c.a) : min((-m7.w - 2.0) / 128.0, 1.0);
+        if (C > 0.0 && C < 1.0) qo.c.rgb = saturate(qo.c.rgb - (127.0 / 256.0) / (255.0 * C));
+    }
+    qo.a = clamp(floor(ga + 0.5), 0.0, 255.0) / 255.0;
+    return qo;
+#elif defined(LEAN)
     // A render target drawn over the screen by sprites, filtered, no larger than it is (one sample does): the passes over a
     // whole race picture. What is below for such a draw and nothing else (MODULATE, no fog, no alpha test): a few
     // instructions where the rest, though it was skipped, took several times as long.

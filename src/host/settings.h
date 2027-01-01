@@ -183,6 +183,9 @@ struct Settings
     // render_scale: native (0), each screen or eye drawn with the pixels it is shown with; or a number: 640 times that
     // across, whatever the window
     float renderScale = 0.0f;
+    // adaptive_resolution = auto | true | false: a race the GPU cannot draw at 60 pictures a second is drawn with fewer pixels, down to
+    // half the size across and down: auto (2), with graphics in the processor and render_scale = native (gs_renderer.cpp, FitPicture)
+    uint32_t adaptiveResolution = 2;
     // Clarity: GT4's full-screen passes (the field copy, the colour curves) read every sample of the
     // upscaled targets instead of one per GS pixel, and the picture reaches the window filtered
     // (sharp bilinear up, averaged down) instead of point sampled. Off: the PS2's own result.
@@ -270,6 +273,9 @@ struct Settings
     // sharp_textures: the 3D world's textures with mipmaps and 16x anisotropic filtering, cut-outs at half their
     // alpha, instead of the GS's bilinear filter (src/host/gs_renderer.cpp, SharpOn)
     bool sharpTextures = false;
+    // quick_shading = auto | true | false: the 3D world's shapes with a short shader and the GPU's own texture filter, a level or two
+    // in 255 from the GS's (gs.hlsl, QUICK): auto (2), with graphics in the processor. The HUD and lettering stay exact
+    uint32_t quickShading = 2;
     // scene_lines: lines a race's scene is drawn with for each column of render_scale (1 to 2; src/host/gs_renderer.cpp,
     // SceneSy): 2 the smoothest edges, 1 about half the GPU's work
     float sceneLines = 1.0f;

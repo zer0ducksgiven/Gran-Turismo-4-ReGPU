@@ -58,7 +58,11 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
 constexpr UINT kBuffers = 3;
+thread_local int t_opLine = 0; // (GT4_D3D12_DEBUG: the renderer's line that the message is about)
 
+#if !GT4_MACOS
+#include "host/renderer/no_screen.inl"
+#endif
 struct Presenter
 {
     HWND window = nullptr;
@@ -948,9 +952,11 @@ bool PresenterInit()
         DWORD cookie = 0;
         if (SUCCEEDED(g_p.device.As(&q)))
             q->RegisterMessageCallback([](D3D12_MESSAGE_CATEGORY, D3D12_MESSAGE_SEVERITY sev, D3D12_MESSAGE_ID id, LPCSTR text, void*) {
-                static int n = 0;
-                if (sev <= D3D12_MESSAGE_SEVERITY_WARNING && n++ < 200)
-                    Log("d3d12 %s %d: %s", sev <= D3D12_MESSAGE_SEVERITY_ERROR ? "error" : "warning", int(id), text);
+                static std::atomic<int> n{ 0 };
+                static std::atomic<uint8_t> told[4096];
+                // (not: a pipeline that is not in the library yet; a clear in another colour than the target's own)
+                if (sev <= D3D12_MESSAGE_SEVERITY_WARNING && id != D3D12_MESSAGE_ID_LOADPIPELINE_NAMENOTFOUND && id != D3D12_MESSAGE_ID_CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE && told[int(id) & 4095] < 12 && told[int(id) & 4095]++ < 12 && n++ < 200)
+                    Log("d3d12 %s %d (line %d): %s", sev <= D3D12_MESSAGE_SEVERITY_ERROR ? "error" : "warning", int(id), t_opLine, text);
             }, D3D12_MESSAGE_CALLBACK_FLAG_NONE, nullptr, &cookie);
         Log("presenter: debug messages to the log %s", cookie ? "on" : "unavailable");
     }
@@ -975,6 +981,17 @@ bool PresenterInit()
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     sd.Flags = g_p.tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
     ComPtr<IDXGISwapChain1> sc1;
+#if !GT4_MACOS
+    if (getenv("GT4_NO_SCREEN") && atoi(getenv("GT4_NO_SCREEN")))
+    {
+        sd.Width = std::max(sd.Width, 8u), sd.Height = std::max(sd.Height, 8u);
+        auto* none = new NoScreen;
+        none->device = g_p.device, none->desc = sd;
+        sc1.Attach(none);
+        Check(none->Make(), "GT4_NO_SCREEN");
+    }
+    else
+#endif
     Check(g_p.factory->CreateSwapChainForHwnd(g_p.queue.Get(), g_p.window, &sd, nullptr, nullptr, &sc1), "CreateSwapChainForHwnd");
     g_p.factory->MakeWindowAssociation(g_p.window, DXGI_MWA_NO_ALT_ENTER); // we handle Alt+Enter
     Check(sc1.As(&g_p.swapChain), "IDXGISwapChain3");
@@ -1275,12 +1292,16 @@ static void Signalled(uint64_t v)
 constexpr UINT kMarks = 4096;
 static const bool g_sections = getenv("GT4_GPU_SECTIONS") != nullptr;
 static ComPtr<ID3D12QueryHeap> g_marks;
+// GT4_GPU_STATS=1 (with GT4_GPU_SECTIONS): the pixels shaded and triangles drawn in each section too, the same on any GPU
+static ComPtr<ID3D12QueryHeap> g_stats;
+static ComPtr<ID3D12Resource> g_statsBack;
+static const D3D12_QUERY_DATA_PIPELINE_STATISTICS* g_statsMapped = nullptr;
 static ComPtr<ID3D12Resource> g_marksBack;
 static const uint64_t* g_marksMapped = nullptr;
 constexpr UINT kTimed = kBuffers + Presenter::kExtra; // (each allocator's pictures, the held ones' too)
 static uint32_t g_markTag[kTimed][kMarks];
 static UINT g_markN[kTimed], g_markDone[kTimed];
-static struct SectionSum { uint32_t tag; double ms; unsigned n; } g_sectionSum[256];
+static struct SectionSum { uint32_t tag; double ms; unsigned n; double px, tris, verts; } g_sectionSum[256];
 static UINT g_sectionCount = 0;
 static unsigned g_sectionPictures = 0;
 
@@ -1395,6 +1416,7 @@ bool g_presenterOps = false;
 
 void PresenterOp(int line)
 {
+    t_opLine = line;
     if (!g_drawAt)
         return;
     DrawNotes& f = g_drawNotes[g_frameIndex];
@@ -1417,6 +1439,13 @@ void PresenterGpuMark(uint32_t tag)
     const UINT index = g_timedIndex, n = g_markN[index];
     if (n >= kMarks - 1)
         return;
+    if (g_stats)
+    {
+        if (n)
+            g_p.list->EndQuery(g_stats.Get(), D3D12_QUERY_TYPE_PIPELINE_STATISTICS, index * kMarks + n - 1);
+        if (tag != 0xFFFFFFFFu)
+            g_p.list->BeginQuery(g_stats.Get(), D3D12_QUERY_TYPE_PIPELINE_STATISTICS, index * kMarks + n);
+    }
     g_p.list->EndQuery(g_marks.Get(), D3D12_QUERY_TYPE_TIMESTAMP, index * kMarks + n);
     g_markTag[index][n] = tag;
     g_markN[index] = n + 1;
@@ -1441,9 +1470,14 @@ static void SectionsRetire(UINT index)
         {
             if (g_sectionCount == 256)
                 continue;
-            g_sectionSum[g_sectionCount++] = { g_markTag[index][i], 0.0, 0 };
+            g_sectionSum[g_sectionCount++] = { g_markTag[index][i], 0.0, 0, 0, 0, 0 };
         }
         g_sectionSum[k].ms += ms, g_sectionSum[k].n++;
+        if (g_statsMapped)
+        {
+            const auto& s = g_statsMapped[index * kMarks + i];
+            g_sectionSum[k].px += double(s.PSInvocations), g_sectionSum[k].tris += double(s.CPrimitives), g_sectionSum[k].verts += double(s.VSInvocations);
+        }
     }
     g_sectionPictures++;
 }
@@ -1454,8 +1488,8 @@ void PresenterGpuSectionsLog()
         return;
     std::sort(g_sectionSum, g_sectionSum + g_sectionCount, [](const SectionSum& a, const SectionSum& b) { return a.ms > b.ms; });
     for (UINT k = 0; k < g_sectionCount && k < 24; k++)
-        Log("gpu:   section line %u target %u: %.3f ms a picture (%.1f a picture)", g_sectionSum[k].tag >> 16, g_sectionSum[k].tag & 0xFFFF,
-            g_sectionSum[k].ms / g_sectionPictures, double(g_sectionSum[k].n) / g_sectionPictures);
+        Log("gpu:   section line %u target %u: %.3f ms a picture (%.1f a picture); %.0f pixels, %.0f vertices, %.0f triangles", g_sectionSum[k].tag >> 16, g_sectionSum[k].tag & 0xFFFF,
+            g_sectionSum[k].ms / g_sectionPictures, double(g_sectionSum[k].n) / g_sectionPictures, g_sectionSum[k].px / g_sectionPictures, g_sectionSum[k].verts / g_sectionPictures, g_sectionSum[k].tris / g_sectionPictures);
     g_sectionCount = 0, g_sectionPictures = 0;
 }
 
@@ -1589,6 +1623,16 @@ static void GpuTimeStart(UINT index)
                 g_marksMapped = static_cast<const uint64_t*>(m);
             else
                 g_marks.Reset();
+            if (g_marks && getenv("GT4_GPU_STATS"))
+            {
+                qd.Type = D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS, rd.Width = UINT64(kMarks) * kTimed * sizeof(D3D12_QUERY_DATA_PIPELINE_STATISTICS);
+                if (SUCCEEDED(g_p.device->CreateQueryHeap(&qd, IID_PPV_ARGS(&g_stats))) &&
+                    SUCCEEDED(g_p.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&g_statsBack))) &&
+                    SUCCEEDED(g_statsBack->Map(0, nullptr, &m)))
+                    g_statsMapped = static_cast<const D3D12_QUERY_DATA_PIPELINE_STATISTICS*>(m);
+                else
+                    g_stats.Reset();
+            }
         }
     }
     if (g_p.timed[index])
@@ -1627,6 +1671,8 @@ static void GpuTimeEnd(UINT index)
     {
         PresenterGpuMark(0xFFFFFFFFu);
         g_p.list->ResolveQueryData(g_marks.Get(), D3D12_QUERY_TYPE_TIMESTAMP, index * kMarks, g_markN[index], g_marksBack.Get(), UINT64(index) * kMarks * sizeof(uint64_t));
+        if (g_stats && g_markN[index] > 1)
+            g_p.list->ResolveQueryData(g_stats.Get(), D3D12_QUERY_TYPE_PIPELINE_STATISTICS, index * kMarks, g_markN[index] - 1, g_statsBack.Get(), UINT64(index) * kMarks * sizeof(D3D12_QUERY_DATA_PIPELINE_STATISTICS));
         g_markDone[index] = g_markN[index];
     }
     g_p.list->EndQuery(g_p.times.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * index + 1);

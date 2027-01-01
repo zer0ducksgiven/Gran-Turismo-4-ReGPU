@@ -24,6 +24,11 @@ menu_fps = 180
 # the resolution races and menus are drawn at: native (the window's own pixels; each screen's or VR eye's), or a
 # number, times the PS2's 640 across (1 = 640x448, 2, 3, ... up to 8). The game must be restarted to apply it.
 render_scale = native
+# graphics in the processor only (auto), always (true) or never (false): adaptive_resolution draws a race with fewer pixels, down to
+# half the width and height, while the graphics cannot manage 60 pictures a second; quick_shading draws the 3D world with a
+# shorter shader, its colours within a level or three in 255 of the PS2's
+adaptive_resolution = auto
+quick_shading = auto
 # how far away race cars keep their detailed models, the showroom's bodies: original (GT4's own distances), high (3 times
 # them), ultra (10 times), max (however far; a big grid runs at about half the speed) or auto: max up to 8 cars, high with more
 car_detail = high

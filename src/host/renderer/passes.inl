@@ -379,13 +379,13 @@ void ShineFirst(hal::GsFrame& f)
 // M1's screen. The dealers' also draws the car's reflection so, twice, and does some for nothing, which goes:
 //  - a background put under one that covers it whole;
 //  - an average copied into S and from there, whole, back over itself: only its alpha changes.
-// GT4_CAR_BOX=0: all as GT4 draws it.
+// GT4_CAR_BOX=0: all as GT4 draws it (the default on Windows, but for graphics in the processor).
 bool CarBoxOn()
 {
 #if GT4_MACOS
     return GT4_AB_SWITCH("GT4_CAR_BOX", true);
 #else
-    return GT4_AB_SWITCH("GT4_CAR_BOX", false);
+    return GT4_AB_SWITCH("GT4_CAR_BOX", WeakGpu());
 #endif
 }
 void CarBox(hal::GsFrame& f)
