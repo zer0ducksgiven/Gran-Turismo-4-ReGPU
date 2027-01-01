@@ -137,15 +137,16 @@ std::unordered_map<uint64_t, Art> g_arts;
 uint64_t g_artHeld = 0;
 std::unordered_set<uint64_t> g_artGone; // (ArtTrim's)
 std::mutex g_artOne;
-// The coloured sheets of 4 MB and more (the menus': 32 MB) not drawn with since picture `before`, let go. Drawn with again one is
-// made there and then, so that the game's own letters never show again
+// The sheets of 4 MB and more (the menus' coloured ones: 32 MB; the grey: 33) not drawn with since picture `before`, let go. Drawn
+// with again one is made there and then, so that the game's own letters never show again: 5-8 ms, so a grey one that came back,
+// as a race's own may each lap, stays
 void ArtTrim(uint64_t before)
 {
     std::vector<ComPtr<ID3D12Resource>> dead;
     for (auto it = g_arts.begin(); it != g_arts.end();)
     {
         Art& a = it->second;
-        if (!a.srv || a.job->bytes != 4 || a.bytes < (4u << 20) || a.lastUse >= before || !renderer::CanRetire(a.srv, a.lastUse, g_r.number, kFrames))
+        if (!a.srv || (a.job->bytes != 4 && g_artGone.count(it->first)) || a.bytes < (4u << 20) || a.lastUse >= before || !renderer::CanRetire(a.srv, a.lastUse, g_r.number, kFrames))
         {
             ++it;
             continue;
