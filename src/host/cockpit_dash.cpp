@@ -1133,7 +1133,7 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
         p.mesh = g_cabinRange[k].mesh, p.index = g_cabinRange[k].index, p.verts = g_cabinRange[k].verts, p.indices = indices;
         p.at[0][0] = p.at[1][1] = p.at[2][2] = 1;
         p.cabin = true, p.lever = live.lever, p.wheel = live.wheel, p.paint = live.paint, p.body = live.body, p.coat = g_cabinRange[k].shine;
-        if (live.wheel && (g_cabin->wheelAt.set || driver))
+        if (live.wheel && (g_cabin->wheelAt.set || driver || (!outside && !OwnFigure()))) // (roof up: GT4 has no wheel to go by)
         {
             if (!wheelShown)
                 continue;
@@ -1360,8 +1360,9 @@ void Parts(std::vector<Part>& out, const float eyeNow[3], float light, bool& tur
     if (!g_made)
         MakeMeshes();
     TakeOwn();
-    const bool whole = !open && g_cabin && g_cabin->closed && !g_cabinRange.empty(); // (a 3D cabin with dials and a wheel of its own)
-    const bool dials = mode != kWheelOnly && !open && !whole && g_car.known && g_scale.revs >= 1000 && g_scale.speed >= 20;
+    // (a 3D cabin with dials, and but for a few open cars' a wheel, of its own. An open car's driver is a flat one with its roof up)
+    const bool cabin3d = !open && g_cabin && !g_cabinRange.empty(), whole = cabin3d && (g_cabin->closed || !g_cabin->gt4s);
+    const bool dials = mode != kWheelOnly && !open && !cabin3d && g_car.known && g_scale.revs >= 1000 && g_scale.speed >= 20;
     bool steering = mode != kDials && (g_car.known || set.fixed) && (!open || (set.open && (g_own || set.fixed))) && (!whole || g_own || set.fixed);
     if (!dials && !steering)
         return;
