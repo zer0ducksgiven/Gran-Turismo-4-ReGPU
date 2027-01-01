@@ -657,14 +657,14 @@ struct TexHeaps
             b.in->since = std::chrono::steady_clock::now();
     }
 } g_texHeaps, g_rtHeaps;
-// Heaps nothing has been in for 10 s, given back (but one)
+// Heaps nothing has been in for 3 s, given back (but one)
 void TrimHeaps(TexHeaps& hs)
 {
     std::vector<std::unique_ptr<TexHeaps::Held>> gone; // (let go outside the lock)
     std::lock_guard lock(hs.m);
     const auto now = std::chrono::steady_clock::now();
     for (size_t k = 0; k < hs.heaps.size() && hs.heaps.size() > 1;)
-        if (!hs.heaps[k]->used && now - hs.heaps[k]->since > std::chrono::seconds(10))
+        if (!hs.heaps[k]->used && now - hs.heaps[k]->since > std::chrono::seconds(3))
             gone.push_back(std::move(hs.heaps[k])), hs.heaps.erase(hs.heaps.begin() + k);
         else
             k++;
@@ -827,7 +827,7 @@ ComPtr<ID3D12Resource> BigTarget(D3D12_RESOURCE_DESC rd, UINT64 bytes, D3D12_RES
     return r;
 }
 
-// Gives back the memory kept for 10 s, and the longest kept of what is over the share
+// Gives back the memory kept for 3 s, and the longest kept of what is over the share
 void TrimBigHeaps(UINT64 most)
 {
     std::vector<BigHeaps::Kept> gone; // (let go outside the lock)
@@ -835,7 +835,7 @@ void TrimBigHeaps(UINT64 most)
     const auto now = std::chrono::steady_clock::now();
     auto& k = g_bigHeaps.kept;
     size_t n = 0;
-    for (; n < k.size() && (g_bigHeaps.keptBytes > most || now - k[n].at > std::chrono::seconds(10)); n++)
+    for (; n < k.size() && (g_bigHeaps.keptBytes > most || now - k[n].at > std::chrono::seconds(3)); n++)
         g_bigHeaps.keptBytes -= k[n].size, gone.push_back(std::move(k[n]));
     k.erase(k.begin(), k.begin() + n);
 }
@@ -4040,7 +4040,7 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
 struct UploadRing { ComPtr<ID3D12Resource> buf; uint8_t* map = nullptr; UINT64 size = 0, used = 0, most = 0; unsigned uses = 0; }; // most: used at once in the last `uses` pictures
 UploadRing g_ring[kFrames];
 // room for bytes in this slot's ring (512-aligned, as texture copies need): its buffer and offset
-UINT64 RingLeast() { return (SaveMemory(8) ? 8ull : 32ull) << 20; } // (a race's picture takes up to 8 MB)
+UINT64 RingLeast() { return (SaveMemory(8) ? 4ull : 32ull) << 20; } // (a race's picture takes up to 3 MB once it is under way)
 // The slot's next picture: its ring from the start again. One grown for a load and hardly used since is let go (the next
 // RingAlloc makes the usual one)
 void RingStart(UploadRing& r)
@@ -4048,7 +4048,7 @@ void RingStart(UploadRing& r)
     r.most = std::max(r.most, r.used), r.used = 0;
     if (++r.uses < 120)
         return;
-    if (SaveMemory(8) && r.size > RingLeast() && r.most * 2 <= RingLeast())
+    if (SaveMemory(8) && r.size > RingLeast() && r.most + r.most / 4 <= RingLeast())
         r.buf.Reset(), r.map = nullptr, r.size = 0;
     r.most = 0, r.uses = 0;
 }
@@ -4491,7 +4491,7 @@ void TrimTextures()
     ReleaseLater(std::move(dead));
 }
 
-// Textures let go of leave their heaps half empty, and a heap goes back only once nothing is in it. When more than 16 MB of
+// Textures let go of leave their heaps half empty, and a heap goes back only once nothing is in it. When more than 8 MB of
 // them is gaps, what is left in the emptiest is moved to the others, a little each picture.
 void GatherTextures(ID3D12GraphicsCommandList* list)
 {
@@ -4517,7 +4517,7 @@ void GatherTextures(ID3D12GraphicsCommandList* list)
                     if (!least || h->used < least->used)
                         least = h.get();
                 }
-            if (!least || gaps < (16ull << 20) || least->used > g_texHeaps.heapBytes / 4 * 3)
+            if (!least || gaps < (8ull << 20) || least->used > g_texHeaps.heapBytes / 4 * 3)
                 return;
             least->leaving = true, from = least;
         }
@@ -4720,7 +4720,7 @@ void DropDrawnOver(uint64_t before)
     for (const auto& [k, d] : g_r.depths)
         if (d.lastUse < before && DrawnOver(d, k))
             gone.push_back({ k, true });
-    // and of those drawn over lately, all but the last of a size: enough for the next new ones to take over (a race of 24
+    // and of those drawn over lately, all but the last of a size, and that one for 60 pictures: enough for the next new ones to take over (a race of 24
     // cars had a dozen of the screen's size, 360 MB)
     if (SaveMemory(16))
     {
@@ -4739,14 +4739,14 @@ void DropDrawnOver(uint64_t before)
             int later = 0;
             for (size_t k = 0; k < i; k++)
                 later += spare[k].z == spare[i].z && spare[k].w == spare[i].w && spare[k].h == spare[i].h && spare[k].sx == spare[i].sx && spare[k].sy == spare[i].sy;
-            if (later >= 1)
+            if (later >= 1 || spare[i].use + 60 < g_r.number)
                 gone.push_back({ spare[i].key, spare[i].z });
         }
     }
-    // and the large ones nothing has drawn, read or shown for 10 s, when others of their size are in use: a pass's GT4 has moved
+    // and the large ones nothing has drawn, read or shown for 2 s, when others of their size are in use: a pass's GT4 has moved
     // off, whose pages it has not drawn over yet (a full-size one and its Z buffer are 30 MB at 1080p). A pause leaves the race's
     // own alone: nothing of their size is in use
-    if (const uint64_t old = SaveMemory(16) ? PictureAgo(10) : 0)
+    if (const uint64_t old = SaveMemory(16) ? PictureAgo(2) : 0)
     {
         const auto idle = [&](const auto& x) {
             if (x.lastUse >= old || x.lastUse >= before && x.lastUse + 30 >= g_r.number || double(x.w) * x.h * x.sx * x.sy < 500000)
