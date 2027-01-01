@@ -11,7 +11,7 @@ void func_003D9158(void *) throw();
 void func_003D91C0(void *) throw();
 void func_003D92B0(void *) throw();
 void func_003DA0B8(void *, int) throw();
-void func_003DA0E0(float) throw(); /* MIPS: callee reads only f12 */
+void func_003DA0E0(int, float) throw();
 void func_001074D0(char *, int, int, int, int);
 void func_00107AB8(int);
 int RaceTooltipDisplay__render_main_2(void *);
@@ -105,7 +105,7 @@ extern "C" void func_003DA150(char *arg0) {
             }
             temp_f12_2 = absf(M2C_FIELD(arg0, f32 *, 0x80));
             if (temp_f12_2 < 0x1.0000000000000p+0f) {
-                func_003DA0E0(temp_f12_2);
+                func_003DA0E0(0, temp_f12_2);
             }
             if (M2C_FIELD(arg0, s32 *, 0x34) != M2C_FIELD(arg0, s32 *, 0x38)) {
                 temp_v1_3 = M2C_FIELD(arg0, s32 *, 0x38);
