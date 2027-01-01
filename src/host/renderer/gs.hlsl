@@ -736,6 +736,8 @@ NV vsn(uint vid : SV_VertexID) {
     o.v.t = float4(S * sk[5].x, T * sk[5].y, W, float((flags >> 25) & 1u));
     o.v.box = (flags >> 14) & 1u ? t.z : 0u;
     o.v.f = !((flags >> 17) & 1u) ? -1.0 : W <= 0.0 ? 1.0 : saturate(floor(min(W, sk[4].z) / W * sk[4].x + sk[4].y) / 255.0);
+    if ((flags >> 15) & 1u) // a car's lamp as light (LampKeeps): -2 where it looks ahead, -3 elsewhere
+        o.v.f = ((flags >> 8) & 63u) == SH_LIGHT_DIFFUSE && (pre == SH_PRE_INT_NORMAL ? float(asint(c.z)) : asfloat(c.z)) < 0.0 ? -2.0 : -3.0;
     o.cd = (flags >> 16) & 1u ? float2(W - Z, W + Z) : float2(1.0, 1.0);
 #ifdef LIVERY
     const float3 pos = pre == SH_PRE_NONE ? asfloat(p) : float3(asint(p));
@@ -940,6 +942,13 @@ float WindowsIn(float3 r, float3 key, float rough) {
 #endif
 #endif
 
+// What shines of a lit lamp's picture (gs.cpp, LampLight): the housing about the lens is in it too, a fifth as bright (a grey square
+// round the MX-5's at night), and a strip of a red car's paint: no red light looks ahead
+float LampKeeps(float3 t, float f) {
+    const float most = max(t.r, max(t.g, t.b)), least = min(t.r, min(t.g, t.b)), bright = smoothstep(0.25, 0.55, most);
+    if (f > -2.5) return t.r > 2.5 * max(t.g, t.b) ? 0.0 : bright;
+    return max(bright, smoothstep(0.35, 0.6, (most - least) / max(most, 0.004))); // (a tail lamp's dark red is light too)
+}
 // SV_Target1: the alpha byte as the GS writes it (Target::ab), beside the target's own alpha (0x80 = 1.0 at most)
 PO ps(P i) {
 #ifdef QUICK
@@ -986,6 +995,7 @@ PO ps(P i) {
         if (mode.y > 0.5)
             ga = mode.x < 0.5 ? floor(floor(ta + 0.5) * qa / 128.0) : mode.x > 1.5 && mode.x < 2.5 ? ta + i.c.a * 128.0 : ta;
         v = min(v, 255.0);
+        if (i.f < -1.5) v = floor(v * LampKeeps(t.rgb, i.f));
     }
 #ifndef NOTEST
     const float a8 = floor(min(ga, 255.0) + 0.5), d8 = a8 - pad.y;
@@ -1259,6 +1269,7 @@ PO ps(P i) {
         }
         af = mode.y > 0.5 ? a : c.a;
         c = float4(saturate(rgb), mode.y > 0.5 ? saturate(a) : c.a);
+        if (i.f < -1.5) c.rgb *= LampKeeps(t.rgb, i.f);
 #ifdef SUNNY
         if (i.de.w > 0.5) c.rgb = rgb; // (rounded off below)
 #endif

@@ -2398,7 +2398,7 @@ void LampLight(native::ShapeDraw& s, float light)
         for (int a = 0; a < 4; a++)
             row[0][a] = 0, row[1][a] = 255, row[2][a] = a < 3 ? full : 128.0f;
     }
-    s.alphaMin = 0;
+    s.alphaMin = 0, s.lamp = 1;
     // Z is a W + b, the depth a + b / W
     float along = 0, length = 0;
     for (int r = 0; r < 3; r++)
