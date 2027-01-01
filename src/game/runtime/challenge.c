@@ -143,13 +143,19 @@ void gt4_run_step(char *conductor)
         gt4_dbg("run: tyres, %.0f %.0f %.0f %.0f, grip %.3f", F(car, 0x210), F(car, 0x2FC), F(car, 0x3E8), F(car, 0x4D4), F(car, 0x1B4));
     if (g_rule_steps++ || !TireWearParameters__isWearAvailable(wear)) return;
     /* A tyre's wear against its grip (func_00356EF0): three pairs of how much is gone and what that costs, from +8. Here the
-     * tyres of everyone go within the race, or the player's begin a good way down. A tyre begins at about -9900 and a race
-     * of the run's length wears it by gt4_run_wear() */
+     * tyres of everyone go within the race, from warm (0; GT4's are cold below it, and it starts them at -10000), or the
+     * player's begin a good way down */
     gt4_dbg("run: tyres, wear %.3f %.3f %.3f costs %.3f %.3f %.3f", F(wear, 8), F(wear, 0x10), F(wear, 0x18), F(wear, 0xC), F(wear, 0x14), F(wear, 0x1C));
     if (rule == RUN_RULE_FAST_WEAR)
     {
         const float all = (float)gt4_run_wear();
-        F(wear, 8) = -9900.0f + all * 0.35f, F(wear, 0x10) = -9900.0f + all * 0.6f, F(wear, 0x18) = -9900.0f + all * 3.0f;
+        int n;
+        F(wear, 8) = all * 0.35f, F(wear, 0x10) = all * 0.6f, F(wear, 0x18) = all * 3.0f;
+        for (n = 0; n < *(int *)(conductor + 0xF8A0); n++) {
+            char *c = func_0034C190(conductor, n);
+            const int wheels = U8(func_00359510(P(c, 0x10)), 1);
+            for (i = 0; i < wheels; i++) F(c, 0x164 + i * 0xEC + 0xAC) = 0.0f;
+        }
     }
     if (rule == RUN_RULE_WORN_TYRES) {
         const int wheels = U8(func_00359510(data), 1);
