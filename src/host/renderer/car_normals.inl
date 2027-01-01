@@ -14,6 +14,7 @@ struct CarNormals
 {
     ComPtr<ID3D12Resource> tex; // x right, y up, z ahead, each from -1..1; alpha 1 where there is one
     UINT rtv = ~0u, w = 0, h = 0;
+    uint32_t tiles[18]{}; // conservative 32x18 bitmask of tiles touched by the drawn car shapes
     ComPtr<ID3D12PipelineState> pso[3][2]; // by culling, and a shape at a time (1)
     std::once_flag made;
 } g_carNormals;
@@ -48,9 +49,10 @@ bool CarNormalsReady()
 }
 // as: the target the world is in, z: its depths (writable, one sample a pixel); reach: metres past which no triangle is large enough to be
 // seen by itself. Leaves its own targets, pipeline and rectangles. Null: there are none
-ID3D12Resource* DrawCarNormals(ID3D12GraphicsCommandList* list, const hal::GsFrame& f, const std::vector<CarShapes>& runs, const Target& as, D3D12_CPU_DESCRIPTOR_HANDLE z, D3D12_GPU_VIRTUAL_ADDRESS shapeGpu, bool indirect, bool folded, float reach)
+ID3D12Resource* DrawCarNormals(ID3D12GraphicsCommandList* list, const hal::GsFrame& f, const std::vector<CarShapes>& runs, const Target& as, D3D12_CPU_DESCRIPTOR_HANDLE z, D3D12_GPU_VIRTUAL_ADDRESS shapeGpu, bool indirect, bool folded, float reach, UINT ew, UINT eh)
 {
-    static std::vector<std::pair<uint32_t, uint32_t>> found[3]; // by culling: a shape, its run
+    struct Item { uint32_t shape, prim, run; };
+    static std::vector<Item> found[3]; // by culling: shape, primitive, run
     size_t all = 0;
     for (auto& v : found)
         v.clear();
@@ -62,7 +64,7 @@ ID3D12Resource* DrawCarNormals(ID3D12GraphicsCommandList* list, const hal::GsFra
             // (those whose corners have directions: shape_math.inl)
             if (!((s.light >= 1 && s.light <= 4) || (s.light >= 11 && s.light <= 13)) || s.pad || InsideOf(at) || (s.q > 0 && s.q * reach < 1))
                 continue;
-            found[folded ? 1 : std::min<unsigned>(s.cull, 2)].push_back({ at, uint32_t(r) }), all++;
+            found[folded ? 1 : std::min<unsigned>(s.cull, 2)].push_back({ at, uint32_t(k), uint32_t(r) }), all++;
         }
     const bool one = !Ways().instanced;
     if (!all || (!one && !indirect) || !CarNormalsReady())
@@ -100,6 +102,10 @@ ID3D12Resource* DrawCarNormals(ID3D12GraphicsCommandList* list, const hal::GsFra
     if (!one)
         std::tie(args, off) = RingAlloc(all * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), mem);
     size_t used = 0;
+    memset(n.tiles, 0, sizeof n.tiles);
+    const float areaW = std::max(float(std::lround(ew * as.sx)), 1.0f), areaH = std::max(float(std::lround(eh * as.sy)), 1.0f);
+    // Margin covers BakeShape's +0.5 + FieldDy (+-0.5) GS-pixel shift plus subpixel rounding at any scale/interlace
+    const LONG padX = std::max<LONG>(2, LONG(std::ceil(as.sx * 1.5f))), padY = std::max<LONG>(2, LONG(std::ceil(as.sy * 1.5f)));
     for (unsigned cull = 0; cull < 3; cull++)
     {
         if (found[cull].empty())
@@ -107,13 +113,32 @@ ID3D12Resource* DrawCarNormals(ID3D12GraphicsCommandList* list, const hal::GsFra
         list->SetPipelineState(n.pso[cull][one].Get());
         for (size_t k = 0; k < found[cull].size();)
         {
-            const uint32_t run = found[cull][k].second;
-            list->RSSetScissorRects(1, &runs[run].rect);
+            const uint32_t run = found[cull][k].run;
+            const D3D12_RECT& sc = runs[run].rect;
+            list->RSSetScissorRects(1, &sc);
             const size_t first = used;
-            for (; k < found[cull].size() && !memcmp(&runs[found[cull][k].second].rect, &runs[run].rect, sizeof(D3D12_RECT)); k++)
+            for (; k < found[cull].size() && !memcmp(&runs[found[cull][k].run].rect, &sc, sizeof(D3D12_RECT)); k++)
             {
-                const uint32_t at = found[cull][k].first;
+                const uint32_t at = found[cull][k].shape;
                 const native::ShapeDraw& s = f.shapes[at];
+                // Record conservative 32x18 screen-space tile coverage (matching envlight's TILES grid) for Round() early-out.
+                // Use the primitive's box v[0..1] (already XYOFFSET-subtracted and widened by BlendShape on interpolated frames).
+                const hal::GsPrim& pr = f.prims[found[cull][k].prim];
+                const bool validBox = std::isfinite(pr.v[0].x) && std::isfinite(pr.v[0].y) && std::isfinite(pr.v[1].x) && std::isfinite(pr.v[1].y) && pr.v[1].x > pr.v[0].x && pr.v[1].y > pr.v[0].y;
+                const LONG bx0 = validBox ? std::max<LONG>(sc.left, LONG(std::floor(pr.v[0].x * as.sx)) - padX) : sc.left;
+                const LONG by0 = validBox ? std::max<LONG>(sc.top, LONG(std::floor(pr.v[0].y * as.sy)) - padY) : sc.top;
+                const LONG bx1 = validBox ? std::min<LONG>(sc.right, LONG(std::ceil(pr.v[1].x * as.sx)) + padX) : sc.right;
+                const LONG by1 = validBox ? std::min<LONG>(sc.bottom, LONG(std::ceil(pr.v[1].y * as.sy)) + padY) : sc.bottom;
+                if (bx1 > bx0 && by1 > by0)
+                {
+                    const int tx0 = std::clamp(int(std::floor(float(bx0) / areaW * 32.0f)), 0, 31);
+                    const int tx1 = std::clamp(int(std::floor(float(bx1) / areaW * 32.0f)), 0, 31);
+                    const int ty0 = std::clamp(int(std::floor(float(by0) / areaH * 18.0f)), 0, 17);
+                    const int ty1 = std::clamp(int(std::floor(float(by1) / areaH * 18.0f)), 0, 17);
+                    const uint32_t rowMask = tx1 >= 31 ? (~0u << tx0) : (((1u << (tx1 + 1)) - 1u) & (~0u << tx0));
+                    for (int ty = ty0; ty <= ty1; ty++)
+                        n.tiles[ty] |= rowMask;
+                }
                 if (!one)
                 {
                     const D3D12_DRAW_INDEXED_ARGUMENTS a{ s.indices, 1, s.index, 0, at };

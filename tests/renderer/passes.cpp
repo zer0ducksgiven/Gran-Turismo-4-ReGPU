@@ -25,11 +25,13 @@ float g_grid[2]{ 3, 2 };
 bool GridAt(uint32_t, float (&by)[2]) { return by[0] = g_grid[0], by[1] = g_grid[1], true; }
 struct LampCheck { size_t at = 0; uint32_t out = 0; std::vector<std::array<float, 4>> of; } g_lampCheck;
 int MultiviewCount() { return 1; }
+bool SharedMemoryGpu() { return false; }
 using OwnPic = hal::GsFrame::OwnPic;
 constexpr int kDeadPrim = hal::GsPrim::kDeadPrim, kCurvePass = hal::GsPrim::kCurvePass;
 // (as gs_renderer.cpp has them; the lamps' order at its Windows default)
 #define GT4_LAMP_ORDER_DEFAULT 0
 constexpr uint8_t kBoxed = 0x80;
+constexpr uint8_t kZCopyOnly = 0x40;
 constexpr uint32_t kRim = 0x7E, kStretched = 0x7F;
 bool g_wheels = false;
 #include "host/renderer/passes.inl"
@@ -185,23 +187,23 @@ int main()
         DropDead(f);
         assert(f.prims[0].type == kDeadPrim && f.prims[1].type == kDeadPrim);
 
-        // Quarter read by a later Z-tested sprite keeps BOTH z2 and z1 alive.
+        // Quarter read by a later Z-tested sprite keeps BOTH z2 and z1 alive, and marks z2 depth-only (no colour reader).
         hal::GsPrim spray{};
         spray.type = 6;
         spray.test = (1ull << 16) | (2ull << 17); // ZTE=1, ZTST=GEQUAL
         spray.zbuf = (1ull << 32) | 3;            // ZBP=96
         f.prims = { z1, z2, spray };
         DropDead(f);
-        assert(f.prims[0].type == 6 && f.prims[1].type == 6);
+        assert(f.prims[0].type == 6 && f.prims[1].type == 6 && (f.prims[1].regBits & kZCopyOnly));
 
-        // Blended non-Z draw targeting fbp 96 keeps z2 (and therefore z1) alive.
+        // Blended non-Z draw targeting fbp 96 keeps z2 (and therefore z1) alive with colour needed (not depth-only).
         hal::GsPrim blend{};
         blend.type = 6;
         blend.prim = 1 << 6;
         blend.frame = 3; // fbp 96, PSMCT32
         f.prims = { z1, z2, blend };
         DropDead(f);
-        assert(f.prims[0].type == 6 && f.prims[1].type == 6);
+        assert(f.prims[0].type == 6 && f.prims[1].type == 6 && !(f.prims[1].regBits & kZCopyOnly));
 
         // Dead primitive between z2 and end must not keep z2 alive.
         hal::GsPrim dead{};
@@ -210,6 +212,91 @@ int main()
         f.prims = { z1, z2, dead };
         DropDead(f);
         assert(f.prims[0].type == kDeadPrim && f.prims[1].type == kDeadPrim);
+
+        // Z-format sprite with fbTex < 0 never executes zcopy (cannot write depth): a later Z-test alone must NOT keep it alive,
+        // whereas a later colour read MUST keep it alive.
+        hal::GsPrim zNoFb = z;
+        zNoFb.frame = (0x31 << 24) | 3; // PSMZ24 -> fbp 96
+        zNoFb.fbTex = -1;
+        f.prims = { zNoFb, spray };
+        DropDead(f);
+        assert(f.prims[0].type == kDeadPrim);
+        f.prims = { zNoFb, blend };
+        DropDead(f);
+        assert(f.prims[0].type == 6);
+    }
+
+    // Zero-RGB 0x58 glare whose alpha is overwritten by a full-cover darken pass (even across kMarkWorldDrawn) is dropped;
+    // non-zero RGB or an intervening alpha reader keeps it alive.
+    {
+        hal::GsPrim zeroGlare = glare;
+        zeroGlare.v[1].rgba = 0x80000000;
+        hal::GsPrim mark{};
+        mark.type = hal::GsPrim::kLocalCopy;
+        mark.frame = 0x1FF | uint64_t(hal::GsPrim::kLocalCopyMark) << 9 | 0xFFFFFFFFull << 32;
+        mark.tex0 = 0x3FFF;
+        mark.test = hal::GsPrim::kMark | (uint64_t(hal::GsPrim::kMarkWorldDrawn) << 32);
+        f.prims = { zeroGlare, mark, dark };
+        DropDead(f);
+        assert(f.prims[0].type == kDeadPrim && f.prims[2].type == 6);
+
+        // Non-zero RGB glare must stay.
+        hal::GsPrim litGlare = zeroGlare;
+        litGlare.v[1].rgba = 0x80404040;
+        f.prims = { litGlare, mark, dark };
+        DropDead(f);
+        assert(f.prims[0].type == 6);
+
+        // An intervening draw reading destination alpha (DATE) must keep zero-RGB glare alive.
+        hal::GsPrim dateDraw = dark;
+        dateDraw.test |= 1ull << 14;
+        f.prims = { zeroGlare, dateDraw, dark };
+        DropDead(f);
+        assert(f.prims[0].type == 6);
+    }
+
+    // Empty all-zero buffer clear + additive (Cs + Cd) overlay onto PSMCT24 display buffer is dropped by DropZeroOverlay;
+    // non-zero clear, intervening draw into the buffer, or a later reader keeps it alive.
+    {
+        hal::GsPrim clr{};
+        clr.type = 6, clr.count = 2, clr.prim = 0x6, clr.frame = (5u << 16) | (14464u / 32);
+        clr.zbuf = 15104u / 32; // writes Z
+        clr.test = 0, clr.scissor = (111ull << 48) | (319ull << 16), clr.fbTex = -1, clr.tex = clr.memIdx = clr.memPal = clr.memIdxFbp = clr.memClutFbp = -1;
+        clr.v[0].x = -0.5f, clr.v[0].y = -0.5f, clr.v[1].x = 319.5f, clr.v[1].y = 111.5f, clr.v[1].rgba = 0;
+
+        hal::GsPrim ov{};
+        ov.type = 6, ov.count = 2, ov.prim = 0x156, ov.frame = (1u << 24) | (10u << 16) | (4480u / 32); // PSMCT24
+        ov.zbuf = (1ull << 32) | (12224u / 32), ov.test = 0x3820C, ov.alpha = 0x8000000068ull;
+        ov.scissor = (223ull << 48) | (639ull << 16), ov.fbTex = 14464, ov.tex = ov.memIdx = ov.memPal = ov.memIdxFbp = ov.memClutFbp = -1;
+        ov.clamp = (111ull << 34) | (319ull << 14) | 0xA; // REGION_CLAMP 0..319, 0..111
+        ov.v[0].x = -0.5f, ov.v[0].y = -0.25f, ov.v[1].x = 639.5f, ov.v[1].y = 223.75f, ov.v[1].rgba = 0x80808080;
+
+        f.prims = { clr, ov };
+        DropZeroOverlay(f);
+        assert(f.prims[0].type == kDeadPrim && f.prims[1].type == kDeadPrim);
+
+        // Non-zero clear color must stay.
+        hal::GsPrim nzClr = clr;
+        nzClr.v[1].rgba = 0x00010000;
+        f.prims = { nzClr, ov };
+        DropZeroOverlay(f);
+        assert(f.prims[0].type == 6 && f.prims[1].type == 6);
+
+        // Later draw reading the cleared buffer must keep both alive.
+        hal::GsPrim reader = ov;
+        reader.alpha = 0x44;
+        f.prims = { clr, ov, reader };
+        DropZeroOverlay(f);
+        assert(f.prims[0].type == 6 && f.prims[1].type == 6);
+
+        // Later draw testing the written Z buffer (GEQUAL) must keep both alive.
+        hal::GsPrim zReader{};
+        zReader.type = 3, zReader.count = 3, zReader.frame = (10u << 16) | (4480u / 32), zReader.zbuf = 15104u / 32;
+        zReader.test = (1u << 16) | (2u << 17); // ZTE=1, ZTST=GEQUAL
+        zReader.fbTex = zReader.memIdxFbp = zReader.memClutFbp = -1;
+        f.prims = { clr, ov, zReader };
+        DropZeroOverlay(f);
+        assert(f.prims[0].type == 6 && f.prims[1].type == 6);
     }
 
     // Two cars, each with its reflection drawn into the one 256 x 256 buffer (FBP 10) from the surroundings (FBP 1): the

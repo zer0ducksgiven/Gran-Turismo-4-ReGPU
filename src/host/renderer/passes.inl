@@ -76,22 +76,30 @@ void DropDead(hal::GsFrame& f)
     static const bool dropLog = getenv("GT4_DROP_LOG") != nullptr;
     size_t dropped = 0;
     // Single O(N) backward pass: track the 512 possible target FBP indices (blocks / 32) read, Z-tested/written,
-    // or blended by any surviving primitive after the current run. A Z-copy run whose destination is not in `live`
-    // is dropped immediately without adding its own reads, so chained dead copies (1/2 -> 1/4) cascade out together.
-    uint64_t live[8]{};
-    const auto markIdx = [&](uint32_t idx) { live[idx >> 6] |= 1ull << (idx & 63); };
+    // or blended by any surviving primitive after the current run. `liveColor` tracks colour/local-copy reads alone
+    // (a Z-format sprite with fbTex < 0 cannot execute zcopy and never writes the depth buffer, so Z-tests alone do not
+    // keep it alive). A Z-copy run whose destination is not live is dropped immediately without adding its own reads,
+    // so chained dead copies (1/2 -> 1/4) cascade out together.
+    uint64_t live[8]{}, liveColor[8]{};
+    const auto markIdx = [&](uint32_t idx, bool color = true) {
+        live[idx >> 6] |= 1ull << (idx & 63);
+        if (color)
+            liveColor[idx >> 6] |= 1ull << (idx & 63);
+    };
     const auto markBlocks = [&](int blocks) {
         if (blocks >= 0 && (blocks & 31) == 0 && uint32_t(blocks >> 5) < 512)
-            markIdx(uint32_t(blocks >> 5));
+            markIdx(uint32_t(blocks >> 5), true);
     };
     const auto markPrim = [&](const hal::GsPrim& q) {
         if (q.type == kDeadPrim)
             return;
         if (q.IsLocalCopy())
         {
+            if (q.Mark())
+                return;
             const uint32_t b = uint32_t(q.tex0 & 0x3FFF);
             if ((b & 31) == 0)
-                markIdx(b >> 5);
+                markIdx(b >> 5, true);
         }
         else
         {
@@ -105,9 +113,9 @@ void DropDead(hal::GsFrame& f)
                 markBlocks(q.composite.scene);
         }
         if (usesZ(q))
-            markIdx(uint32_t(q.zbuf & 0x1FF));
+            markIdx(uint32_t(q.zbuf & 0x1FF), false);
         if (!zFormat(q) && ((q.prim >> 6) & 1))
-            markIdx(uint32_t(q.frame & 0x1FF));
+            markIdx(uint32_t(q.frame & 0x1FF), true);
     };
     for (size_t e = n; e > 0;)
     {
@@ -122,11 +130,20 @@ void DropDead(hal::GsFrame& f)
         }
         while (a > 0 && data[a - 1].type == 6 && data[a - 1].frame == p.frame && ((data[a - 1].tex0 ^ p.tex0) & 0x3FFFFFF) == 0 && ((data[a - 1].prim ^ p.prim) & 0x7F0) == 0)
             a--;
+        bool hasFbTex = false;
+        for (size_t k = a; k < e && !hasFbTex; k++)
+            hasFbTex = data[k].fbTex >= 0;
         const uint32_t toIdx = uint32_t(p.frame & 0x1FF);
-        if ((live[toIdx >> 6] >> (toIdx & 63)) & 1)
+        const uint64_t* const bits = hasFbTex ? live : liveColor;
+        if ((bits[toIdx >> 6] >> (toIdx & 63)) & 1)
         {
+            const bool depthOnly = hasFbTex && !((liveColor[toIdx >> 6] >> (toIdx & 63)) & 1);
             for (size_t k = a; k < e; k++)
+            {
+                if (depthOnly)
+                    data[k].regBits |= kZCopyOnly;
                 markPrim(data[k]);
+            }
         }
         else
         {
@@ -135,6 +152,89 @@ void DropDead(hal::GsFrame& f)
             dropped += e - a;
         }
         e = a;
+    }
+    // Zero-RGB additive-by-Ad glare runs (Cs = floor(tex * 0 / 128) = 0, so Cs*Ad + Cd == Cd leaves RGB unchanged)
+    // whose written alpha is completely overwritten before anything reads that target's alpha (e.g. sun glare on a
+    // night/overcast race, followed by the scene darken pass).
+    {
+        static const bool envDebug = getenv("GT4_ENV_DEBUG") != nullptr;
+        const auto plainNoZ = [](const hal::GsPrim& p) { return !(p.test & 0x4001) && (!((p.test >> 16) & 1) || ((p.test >> 17) & 3) == 1) && ((p.zbuf >> 32) & 1); };
+        const auto boxArea = [&](size_t a, size_t e, float* o) {
+            o[0] = o[1] = 1e9f, o[2] = o[3] = -1e9f;
+            float area = 0;
+            for (size_t k = a; k < e; k++)
+            {
+                const float dy = (f.smode2 & 3) == 3 ? (float((data[k].xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f;
+                for (int c = 0; c < 2; c++)
+                    o[0] = std::min(o[0], data[k].v[c].x), o[1] = std::min(o[1], data[k].v[c].y + dy), o[2] = std::max(o[2], data[k].v[c].x), o[3] = std::max(o[3], data[k].v[c].y + dy);
+                area += (data[k].v[1].x - data[k].v[0].x) * (data[k].v[1].y - data[k].v[0].y);
+            }
+            return area;
+        };
+        for (size_t i = 0; i < n; i++)
+        {
+            const hal::GsPrim& g = data[i];
+            if (g.type != 6 || g.darken || ((g.prim >> 4) & 7) != 5 || (g.alpha & 0xFF) != 0x58 || ((g.tex0 >> 35) & 3) != 0 || (g.v[1].rgba & 0xFFFFFF) != 0 ||
+                (g.frame >> 32) != 0 || ((g.frame >> 24) & 0x3F) != 0 || !plainNoZ(g))
+                continue;
+            size_t gEnd = i + 1;
+            bool allZero = g.v[1].x > g.v[0].x && g.v[1].y > g.v[0].y;
+            while (gEnd < n && data[gEnd].type == 6 && !data[gEnd].darken && data[gEnd].prim == g.prim && data[gEnd].tex0 == g.tex0 && data[gEnd].alpha == g.alpha &&
+                   data[gEnd].frame == g.frame && data[gEnd].test == g.test && data[gEnd].scissor == g.scissor && data[gEnd].fbTex == g.fbTex)
+            {
+                if ((data[gEnd].v[1].rgba & 0xFFFFFF) != 0 || data[gEnd].v[1].x <= data[gEnd].v[0].x || data[gEnd].v[1].y <= data[gEnd].v[0].y)
+                    allZero = false;
+                gEnd++;
+            }
+            const uint32_t to = fbpOf(g);
+            if (allZero)
+            {
+                float gb[4];
+                boxArea(i, gEnd, gb);
+                for (size_t k = gEnd; k < n; k++)
+                {
+                    const hal::GsPrim& q = data[k];
+                    if (q.type == kDeadPrim)
+                        continue;
+                    if (q.IsLocalCopy())
+                    {
+                        // kMarkCourseDrawn (envGround) only reads depth; kMarkWorldDrawn (envApply) passes scene alpha through unchanged (unless debug).
+                        const uint32_t m = q.Mark();
+                        if (m == hal::GsPrim::kMarkCourseDrawn || (m == hal::GsPrim::kMarkWorldDrawn && !envDebug))
+                            continue;
+                        break;
+                    }
+                    if (q.ReadsTarget(to))
+                        break;
+                    if (fbpOf(q) != to)
+                        continue;
+                    if ((q.test >> 14) & 1) // DATE reads alpha
+                        break;
+                    const bool usesAd = ((q.prim >> 6) & 1) && (((q.alpha >> 4) & 3) == 1);
+                    if (usesAd)
+                        break;
+                    // Check if this run unconditionally overwrites alpha over at least gb with the same scissor
+                    if (q.type == 6 && !q.darken && (q.frame >> 56) != 0xFF && ((q.frame >> 24) & 0xF) != 1 && q.scissor == g.scissor && plainNoZ(q))
+                    {
+                        size_t oEnd = k + 1;
+                        while (oEnd < n && data[oEnd].type == 6 && !data[oEnd].darken && data[oEnd].frame == q.frame && data[oEnd].prim == q.prim &&
+                               data[oEnd].alpha == q.alpha && data[oEnd].test == q.test && data[oEnd].scissor == q.scissor && data[oEnd].fbTex == q.fbTex)
+                            oEnd++;
+                        float ob[4];
+                        const float oArea = boxArea(k, oEnd, ob);
+                        if (ob[0] <= gb[0] + 0.01f && ob[1] <= gb[1] + 0.01f && ob[2] >= gb[2] - 0.01f && ob[3] >= gb[3] - 0.01f &&
+                            std::fabs(oArea - (ob[2] - ob[0]) * (ob[3] - ob[1])) < 1.0f)
+                        {
+                            for (size_t d = i; d < gEnd; d++)
+                                data[d].type = kDeadPrim;
+                            dropped += gEnd - i;
+                            break;
+                        }
+                    }
+                }
+            }
+            i = gEnd - 1;
+        }
     }
     // the picture's first run: a fill of the display buffer
     if (n && data[0].type == 6 && !((data[0].prim >> 4) & 1) && !((data[0].prim >> 6) & 1) && !((data[0].test >> 16) & 1) && !(data[0].test & 0x4001) && uint32_t(data[0].frame >> 32) == 0)
@@ -385,7 +485,7 @@ bool CarBoxOn()
 #if GT4_MACOS
     return GT4_AB_SWITCH("GT4_CAR_BOX", true);
 #else
-    return GT4_AB_SWITCH("GT4_CAR_BOX", false);
+    return GT4_AB_SWITCH("GT4_CAR_BOX", SharedMemoryGpu());
 #endif
 }
 void CarBox(hal::GsFrame& f)
@@ -907,6 +1007,128 @@ void FoldScene(hal::GsFrame& f)
         Log("gs renderer: the glare, the darkening and the colour curves in the one pass that puts the scene (FBP %u) into the display buffer", scene);
 }
 
+// Drops an empty off-screen overlay cleared to all-zero (0,0,0,0) and immediately additively blended (Cs + Cd = Cd)
+// onto a 24-bit display buffer (PSMCT24) with nothing else drawn into or reading the cleared buffer (e.g. GT4's wet-weather
+// rain spray buffer when Rygar's weather replaces GT4's spray). Running before TileSets lets FoldCurves fold the colour
+// curves directly into the scene copy instead of falling back to a separate full-screen kCurvePass.
+void DropZeroOverlay(hal::GsFrame& f)
+{
+    static const int mode = getenv("GT4_DROP_DEAD") ? atoi(getenv("GT4_DROP_DEAD")) : 1;
+    if (!mode || (mode == 2 && (int(hal::GameSeconds()) & 1)) || hal::InBetweens() || GetSettings().ssLighting)
+        return;
+    std::vector<hal::GsPrim>& v = f.prims;
+    const size_t n = v.size();
+    const auto fbpOf = [](const hal::GsPrim& p) { return uint32_t(p.frame & 0x1FF) * 32; };
+    const auto zbpOf = [](const hal::GsPrim& p) { return uint32_t(p.zbuf & 0x1FF) * 32; };
+    for (size_t i = 0; i < n; )
+    {
+        const hal::GsPrim& c0 = v[i];
+        // Untextured, unblended, unmasked 32-bit all-zero sprite clear with no alpha/date test and ZTST=ALWAYS (or ZTE=0)
+        if (c0.type != 6 || c0.count != 2 || ((c0.prim >> 4) & 5) || c0.Mem() || c0.darken || c0.v[1].rgba != 0 ||
+            (c0.frame >> 32) || ((c0.frame >> 24) & 0x3F) != 0 || (c0.test & 0x4001) ||
+            (((c0.test >> 16) & 1) && ((c0.test >> 17) & 3) != 1))
+        {
+            i++;
+            continue;
+        }
+        const uint32_t buf = fbpOf(c0), zbuf = zbpOf(c0);
+        const bool writesZ = !((c0.zbuf >> 32) & 1);
+        const uint64_t sc = c0.scissor;
+        if ((sc & 0x7FF) != 0 || ((sc >> 32) & 0x7FF) != 0)
+        {
+            i++;
+            continue;
+        }
+        const float sw = float((sc >> 16) & 0x7FF) + 1.0f, sh = float((sc >> 48) & 0x7FF) + 1.0f;
+        size_t cEnd = i;
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, area = 0.0f;
+        while (cEnd < n && v[cEnd].type == 6 && v[cEnd].count == 2 && v[cEnd].frame == c0.frame && v[cEnd].prim == c0.prim &&
+               v[cEnd].test == c0.test && v[cEnd].zbuf == c0.zbuf && v[cEnd].scissor == sc && !v[cEnd].Mem() && !v[cEnd].darken &&
+               v[cEnd].v[1].rgba == 0)
+        {
+            x0 = std::min(x0, v[cEnd].v[0].x), y0 = std::min(y0, v[cEnd].v[0].y);
+            x1 = std::max(x1, v[cEnd].v[1].x), y1 = std::max(y1, v[cEnd].v[1].y);
+            area += (v[cEnd].v[1].x - v[cEnd].v[0].x) * (v[cEnd].v[1].y - v[cEnd].v[0].y);
+            cEnd++;
+        }
+        if (x0 > 0.01f || y0 > 0.01f || x1 < sw - 0.6f || y1 < sh - 0.6f || area < sw * sh - 1.0f)
+        {
+            i = cEnd;
+            continue;
+        }
+        // Immediately following (skipping dead prims / marks): additive sprite(s) reading buf into a 24-bit display target
+        size_t o = cEnd;
+        while (o < n && (v[o].type == kDeadPrim || v[o].Mark()))
+            o++;
+        if (o >= n)
+        {
+            i = cEnd;
+            continue;
+        }
+        const uint32_t dst = fbpOf(v[o]);
+        size_t oEnd = o;
+        bool ok = dst != buf && ((v[o].frame >> 24) & 0x3F) == 1; // PSMCT24 (no alpha channel)
+        while (ok && oEnd < n && v[oEnd].type == 6 && v[oEnd].count == 2 && v[oEnd].fbTex == int(buf) && fbpOf(v[oEnd]) == dst)
+        {
+            const hal::GsPrim& p = v[oEnd];
+            const uint32_t tfx = uint32_t((p.tex0 >> 35) & 3);
+            const bool addZero = ((p.prim >> 4) & 1) && ((p.prim >> 6) & 1) && !((p.prim >> 5) & 1) && !p.Mem() && !p.darken &&
+                                 (p.alpha & 0xCF) == 0x48 && (tfx == 0 || tfx == 1) && ((p.zbuf >> 32) & 1) && !(p.test & 0x4001);
+            // Sampling must stay strictly inside the cleared [0, sw) x [0, sh) box (REGION_CLAMP or in-bounds clamped UV)
+            const uint32_t wms = uint32_t(p.clamp & 3), wmt = uint32_t((p.clamp >> 2) & 3);
+            const bool uIn = (wms == 2 && float((p.clamp >> 14) & 0x3FF) < sw - 0.01f) ||
+                             (wms == 1 && ((p.prim >> 8) & 1) && p.v[0].s >= 0.0f && p.v[1].s <= sw && p.v[0].s <= p.v[1].s);
+            const bool vIn = (wmt == 2 && float((p.clamp >> 34) & 0x3FF) < sh - 0.01f) ||
+                             (wmt == 1 && ((p.prim >> 8) & 1) && p.v[0].t >= 0.0f && p.v[1].t <= sh && p.v[0].t <= p.v[1].t);
+            if (!addZero || !uIn || !vIn)
+            {
+                ok = false;
+                break;
+            }
+            oEnd++;
+        }
+        if (!ok || oEnd == o)
+        {
+            i = cEnd;
+            continue;
+        }
+        // Verify nothing after oEnd reads buf, reads zbuf (if written), or reads dst's alpha
+        bool safe = true;
+        bool dstOverwritten = false;
+        for (size_t k = oEnd; k < n && safe; k++)
+        {
+            const hal::GsPrim& q = v[k];
+            if (q.type == kDeadPrim || q.Mark())
+                continue;
+            if (q.ReadsTarget(buf))
+                safe = false;
+            if (writesZ)
+            {
+                if (q.ReadsTarget(zbuf))
+                    safe = false;
+                if (!q.IsLocalCopy() && zbpOf(q) == zbuf && (((q.test >> 16) & 1) && ((q.test >> 17) & 3) > 1))
+                    safe = false;
+            }
+            if (!dstOverwritten && !q.IsLocalCopy() && fbpOf(q) == dst)
+            {
+                if (((q.test >> 14) & 1) || (((q.prim >> 6) & 1) && ((q.alpha >> 4) & 3) == 1))
+                    safe = false;
+            }
+        }
+        if (safe)
+        {
+            for (size_t k = i; k < cEnd; k++)
+                v[k].type = kDeadPrim;
+            for (size_t k = o; k < oEnd; k++)
+                v[k].type = kDeadPrim;
+            static bool told = false;
+            if (!std::exchange(told, true))
+                Log("gs renderer: empty overlay (FBP %u onto %u) dropped before colour curves", buf, dst);
+        }
+        i = oEnd;
+    }
+}
+
 // The curves below come straight after the draw that puts the finished scene into the display buffer: that draw
 // can send its colours through them itself (the pixel shader's IS_CURVED), and the eleven full-screen passes of
 // the tiles are gone. Only as GT4 does it in a race: the whole picture, each channel its own curve of one CLUT,
@@ -987,20 +1209,22 @@ size_t FoldCurves(hal::GsFrame& f, size_t at, size_t tiles, size_t nIn, size_t n
             toldPass = true, Log("gs renderer: the colour curves (FBP %u through %u, %zu tiles) as one pass over the picture", picture, buffer, tiles);
         return 1;
     };
-    // the picture's own draw before them
+    // the picture's own draw before them (skipping primitives already dropped, e.g. DropZeroOverlay)
     const auto runBefore = [&](size_t e) {
+        while (e > 0 && v[e - 1].type == kDeadPrim)
+            e--;
         size_t a = e;
         while (a > 0 && uint32_t(v[a - 1].frame & 0x1FF) * 32 == picture && v[a - 1].type == 6 && v[a - 1].fbTex >= 0 && v[a - 1].alpha == v[e - 1].alpha && v[a - 1].prim == v[e - 1].prim &&
                v[a - 1].fbTex == v[e - 1].fbTex && v[a - 1].frame == v[e - 1].frame)
             a--;
-        return a;
+        return std::pair<size_t, size_t>{ a, e };
     };
-    size_t drawEnd = at, draw = runBefore(drawEnd);
+    auto [draw, drawEnd] = runBefore(at);
     if (draw < drawEnd && ((v[draw].prim >> 6) & 1))
     {
         if (v[draw].alpha != 0x4000000064ull)
             return pass(4);
-        drawEnd = draw, draw = runBefore(drawEnd);
+        std::tie(draw, drawEnd) = runBefore(draw);
     }
     if (draw == drawEnd || ((v[draw].prim >> 6) & 1) || !((v[draw].prim >> 4) & 1) || uint32_t(v[draw].fbTex) == picture || (v[draw].test & 0x4001) || !((v[draw].zbuf >> 32) & 1))
         return pass(5);
