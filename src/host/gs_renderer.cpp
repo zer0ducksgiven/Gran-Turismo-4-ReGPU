@@ -517,13 +517,13 @@ ComPtr<ID3D12Resource> Buffer(UINT64 size, D3D12_HEAP_TYPE heap)
     return r;
 }
 
-// Frame slot i's vertex buffer holds n (a power of two). Five of a million vertices each were 260 MB; a race's picture has
+// Frame slot i's vertex buffer holds n, in steps of 16384. Five of a million vertices each were 260 MB; a race's picture has
 // some 30,000. (Its last picture is done by now: the slot's fence was waited for.)
 void VerticesHold(UINT i, UINT n)
 {
     if (g_r.vbHolds[i] >= n)
         return;
-    const UINT holds = std::min(kMaxVertices, std::bit_ceil(n));
+    const UINT holds = std::min(kMaxVertices, (n + 16383) & ~16383u);
     ComPtr<ID3D12Resource> made = Buffer(sizeof(Vertex) * holds, D3D12_HEAP_TYPE_UPLOAD);
     Vertex* at = nullptr;
     if (!made || FAILED(made->Map(0, nullptr, reinterpret_cast<void**>(&at))))
@@ -4430,7 +4430,7 @@ uint64_t PictureAgo(int s)
 // cut it made 500 anew in one picture), and to three quarters of the descriptors. Over that the longest unused go, a third
 // of them, 64 a picture (900 at once were a late picture); none a frame in flight can still read. They went only when the
 // descriptors ran out: the intro movie's 1 MB frames (one a frame) piled up to gigabytes of video memory.
-// (and over 48 MB those not drawn with for 20 s: the menus' and the roads long passed)
+// (and over 16 MB those not drawn with for 5 s: the menus' and the roads long passed)
 void TrimTextures()
 {
     // (upscaled UI textures are 9-16 times the size: more room with them on)
@@ -4441,10 +4441,10 @@ void TrimTextures()
     static std::vector<std::pair<uint64_t, uint64_t>> order; // lastUse, key
     static size_t next = 0;
     static bool aged = false; // (order has the old ones alone)
-    const uint64_t kAged = 48ull << 20;
+    const uint64_t kAged = 16ull << 20;
     if (next >= order.size())
     {
-        const uint64_t old = PictureAgo(20);
+        const uint64_t old = PictureAgo(5);
         static uint64_t looked = 0; // (each second)
         aged = false;
         if (g_texBytes <= kMax && g_r.textures.size() <= kMost)
@@ -4720,7 +4720,7 @@ void DropDrawnOver(uint64_t before)
     for (const auto& [k, d] : g_r.depths)
         if (d.lastUse < before && DrawnOver(d, k))
             gone.push_back({ k, true });
-    // and of those drawn over lately, all but the last of a size, and that one for 60 pictures: enough for the next new ones to take over (a race of 24
+    // and of those drawn over lately, all but the last of a size, and that one for 30 pictures: enough for the next new ones to take over (a race of 24
     // cars had a dozen of the screen's size, 360 MB)
     if (SaveMemory(16))
     {
@@ -4739,14 +4739,14 @@ void DropDrawnOver(uint64_t before)
             int later = 0;
             for (size_t k = 0; k < i; k++)
                 later += spare[k].z == spare[i].z && spare[k].w == spare[i].w && spare[k].h == spare[i].h && spare[k].sx == spare[i].sx && spare[k].sy == spare[i].sy;
-            if (later >= 1 || spare[i].use + 60 < g_r.number)
+            if (later >= 1 || spare[i].use + 30 < g_r.number)
                 gone.push_back({ spare[i].key, spare[i].z });
         }
     }
-    // and the large ones nothing has drawn, read or shown for 2 s, when others of their size are in use: a pass's GT4 has moved
+    // and the large ones nothing has drawn, read or shown for half a second or so, when others of their size are in use: a pass's GT4 has moved
     // off, whose pages it has not drawn over yet (a full-size one and its Z buffer are 30 MB at 1080p). A pause leaves the race's
     // own alone: nothing of their size is in use
-    if (const uint64_t old = SaveMemory(16) ? PictureAgo(2) : 0)
+    if (const uint64_t old = SaveMemory(16) ? std::min(PictureAgo(0), g_r.number - std::min<uint64_t>(g_r.number, 30)) : 0)
     {
         const auto idle = [&](const auto& x) {
             if (x.lastUse >= old || x.lastUse >= before && x.lastUse + 30 >= g_r.number || double(x.w) * x.h * x.sx * x.sy < 500000)
@@ -4806,6 +4806,14 @@ void DropDrawnOver(uint64_t before)
 // has moved off (it draws a buffer again before showing or reading it).
 void TrimTargets()
 {
+    static const uint64_t budget = [] {
+        const unsigned long long b = PresenterVideoMemoryBudget();
+        return b ? uint64_t(b) : 4ull << 30;
+    }();
+    // (room for three pictures of the screen's size: 24 MB at 1080p. Looked at often: targets let go together were 100 MB kept
+    // until the next look)
+    if (g_r.number % 8 == 0)
+        TrimBigHeaps(SaveMemory(16) ? std::min<uint64_t>(budget / 16, std::max<uint64_t>(24ull << 20, uint64_t(g_native.w) * g_native.h * 12)) : budget / 16);
     static uint64_t checked = 0;
     static auto checkedAt = std::chrono::steady_clock::now();
     const auto nowAt = std::chrono::steady_clock::now();
@@ -4829,15 +4837,9 @@ void TrimTargets()
         if (const auto now = std::chrono::steady_clock::now(); now - last > std::chrono::seconds(10))
             last = now, LogTargetMemory("now");
     }
-    static const uint64_t budget = [] {
-        const unsigned long long b = PresenterVideoMemoryBudget();
-        return b ? uint64_t(b) : 4ull << 30;
-    }();
     // GT4_TARGET_MB: the share in MB (test runs)
     static const uint64_t kMax = getenv("GT4_TARGET_MB") ? uint64_t(atoi(getenv("GT4_TARGET_MB"))) << 20 : budget / 2;
     const uint64_t kKeep = kMax * 3 / 4;
-    // (room for three pictures of the screen's size: 24 MB at 1080p)
-    TrimBigHeaps(SaveMemory(16) ? std::min<uint64_t>(budget / 16, std::max<uint64_t>(24ull << 20, uint64_t(g_native.w) * g_native.h * 12)) : budget / 16);
     if (SaveMemory(8))
         TrimHeaps(g_rtHeaps), TrimHeaps(g_texHeaps);
     if (SaveMemory(16))
