@@ -248,6 +248,11 @@ vr_hud_size = 50
 
 # sharper textures in the 3D world: mipmaps, 16x anisotropic filtering, crisper up close (F6 in the game; not with the older renderer)
 sharp_textures = false
+# ray tracing (a graphics card with DirectX Raytracing 1.1: GeForce RTX, Radeon RX 6000, Arc or newer; no effect without one, on
+# the Mac or with the older renderer). rt_reflections: the cars' paint mirrors what is really around it; rt_car_shadows: their sun
+# shadows have the car's own shape (GT4's at night). Both lower the frame rate
+rt_reflections = false
+rt_car_shadows = false
 # lines the 3D scene is drawn with, against its columns: 1 fastest (the default), 1.5, or 2 smoothest, as up to 0.7.3
 # (F5 in the game; not with the older renderer)
 scene_lines = 1

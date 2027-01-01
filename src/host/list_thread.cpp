@@ -31,7 +31,7 @@ enum class Op : uint32_t
 {
     Skip, Reset, Close, Draw, DrawIndexed, CopyBuffer, CopyTexture, CopyResource, Resolve, Topology, Viewports, Scissors, BlendFactor, StencilRef,
     Pipeline, Barriers, Heaps, RootSignature, Table, Constants, Cbv, Srv, IndexBuffer, NoIndexBuffer, VertexBuffers, Targets, ClearDepth, ClearTarget,
-    Discard, EndQuery, ResolveQuery, Indirect
+    Discard, EndQuery, ResolveQuery, Indirect, Structure
 };
 struct Head { Op op; uint32_t words; };
 static_assert(sizeof(Head) == 8);
@@ -70,6 +70,13 @@ struct ClearTargetArgs { D3D12_CPU_DESCRIPTOR_HANDLE rtv; float colour[4]; UINT 
 struct QueryArgs { ID3D12QueryHeap* heap; D3D12_QUERY_TYPE type; UINT at, count, pad; ID3D12Resource* to; UINT64 toAt; };
 struct IndirectArgs { ID3D12CommandSignature* signature; ID3D12Resource* args; UINT64 argsAt; ID3D12Resource* count; UINT64 countAt; UINT most, pad; };
 struct CountArgs { UINT count, start; };
+struct StructureArgs { D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC desc; D3D12_RAYTRACING_GEOMETRY_DESC geometry; };
+void Build(ID3D12GraphicsCommandList* l, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& d)
+{
+    ID3D12GraphicsCommandList4* l4 = nullptr;
+    if (SUCCEEDED(l->QueryInterface(__uuidof(ID3D12GraphicsCommandList4), reinterpret_cast<void**>(&l4))))
+        l4->BuildRaytracingAccelerationStructure(&d, 0, nullptr), l4->Release();
+}
 
 ID3D12GraphicsCommandList* Make(ID3D12GraphicsCommandList* l, Op op, const uint8_t* p)
 {
@@ -119,6 +126,14 @@ ID3D12GraphicsCommandList* Make(ID3D12GraphicsCommandList* l, Op op, const uint8
     case Op::EndQuery: { const auto& a = *Next<QueryArgs>(p); l->EndQuery(a.heap, a.type, a.at); break; }
     case Op::ResolveQuery: { const auto& a = *Next<QueryArgs>(p); l->ResolveQueryData(a.heap, a.type, a.at, a.count, a.to, a.toAt); break; }
     case Op::Indirect: { const auto& a = *Next<IndirectArgs>(p); l->ExecuteIndirect(a.signature, a.most, a.args, a.argsAt, a.count, a.countAt); break; }
+    case Op::Structure:
+    {
+        StructureArgs a = *Next<StructureArgs>(p);
+        if (a.desc.Inputs.Type == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL)
+            a.desc.Inputs.pGeometryDescs = &a.geometry;
+        Build(l, a.desc);
+        break;
+    }
     }
     return l;
 }
@@ -448,6 +463,15 @@ void Drain()
     Tell();
     const uint64_t to = g_at;
     WaitFor([to] { return g_done.load(std::memory_order_acquire) >= to; });
+}
+void BuildStructure(ID3D12GraphicsCommandList* list, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& d)
+{
+    if (list != &g_recorder || g_direct)
+        return Build(list == &g_recorder ? g_real : list, d);
+    StructureArgs a{ d, {} };
+    if (d.Inputs.Type == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL)
+        a.geometry = *d.Inputs.pGeometryDescs;
+    One(Op::Structure, a);
 }
 #endif
 } // namespace host::list_thread
