@@ -1,20 +1,21 @@
 // the copy of a texture's pixels into its new resource, from the ring
 struct MipPlan { UINT n = 0; struct { UINT w = 0, h = 0, pitch = 0; UINT64 at = 0; } l[8]; UINT64 bytes = 0; };
-void RecordUpload(ID3D12GraphicsCommandList* list, ID3D12Resource* tex, ID3D12Resource* from, UINT64 off, UINT tw, UINT th, UINT pitch, const MipPlan* plan = nullptr)
+void RecordUpload(ID3D12GraphicsCommandList* list, ID3D12Resource* tex, ID3D12Resource* from, UINT64 off, UINT tw, UINT th, UINT pitch, const MipPlan* plan = nullptr, int bytes = 4)
 {
+    const DXGI_FORMAT format = bytes == 2 ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
     FirstUse(list, tex);
     for (UINT k = 1; plan && k < plan->n; k++)
     {
         D3D12_TEXTURE_COPY_LOCATION md{ tex, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, ms{ from, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
         md.SubresourceIndex = k;
         ms.PlacedFootprint.Offset = off + plan->l[k].at;
-        ms.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, plan->l[k].w, plan->l[k].h, 1, plan->l[k].pitch };
+        ms.PlacedFootprint.Footprint = { format, plan->l[k].w, plan->l[k].h, 1, plan->l[k].pitch };
         g_cnt.copies++, Noted(list, __LINE__)->CopyTextureRegion(&md, 0, 0, 0, &ms, nullptr);
     }
     D3D12_TEXTURE_COPY_LOCATION dst{ tex, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
     D3D12_TEXTURE_COPY_LOCATION src{ from, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
     src.PlacedFootprint.Offset = off;
-    src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, tw, th, 1, pitch };
+    src.PlacedFootprint.Footprint = { format, tw, th, 1, pitch };
     g_cnt.worked = true, g_cnt.copies++, Noted(list, __LINE__)->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     D3D12_RESOURCE_BARRIER b{};
     b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -33,10 +34,11 @@ struct ArtJob
 {
     ComPtr<ID3D12Resource> tex;
     uint8_t alphaMin = 0;
-    int bytes = 4; // a texel: 1 white with its alpha, 2 grey with its alpha (ArtView gives them back as colours), 4 RGBA
+    int bytes = 4; // a texel: 1 white with its alpha, 2 grey with its alpha (GsSrv gives them back as colours), 4 RGBA
     std::atomic<int> state{ 0 }; // 0: on its way, 1: there, 2: failed (TextureFor makes it after all)
 };
-// What a texel of a sheet takes: nearly all are white or grey letters, and RGBA for them was 120 MB in a race
+// What a texel takes: nearly all sheets are white or grey letters, and RGBA for them was 120 MB in a race; of the game's
+// own textures half are grey
 int ArtBytes(const hal::GsTexture& tx)
 {
 #if GT4_MACOS // (its views have no channels to choose)
@@ -49,17 +51,12 @@ int ArtBytes(const hal::GsTexture& tx)
         colour |= (c ^ (c >> 8)) & 0xFFFF, dark |= ~c & 0xFF;
     return colour ? 4 : dark ? 2 : 1;
 }
-void ArtView(const ArtJob& job, UINT slot)
+// Lines of grey as grey and alpha
+void FillGrey(uint8_t* at, size_t pitch, const uint32_t* from, size_t stride, uint32_t w, uint32_t h)
 {
-    if (job.bytes == 4)
-        return MakeSrv(job.tex.Get(), slot);
-    D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
-    sd.Format = job.bytes == 2 ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8_UNORM;
-    sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    constexpr auto r = D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0, g = D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_1, one = D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1;
-    sd.Shader4ComponentMapping = job.bytes == 2 ? D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(r, r, r, g) : D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(one, one, one, r);
-    sd.Texture2D.MipLevels = 1;
-    g_r.device->CreateShaderResourceView(job.tex.Get(), &sd, SrvCpu(slot));
+    for (uint32_t y = 0; y < h; y++, at += pitch, from += stride)
+        for (uint32_t x = 0; x < w; x++)
+            reinterpret_cast<uint16_t*>(at)[x] = uint16_t((from[x] & 0xFF) | (from[x] >> 16 & 0xFF00));
 }
 constexpr size_t kArtLeast = 1u << 18; // (texels: smaller ones are made where they are drawn)
 void ArtUpload(const hal::GsTexture& tx, ArtJob& job)
@@ -100,15 +97,14 @@ void ArtUpload(const hal::GsTexture& tx, ArtJob& job)
             FAILED(from->Map(0, nullptr, reinterpret_cast<void**>(&p))))
             return false;
         PresenterName(job.tex, L"a sheet of lettering"), PresenterName(from, L"a sheet of lettering on its way");
-        for (uint32_t y = 0; y < tx.h; y++)
+        if (bytes == 2)
+            FillGrey(p, pitch, tx.pixels.data(), tx.w, tx.w, tx.h);
+        else for (uint32_t y = 0; y < tx.h; y++)
         {
             const uint32_t* const from = &tx.pixels[size_t(y) * tx.w];
             uint8_t* const to = p + size_t(y) * pitch;
             if (bytes == 4)
                 memcpy(to, from, tx.w * 4);
-            else if (bytes == 2)
-                for (uint32_t x = 0; x < tx.w; x++)
-                    to[x * 2] = uint8_t(from[x]), to[x * 2 + 1] = uint8_t(from[x] >> 24);
             else
                 for (uint32_t x = 0; x < tx.w; x++)
                     to[x] = uint8_t(from[x] >> 24);
@@ -136,15 +132,39 @@ void ArtUpload(const hal::GsTexture& tx, ArtJob& job)
     job.state.store(ok ? 1 : 2, std::memory_order_release);
 }
 UINT TextureFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list);
+struct Art { std::shared_ptr<ArtJob> job; UINT srv = 0; uint64_t lastUse = 0, bytes = 0; };
+std::unordered_map<uint64_t, Art> g_arts;
+uint64_t g_artHeld = 0;
+std::unordered_set<uint64_t> g_artGone; // (ArtTrim's)
+std::mutex g_artOne;
+// The coloured sheets of 4 MB and more (the menus': 32 MB) not drawn with since picture `before`, let go. Drawn with again one is
+// made there and then, so that the game's own letters never show again
+void ArtTrim(uint64_t before)
+{
+    std::vector<ComPtr<ID3D12Resource>> dead;
+    for (auto it = g_arts.begin(); it != g_arts.end();)
+    {
+        Art& a = it->second;
+        if (!a.srv || a.job->bytes != 4 || a.bytes < (4u << 20) || a.lastUse >= before || !renderer::CanRetire(a.srv, a.lastUse, g_r.number, kFrames))
+        {
+            ++it;
+            continue;
+        }
+        g_artHeld -= a.bytes, g_artGone.insert(it->first);
+        g_r.freeSrv.push_back(a.srv), dead.push_back(std::move(a.job->tex));
+        it = g_arts.erase(it);
+    }
+    if (!dead.empty())
+        Log("gs renderer: %zu sheets of lettering let go", dead.size()), ReleaseLater(std::move(dead));
+}
 // a redrawn picture's texture: 0 while it is on its way
 UINT ArtFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
 {
     static const bool here = getenv("GT4_ART_HERE") != nullptr; // (tests: as it was)
     if (here || tx.pixels.size() < kArtLeast)
         return TextureFor(tx, list);
-    struct Art { std::shared_ptr<ArtJob> job; UINT srv = 0; uint64_t lastUse = 0, bytes = 0; };
-    static std::unordered_map<uint64_t, Art> arts;
-    static uint64_t held = 0;
+    auto& arts = g_arts;
+    uint64_t& held = g_artHeld;
     Art& a = arts[tx.hash];
     a.lastUse = g_r.number;
     if (a.srv)
@@ -175,12 +195,19 @@ UINT ArtFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
         // asks for them held instead
         auto job = std::make_shared<ArtJob>();
         arts[tx.hash].job = job;
+        if (g_artGone.erase(tx.hash))
+        {
+            {
+                std::lock_guard lock(g_artOne);
+                ArtUpload(tx, *job);
+            }
+            return ArtFor(tx, list);
+        }
         hal::HudArtHold(&tx);
-        static std::mutex one;
         std::thread([job, px = &tx] {
             hal::BackgroundThread();
             {
-                std::lock_guard lock(one);
+                std::lock_guard lock(g_artOne);
                 ArtUpload(*px, *job);
             }
             hal::HudArtFree(px);
@@ -193,7 +220,7 @@ UINT ArtFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
     if (state == 0)
         return 0;
     a.srv = AllocSrv();
-    ArtView(*a.job, a.srv);
+    GsSrv(a.job->tex.Get(), a.srv, a.job->bytes);
     return g_texAlphaMin = a.job->alphaMin, g_texMips = g_texCut = false, a.srv;
 }
 
@@ -219,21 +246,25 @@ UINT TextureFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
     g_texAlphaMin = t.alphaMin = LeastAlpha(tx), g_texMips = t.mips = false, g_texCut = t.cutout = false;
     const auto ms = [](std::chrono::steady_clock::time_point a) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count(); };
     auto c0 = std::chrono::steady_clock::now();
-    t.tex = GsTexture2D(tw, th);
-    g_texBytes += uint64_t(tw) * th * 4 - t.bytes, t.bytes = tw * th * 4;
+    const int each = std::max(ArtBytes(tx), 2);
+    t.tex = GsTexture2D(tw, th, 1, each), t.in = HeapOf(t.tex.Get());
+    g_texBytes += uint64_t(tw) * th * each - t.bytes, t.bytes = tw * th * each;
     g_hitch.createMs += ms(c0);
     if (!t.srv)
         t.srv = AllocSrv();
-    MakeSrv(t.tex.Get(), t.srv);
-    const UINT pitch = (tw * 4 + 255) & ~255u;
+    GsSrv(t.tex.Get(), t.srv, each);
+    const UINT pitch = (tw * each + 255) & ~255u;
     c0 = std::chrono::steady_clock::now();
     uint8_t* p;
     const auto [from, off] = RingAlloc(UINT64(pitch) * th, p);
     g_hitch.bufMs += ms(c0);
     c0 = std::chrono::steady_clock::now();
-    for (uint32_t y = 0; y < th; y++)
-        memcpy(p + size_t(y) * pitch, &pixels[size_t(y) * tw], tw * 4);
+    if (each == 2)
+        FillGrey(p, pitch, pixels.data(), tw, tw, th);
+    else
+        for (uint32_t y = 0; y < th; y++)
+            memcpy(p + size_t(y) * pitch, &pixels[size_t(y) * tw], tw * 4);
     g_hitch.copyMs += ms(c0);
-    RecordUpload(list, t.tex.Get(), from, off, tw, th, pitch);
+    RecordUpload(list, t.tex.Get(), from, off, tw, th, pitch, nullptr, each);
     return t.srv;
 }

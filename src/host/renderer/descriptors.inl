@@ -54,7 +54,7 @@ UINT AllocSrv()
         swept = g_r.number;
         std::vector<ComPtr<ID3D12Resource>> dead;
         for (auto it = g_r.textures.begin(); it != g_r.textures.end();)
-            if (renderer::CanRetire(it->second.srv, it->second.lastUse, g_r.number, kFrames))
+            if (renderer::CanRetire(it->second.srv, it->second.Busy(), g_r.number, kFrames))
             {
                 g_r.freeSrv.push_back(it->second.srv);
                 dead.push_back(std::move(it->second.tex));

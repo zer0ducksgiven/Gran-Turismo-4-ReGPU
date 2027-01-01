@@ -211,6 +211,9 @@ struct Texture
     uint8_t alphaMin = 0; // no texel's alpha is under this (0x80 = 1.0)
     bool mips = false; // made for sharp_textures (MipPlan)
     bool cutout = false; // CutOut
+    const void* in = nullptr; // the heap it is in (HeapOf)
+    uint64_t moved = 0; // the picture that copied it there (GatherTextures)
+    uint64_t Busy() const { return std::max(lastUse, moved); } // the last picture with a use of it
 };
 uint64_t g_texBytes = 0; // the GS textures g_r.textures holds
 // A cut-out (a tree, a fence): its texels are there or not, next to none between. Car paint's alpha is how much it
@@ -562,7 +565,7 @@ ComPtr<ID3D12Resource> Texture2D(UINT w, UINT h, D3D12_RESOURCE_FLAGS flags, D3D
 // the game renders into a texture, and two committed resources each held the frame up.
 // What holds the renderer's memory down (the card's, and the PC's own, which graphics in the processor draw from): 1 Z buffers
 // only for what tests or writes depths, 2 vertex buffers of the size pictures need, 4 the mesh buffer's memory only where
-// something is in it, 8 small heaps, and those nothing is in given back, 16 spare targets let go of sooner, 32 lettering in as many bytes as its colours need. GT4_SAVE_MEMORY=0: as it was (tests: any of them by its number)
+// something is in it, 8 small heaps, and those nothing is in given back, 16 spare targets let go of sooner, 32 lettering and textures in as many bytes as their colours need. GT4_SAVE_MEMORY=0: as it was (tests: any of them by its number)
 bool SaveMemory(unsigned which)
 {
     static const unsigned on = getenv("GT4_SAVE_MEMORY") ? unsigned(atoi(getenv("GT4_SAVE_MEMORY"))) : ~0u;
@@ -585,82 +588,88 @@ bool TightMemory()
     static const bool is = SaveMemory(16) && (SharedMemoryGpu() || (PresenterVideoMemoryBudget() > 0 && uint64_t(PresenterVideoMemoryBudget()) < (3ull << 30)));
     return is;
 }
+// Heaps that small targets and textures are placed in, each at the start of the tightest gap that holds it, in the fullest
+// heap that has one; gaps next to each other become one again. (They were blocks of a power of two that never did: half
+// of what the targets' heaps took was empty.)
 struct TexHeaps
 {
     UINT64 heapBytes = 64ull << 20; // (a heap's)
-    static constexpr int kMinShift = 12, kMaxShift = 25;
+    UINT64 most = 4ull << 20;       // larger ones are committed
     D3D12_HEAP_FLAGS heapFlags = D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES;
-    int maxShift = 22; // larger ones are committed
     bool ownHeaps = false; // (or get a heap each: BigHeaps)
+    bool ahead = true;     // the next heap is made ahead
     const char* what = "texture";
     std::mutex m;
-    struct Held { ComPtr<ID3D12Heap> heap; UINT64 used = 0; std::chrono::steady_clock::time_point since{}; }; // used: in blocks textures are in; since when none is
+    struct Gap { UINT64 at, size; };
+    struct Held { ComPtr<ID3D12Heap> heap; UINT64 used = 0; std::chrono::steady_clock::time_point since{}; std::vector<Gap> gaps; bool leaving = false; }; // used: bytes textures are in; since when none is; gaps in order; leaving: takes no more (GatherTextures)
     std::vector<std::unique_ptr<Held>> heaps;
     ComPtr<ID3D12Heap> spare;      // the next heap, made ahead on a thread (a 64 MB heap took 35 ms)
     bool making = false;           // spare on its way
     std::unordered_map<uint32_t, D3D12_RESOURCE_ALLOCATION_INFO> info; // by w << 16 | h (asking took 0.5-2 ms)
-    UINT64 bump = ~0ull; // in heaps.back() (past its end: no room)
-    struct Block { Held* in; UINT64 off; };
-    std::vector<Block> free[kMaxShift - kMinShift + 1];
+    struct Block { Held* in; UINT64 off, size; };
     bool off = false; // GT4_TEX_PLACED=0, or a heap could not be made
-    UINT64 asked = 0; // what the textures in them take, before the rounding to a class
-    // Space of heap h no block is in, as free blocks: what a block's alignment skipped, what was left at a heap's end
-    void Give(Held* h, UINT64 from, UINT64 to)
+    bool Take(UINT64 size, UINT64 align, Block& b)
     {
-        while (from < to)
+        Held* in = nullptr;
+        size_t best = 0;
+        for (const auto& h : heaps)
         {
-            int c = 0;
-            while (kMinShift + c < maxShift && !(from & ((2ull << (kMinShift + c)) - 1)) && from + (2ull << (kMinShift + c)) <= to)
-                c++;
-            free[c].push_back({ h, from });
-            from += 1ull << (kMinShift + c);
-        }
-    }
-    // A free block of class c cut from a larger free one, rather than a new heap
-    bool Cut(int c, Block& b)
-    {
-        for (int k = c + 1; k <= maxShift - kMinShift; k++)
-            if (!free[k].empty())
+            if (h->leaving || heapBytes - h->used < size || (in && h->used <= in->used))
+                continue;
+            size_t k = h->gaps.size();
+            for (size_t i = 0; i < h->gaps.size(); i++)
             {
-                b = free[k].back(), free[k].pop_back();
-                Give(b.in, b.off + (1ull << (kMinShift + c)), b.off + (1ull << (kMinShift + k)));
-                return true;
+                const Gap& g = h->gaps[i];
+                if (((g.at + align - 1) & ~(align - 1)) + size <= g.at + g.size && (k == h->gaps.size() || g.size < h->gaps[k].size))
+                    k = i;
             }
-        return false;
+            if (k < h->gaps.size())
+                in = h.get(), best = k;
+        }
+        if (!in)
+            return false;
+        const Gap g = in->gaps[best];
+        const UINT64 at = (g.at + align - 1) & ~(align - 1), end = at + size;
+        const Gap before{ g.at, at - g.at }, after{ end, g.at + g.size - end };
+        if (before.size && after.size)
+            in->gaps[best] = before, in->gaps.insert(in->gaps.begin() + best + 1, after);
+        else if (before.size || after.size)
+            in->gaps[best] = before.size ? before : after;
+        else
+            in->gaps.erase(in->gaps.begin() + best);
+        in->used += size;
+        b = { in, at, size };
+        return true;
     }
-    // A free block of class c, of the heap that has the most in it: the others empty, and go (TrimHeaps)
-    Block Pick(int c)
+    void Back(const Block& b)
     {
-        auto& fl = free[c];
-        size_t best = fl.size() - 1;
-        if (SaveMemory(8))
-            for (size_t k = fl.size(), n = 0; k-- && n < 64; n++)
-                if (fl[k].in->used > fl[best].in->used)
-                    best = k;
-        const Block b = fl[best];
-        fl[best] = fl.back(), fl.pop_back();
-        return b;
-    }
-    void Back(const Block& b, int c)
-    {
-        free[c].push_back(b);
-        if (!(b.in->used -= 1ull << (kMinShift + c)))
+        auto& gaps = b.in->gaps;
+        auto next = std::lower_bound(gaps.begin(), gaps.end(), b.off, [](const Gap& g, UINT64 at) { return g.at < at; });
+        const bool joinsNext = next != gaps.end() && b.off + b.size == next->at;
+        const bool joinsPrev = next != gaps.begin() && std::prev(next)->at + std::prev(next)->size == b.off;
+        if (joinsPrev)
+        {
+            std::prev(next)->size += b.size + (joinsNext ? next->size : 0);
+            if (joinsNext)
+                gaps.erase(next);
+        }
+        else if (joinsNext)
+            next->at = b.off, next->size += b.size;
+        else
+            gaps.insert(next, { b.off, b.size });
+        if (!(b.in->used -= b.size))
             b.in->since = std::chrono::steady_clock::now();
     }
 } g_texHeaps, g_rtHeaps;
-// Heaps nothing has been in for 10 s, given back (but the one being filled)
+// Heaps nothing has been in for 10 s, given back (but one)
 void TrimHeaps(TexHeaps& hs)
 {
     std::vector<std::unique_ptr<TexHeaps::Held>> gone; // (let go outside the lock)
     std::lock_guard lock(hs.m);
     const auto now = std::chrono::steady_clock::now();
-    for (size_t k = 0; k + 1 < hs.heaps.size();)
+    for (size_t k = 0; k < hs.heaps.size() && hs.heaps.size() > 1;)
         if (!hs.heaps[k]->used && now - hs.heaps[k]->since > std::chrono::seconds(10))
-        {
-            for (auto& fl : hs.free)
-                std::erase_if(fl, [h = hs.heaps[k].get()](const TexHeaps::Block& b) { return b.in == h; });
             gone.push_back(std::move(hs.heaps[k])), hs.heaps.erase(hs.heaps.begin() + k);
-        }
         else
             k++;
 }
@@ -685,9 +694,7 @@ struct BlockReturn final : IUnknown
     std::atomic<ULONG> refs{ 1 };
     TexHeaps& owner;
     TexHeaps::Block block;
-    int cls;
-    UINT64 bytes;
-    BlockReturn(TexHeaps& o, TexHeaps::Block b, int c, UINT64 n) : owner(o), block(b), cls(c), bytes(n) {}
+    BlockReturn(TexHeaps& o, TexHeaps::Block b) : owner(o), block(b) {}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override
     {
         if (id == __uuidof(IUnknown))
@@ -707,7 +714,7 @@ struct BlockReturn final : IUnknown
         {
             {
                 std::lock_guard lock(owner.m);
-                owner.Back(block, cls), owner.asked -= bytes;
+                owner.Back(block);
             }
             delete this;
         }
@@ -757,10 +764,14 @@ ComPtr<ID3D12Heap> MakeTexHeap(UINT64 bytes, D3D12_HEAP_FLAGS flags)
     hd.SizeInBytes = bytes;
     hd.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
     hd.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
-    hd.Flags = flags;
+    // (not zeroed, as in BigTarget: a target is cleared and a texture filled before anything reads it)
+    hd.Flags = flags | D3D12_HEAP_FLAG_CREATE_NOT_ZEROED;
     ComPtr<ID3D12Heap> heap;
-    if (FAILED(g_r.device->CreateHeap(&hd, IID_PPV_ARGS(&heap))))
+    const auto t0 = std::chrono::steady_clock::now();
+    if (FAILED(g_r.device->CreateHeap(&hd, IID_PPV_ARGS(&heap))) && (hd.Flags = flags, FAILED(g_r.device->CreateHeap(&hd, IID_PPV_ARGS(&heap)))))
         return nullptr;
+    if (const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); ms > 4)
+        Log("gs renderer: %.1f ms for a heap of %u MB", ms, unsigned(bytes >> 20));
     PresenterName(heap, flags == D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES ? L"the textures' heap" : L"the small targets' heap");
     return heap;
 }
@@ -850,11 +861,13 @@ ComPtr<ID3D12Resource> PlacedTexture2D(TexHeaps& hs, UINT w, UINT h, D3D12_RESOU
     rd.SampleDesc.Count = 1;
     rd.Flags = flags;
     // 4 KB alignment is for textures of at most 16 tiles (32 x 32 texels of 4 bytes each), never for targets
-    const bool small4k = flags == D3D12_RESOURCE_FLAG_NONE && UINT64((w + 31) / 32) * ((h + 31) / 32) <= 16;
+    // (of 2 bytes each: 64 x 32)
+    const UINT tileW = format == DXGI_FORMAT_R8G8_UNORM ? 64 : 32;
+    const bool small4k = flags == D3D12_RESOURCE_FLAG_NONE && UINT64((w + tileW - 1) / tileW) * ((h + 31) / 32) <= 16;
     rd.Alignment = small4k ? D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT : 0;
     const auto tA = std::chrono::steady_clock::now();
     D3D12_RESOURCE_ALLOCATION_INFO ai{};
-    const uint32_t infoKey = w << 16 | h | (format == DXGI_FORMAT_R8_UNORM ? 0x8000u : 0) | (mips > 1 ? 0x4000u : 0);
+    const uint32_t infoKey = w << 16 | h | (format == DXGI_FORMAT_R8_UNORM ? 0x8000u : format == DXGI_FORMAT_R8G8_UNORM ? 0x2000u : 0) | (mips > 1 ? 0x4000u : 0);
     {
         std::unique_lock lock(hs.m);
         const auto known = hs.info.find(infoKey);
@@ -875,74 +888,44 @@ ComPtr<ID3D12Resource> PlacedTexture2D(TexHeaps& hs, UINT w, UINT h, D3D12_RESOU
     }
     if (ai.Alignment != D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT)
         rd.Alignment = 0;
-    int cls = 0;
-    while ((1ull << (TexHeaps::kMinShift + cls)) < ai.SizeInBytes || (1ull << (TexHeaps::kMinShift + cls)) < ai.Alignment)
-        cls++;
-    if (TexHeaps::kMinShift + cls > hs.maxShift)
+    const UINT64 align = std::max<UINT64>(ai.Alignment, D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT), size = (ai.SizeInBytes + align - 1) & ~(align - 1);
+    if (size > hs.most || align > D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT)
     {
         if (hs.ownHeaps)
             if (ComPtr<ID3D12Resource> r = BigTarget(rd, ai.SizeInBytes, state, clear))
                 return r;
         return Texture2D(w, h, flags, state, clear, format, mips);
     }
-    const UINT64 size = 1ull << (TexHeaps::kMinShift + cls);
     TexHeaps::Block b{};
     {
         std::lock_guard lock(hs.m);
-        if (!hs.free[cls].empty())
-            b = hs.Pick(cls);
-        else
+        if (!hs.Take(size, align, b))
         {
-            // a block starts on a multiple of its size (classes of all sizes share a heap; a 256 KB
-            // block after a 4 KB one sat off its 64 KB alignment and CreatePlacedResource refused it)
-            const bool room = hs.bump < hs.heapBytes;
-            const UINT64 at = room ? (hs.bump + size - 1) & ~(size - 1) : 0;
-            const bool fits = room && at + size <= hs.heapBytes;
-            if (fits && at > hs.bump)
-                hs.Give(hs.heaps.back().get(), hs.bump, at);
-            if (fits)
-                hs.bump = at;
-            const bool cut = !fits && hs.Cut(cls, b);
-            if (!fits && !cut)
+            ComPtr<ID3D12Heap> heap = std::move(hs.spare);
+            if (!heap)
+                heap = MakeTexHeap(hs.heapBytes, hs.heapFlags);
+            if (heap && hs.ahead && !hs.making)
             {
-                if (!hs.heaps.empty() && room)
-                    hs.Give(hs.heaps.back().get(), hs.bump, hs.heapBytes), hs.bump = hs.heapBytes;
-                ComPtr<ID3D12Heap> heap = std::move(hs.spare);
-                if (!heap)
-                    heap = MakeTexHeap(hs.heapBytes, hs.heapFlags);
-                if (heap && !hs.making)
-                {
-                    hs.making = true;
-                    std::thread([&hs] {
-                        ComPtr<ID3D12Heap> next = MakeTexHeap(hs.heapBytes, hs.heapFlags);
-                        std::lock_guard lock(hs.m);
-                        hs.spare = std::move(next);
-                        hs.making = false;
-                    }).detach();
-                }
-                if (!heap)
-                {
-                    hs.off = true;
-                    Log("gs renderer: no %s heap could be made; they are committed resources", hs.what);
-                    return Texture2D(w, h, flags, state, clear, format, mips);
-                }
-                hs.heaps.push_back(std::make_unique<TexHeaps::Held>()), hs.heaps.back()->heap = heap;
-                hs.bump = 0;
-                static int told = 0;
-                if (told < 20)
-                {
-                    char fls[256];
-                    int at = 0;
-                    for (int c = 0; c <= hs.maxShift - TexHeaps::kMinShift && at < 240; c++)
-                        at += snprintf(fls + at, sizeof(fls) - at, " %zu", hs.free[c].size());
-                    told++, Log("gs renderer: %s heap %zu made (%llu MB) for a %ux%u texture (class %d); free blocks by class:%s", hs.what, hs.heaps.size(), (unsigned long long)(hs.heapBytes >> 20), w, h, cls, fls);
-                }
+                hs.making = true;
+                std::thread([&hs] {
+                    ComPtr<ID3D12Heap> next = MakeTexHeap(hs.heapBytes, hs.heapFlags);
+                    std::lock_guard lock(hs.m);
+                    hs.spare = std::move(next);
+                    hs.making = false;
+                }).detach();
             }
-            if (!cut)
-                b = { hs.heaps.back().get(), hs.bump }, hs.bump += size;
+            if (!heap)
+            {
+                hs.off = true;
+                Log("gs renderer: no %s heap could be made; they are committed resources", hs.what);
+                return Texture2D(w, h, flags, state, clear, format, mips);
+            }
+            hs.heaps.push_back(std::make_unique<TexHeaps::Held>()), hs.heaps.back()->heap = heap, hs.heaps.back()->gaps.push_back({ 0, hs.heapBytes });
+            static int told = 0;
+            if (told < 20)
+                told++, Log("gs renderer: %s heap %zu made (%llu MB) for a %ux%u texture (%llu KB)", hs.what, hs.heaps.size(), (unsigned long long)(hs.heapBytes >> 20), w, h, (unsigned long long)(size >> 10));
+            hs.Take(size, align, b); // (an empty heap has room for any of them)
         }
-        b.in->used += size;
-        hs.asked += ai.SizeInBytes;
     }
     ComPtr<ID3D12Resource> r;
     const auto tB = std::chrono::steady_clock::now();
@@ -952,19 +935,19 @@ ComPtr<ID3D12Resource> PlacedTexture2D(TexHeaps& hs, UINT w, UINT h, D3D12_RESOU
         const auto tC = std::chrono::steady_clock::now();
         const double all = std::chrono::duration<double, std::milli>(tC - tA).count();
         if (all > 0.5)
-            Log("gs renderer: texture %ux%u (class %llu KB) took %.2f ms: info and block %.2f, placed %.2f", w, h, (unsigned long long)(size >> 10), all,
+            Log("gs renderer: texture %ux%u (%llu KB) took %.2f ms: info and block %.2f, placed %.2f", w, h, (unsigned long long)(size >> 10), all,
                 std::chrono::duration<double, std::milli>(tB - tA).count(), std::chrono::duration<double, std::milli>(tC - tB).count());
     }
     if (FAILED(placed))
     {
         std::lock_guard lock(hs.m);
-        hs.Back(b, cls), hs.asked -= ai.SizeInBytes;
+        hs.Back(b);
         static int told = 0;
         if (told < 20)
             told++, Log("gs renderer: placed %ux%u %s refused (%08X); committed", w, h, hs.what, unsigned(placed));
         return Texture2D(w, h, flags, state, clear, format, mips);
     }
-    BlockReturn* ret = new BlockReturn(hs, b, cls, ai.SizeInBytes);
+    BlockReturn* ret = new BlockReturn(hs, b);
     r->SetPrivateDataInterface(kBlockReturnGuid, ret); // (the resource holds it now)
     ret->Release();
     return r;
@@ -984,10 +967,22 @@ void FirstUse(ID3D12GraphicsCommandList* list, ID3D12Resource* r)
     Noted(list, __LINE__)->ResourceBarrier(1, &b);
 }
 
-// a GS texture (RGBA8, copied into, then read)
-ComPtr<ID3D12Resource> GsTexture2D(UINT w, UINT h, UINT mips = 1)
+// a GS texture (copied into, then read): RGBA8, or of 2 bytes a texel, grey and alpha (GsSrv gives them back as colours)
+ComPtr<ID3D12Resource> GsTexture2D(UINT w, UINT h, UINT mips = 1, int bytes = 4)
 {
-    return PlacedTexture2D(g_texHeaps, w, h, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, DXGI_FORMAT_R8G8B8A8_UNORM, mips);
+    return PlacedTexture2D(g_texHeaps, w, h, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, bytes == 2 ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM, mips);
+}
+
+// The heap a placed texture is in, null for others
+const void* HeapOf(ID3D12Resource* r)
+{
+    IUnknown* held = nullptr;
+    UINT size = sizeof held;
+    if (!r || FAILED(r->GetPrivateData(kBlockReturnGuid, &size, &held)) || !held)
+        return nullptr;
+    const void* const in = static_cast<BlockReturn*>(held)->block.in;
+    held->Release();
+    return in;
 }
 
 // a frame buffer target's colours or alpha bytes (a placed one is cleared before use: ResizeTarget)
@@ -1002,6 +997,19 @@ void MakeSrv(ID3D12Resource* res, UINT slot, DXGI_FORMAT format = DXGI_FORMAT_R8
     sd.Format = format;
     sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    sd.Texture2D.MipLevels = mips;
+    g_r.device->CreateShaderResourceView(res, &sd, SrvCpu(slot));
+}
+// the view of a texture or a sheet of lettering of so many bytes a texel: 1 white with its alpha, 2 grey with its alpha, 4 RGBA
+void GsSrv(ID3D12Resource* res, UINT slot, int bytes, UINT mips = 1)
+{
+    if (bytes == 4)
+        return MakeSrv(res, slot, DXGI_FORMAT_R8G8B8A8_UNORM, mips);
+    D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.Format = bytes == 2 ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8_UNORM;
+    sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    constexpr auto r = D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0, g = D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_1, one = D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1;
+    sd.Shader4ComponentMapping = bytes == 2 ? D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(r, r, r, g) : D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(one, one, one, r);
     sd.Texture2D.MipLevels = mips;
     g_r.device->CreateShaderResourceView(res, &sd, SrvCpu(slot));
 }
@@ -1705,13 +1713,12 @@ bool Init()
         }
     }
     if (SaveMemory(8))
-        g_rtHeaps.heapBytes = (TightMemory() ? 4ull : 16ull) << 20, g_texHeaps.heapBytes = 16ull << 20;
+        g_rtHeaps.heapBytes = (TightMemory() ? 4ull : 8ull) << 20, g_texHeaps.heapBytes = 8ull << 20;
     g_texHeaps.spare = MakeTexHeap(g_texHeaps.heapBytes, g_texHeaps.heapFlags); // (the first heap: made when the first texture comes, it takes this one)
     g_rtHeaps.heapFlags = D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES,
         // (targets over 4 MB get a heap each: BigHeaps; over 1 MB where memory is tight, which makes and frees more of them: two
         // pictures of 23 and 154 ms in eleven races, none in nine without. GT4_RT_OWN=0: committed ones, as up to 0.7.3)
-        g_rtHeaps.maxShift = TightMemory() ? 20 : 22, g_rtHeaps.ownHeaps = !getenv("GT4_RT_OWN") || atoi(getenv("GT4_RT_OWN")) != 0, g_rtHeaps.what = "target";
-    g_rtHeaps.spare = MakeTexHeap(g_rtHeaps.heapBytes, g_rtHeaps.heapFlags);
+        g_rtHeaps.most = TightMemory() ? 1ull << 20 : 4ull << 20, g_rtHeaps.ahead = false, g_rtHeaps.ownHeaps = !getenv("GT4_RT_OWN") || atoi(getenv("GT4_RT_OWN")) != 0, g_rtHeaps.what = "target";
     Log("gs renderer: shaders ready in %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileT0).count());
     PrecompilePsos();
     // the passes with pipelines of their own, those the settings have on: they were made, and their shaders compiled, by
@@ -1941,12 +1948,11 @@ TargetBytes CountTargetBytes()
 void LogHeaps(TexHeaps& hs)
 {
     std::lock_guard lock(hs.m);
-    UINT64 freeBytes = 0;
-    size_t blocks = 0;
-    for (int c = 0; c <= TexHeaps::kMaxShift - TexHeaps::kMinShift; c++)
-        freeBytes += UINT64(hs.free[c].size()) << (TexHeaps::kMinShift + c), blocks += hs.free[c].size();
-    Log("gs renderer: %s heaps: %zu, %llu MB, of it %llu MB in %zu blocks free; textures %llu MB", hs.what, hs.heaps.size(), (unsigned long long)(hs.heaps.size() * hs.heapBytes >> 20),
-        (unsigned long long)(freeBytes >> 20), blocks, (unsigned long long)(hs.asked >> 20));
+    UINT64 used = 0;
+    size_t gaps = 0;
+    for (const auto& h : hs.heaps)
+        used += h->used, gaps += h->gaps.size();
+    Log("gs renderer: %s heaps: %zu, %llu MB, of it %llu MB used; %zu gaps", hs.what, hs.heaps.size(), (unsigned long long)(hs.heaps.size() * hs.heapBytes >> 20), (unsigned long long)(used >> 20), gaps);
 }
 void LogTargetMemory(const char* why)
 {
@@ -4036,7 +4042,7 @@ Target& SelfCopy(Target& t, ID3D12GraphicsCommandList* list, const D3D12_BOX* bo
 struct UploadRing { ComPtr<ID3D12Resource> buf; uint8_t* map = nullptr; UINT64 size = 0, used = 0, most = 0; unsigned uses = 0; }; // most: used at once in the last `uses` pictures
 UploadRing g_ring[kFrames];
 // room for bytes in this slot's ring (512-aligned, as texture copies need): its buffer and offset
-UINT64 RingLeast() { return (SaveMemory(8) && SharedMemoryGpu() ? 8ull : 32ull) << 20; }
+UINT64 RingLeast() { return (SaveMemory(8) && SharedMemoryGpu() ? 8ull : SaveMemory(8) ? 16ull : 32ull) << 20; } // (a race's picture takes up to 8 MB)
 // The slot's next picture: its ring from the start again. One grown for a load and hardly used since is let go (the next
 // RingAlloc makes the usual one)
 void RingStart(UploadRing& r)
@@ -4411,10 +4417,22 @@ void PartOf(size_t n, unsigned part, size_t& lo, size_t& hi) { lo = n * part / k
 // across the worker threads (device calls are free-threaded) and their pixels copied into the ring
 // there, then the copies recorded here. A frame bringing in 50-75 textures took 20-35 ms, made one
 // by one where each was first drawn.
+// The number of the picture s seconds ago; 0: none that old. (Asked at every picture)
+uint64_t PictureAgo(int s)
+{
+    static std::vector<uint64_t> each; // a second
+    static auto next = std::chrono::steady_clock::now();
+    for (const auto now = std::chrono::steady_clock::now(); next <= now; next += std::chrono::seconds(1))
+        each.push_back(g_r.number);
+    if (each.size() > 200)
+        each.erase(each.begin(), each.end() - 100);
+    return each.size() > size_t(s) ? each[each.size() - 1 - s] : 0;
+}
 // The textures kept are held to a sixteenth of the video memory, 192 to 768 MB (a race of 32 cars wants more than 192: at a
 // cut it made 500 anew in one picture), and to three quarters of the descriptors. Over that the longest unused go, a third
 // of them, 64 a picture (900 at once were a late picture); none a frame in flight can still read. They went only when the
 // descriptors ran out: the intro movie's 1 MB frames (one a frame) piled up to gigabytes of video memory.
+// (and over 96 MB, 48 where memory is tight, those not drawn with for a minute, or 20 s: the menus' and the roads long passed)
 void TrimTextures()
 {
     // (upscaled UI textures are 9-16 times the size: more room with them on)
@@ -4424,13 +4442,27 @@ void TrimTextures()
     constexpr size_t kMost = kSrvs * 3 / 4, kLeft = kSrvs / 2;
     static std::vector<std::pair<uint64_t, uint64_t>> order; // lastUse, key
     static size_t next = 0;
+    static bool aged = false; // (order has the old ones alone)
+    const uint64_t kAged = (TightMemory() ? 48ull : 96ull) << 20;
     if (next >= order.size())
     {
+        const uint64_t minute = PictureAgo(TightMemory() ? 20 : 60);
+        static uint64_t looked = 0; // (each second)
+        aged = false;
         if (g_texBytes <= kMax && g_r.textures.size() <= kMost)
-            return;
+        {
+            const uint64_t second = PictureAgo(0);
+            if (!SaveMemory(16) || looked == second)
+                return;
+            looked = second;
+            ArtTrim(PictureAgo(30));
+            if (!minute || g_texBytes <= kAged || UiUpscale() > 1)
+                return;
+            aged = true;
+        }
         order.clear(), next = 0;
         for (const auto& [key, t] : g_r.textures)
-            if (renderer::CanRetire(t.srv, t.lastUse, g_r.number, kFrames))
+            if ((!aged || t.lastUse < minute) && renderer::CanRetire(t.srv, t.Busy(), g_r.number, kFrames))
                 order.push_back({ t.lastUse, key });
         std::sort(order.begin(), order.end());
     }
@@ -4439,14 +4471,14 @@ void TrimTextures()
     const uint64_t before = g_texBytes;
     for (; next < order.size() && (now || dead.size() < 64); next++)
     {
-        if (g_texBytes <= kKeep && g_r.textures.size() <= kLeft)
+        if (aged ? g_texBytes <= kAged : g_texBytes <= kKeep && g_r.textures.size() <= kLeft)
         {
             next = order.size();
             break;
         }
         const auto it = g_r.textures.find(order[next].second);
-        if (it == g_r.textures.end() || it->second.lastUse != order[next].first)
-            continue; // (gone, or drawn with since)
+        if (it == g_r.textures.end() || it->second.lastUse != order[next].first || !renderer::CanRetire(it->second.srv, it->second.Busy(), g_r.number, kFrames))
+            continue; // (gone, or drawn with or moved since)
         g_r.freeSrv.push_back(it->second.srv);
         dead.push_back(std::move(it->second.tex));
         g_texBytes -= it->second.bytes;
@@ -4459,6 +4491,69 @@ void TrimTextures()
     if (told < 20)
         told++, Log("gs renderer: textures trimmed from %llu to %llu MB (%zu let go, %zu kept)", (unsigned long long)(before >> 20), (unsigned long long)(g_texBytes >> 20), dead.size(), g_r.textures.size());
     ReleaseLater(std::move(dead));
+}
+
+// Textures let go of leave their heaps half empty, and a heap goes back only once nothing is in it. When more than 16 MB of
+// them is gaps, what is left in the emptiest is moved to the others, a little each picture.
+void GatherTextures(ID3D12GraphicsCommandList* list)
+{
+    static const bool on = SaveMemory(16) && !GT4_MACOS; // (on the Mac each texture has memory of its own)
+    static std::vector<uint64_t> keys; // still to move
+    static uint64_t looked = 0;
+    if (!on)
+        return;
+    if (keys.empty())
+    {
+        if (g_r.number < looked + 30)
+            return;
+        looked = g_r.number;
+        const void* from = nullptr;
+        {
+            std::lock_guard lock(g_texHeaps.m);
+            TexHeaps::Held* least = nullptr;
+            UINT64 gaps = 0;
+            for (const auto& h : g_texHeaps.heaps)
+                if (!h->leaving && h->used)
+                {
+                    gaps += g_texHeaps.heapBytes - h->used;
+                    if (!least || h->used < least->used)
+                        least = h.get();
+                }
+            if (!least || gaps < (16ull << 20) || least->used > g_texHeaps.heapBytes / 4 * 3)
+                return;
+            least->leaving = true, from = least;
+        }
+        for (const auto& [key, t] : g_r.textures)
+            if (t.in == from)
+                keys.push_back(key);
+    }
+    uint32_t moved = 0;
+    for (int n = 0; n < 32 && moved < (1u << 20) && !keys.empty(); n++)
+    {
+        const UINT srv = AllocSrv(); // (first: it may let go of textures)
+        const auto it = g_r.textures.find(keys.back());
+        keys.pop_back();
+        if (it == g_r.textures.end() || !it->second.tex || !it->second.srv)
+        {
+            g_r.freeSrv.push_back(srv);
+            continue;
+        }
+        Texture& t = it->second;
+        const D3D12_RESOURCE_DESC rd = t.tex->GetDesc();
+        const int bytes = rd.Format == DXGI_FORMAT_R8G8_UNORM ? 2 : 4;
+        ComPtr<ID3D12Resource> to = GsTexture2D(UINT(rd.Width), rd.Height, rd.MipLevels, bytes);
+        FirstUse(list, to.Get());
+        D3D12_RESOURCE_BARRIER b{};
+        b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b.Transition = { t.tex.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE };
+        NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &b);
+        g_cnt.worked = true, g_cnt.copies++, Noted(list, __LINE__)->CopyResource(to.Get(), t.tex.Get());
+        b.Transition = { to.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE };
+        NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &b);
+        GsSrv(to.Get(), srv, bytes, rd.MipLevels);
+        g_r.uploads[g_r.frame].push_back(std::move(t.tex)), g_r.deadSrv[g_r.frame].push_back(t.srv); // (pictures in flight read it)
+        t.tex = std::move(to), t.srv = srv, t.in = HeapOf(t.tex.Get()), t.moved = g_r.number, moved += t.bytes;
+    }
 }
 
 uint64_t DropTarget(Target& t)
@@ -4719,7 +4814,7 @@ void TrimTargets()
     // GT4_TARGET_MB: the share in MB (test runs)
     static const uint64_t kMax = getenv("GT4_TARGET_MB") ? uint64_t(atoi(getenv("GT4_TARGET_MB"))) << 20 : budget / 2;
     const uint64_t kKeep = kMax * 3 / 4;
-    TrimBigHeaps(TightMemory() ? 24ull << 20 : SaveMemory(16) ? std::min<uint64_t>(budget / 16, 96ull << 20) : budget / 16);
+    TrimBigHeaps(TightMemory() ? 24ull << 20 : SaveMemory(16) ? std::min<uint64_t>(budget / 16, 48ull << 20) : budget / 16);
     if (SaveMemory(8))
         TrimHeaps(g_rtHeaps), TrimHeaps(g_texHeaps);
     if (SaveMemory(16))
@@ -4777,13 +4872,13 @@ bool SharpDraw(const hal::GsPrim& p)
     const uint32_t tex1 = uint32_t(p.tex1), mmin = (tex1 >> 6) & 7;
     return p.type == native::kPrimShape && ((p.prim >> 4) & 1) && p.tex >= 0 && p.fbTex < 0 && !p.Mem() && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4) && (p.clamp & 3) != 3 && (p.clamp & 12) != 12;
 }
-MipPlan PlanMips(UINT w, UINT h, bool mips)
+MipPlan PlanMips(UINT w, UINT h, bool mips, int bytes = 4)
 {
     MipPlan p;
     do
     {
         auto& l = p.l[p.n++];
-        l.w = w, l.h = h, l.pitch = (w * 4 + 255) & ~255u, l.at = (p.bytes + 511) & ~UINT64(511);
+        l.w = w, l.h = h, l.pitch = (w * bytes + 255) & ~255u, l.at = (p.bytes + 511) & ~UINT64(511);
         p.bytes = l.at + UINT64(l.pitch) * h;
         w = std::max(1u, w / 2), h = std::max(1u, h / 2);
     } while (mips && p.n < 7 && w >= 4 && h >= 4);
@@ -5085,7 +5180,7 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
     }
     else
         wantMips.assign(nTex, 0), parts.assign(nTex, TexPart{});
-    struct Job { const hal::GsTexture* tx; UINT pitch; ID3D12Resource* from; UINT64 off; uint8_t* at; ComPtr<ID3D12Resource> tex; uint8_t alphaMin = 0; MipPlan plan{}; TexPart part{}; bool cutout = false; };
+    struct Job { const hal::GsTexture* tx; UINT pitch; ID3D12Resource* from; UINT64 off; uint8_t* at; ComPtr<ID3D12Resource> tex; uint8_t alphaMin = 0; MipPlan plan{}; TexPart part{}; bool cutout = false; int bytes = 4; };
     static std::vector<Job> jobs;
     static std::unordered_set<uint64_t> seen;
     jobs.clear(), seen.clear();
@@ -5128,10 +5223,28 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
         {
             Job& j = jobs[k];
             const uint32_t tw = j.tx->w, th = j.tx->h;
-            j.tex = GsTexture2D(tw, th, j.plan.n);
+            j.bytes = std::max(ArtBytes(*j.tx), 2);
+            j.tex = GsTexture2D(tw, th, j.plan.n, j.bytes);
             j.alphaMin = LeastAlpha(*j.tx);
             j.cutout = j.plan.n > 1 && j.alphaMin < 4 && CutOut(*j.tx);
-            FillMips(*j.tx, j.plan, j.at, j.cutout, j.part);
+            if (j.bytes == 4)
+            {
+                FillMips(*j.tx, j.plan, j.at, j.cutout, j.part);
+                continue;
+            }
+            // (made as colours, then two bytes of each)
+            const MipPlan as = j.plan;
+            j.plan = PlanMips(tw, th, as.n > 1, 2), j.plan.n = as.n, j.plan.l[7] = as.l[7], j.pitch = j.plan.l[0].pitch;
+            if (as.n < 2)
+            {
+                FillGrey(j.at, j.pitch, j.tx->pixels.data(), tw, tw, th);
+                continue;
+            }
+            static thread_local std::vector<uint8_t> made;
+            made.resize(as.bytes);
+            FillMips(*j.tx, as, made.data(), j.cutout, j.part);
+            for (UINT l = 0; l < as.n; l++)
+                FillGrey(j.at + j.plan.l[l].at, j.plan.l[l].pitch, reinterpret_cast<const uint32_t*>(made.data() + as.l[l].at), as.l[l].pitch / 4, as.l[l].w, as.l[l].h);
         }
     });
     for (Job& j : jobs)
@@ -5144,14 +5257,14 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
             g_r.uploads[g_r.frame].push_back(std::move(t.tex));
             g_r.deadSrv[g_r.frame].push_back(t.srv), t.srv = 0;
         }
-        t.tex = std::move(j.tex);
+        t.tex = std::move(j.tex), t.in = HeapOf(t.tex.Get());
         t.mips = j.plan.l[7].w == 1;
-        const uint32_t bytes = j.tx->w * j.tx->h * 4 * (j.plan.n > 1 ? 4 : 3) / 3;
+        const uint32_t bytes = j.tx->w * j.tx->h * j.bytes * (j.plan.n > 1 ? 4 : 3) / 3;
         g_texBytes += uint64_t(bytes) - t.bytes, t.bytes = bytes;
         if (!t.srv)
             t.srv = AllocSrv();
-        MakeSrv(t.tex.Get(), t.srv, DXGI_FORMAT_R8G8B8A8_UNORM, j.plan.n);
-        RecordUpload(list, t.tex.Get(), j.from, j.off, j.tx->w, j.tx->h, j.pitch, &j.plan);
+        GsSrv(t.tex.Get(), t.srv, j.bytes, j.plan.n);
+        RecordUpload(list, t.tex.Get(), j.from, j.off, j.tx->w, j.tx->h, j.pitch, &j.plan, j.bytes);
         g_hitch.textures++, g_hitch.uploadKb += j.tx->w * j.tx->h * 4 / 1024;
     }
     ++g_frameTexGen; // (uploaded/upgraded textures: let DrawPicture refresh their slots via TextureFor)
@@ -6531,6 +6644,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     GpuMark(0);
     TrimTextures();
     TrimTargets();
+    GatherTextures(list);
     PhaseMark("free");
     PackUploads(list);
     PrepareTextures(f, list);
