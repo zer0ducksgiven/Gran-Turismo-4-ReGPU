@@ -580,7 +580,8 @@ bool SharedMemoryGpu()
     static const bool is = [] {
         if (const char* e = getenv("GT4_UMA"))
             return atoi(e) != 0;
-        return PresenterIntegratedGpu();
+        D3D12_FEATURE_DATA_ARCHITECTURE a{};
+        return SUCCEEDED(g_r.device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &a, sizeof a)) && a.UMA;
     }();
     return is;
 }
@@ -2804,10 +2805,8 @@ const PsoWays& Ways()
     static const PsoWays ways = [] {
         const auto env = [](const char* name, int otherwise) { const char* e = getenv(name); return e ? atoi(e) : otherwise; };
         PsoWays w;
-        // (The Mac and shared-memory integrated GPUs: the GPU is what a picture waits for, not the drawing thread, so each kind
-        // keeps its own shader — preserving Early-Z (NOTEST) and specialized sampling. On Mac, indirect draws are played back one
-        // by one, so the shapes' numbers by instance save nothing.)
-        w.merge = env("GT4_PS_MERGE", GT4_MACOS || SharedMemoryGpu() ? 0 : 2);
+        w.merge = env("GT4_PS_MERGE", w.merge);
+        // On Mac, indirect draws are played back one by one, so per-instance shape numbers save nothing.
         w.instanced = env("GT4_SHAPE_INDIRECT", GT4_MACOS ? 0 : 1) != 0 && env("GT4_SHAPE_MERGE", 0) != 1;
         w.sharp = env("GT4_SHARP", GetSettings().sharpTextures) != 0;
         w.msaa = MsaaSamples() > 1;
@@ -2993,10 +2992,8 @@ ID3D12PipelineState* PsoFast(unsigned blend, unsigned ztst, bool zwrite, unsigne
         return PsoFor(blend, ztst, zwrite, mask, nat & ~(kNoTestBit | kSharpBit));
     static const uint32_t only = getenv("GT4_PLAIN_KINDS") ? uint32_t(atoi(getenv("GT4_PLAIN_KINDS"))) : 31u; // (tests)
     kinds &= only;
-    // The plain kinds' FILTERED/REPEATED shaders are left to the plain one (the same results, worked out per pixel): half
-    // the pipeline changes of a race picture went between those alone, and a change costs the drawing thread more in the
-    // driver than a draw (an FX: +4% frames). GT4_PS_MERGE=0: the shader for each (test); 1: keep NOTEST separate;
-    // 2 (default): merge NOTEST and SHARP REPEATED as well (cuts ~30% of pipeline switches with identical output).
+    // Keep FILTERED, REPEATED and NOTEST specialized by default. To trade pixel work for fewer pipeline
+    // switches on a CPU-bound run, GT4_PS_MERGE=1 shares sampling code and 2 also shares the alpha test.
     static const int merge = Ways().merge;
     const uint32_t key = PsoDrawn(PsoKey(blend, ztst, zwrite, mask) | kinds << kPlainShift | nat, merge, Ways().quick);
     if (!(key >> kPlainShift & 1))
@@ -3964,6 +3961,14 @@ void CompareCopy(ID3D12GraphicsCommandList* list, Target& from, Target& to, cons
     bb.Tex(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET, __LINE__), bb.Ab(list, to, D3D12_RESOURCE_STATE_RENDER_TARGET);
     bb.Flush(list);
     checks.push_back(std::move(c));
+}
+
+// A boxed copy keeps the target and the pixels outside the draw intact. GT4_PING_PONG=1 tries a
+// second render target where the pass can replace the whole picture. 2 alternates every second.
+bool PingPong()
+{
+    static const int mode = getenv("GT4_PING_PONG") ? atoi(getenv("GT4_PING_PONG")) : 0;
+    return mode == 2 ? (int(hal::GameSeconds()) & 1) != 0 : GT4_AB_SWITCH("GT4_PING_PONG", false);
 }
 
 // A draw whose texture is the frame buffer it draws into (GT4's car thumbnails: the picture drawn
@@ -7412,10 +7417,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             {
                 g_depthFirst.Close();
                 MsResolve(list, t); // (its texture changes hands below)
-                // On non-macOS UMA GPUs (e.g. RADV RDNA2 iGPU), swapping RT textures via OtherOf incurs DCC decompress
-                // overhead that is slower than a plain SelfCopy into a non-RT texture. GT4_PING_PONG=0/1/2 overrides.
-                static const int pingPongMode = getenv("GT4_PING_PONG") ? atoi(getenv("GT4_PING_PONG")) : (getenv("GT4_LIGHT_COPIES") && !atoi(getenv("GT4_LIGHT_COPIES")) ? 0 : (GT4_MACOS || !SharedMemoryGpu() ? 1 : 0));
-                const bool usePingPong = pingPongMode && (pingPongMode != 2 || (int(hal::GameSeconds()) & 1));
+                const bool usePingPong = PingPong();
                 const D3D12_RESOURCE_DESC td = t.tex->GetDesc();
                 const float rect[4] = { float(std::lround(p0.v[0].x * s)), float(std::lround(p0.v[0].y * sy)), float(std::lround(p0.v[1].x * s)), float(std::lround(p0.v[1].y * sy)) };
                 const D3D12_RECT all{ 0, 0, std::min(LONG(td.Width), LONG(Rows(float(std::min(t.usedW, t.w)), s)) + 2), std::min(LONG(td.Height), LONG(Rows(float(std::min(t.usedH, t.h)), sy)) + 2) };
@@ -7425,13 +7427,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const D3D12_RECT passRect = usePingPong ? all : (tight.right > tight.left && tight.bottom > tight.top ? tight : all);
                 const D3D12_BOX curveBox{ UINT(passRect.left), UINT(passRect.top), 0, UINT(std::max<LONG>(passRect.right, passRect.left + 1)), UINT(std::max<LONG>(passRect.bottom, passRect.top + 1)), 1 };
                 Target* was = nullptr;
-                bool pingPonged = false;
                 if (usePingPong)
                 {
                     was = &OtherOf(t, list);
                     const D3D12_RESOURCE_DESC od = was->tex->GetDesc();
                     if (td.Width == od.Width && td.Height == od.Height)
-                        std::swap(t.tex, was->tex), std::swap(t.state, was->state), std::swap(t.rtv, was->rtv), std::swap(t.srv, was->srv), pingPonged = true;
+                        std::swap(t.tex, was->tex), std::swap(t.state, was->state), std::swap(t.rtv, was->rtv), std::swap(t.srv, was->srv);
                     else
                         was = &SelfCopy(t, list, &curveBox);
                 }
@@ -7448,7 +7449,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 list->OMSetRenderTargets(1, &rt, FALSE, nullptr);
                 const D3D12_VIEWPORT vp{ 0, 0, float(td.Width), float(td.Height), 0, 1 };
                 list->RSSetViewports(1, &vp);
-                list->RSSetScissorRects(1, pingPonged ? &all : &passRect);
+                list->RSSetScissorRects(1, &passRect);
                 list->SetPipelineState(g_r.psoCurves.Get());
                 list->SetGraphicsRootDescriptorTable(1, SrvGpu(was->srv));
                 list->SetGraphicsRootDescriptorTable(2, SrvGpu(curves));
@@ -7956,9 +7957,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
                 static const int light = getenv("GT4_LIGHT_COPIES") ? atoi(getenv("GT4_LIGHT_COPIES")) : 1; // (0: whole colours copied as before, 2: every other second)
                 const bool lighter = light && (light != 2 || (int(hal::GameSeconds()) & 1));
-                static const int pingPongMode = getenv("GT4_PING_PONG") ? atoi(getenv("GT4_PING_PONG")) : (GT4_MACOS || !SharedMemoryGpu() ? 1 : 0);
-                const bool pingPong = lighter && pingPongMode && (pingPongMode != 2 || (int(hal::GameSeconds()) & 1));
-                if (pingPong && shaderBlend && !date && !(p0.regBits & kBoxed) && !(darkens && g_glareInPlace) && uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0 && box.left == 0 && box.top == 0 && box.right >= std::min(tw, UINT(Rows(float(t.usedW), s))) &&
+                if (lighter && shaderBlend && PingPong() && !date && !(p0.regBits & kBoxed) && !(darkens && g_glareInPlace) && uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0 && box.left == 0 && box.top == 0 && box.right >= std::min(tw, UINT(Rows(float(t.usedW), s))) &&
                     box.bottom >= std::min(th, UINT(Rows(float(t.usedH), sy))) && sc % 2048 == 0)
                 {
                     // all of the target, read and written: into the other texture, the target from here on

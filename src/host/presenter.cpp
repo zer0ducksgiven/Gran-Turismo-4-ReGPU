@@ -376,27 +376,6 @@ static void LogAdapter()
         Log("presenter: drawing on %ls", d.Description);
 }
 
-bool PresenterIntegratedGpu()
-{
-    if (!g_p.factory || !g_p.device)
-        return false;
-    D3D12_FEATURE_DATA_ARCHITECTURE arch{};
-    if (SUCCEEDED(g_p.device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &arch, sizeof arch)) && arch.UMA)
-        return true;
-    ComPtr<IDXGIAdapter1> a;
-    DXGI_ADAPTER_DESC1 d{};
-    if (SUCCEEDED(g_p.factory->EnumAdapterByLuid(g_p.device->GetAdapterLuid(), IID_PPV_ARGS(&a))) && SUCCEEDED(a->GetDesc1(&d)))
-    {
-        if (d.DedicatedVideoMemory > 0 && d.DedicatedVideoMemory <= (512ull << 20))
-            return true;
-        // Under Linux/VKD3D-Proton, AMD APUs (e.g. Ryzen 610M/780M) expose a DEVICE_LOCAL GTT heap so vkd3d reports
-        // UMA=false and system RAM as DedicatedVideoMemory, with generic adapter name "AMD Radeon(TM) Graphics".
-        if (d.VendorId == 0x1002 && wcscmp(d.Description, L"AMD Radeon(TM) Graphics") == 0)
-            return true;
-    }
-    return false;
-}
-
 // The video memory the system gives the game and what it uses (the local segment: the card's own)
 void PresenterLogVideoMemory()
 {

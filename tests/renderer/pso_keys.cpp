@@ -55,7 +55,7 @@ int main()
         for (const uint32_t k : *made)
         {
             Check(!PlainOf(k) || !PlainEntry(PlainOf(k)).empty(), "there is no such shader", k);
-            Check(PsoDrawn(k, 2) == k, "its draws take another pipeline", k);
+            Check(PsoDrawn(k, ways.merge) == k, "its draws take another pipeline", k);
             Check(!(k & kInstancedBit) || k & kNativeBit, "instanced, and no shape", k);
         }
     for (const uint32_t k : plain)
@@ -65,6 +65,23 @@ int main()
     ways = {};
     std::vector<uint32_t> kept(all.begin(), all.end());
     Check(PsoKeysFor(kept, ways) == plain, "a cache kept with other settings makes other pipelines", 0);
+
+    // The same known states still cover every draw with either level of shader sharing.
+    for (const int merge : { 1, 2 })
+    {
+        PsoWays shared;
+        shared.merge = merge;
+        const auto merged = PsoKeysFor(known, shared);
+        for (const uint32_t k : plain)
+            Check(merged.count(PsoDrawn(k, merge)), "missing with shared pixel shaders", k);
+        std::vector<uint32_t> restart = known;
+        restart.insert(restart.end(), merged.begin(), merged.end());
+        const auto warmed = PsoKeysFor(restart, ways);
+        for (const uint32_t k : plain)
+            Check(warmed.count(k), "merged cache lost a shader variant", k);
+    }
+    for (const uint32_t k : { 0x83042168u, 0x831FA144u, 0x832FE000u, 0x8B3BA144u, 0x8B1C2168u, 0x003BA148u })
+        Check(plain.count(k), "missing specialized sampler or alpha test", k);
 
     // The switches that draw the old way get the old pipelines
     ways.instanced = false, ways.merge = 0;
@@ -80,7 +97,7 @@ int main()
     for (const uint32_t k : quick)
     {
         Check(!PlainOf(k) || !PlainEntry(PlainOf(k), true).empty(), "there is no such shader with quick_shading", k);
-        Check(PsoDrawn(k, 2, true) == k, "its draws take another pipeline with quick_shading", k);
+        Check(PsoDrawn(k, ways.merge, true) == k, "its draws take another pipeline with quick_shading", k);
         Check(!(k & kInstancedBit) || k & kNativeBit, "instanced, and no shape, with quick_shading", k);
         shapes += k & kQuickBit && k & kNativeBit;
     }

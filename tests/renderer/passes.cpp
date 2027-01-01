@@ -25,7 +25,6 @@ float g_grid[2]{ 3, 2 };
 bool GridAt(uint32_t, float (&by)[2]) { return by[0] = g_grid[0], by[1] = g_grid[1], true; }
 struct LampCheck { size_t at = 0; uint32_t out = 0; std::vector<std::array<float, 4>> of; } g_lampCheck;
 int MultiviewCount() { return 1; }
-bool SharedMemoryGpu() { return false; }
 using OwnPic = hal::GsFrame::OwnPic;
 constexpr int kDeadPrim = hal::GsPrim::kDeadPrim, kCurvePass = hal::GsPrim::kCurvePass;
 // (as gs_renderer.cpp has them; the lamps' order at its Windows default)
@@ -34,7 +33,6 @@ constexpr uint8_t kBoxed = 0x80;
 constexpr uint8_t kZCopyOnly = 0x40;
 constexpr uint32_t kRim = 0x7E, kStretched = 0x7F;
 bool g_wheels = false;
-static bool WeakGpu() { return false; }
 #include "host/renderer/passes.inl"
 
 // GT4's test of lamp k, its patch of the scene (FBP 6720) at x: worked out in FBP 16288, its result pixel k of 16256
