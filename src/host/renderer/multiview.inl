@@ -22,10 +22,15 @@ bool HudPiece(const hal::GsPrim& p, float w)
 // (GsPrim::kMarkWide) makes it wide, a copy of one buffer onto another hands that on (the pause menu lies over a
 // copy the game keeps, with nothing drawn anew), and a fill of the whole of a screen buffer, which every menu page begins
 // with, makes it the menu's.
+//
+// A camera cut's crossfade lays the picture before over the new one, out of a copy the game keeps in the alpha bytes of its
+// buffers, a colour in each (RacePS2Base: func_003429E0 copies, func_00342B28 draws). A 16:9 picture's (the page before a
+// race) was stretched over the wide race as it faded: it is squeezed like the HUD, between black sides that fade with it.
 void UltrawideHud(hal::GsFrame& f)
 {
     struct Screen { float k = 1.0f; int64_t at = 0; bool world = false; }; // the factor of what it holds (1: 16:9), when it was put there, and whether a picture was copied there since it was last shown
     static Screen screens[512]; // by FBP
+    static float keptK = 1.0f;  // the factor of the picture kept in the alpha bytes
     static float markK = 1.0f;  // the last race draw's factor
     static int sinceMark = 1000; // and the frames since
     static int wides = 0;       // frames to go through yet once no race draw is wide any more
@@ -43,7 +48,10 @@ void UltrawideHud(hal::GsFrame& f)
     shownAt[f.displayFb & 0x1FF] = ++frames;
     Screen& front = screens[f.displayFb & 0x1FF];
     if (!wides && front.k >= 1.0f)
+    {
+        keptK = 1.0f; // (what is kept from here on is 16:9)
         return;
+    }
     sinceMark = std::min(sinceMark + 1, 1000);
     const int64_t at = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     struct Shown { Screen& s; int64_t at; ~Shown() { s.world = false, g_r.wide = s.k < 1.0f && at - s.at < 10'000'000'000; } } shown{ front, at }; // (10 s: nothing the game does holds a picture so long)
@@ -74,6 +82,7 @@ void UltrawideHud(hal::GsFrame& f)
     // a fill of the whole screen (a replay's fade) is sprites side by side, 64 pixels wide each: the
     // last of those that together reach from edge to edge
     size_t across = 0;
+    std::vector<std::pair<size_t, hal::GsPrim>> sides; // the black beside a 16:9 picture that fades out, and before which primitive
     const auto fill = [&](const hal::GsPrim& p) {
         return p.type == 6 && p.count == 2 && !((p.prim >> 4) & 1) && screen(uint32_t(p.frame & 0x1FF));
     };
@@ -95,6 +104,13 @@ void UltrawideHud(hal::GsFrame& f)
             continue;
         }
         const bool piece = HudPiece(p, w), full = float(((p.frame >> 16) & 63) * 64) >= w;
+        if (p.Mem() && ((p.frame >> 32) & 0xFFFFFF) == 0xFFFFFF) // (alpha alone: the copy for a crossfade)
+        {
+            // (a page of it at a time first goes into a buffer one page wide, its bytes read as PSMT8)
+            if (p.type == 6 && !full && p.memIdxFbp >= 0 && screen(uint32_t(p.memIdxFbp) / 32))
+                keptK = screens[(uint32_t(p.memIdxFbp) / 32) & 0x1FF].k;
+            continue;
+        }
         if (p.type == 6 && p.fbTex >= 0 && !piece && full && ((p.tex0 >> 20) & 0x30) != 0x30) // a picture's copy (not a Z buffer's)
         {
             if (const uint32_t from = (uint32_t(p.fbTex) / 32) & 0x1FF; from != into)
@@ -104,6 +120,25 @@ void UltrawideHud(hal::GsFrame& f)
             screens[into] = { sinceMark <= 8 ? markK : 1.0f, at };
         if (!screen(into))
             continue;
+        if (p.type == 6 && p.count == 2 && p.memIdxFbp >= 0 && ((p.tex0 >> 20) & 0x3F) == 0x1B) // the crossfade's
+        {
+            if (const float k = screens[into].k; k < 1.0f && keptK >= 1.0f)
+            {
+                const auto side = [&](float a, float b) {
+                    hal::GsPrim& s = sides.emplace_back(i, p).second;
+                    s.prim &= ~uint32_t(1 << 4), s.tex = s.fbTex = s.memIdx = s.memPal = s.memIdxFbp = s.memClutFbp = -1;
+                    for (int n = 0; n < 2; n++)
+                        s.v[n].x = n ? b : a, s.v[n].rgba &= 0xFF000000u;
+                };
+                if (p.v[0].x <= x0 + 1)
+                    side(p.v[0].x, c + (p.v[0].x - c) * k);
+                if (p.v[1].x >= x0 + w - 1)
+                    side(c + (p.v[1].x - c) * k, p.v[1].x);
+                for (int n = 0; n < p.count; n++)
+                    p.v[n].x = c + (p.v[n].x - c) * k;
+            }
+            continue;
+        }
         if ((p.fbTex >= 0 && !piece) || p.Mem() || p.count < 1)
             continue;
         if (i >= across && fill(p) && p.v[0].x <= x0 + 1)
@@ -140,6 +175,8 @@ void UltrawideHud(hal::GsFrame& f)
         for (int n = 0; n < p.count; n++)
             p.v[n].x = c + (p.v[n].x - c) * k;
     }
+    for (size_t n = sides.size(); n--;)
+        f.prims.insert(f.prims.begin() + ptrdiff_t(sides[n].first), sides[n].second);
 }
 // Triple screen (src/hal/triple.h): each race pass is a frame of its own, tagged with its screen. Its
 // picture goes into that screen's third of a wide picture (g_tri), presented once the right screen's is
