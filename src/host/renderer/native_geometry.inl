@@ -91,6 +91,53 @@ void PullMeshes()
     else
         g_meshUpData.insert(g_meshUpData.end(), data.begin(), data.end());
 }
+// The mesh buffer's memory. Of its 200 MB a race fills a few dozen: the rest is room for the decals, the paint of four liveries
+// and a cockpit that few races have. So it is made without any (a reserved resource) and given some where something is first
+// written, kMeshChunk at a time; what has none reads as 0, as the fresh buffer did (tiled resources' tier 2 and up; without
+// them all of it is made at once).
+bool g_meshReserved = false;
+constexpr UINT64 kMeshChunk = 2ull << 20, kMeshHeap = 8ull << 20;
+void MeshRoom(UINT64 at, UINT64 bytes)
+{
+    if (!g_meshReserved || !bytes)
+        return;
+    static std::vector<bool> has;
+    static std::vector<ComPtr<ID3D12Heap>> heaps;
+    static UINT64 used = kMeshHeap; // of the last one
+    const UINT64 whole = (g_meshRing->GetDesc().Width + 65535) >> 16; // tiles
+    for (UINT64 k = at / kMeshChunk; k <= (at + bytes - 1) / kMeshChunk; k++)
+    {
+        if (has.size() <= k)
+            has.resize(k + 1);
+        if (has[k])
+            continue;
+        if (used >= kMeshHeap)
+        {
+            D3D12_HEAP_DESC hd{};
+            hd.SizeInBytes = kMeshHeap;
+            hd.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+            hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+            ComPtr<ID3D12Heap> heap;
+            if (const HRESULT hr = g_r.device->CreateHeap(&hd, IID_PPV_ARGS(&heap)); FAILED(hr))
+                return PresenterGpuFailure("making memory for the meshes", hr);
+            PresenterName(heap, L"the meshes' memory");
+            heaps.push_back(std::move(heap)), used = 0;
+        }
+        const D3D12_TILED_RESOURCE_COORDINATE from{ UINT(k * (kMeshChunk >> 16)), 0, 0, 0 };
+        const UINT tiles = UINT(std::min<UINT64>(kMeshChunk >> 16, whole - from.X));
+        const D3D12_TILE_REGION_SIZE size{ tiles, FALSE, 0, 0, 0 };
+        const D3D12_TILE_RANGE_FLAGS flags = D3D12_TILE_RANGE_FLAG_NONE;
+        const UINT heapTile = UINT(used >> 16);
+        // (in the queue's order: after the pictures before, which read nothing there, and before this one)
+        RenderQueue()->UpdateTileMappings(g_meshRing.Get(), 1, &from, &size, heaps.back().Get(), 1, &flags, &heapTile, &tiles, D3D12_TILE_MAPPING_FLAG_NONE);
+        has[k] = true, used += kMeshChunk;
+    }
+}
+void MeshCopy(ID3D12GraphicsCommandList* list, int line, UINT64 at, ID3D12Resource* from, UINT64 off, UINT64 bytes)
+{
+    MeshRoom(at, bytes);
+    Noted(list, line)->CopyBufferRegion(g_meshRing.Get(), at, from, off, bytes);
+}
 #include "cabin_sun.inl"
 void UploadMeshes(ID3D12GraphicsCommandList* list)
 {
@@ -113,7 +160,12 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
         rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1;
         rd.SampleDesc.Count = 1;
         rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        if (FAILED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&g_meshRing))))
+#if !GT4_MACOS
+        D3D12_FEATURE_DATA_D3D12_OPTIONS can{};
+        g_meshReserved = SaveMemory(4) && SUCCEEDED(g_r.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &can, sizeof can)) && can.TiledResourcesTier >= D3D12_TILED_RESOURCES_TIER_2 &&
+            SUCCEEDED(g_r.device->CreateReservedResource(&rd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&g_meshRing)));
+#endif
+        if (!g_meshReserved && FAILED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&g_meshRing))))
         {
             unavailable = true;
             Log("native: GPU mesh allocation failed, using VU1 for geometry");
@@ -139,7 +191,7 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
         memcpy(at, data.data(), data.size());
         to(D3D12_RESOURCE_STATE_COPY_DEST);
         for (const native::MeshUpload& u : ups)
-            g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), u.at, from, off + u.from, u.bytes);
+            g_cnt.worked = true, MeshCopy(list, __LINE__, u.at, from, off + u.from, u.bytes);
         ups.clear(), data.clear();
     }
     // the livery's decals: the table when it changed, the atlas when its pictures did
@@ -157,7 +209,7 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
             const auto [from, off] = RingAlloc(bytes, at);
             livery::Copy(at, start, bytes);
             to(D3D12_RESOURCE_STATE_COPY_DEST);
-            g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + start, from, off, bytes);
+            g_cnt.worked = true, MeshCopy(list, __LINE__, native::kMeshRing + start, from, off, bytes);
         }
     // the cars' scratches: those that changed since the last picture (16 KB a car), and the cars' colours
     static uint32_t scratchSeen[scratches::kCars] = {}, scratchHead = 0;
@@ -173,7 +225,7 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
             const auto [from, off] = RingAlloc(bytes, at);
             memcpy(at, made.data(), bytes);
             to(D3D12_RESOURCE_STATE_COPY_DEST);
-            g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + livery::kScratchOffset + start, from, off, bytes);
+            g_cnt.worked = true, MeshCopy(list, __LINE__, native::kMeshRing + livery::kScratchOffset + start, from, off, bytes);
         }
     }
     // the cockpit dashboard's meshes
@@ -185,7 +237,7 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
         const auto [from, off] = RingAlloc(dashMeshes.size(), at);
         memcpy(at, dashMeshes.data(), dashMeshes.size());
         to(D3D12_RESOURCE_STATE_COPY_DEST);
-        g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + livery::kBytes, from, off, dashMeshes.size());
+        g_cnt.worked = true, MeshCopy(list, __LINE__, native::kMeshRing + livery::kBytes, from, off, dashMeshes.size());
     }
     // the drivers' figures and smoother arms (driver.inl), this picture's: most of their 900 KB is as it was in the last one, and
     // only the pages that changed are sent (writing them all over PCIe took a sixth of this thread's time)
@@ -214,7 +266,7 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
             const auto [from, off] = RingAlloc(bytes, at);
             memcpy(at, g_driverBytes.data() + start, bytes);
             to(D3D12_RESOURCE_STATE_COPY_DEST);
-            g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + livery::kBytes + dash::kBytes - (4u << 20) + start, from, off, bytes);
+            g_cnt.worked = true, MeshCopy(list, __LINE__, native::kMeshRing + livery::kBytes + dash::kBytes - (4u << 20) + start, from, off, bytes);
         }
     }
     // the paint faces painted on since the last picture (1 MB each)
@@ -229,7 +281,7 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
             const auto [from, off] = RingAlloc(bytes, at);
             livery::Copy(at, start, bytes);
             to(D3D12_RESOURCE_STATE_COPY_DEST);
-            g_cnt.worked = true, Noted(list, __LINE__)->CopyBufferRegion(g_meshRing.Get(), native::kMeshRing + start, from, off, bytes);
+            g_cnt.worked = true, MeshCopy(list, __LINE__, native::kMeshRing + start, from, off, bytes);
         }
     }
     DrawSun(list, kRead, to);

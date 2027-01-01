@@ -51,6 +51,9 @@ struct Info // of a resource (or a pipeline, a heap of views, an allocator), kep
     uint64_t use = 0;            // the fence value of the last picture that uses it
     const char* how = "";        // ... and by what
     bool alive = true;
+    uint64_t bytes = 0; // it takes, as the driver lays it out
+    int pool = 0;       // the kind of memory (D3D12_HEAP_TYPE)
+    bool placed = false;
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON; // a texture's, as the lists written so far leave it
     bool stateKnown = false;
 };
@@ -105,6 +108,27 @@ std::string Name(const Info& i)
     return out + s;
 }
 
+// What takes the memory: everything alive, those alike as one line, the largest first
+void TellSizes()
+{
+    struct Sum { unsigned n = 0; uint64_t bytes = 0; };
+    std::map<std::string, Sum> by;
+    uint64_t pools[5] = {};
+    for (const auto& [o, i] : g_live)
+        if (!i->kind)
+        {
+            static const char* const kPools[5] = { "?", "card", "upload", "readback", "custom" };
+            const int pool = i->pool >= 0 && i->pool < 5 ? i->pool : 0;
+            Sum& s = by[std::string(kPools[pool]) + (i->placed ? ", placed, " : ", ") + Name(*i)];
+            s.n++, s.bytes += i->bytes, pools[pool] += i->bytes;
+        }
+    std::vector<std::pair<std::string, Sum>> all(by.begin(), by.end());
+    std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.second.bytes > b.second.bytes; });
+    Log("gpu memory: %llu MB on the card, %llu upload, %llu readback", (unsigned long long)(pools[1] >> 20), (unsigned long long)(pools[2] >> 20), (unsigned long long)(pools[3] >> 20));
+    for (size_t k = 0; k < all.size() && k < 60 && all[k].second.bytes >> 19; k++)
+        Log("gpu memory: %7.1f MB, %4u: %s", double(all[k].second.bytes) / (1 << 20), all[k].second.n, all[k].first.c_str());
+}
+
 // (each once for a place and kind: a fault comes back every picture)
 void Found(const char* what, const void* at, const std::string& more)
 {
@@ -156,9 +180,18 @@ void Follow(ID3D12Object* o, const Ref& i)
     t->Release(); // (it holds it now)
     g_live[o] = i;
 }
-void Made(ID3D12Resource* r, D3D12_RESOURCE_STATES state, const void* at)
+void Made(ID3D12Resource* r, D3D12_RESOURCE_STATES state, const void* at, bool placed)
 {
     Ref i = std::make_shared<Info>();
+    i->placed = placed;
+    D3D12_HEAP_PROPERTIES hp{};
+    if (SUCCEEDED(r->GetHeapProperties(&hp, nullptr)))
+        i->pool = hp.Type;
+    if (ComPtr<ID3D12Device> d; SUCCEEDED(r->GetDevice(IID_PPV_ARGS(&d))))
+    {
+        const D3D12_RESOURCE_DESC rd = r->GetDesc();
+        i->bytes = d->GetResourceAllocationInfo(0, 1, &rd).SizeInBytes;
+    }
     i->desc = r->GetDesc(), i->maker = at, i->state = state, i->stateKnown = i->desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER;
     if (i->desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
         i->va = r->GetGPUVirtualAddress();
@@ -336,14 +369,21 @@ HOOK(HRESULT, CreateCommittedResource, ID3D12Device* d, const D3D12_HEAP_PROPERT
 {
     const HRESULT hr = REAL(CreateCommittedResource, d, hp, f, rd, s, c, id, out);
     if (SUCCEEDED(hr) && out)
-        Made(static_cast<ID3D12Resource*>(*out), s, AT);
+        Made(static_cast<ID3D12Resource*>(*out), s, AT, false);
     return hr;
 }
 HOOK(HRESULT, CreatePlacedResource, ID3D12Device* d, ID3D12Heap* heap, UINT64 off, const D3D12_RESOURCE_DESC* rd, D3D12_RESOURCE_STATES s, const D3D12_CLEAR_VALUE* c, REFIID id, void** out)
 {
     const HRESULT hr = REAL(CreatePlacedResource, d, heap, off, rd, s, c, id, out);
     if (SUCCEEDED(hr) && out)
-        Made(static_cast<ID3D12Resource*>(*out), s, AT);
+        Made(static_cast<ID3D12Resource*>(*out), s, AT, true);
+    return hr;
+}
+HOOK(HRESULT, CreateReservedResource, ID3D12Device* d, const D3D12_RESOURCE_DESC* rd, D3D12_RESOURCE_STATES s, const D3D12_CLEAR_VALUE* c, REFIID id, void** out)
+{
+    const HRESULT hr = REAL(CreateReservedResource, d, rd, s, c, id, out);
+    if (SUCCEEDED(hr) && out)
+        Made(static_cast<ID3D12Resource*>(*out), s, AT, true);
     return hr;
 }
 
@@ -581,7 +621,7 @@ void GpuLifetimeDevice(ID3D12Device* device)
     TAKE(device, 14, CreateDescriptorHeap), TAKE(device, 16, CreateRootSignature), TAKE(device, 18, CreateShaderResourceView);
     TAKE(device, 19, CreateUnorderedAccessView), TAKE(device, 20, CreateRenderTargetView), TAKE(device, 21, CreateDepthStencilView);
     // (GetResourceAllocationInfo and the like have one slot each: d3d12.h lists them twice, for two ways of returning)
-    TAKE(device, 27, CreateCommittedResource), TAKE(device, 29, CreatePlacedResource);
+    TAKE(device, 27, CreateCommittedResource), TAKE(device, 29, CreatePlacedResource), TAKE(device, 30, CreateReservedResource);
     Log("gpu lifetime: following the GPU's memory");
 }
 
@@ -620,5 +660,7 @@ void GpuLifetimeTell()
     next = PresenterLastFence() + 600;
     std::lock_guard lock(g_m);
     Log("gpu lifetime: %llu pictures, %llu uses, %zu resources and pipelines, %u faults", (unsigned long long)PresenterLastFence(), (unsigned long long)g_uses, g_live.size(), g_found.load());
+    if (static int n = 0; n++ % 2 == 1)
+        TellSizes();
 }
 #endif

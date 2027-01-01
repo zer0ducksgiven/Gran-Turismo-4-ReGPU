@@ -33,8 +33,34 @@ struct ArtJob
 {
     ComPtr<ID3D12Resource> tex;
     uint8_t alphaMin = 0;
+    int bytes = 4; // a texel: 1 white with its alpha, 2 grey with its alpha (ArtView gives them back as colours), 4 RGBA
     std::atomic<int> state{ 0 }; // 0: on its way, 1: there, 2: failed (TextureFor makes it after all)
 };
+// What a texel of a sheet takes: nearly all are white or grey letters, and RGBA for them was 120 MB in a race
+int ArtBytes(const hal::GsTexture& tx)
+{
+#if GT4_MACOS // (its views have no channels to choose)
+    return 4;
+#endif
+    if (!SaveMemory(32))
+        return 4;
+    uint32_t colour = 0, dark = 0; // (any texel whose channels differ; that is not white)
+    for (const uint32_t c : tx.pixels)
+        colour |= (c ^ (c >> 8)) & 0xFFFF, dark |= ~c & 0xFF;
+    return colour ? 4 : dark ? 2 : 1;
+}
+void ArtView(const ArtJob& job, UINT slot)
+{
+    if (job.bytes == 4)
+        return MakeSrv(job.tex.Get(), slot);
+    D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.Format = job.bytes == 2 ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8_UNORM;
+    sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    constexpr auto r = D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0, g = D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_1, one = D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1;
+    sd.Shader4ComponentMapping = job.bytes == 2 ? D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(r, r, r, g) : D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(one, one, one, r);
+    sd.Texture2D.MipLevels = 1;
+    g_r.device->CreateShaderResourceView(job.tex.Get(), &sd, SrvCpu(slot));
+}
 constexpr size_t kArtLeast = 1u << 18; // (texels: smaller ones are made where they are drawn)
 void ArtUpload(const hal::GsTexture& tx, ArtJob& job)
 {
@@ -56,11 +82,13 @@ void ArtUpload(const hal::GsTexture& tx, ArtJob& job)
                 FAILED(list->Close()) || FAILED(d->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue))))
                 return false;
         }
-        const UINT pitch = (tx.w * 4 + 255) & ~255u;
+        const int bytes = job.bytes = ArtBytes(tx);
+        const DXGI_FORMAT format = bytes == 1 ? DXGI_FORMAT_R8_UNORM : bytes == 2 ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
+        const UINT pitch = (tx.w * bytes + 255) & ~255u;
         D3D12_HEAP_PROPERTIES hp{ D3D12_HEAP_TYPE_DEFAULT }, up{ D3D12_HEAP_TYPE_UPLOAD };
         D3D12_RESOURCE_DESC rd{};
         rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        rd.Width = tx.w, rd.Height = tx.h, rd.DepthOrArraySize = rd.MipLevels = 1, rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM, rd.SampleDesc.Count = 1;
+        rd.Width = tx.w, rd.Height = tx.h, rd.DepthOrArraySize = rd.MipLevels = 1, rd.Format = format, rd.SampleDesc.Count = 1;
         D3D12_RESOURCE_DESC bd{};
         bd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
         bd.Width = UINT64(pitch) * tx.h, bd.Height = bd.DepthOrArraySize = bd.MipLevels = 1, bd.SampleDesc.Count = 1, bd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
@@ -73,12 +101,23 @@ void ArtUpload(const hal::GsTexture& tx, ArtJob& job)
             return false;
         PresenterName(job.tex, L"a sheet of lettering"), PresenterName(from, L"a sheet of lettering on its way");
         for (uint32_t y = 0; y < tx.h; y++)
-            memcpy(p + size_t(y) * pitch, &tx.pixels[size_t(y) * tx.w], tx.w * 4);
+        {
+            const uint32_t* const from = &tx.pixels[size_t(y) * tx.w];
+            uint8_t* const to = p + size_t(y) * pitch;
+            if (bytes == 4)
+                memcpy(to, from, tx.w * 4);
+            else if (bytes == 2)
+                for (uint32_t x = 0; x < tx.w; x++)
+                    to[x * 2] = uint8_t(from[x]), to[x * 2 + 1] = uint8_t(from[x] >> 24);
+            else
+                for (uint32_t x = 0; x < tx.w; x++)
+                    to[x] = uint8_t(from[x] >> 24);
+        }
         // (opened only now: left open by a return above, the next sheets' resets would all fail)
         if (FAILED(alloc->Reset()) || FAILED(list->Reset(alloc.Get(), nullptr)))
             return false;
         D3D12_TEXTURE_COPY_LOCATION dst{ job.tex.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, src{ from.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
-        src.PlacedFootprint.Footprint = { DXGI_FORMAT_R8G8B8A8_UNORM, tx.w, tx.h, 1, pitch };
+        src.PlacedFootprint.Footprint = { format, tx.w, tx.h, 1, pitch };
         list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
         if (FAILED(list->Close()))
             return false;
@@ -93,7 +132,7 @@ void ArtUpload(const hal::GsTexture& tx, ArtJob& job)
         job.alphaMin = LeastAlpha(tx);
     else if (d->GetDeviceRemovedReason() == S_OK)
         job.tex.Reset();
-    Log("gs renderer: %ux%u of lettering %s in %.1f ms", tx.w, tx.h, ok ? "uploaded" : "not uploaded", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    Log("gs renderer: %ux%u of lettering (%d bytes a texel) %s in %.1f ms", tx.w, tx.h, job.bytes, ok ? "uploaded" : "not uploaded", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     job.state.store(ok ? 1 : 2, std::memory_order_release);
 }
 UINT TextureFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list);
@@ -154,7 +193,7 @@ UINT ArtFor(const hal::GsTexture& tx, ID3D12GraphicsCommandList* list)
     if (state == 0)
         return 0;
     a.srv = AllocSrv();
-    MakeSrv(a.job->tex.Get(), a.srv);
+    ArtView(*a.job, a.srv);
     return g_texAlphaMin = a.job->alphaMin, g_texMips = g_texCut = false, a.srv;
 }
 
