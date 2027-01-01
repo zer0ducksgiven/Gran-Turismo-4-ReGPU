@@ -586,15 +586,16 @@ struct Pass
 {
     std::atomic<int> state{ 0 }; // 0 nothing yet, 1 on its way, 2 ready, 3 failed
     ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> ground, drops, holds, env, most, dark, wet, wetDay, wetDark, wetNight, skyPso, skyDay, skyNight, rest, half, dryMost, dryDark, drySky, drySkyDay, drySkyNight, dryHalf, dryRest, dryEnv, dryNight, shade, panes; // (env, by night dryNight: every pixel; most/dark, wet, sky, then rest: the same in specialized passes, see Env)
+    ComPtr<ID3D12PipelineState> ground, drops, holds, tile4Pso, tile16Pso, env, most, dark, wet, wetDay, wetDark, wetNight, skyPso, skyDay, skyNight, rest, half, dryMost, dryDark, drySky, drySkyDay, drySkyNight, dryHalf, dryHalfNoFog, dryRest, dryEnv, dryNight, shade, panes; // (env, by night dryNight: every pixel; most/dark, wet, sky, then rest: the same in specialized passes, see Env)
     ComPtr<ID3D12DescriptorHeap> srvs, rtvs;
     UINT srvStep = 0, next = 0;
     ComPtr<ID3D12Resource> mask, maskDepth, falling, sky, held; // and the depths it was made with; the drops in the air; the sky alone; a pixel a light (HeldPS)
+    ComPtr<ID3D12Resource> tile4, tile16; // 1/4 and 1/16 tile summaries: R = min sky hill score (dilated), G = max carFaces alpha
     ComPtr<ID3D12Resource> air[3]; // AirPS's
     ComPtr<ID3D12Resource> eyes;   // one pixel, ShadePS's: how much shade the eye is used to
     ComPtr<ID3D12Resource> marks; // a stencil as large as the target: which pixels are done
     ComPtr<ID3D12DescriptorHeap> marksAt;
-    UINT maskW = 0, maskH = 0, airW = 0, airH = 0;
+    UINT maskW = 0, maskH = 0, airW = 0, airH = 0, tile4W = 0, tile4H = 0, tile16W = 0, tile16H = 0;
     uint32_t grounded = 0, skyOf = 0; // the pictures whose road and whose sky are in them already
     // memory a frame slot: a new frame starts at its beginning; gpuBuf mirrors per-frame SRV data in DEFAULT heap for GPU L2 caching
     struct Upload
@@ -621,7 +622,7 @@ constexpr int kField = 128; // the rain's map: places a side
 constexpr int kShowers = 64; // since way 5: showers have no sharp edges
 constexpr UINT kHeld = 2048; // lamps
 std::atomic<uint32_t> g_lit{ 0 }, g_unlit{ 0 }, g_cars{ 0 }; // (Counted)
-constexpr UINT kViews = 24, kRing = 256 * kViews; // descriptors, so many a pass, two passes a world
+constexpr UINT kViews = 26, kRing = 256 * kViews; // descriptors, so many a pass, two passes a world
 
 // GT4_GPU_SECTIONS: what the GPU does from here on is counted as `line 90NN` (0 the sky's copy, 1 the course's shadows, 2 the road's
 // mask, 3 the rain, 4 the lamps' masts, 5 the lamps at half size, 6 the first light pass (opaque dry), 7 the final pass (rest), 8 the depths' copy they read,
@@ -677,7 +678,7 @@ bool Make(ID3D12Device* device)
             fclose(f);
             source = file.data(), length = file.size();
         }
-    ComPtr<ID3DBlob> full, envVs, groundVs, groundPs, dropVs, dropPs, heldPs, envPs, mostPs, darkPs, wetPs, wetDayPs, wetDarkPs, wetNightPs, skyPs, skyDayPs, skyNightPs, airPs, dryMostPs, dryDarkPs, drySkyPs, drySkyDayPs, drySkyNightPs, dryAirPs, dryEnvPs, dryNightPs, shadePs, glassVs, glassPs, err, sig;
+    ComPtr<ID3DBlob> full, envVs, groundVs, groundPs, dropVs, dropPs, heldPs, tile4Ps, tile16Ps, envPs, mostPs, darkPs, wetPs, wetDayPs, wetDarkPs, wetNightPs, skyPs, skyDayPs, skyNightPs, airPs, dryMostPs, dryDarkPs, drySkyPs, drySkyDayPs, drySkyNightPs, dryAirPs, dryAirNoFogPs, dryEnvPs, dryNightPs, shadePs, glassVs, glassPs, err, sig;
     const auto compile = [source, length](const char* entry, const char* target, ComPtr<ID3DBlob>& out, bool dry = false) {
         ComPtr<ID3DBlob> err;
         static constexpr D3D_SHADER_MACRO kDry[] = { { "DRY", "1" }, {} };
@@ -707,8 +708,9 @@ bool Make(ID3D12Device* device)
         std::async(std::launch::async, compile, "EnvDarkPS", "ps_5_0", std::ref(dryDarkPs), true),
         std::async(std::launch::async, compile, "EnvNightPS", "ps_5_0", std::ref(dryNightPs), true),
         std::async(std::launch::async, compile, "AirPS", "ps_5_0", std::ref(dryAirPs), true),
+        std::async(std::launch::async, compile, "AirNoShinePS", "ps_5_0", std::ref(dryAirNoFogPs), true),
     };
-    bool good = compile("FullVS", "vs_5_0", full) && compile("EnvVS", "vs_5_0", envVs) && compile("GroundVS", "vs_5_0", groundVs) && compile("GroundPS", "ps_5_0", groundPs) && compile("DropVS", "vs_5_0", dropVs) && compile("DropPS", "ps_5_0", dropPs) && compile("HeldPS", "ps_5_0", heldPs) && compile("ShadePS", "ps_5_0", shadePs) && compile("GlassVS", "vs_5_0", glassVs) && compile("GlassPS", "ps_5_0", glassPs);
+    bool good = compile("FullVS", "vs_5_0", full) && compile("EnvVS", "vs_5_0", envVs) && compile("GroundVS", "vs_5_0", groundVs) && compile("GroundPS", "ps_5_0", groundPs) && compile("DropVS", "vs_5_0", dropVs) && compile("DropPS", "ps_5_0", dropPs) && compile("HeldPS", "ps_5_0", heldPs) && compile("Tile4PS", "ps_5_0", tile4Ps) && compile("Tile16PS", "ps_5_0", tile16Ps) && compile("ShadePS", "ps_5_0", shadePs) && compile("GlassVS", "vs_5_0", glassVs) && compile("GlassPS", "ps_5_0", glassPs);
     for (std::future<bool>& b : big)
         good &= b.get();
     if (!good)
@@ -756,6 +758,12 @@ bool Make(ID3D12Device* device)
             for (UINT k = 0; k < 3; k++)
                 pd.RTVFormats[k] = DXGI_FORMAT_R16G16B16A16_FLOAT, pd.BlendState.RenderTarget[k].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
         }
+        else if (ps == dryAirNoFogPs.Get())
+        {
+            pd.NumRenderTargets = 2;
+            for (UINT k = 0; k < 2; k++)
+                pd.RTVFormats[k] = DXGI_FORMAT_R16G16B16A16_FLOAT, pd.BlendState.RenderTarget[k].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        }
         if (&out == &g.most || &out == &g.dark || &out == &g.wet || &out == &g.wetDay || &out == &g.wetDark || &out == &g.wetNight || &out == &g.skyPso || &out == &g.skyDay || &out == &g.skyNight || &out == &g.dryMost || &out == &g.dryDark || &out == &g.drySky || &out == &g.drySkyDay || &out == &g.drySkyNight || &out == &g.rest || &out == &g.dryRest) // (each specialized pass marks its pixels with stencil 1; later passes skip them)
         {
             pd.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
@@ -773,13 +781,13 @@ bool Make(ID3D12Device* device)
             pd.BlendState.RenderTarget[0] = { TRUE, FALSE, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_LOGIC_OP_NOOP, D3D12_COLOR_WRITE_ENABLE_ALL };
         return SUCCEEDED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&out)));
     };
-    if (!pipeline(groundVs.Get(), groundPs.Get(), g.ground, true) || !pipeline(dropVs.Get(), dropPs.Get(), g.drops, false, DXGI_FORMAT_R8G8_UNORM) || !pipeline(full.Get(), heldPs.Get(), g.holds, false, DXGI_FORMAT_R8_UNORM) || !pipeline(envVs.Get(), envPs.Get(), g.env) || !pipeline(envVs.Get(), mostPs.Get(), g.most) || !pipeline(envVs.Get(), darkPs.Get(), g.dark) || !pipeline(envVs.Get(), wetPs.Get(), g.wet) || !pipeline(envVs.Get(), wetDayPs.Get(), g.wetDay) || !pipeline(envVs.Get(), wetDarkPs.Get(), g.wetDark) || !pipeline(envVs.Get(), wetNightPs.Get(), g.wetNight) || !pipeline(envVs.Get(), skyPs.Get(), g.skyPso) || !pipeline(envVs.Get(), skyDayPs.Get(), g.skyDay) || !pipeline(envVs.Get(), skyNightPs.Get(), g.skyNight) || !pipeline(envVs.Get(), envPs.Get(), g.rest) || !pipeline(full.Get(), airPs.Get(), g.half) ||
-        !pipeline(envVs.Get(), dryMostPs.Get(), g.dryMost) || !pipeline(envVs.Get(), dryDarkPs.Get(), g.dryDark) || !pipeline(envVs.Get(), drySkyPs.Get(), g.drySky) || !pipeline(envVs.Get(), drySkyDayPs.Get(), g.drySkyDay) || !pipeline(envVs.Get(), drySkyNightPs.Get(), g.drySkyNight) || !pipeline(full.Get(), dryAirPs.Get(), g.dryHalf) || !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryRest) ||
+    if (!pipeline(groundVs.Get(), groundPs.Get(), g.ground, true) || !pipeline(dropVs.Get(), dropPs.Get(), g.drops, false, DXGI_FORMAT_R8G8_UNORM) || !pipeline(full.Get(), heldPs.Get(), g.holds, false, DXGI_FORMAT_R8_UNORM) || !pipeline(full.Get(), tile4Ps.Get(), g.tile4Pso, false, DXGI_FORMAT_R8_UNORM) || !pipeline(full.Get(), tile16Ps.Get(), g.tile16Pso, false, DXGI_FORMAT_R8_UNORM) || !pipeline(envVs.Get(), envPs.Get(), g.env) || !pipeline(envVs.Get(), mostPs.Get(), g.most) || !pipeline(envVs.Get(), darkPs.Get(), g.dark) || !pipeline(envVs.Get(), wetPs.Get(), g.wet) || !pipeline(envVs.Get(), wetDayPs.Get(), g.wetDay) || !pipeline(envVs.Get(), wetDarkPs.Get(), g.wetDark) || !pipeline(envVs.Get(), wetNightPs.Get(), g.wetNight) || !pipeline(envVs.Get(), skyPs.Get(), g.skyPso) || !pipeline(envVs.Get(), skyDayPs.Get(), g.skyDay) || !pipeline(envVs.Get(), skyNightPs.Get(), g.skyNight) || !pipeline(envVs.Get(), envPs.Get(), g.rest) || !pipeline(full.Get(), airPs.Get(), g.half) ||
+        !pipeline(envVs.Get(), dryMostPs.Get(), g.dryMost) || !pipeline(envVs.Get(), dryDarkPs.Get(), g.dryDark) || !pipeline(envVs.Get(), drySkyPs.Get(), g.drySky) || !pipeline(envVs.Get(), drySkyDayPs.Get(), g.drySkyDay) || !pipeline(envVs.Get(), drySkyNightPs.Get(), g.drySkyNight) || !pipeline(full.Get(), dryAirPs.Get(), g.dryHalf) || !pipeline(full.Get(), dryAirNoFogPs.Get(), g.dryHalfNoFog) || !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryRest) ||
         !pipeline(envVs.Get(), dryEnvPs.Get(), g.dryEnv) || !pipeline(envVs.Get(), dryNightPs.Get(), g.dryNight) ||
         !pipeline(full.Get(), shadePs.Get(), g.shade, false, DXGI_FORMAT_R32_FLOAT) || !pipeline(glassVs.Get(), glassPs.Get(), g.panes))
         return Log("envlight: pipelines failed"), false;
     D3D12_DESCRIPTOR_HEAP_DESC hd{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kRing, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 0 };
-    D3D12_DESCRIPTOR_HEAP_DESC rh{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 9, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
+    D3D12_DESCRIPTOR_HEAP_DESC rh{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 11, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
     if (!g.srvs && (FAILED(device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&g.srvs))) || FAILED(device->CreateDescriptorHeap(&rh, IID_PPV_ARGS(&g.rtvs)))))
         return false;
     g.srvStep = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -866,6 +874,27 @@ bool MaskFor(ID3D12Device* device, UINT w, UINT h)
         rtv.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     }
     g.maskW = w, g.maskH = h;
+    const UINT t4w = (w + 3) / 4, t4h = (h + 3) / 4, t16w = (w + 15) / 16, t16h = (h + 15) / 16;
+    const UINT step = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    for (int k = 0; k < 2; k++)
+    {
+        ComPtr<ID3D12Resource>& tr = k ? g.tile16 : g.tile4;
+        if (tr)
+            PresenterRetire(tr.Detach());
+        D3D12_RESOURCE_DESC trd{};
+        trd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        trd.Width = k ? t16w : t4w, trd.Height = k ? t16h : t4h, trd.DepthOrArraySize = 1, trd.MipLevels = 1, trd.SampleDesc.Count = 1, trd.Format = DXGI_FORMAT_R8_UNORM;
+        trd.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        D3D12_CLEAR_VALUE tcv{};
+        tcv.Format = trd.Format;
+        if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &trd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &tcv, IID_PPV_ARGS(tr.ReleaseAndGetAddressOf()))))
+            return tr.Reset(), false;
+        PresenterName(tr, L"the tile summary of the night and weather");
+        D3D12_CPU_DESCRIPTOR_HANDLE trtv = g.rtvs->GetCPUDescriptorHandleForHeapStart();
+        trtv.ptr += SIZE_T(9 + k) * step;
+        host::list_thread::Drain(), device->CreateRenderTargetView(tr.Get(), nullptr, trtv);
+    }
+    g.tile4W = t4w, g.tile4H = t4h, g.tile16W = t16w, g.tile16H = t16h;
     return true;
 }
 // Room for AirPS: half of the picture's width and height
@@ -1786,6 +1815,7 @@ bool Bind(ID3D12Device* device, ID3D12GraphicsCommandList* list, const envlight:
         sd.Texture2DArray.MipLevels = ~0u, sd.Texture2DArray.ArraySize = castshadow::kMaps;
         device->CreateShaderResourceView(castshadow::Bounds(), &sd, cpu), cpu.ptr += g.srvStep;
     }
+    picture(g.tile4.Get(), DXGI_FORMAT_R8_UNORM), picture(g.tile16.Get(), DXGI_FORMAT_R8_UNORM);
 
     ID3D12DescriptorHeap* heaps[] = { g.srvs.Get() };
     list->SetDescriptorHeaps(1, heaps);
@@ -1868,26 +1898,92 @@ bool Dry(const Constants& c)
     static const bool off = getenv("GT4_ENV_NO_DRY") != nullptr; // (to compare the two)
     return !off && !g_notDry && c.wet <= 0 && c.wetSoak <= 0 && c.wetOut <= 0 && c.wetIn <= 0 && c.white <= 0 && c.coverOut <= 0 && c.coverIn <= 0 && c.rain <= 0 && c.snow <= 0 && c.rainMost <= 0 && c.snowMost <= 0 && c.fieldSide <= 0;
 }
+// 1/4 -> 1/16 tile summary of dilated min sky hill score (for exact Hills() skip), scissored strictly to the
+// horizon band where dirW.y can lie in [-0.01, 0.32].
+void TileSummary(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Constants& made)
+{
+    if (!g.tile4 || !g.tile16 || made.skyKept <= 0 || made.own > 0.6f || made.area[0] != 0 || made.area[1] != 0 || std::max(int(made.area[3] / 448.0f), 1) > 3)
+        return;
+    // Compute exact conservative tile16 row range [tyMin, tyMax] where dirW.y can ever be in [-0.01, 0.32].
+    const float rScaleX = 2.0f / (made.area[2] * made.fx), rScaleY = -2.0f / (made.area[3] * made.fy);
+    const float rBiasX = (-1.0f - made.ox) / made.fx, rBiasY = (1.0f - made.oy) / made.fy;
+    const float rxA = 0.5f * rScaleX + rBiasX, rxB = (made.area[2] - 0.5f) * rScaleX + rBiasX;
+    const float wx = made.toWorld[1][0], wy = made.toWorld[1][1], wz = made.toWorld[1][2];
+    const float rxLo = std::min(wx * rxA, wx * rxB), rxHi = std::max(wx * rxA, wx * rxB);
+    const float rxMax2 = std::max(rxA * rxA, rxB * rxB);
+    LONG tyMin = LONG(g.tile16H), tyMax = -1;
+    for (UINT ty = 0; ty < g.tile16H; ty++)
+    {
+        const float y0 = float(ty * 16) + 0.5f, y1 = float(std::min<UINT>((ty + 1) * 16, UINT(made.area[3]))) - 0.5f;
+        const float ryA = y0 * rScaleY + rBiasY, ryB = std::max(y1, y0) * rScaleY + rBiasY;
+        const float numLo = rxLo + std::min(wy * ryA, wy * ryB) + wz;
+        const float numHi = rxHi + std::max(wy * ryA, wy * ryB) + wz;
+        const float lenMax = std::sqrt(rxMax2 + std::max(ryA * ryA, ryB * ryB) + 1.0f);
+        const float minDirY = numLo < 0.0f ? numLo : numLo / lenMax;
+        const float maxDirY = numHi > 0.0f ? numHi : numHi / lenMax;
+        if (maxDirY >= -0.015f && minDirY <= 0.325f)
+            tyMin = std::min(tyMin, LONG(ty)), tyMax = std::max(tyMax, LONG(ty));
+    }
+    if (tyMin > tyMax)
+        return;
+    const LONG t4y0 = std::max<LONG>(0, tyMin * 4 - 4);
+    const LONG t4y1 = std::min<LONG>(LONG(g.tile4H), (tyMax + 1) * 4 + 3);
+    const UINT step = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    D3D12_CPU_DESCRIPTOR_HANDLE r4 = g.rtvs->GetCPUDescriptorHandleForHeapStart();
+    r4.ptr += 9 * step;
+    D3D12_CPU_DESCRIPTOR_HANDLE r16 = r4;
+    r16.ptr += step;
+    Barrier(list, g.tile4.Get(), kRead, kDrawn);
+    list->OMSetRenderTargets(1, &r4, FALSE, nullptr);
+    const D3D12_VIEWPORT vp4{ 0, 0, float(g.tile4W), float(g.tile4H), 0, 1 };
+    const D3D12_RECT rc4{ 0, t4y0, LONG(g.tile4W), t4y1 };
+    list->RSSetViewports(1, &vp4), list->RSSetScissorRects(1, &rc4);
+    list->SetPipelineState(g.tile4Pso.Get());
+    list->DrawInstanced(3, 1, 0, 0);
+    Barriers(list, { { g.tile4.Get(), kDrawn, kRead }, { g.tile16.Get(), kRead, kDrawn } });
+    list->OMSetRenderTargets(1, &r16, FALSE, nullptr);
+    const D3D12_VIEWPORT vp16{ 0, 0, float(g.tile16W), float(g.tile16H), 0, 1 };
+    const D3D12_RECT rc16{ 0, tyMin, LONG(g.tile16W), tyMax + 1 };
+    list->RSSetViewports(1, &vp16), list->RSSetScissorRects(1, &rc16);
+    list->SetPipelineState(g.tile16Pso.Get());
+    list->DrawInstanced(3, 1, 0, 0);
+    Barrier(list, g.tile16.Get(), kDrawn, kRead);
+}
 // The lamps and the mist at half the width and height, for all but the high quality (there only a wet road's mirror reads them); after Holds
 void Air(ID3D12Device* device, ID3D12GraphicsCommandList* list, const Constants& made)
 {
     if (made.bare > 0 || (made.quality > 1 && Dry(made) && made.debug <= 0) || !g.air[0] || !g.air[1] || !g.air[2])
         return;
-    Barriers(list, { { g.air[0].Get(), kRead, kDrawn }, { g.air[1].Get(), kRead, kDrawn }, { g.air[2].Get(), kRead, kDrawn } });
+    const bool dry = Dry(made);
+    const bool noShine = dry && made.fog <= 0;
     D3D12_CPU_DESCRIPTOR_HANDLE rtvs[3];
     for (UINT k = 0; k < 3; k++)
     {
         rtvs[k] = g.rtvs->GetCPUDescriptorHandleForHeapStart();
         rtvs[k].ptr += (5 + k) * device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     }
-    list->OMSetRenderTargets(3, rtvs, FALSE, nullptr);
     const D3D12_VIEWPORT vp{ 0, 0, float(g.airW), float(g.airH), 0, 1 };
     const float* a = made.area;
     const D3D12_RECT rect{ LONG(a[0]) / 2, LONG(a[1]) / 2, std::min(LONG(a[0] + a[2] + 1) / 2, LONG(g.airW)), std::min(LONG(a[1] + a[3] + 1) / 2, LONG(g.airH)) };
-    list->RSSetViewports(1, &vp), list->RSSetScissorRects(1, &rect);
-    list->SetPipelineState(Dry(made) ? g.dryHalf.Get() : g.half.Get());
-    list->DrawInstanced(3, 1, 0, 0);
-    Barriers(list, { { g.air[0].Get(), kDrawn, kRead }, { g.air[1].Get(), kDrawn, kRead }, { g.air[2].Get(), kDrawn, kRead } });
+    if (noShine)
+    {
+        Barriers(list, { { g.air[0].Get(), kRead, kDrawn }, { g.air[2].Get(), kRead, kDrawn } });
+        const D3D12_CPU_DESCRIPTOR_HANDLE two[2] = { rtvs[0], rtvs[2] };
+        list->OMSetRenderTargets(2, two, FALSE, nullptr);
+        list->RSSetViewports(1, &vp), list->RSSetScissorRects(1, &rect);
+        list->SetPipelineState(g.dryHalfNoFog.Get());
+        list->DrawInstanced(3, 1, 0, 0);
+        Barriers(list, { { g.air[0].Get(), kDrawn, kRead }, { g.air[2].Get(), kDrawn, kRead } });
+    }
+    else
+    {
+        Barriers(list, { { g.air[0].Get(), kRead, kDrawn }, { g.air[1].Get(), kRead, kDrawn }, { g.air[2].Get(), kRead, kDrawn } });
+        list->OMSetRenderTargets(3, rtvs, FALSE, nullptr);
+        list->RSSetViewports(1, &vp), list->RSSetScissorRects(1, &rect);
+        list->SetPipelineState(dry ? g.dryHalf.Get() : g.half.Get());
+        list->DrawInstanced(3, 1, 0, 0);
+        Barriers(list, { { g.air[0].Get(), kDrawn, kRead }, { g.air[1].Get(), kDrawn, kRead }, { g.air[2].Get(), kDrawn, kRead } });
+    }
 }
 // How much shade there is round here (ShadePS): one value for all the screens and the mirror. It changes with the metres the camera goes,
 // a tenth of the way in a hundred: along a street with crossings the shadows would get lighter and darker all the time, and a race that
@@ -2074,9 +2170,16 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     if (!l)
         return false;
     memcpy(l, lights.data(), lights.size() * sizeof(Light));
-    // the tiles' lights one after the other, behind two words per tile: offset and packed (nBox, nLit, nSeen) counts (TileHeader in the shader).
+    // the tiles' lights one after the other, behind two words per tile: offset and packed (nBox, nLit, nSeen, hasCar<<24) counts (TileHeader in the shader).
     static std::vector<uint32_t> packed;
     TilesOf(lights, cam, !dry, packed);
+    for (int ty = 0; ty < kTilesY; ty++)
+    {
+        const uint32_t mask = !p->mirror && t.carTiles ? t.carTiles[ty] : ~0u;
+        for (int tx = 0; tx < kTilesX; tx++)
+            if (mask & (1u << tx))
+                packed[(size_t(ty) * kTilesX + tx) * 2 + 1] |= 1u << 24;
+    }
     if (static uint32_t most = 0; g_debug)
         for (size_t k = 0; k < size_t(kTilesX) * kTilesY; k++)
         {
@@ -2111,6 +2214,7 @@ bool envlight::Draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, uint3
     g.grounded = 0;
     Mark(3), Falling(device, list, made);
     Mark(4), Holds(device, list, made);
+    TileSummary(device, list, made);
     Mark(5), Air(device, list, made);
     Shade(device, list, made);
     Mark(6);
