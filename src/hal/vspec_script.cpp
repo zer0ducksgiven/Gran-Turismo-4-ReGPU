@@ -4395,7 +4395,7 @@ bool Auction(std::string& d)
                 if (main::menu::MUtility::GetFormatString("@synth", "au:left") != "") {
                     if (!openConfirmDialog(context, 1, "Leave the sale? You can't come back to it.")) { return 2; }
                 }
-                main::menu::MUtility::GetFormatString("@synth", "run:leave");
+                main::menu::MUtility::GetFormatString("@synth", "run:p|leave");
                 start_page(context, TopRoot);
                 return 2;
             }
@@ -4703,7 +4703,7 @@ bool Auction(std::string& d)
             idx = main::game.garage.addUsedCar(cg);
             main::menu::MUtility::GetFormatString("@synth", "au:bought|" + label + " " + idx.toString());
             if (main::menu::MUtility::GetFormatString("@synth", "au:run") != "") {
-                main::menu::MUtility::GetFormatString("@synth", "run:own|" + idx.toString() + "|" + cg.getCurrentPower().toString() + "|" + cg.getCurrentWeight().toString() + "|" + price.toString() + "|" + s);
+                main::menu::MUtility::GetFormatString("@synth", "run:p|own|" + idx.toString() + "|" + cg.getCurrentPower().toString() + "|" + cg.getCurrentWeight().toString() + "|" + price.toString() + "|" + s);
             }
             main::game.calendar.putBuyUsedCarEvent(label, col);
             main::game.setCarAvailable(label);
