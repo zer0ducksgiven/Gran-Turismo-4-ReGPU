@@ -164,65 +164,96 @@ under 60 as many still are as the GPU draws in the time a picture is up. A race 
 (above). `GT4_MERGE_MENU=0`: as before. The Mac build has a rule of its own there. `tests/renderer/merge_most.cpp`,
 `tests/rygar/test_slow_gpu_menus_e2e.py` (`set_setting test_menu_slow`).
 
-## Integrated graphics and pixel-exact pass reductions
+## Reducing GPU time at native resolution
 
-Report 113's class of card (graphics in the processor; a Radeon 610M here, two RDNA2 compute units on system memory), a
-1920x1080 window, native scale (`1411x1058` 4:3, `1920x1058` 16:9), six cars, 360 Hz: before these changes, pictures took
-19.9-31.2 ms on the GPU (98-99% busy, 32-50 pictures a second), against 0.52-0.62 ms on a Radeon RX 7900 XT. The renderer's
-thread is mostly idle — what holds the pictures up is fill rate, full-screen passes, barrier drains and shader register
-pressure. With `render_scale = 1` (640x448) the 610M already runs at a full 60 (8 ms a picture).
+The initial 1920×1080 runs on a Radeon 610M showed 98–99% GPU use and an idle drawing thread. The
+expensive work was shading, copying and blending across the entire picture. To measure this on Linux,
+select an adapter with `MESA_VK_DEVICE_SELECT=<pci id>!` and set `GT4_PROF=1 GT4_GPU_SECTIONS=3`.
+The log reports GPU time, draws, barriers, waits and copies per picture. Set `GT4_FRAMELOG` to a file
+path for individual frame timings.
 
-To profile on an iGPU on Linux: `MESA_VK_DEVICE_SELECT=<pci id>!` picks it (`vulkaninfo` lists the ids), and `GT4_PROF=1
-GT4_GPU_SECTIONS=3` breaks down every pass.
+The following defaults apply to every adapter. The choice depends on what the draw needs. These passes
+leave the user's resolution and shading settings alone.
 
-Pixel-exact changes made (every one verified against `origin/main` with `tools/render_race.py --tolerance 0 --fraction 0`
-at native 1080p on the 610M: 0 changed pixels across Hong Kong, Tsukuba clear night, Tsukuba 16:9 night, Tsukuba cloudy day,
-Tsukuba storm night, Mid-Field sky hills, and Route 5 high-quality dusk & night, plus `command replay: PASS`):
+- `GT4_PS_MERGE=0` keeps separate shaders for filtered and repeated sampling and for shapes whose alpha
+  test always passes. The boot list includes the combinations seen in menus and races. Compiling all
+  combinations took 807 pipelines on a cold start with the default settings. Set the switch to 1 to share
+  sampling code, or 2 to share the alpha test as well, when pipeline changes limit the CPU.
+- `GT4_PING_PONG=0` keeps the render target in place and copies the area needed by the colour curves and
+  shader blends. With 1, eligible full-target draws exchange textures. `GT4_AB=GT4_PING_PONG` compares the
+  two paths in alternating blocks of 16 pictures. Alpha-only copies and direct reflections stay available.
+- `GT4_CAR_BOX=1` limits repeated showroom background and blend passes to the car and shadow bounds.
+  The first pass still draws the whole background. Interpolated frames, screen-space lighting and
+  multiple views keep the full passes. Use 0 to draw every pass in full.
 
-- Integrated-GPU detection (`PresenterIntegratedGpu` -> `SharedMemoryGpu`): checks `D3D12_FEATURE_ARCHITECTURE::UMA`,
-  dedicated VRAM <= 512 MB, and AMD APUs under Linux/VKD3D-Proton (`"AMD Radeon(TM) Graphics"`, where vkd3d exposes GTT as
-  `DEVICE_LOCAL`). On shared-memory GPUs:
-  - `GT4_PS_MERGE` defaults to `0` (keeps Early-Z `NOTEST` and `FILTERED`/`REPEATED` specialized shaders on fill-bound iGPUs).
-  - `GT4_PING_PONG` defaults to `0` on non-macOS shared-memory GPUs (`SelfCopy` into a non-RT copy texture avoids RADV/RDNA2
-    DCC decompress penalties on render-target identity swaps while keeping `alphaDirect`, `onceDirect`, and `SelfCopyAlpha` on).
-  - `CarBoxOn()` defaults to on (showroom/garage 4x car draws box their background and blend to the car).
-- Dedicated `darkenps` (`psoDarken`) for untextured `BlendFloors` sprites (`Cd * 0x7F >> 7`), replacing the general 1500-line
-  `ps` shader (`1.80 -> 0.59 ms` on the 610M).
-- `DropDead` & `DropZeroOverlay`:
-  - Drops dead Z-format target copies whose destination is never read as color or depth (`fbTex < 0`), and marks depth-only
-    Z-copies with `kZCopyOnly` to skip the redundant color draw (`psoZCopy` alone runs).
-  - Drops provably no-op zero-RGB `0x58` sun-glare passes whose alpha is overwritten by a later full-cover pass before any
-    reader (e.g. Rygar races where the game's sun glare is zeroed), even across `kMarkCourseDrawn` / `kMarkWorldDrawn`.
-  - Drops empty all-zero off-screen overlay clears immediately additively blended (`Cs + Cd = Cd`) onto a 24-bit `PSMCT24`
-    display buffer (`DropZeroOverlay`, before `TileSets`), letting `FoldCurves` fold colour curves directly into the scene copy
-    instead of falling back to a separate `kCurvePass` on wet Rygar races.
-- Boxed copies & boot PSOs: `SsLightDepthCopy` copies only the active screen rect (`CopyTextureRegion`), `envApply` boxes
-  `SelfCopy(t)` to the active picture rect, `kCurvePass` clamps its `SelfCopy` box and scissor to the curve rect when ping-pong
-  is off, and `PsoKeysFor` precompiles the non-instanced `kNoTestBit` ground-depth PSO (`0x0B006000`) at boot.
-- `envlight` (`src/host/envlight.cpp`, `src/host/envlight_hlsl.h`, `src/host/renderer/car_normals.inl`):
-  - Conservative 32x18 `carTiles` bitmask computed on CPU in `DrawCarNormals` and packed into bit 24 of the existing `tile`
-    header, skipping full-res `carFaces.Load` in `Round()` across ~95% of the screen at zero GPU pass cost.
-  - Horizon-banded `R8_UNORM` 1/4 -> 1/16 `Tile4PS` / `Tile16PS` summary of `skyWas` hill scores, skipping all 14 `skyWas.Load`
-    taps in `Hills()` wherever no hill pixel is reachable.
-  - Two-RT `AirNoShinePS` when dry with no fog (cuts `AirPS` writes/barriers by a third); `AirCore` skips depth normals and
-    `Round()` on unlit tiles; `#ifdef DRY` strips dead specular/wet code from `Lamps()` and skips `nearLit.Load` on sky pixels
-    in `Around()`.
-  - `Env` hoists frame constants (`ambientLit`, `raySB`, `fallLight`) to `EnvVS`, handles pure-rain flat scenery in `EnvSky*PS`
-    instead of discarding into `EnvRestPS`, discards on `wetness` before 4x `DepthAt`/`scene.Load`/`Around()` in wet mode 1/2,
-    and guards star/moon ALU in `Sky()` with exact branches.
+### Which draws can be reduced
 
-Measured GPU time per picture (1920x1080 window, native scale, 6 cars, 360 Hz):
+- `darkenps` uses the general shader's byte arithmetic for untextured, shader-blended sprites with full
+  colour writes, no alpha or depth rejection, no depth writes and no MSAA.
+- `DropDead` tracks colour and depth readers separately. A depth-only copy still runs `psoZCopy`.
+  Zero-RGB additive glare can go when a later sprite or strip of sprites overwrites its alpha before
+  any read. An overlap can hide a hole in a total-area check, so the strip edges must match.
+- `DropZeroOverlay` looks for an empty buffer immediately added to a 24-bit target. If its clear and
+  blend can be skipped, `FoldCurves` can apply the colour curves during the scene copy.
+- `SsLightDepthCopy` and the weather scene copy use the active picture rectangle. `PsoKeysFor` includes
+  both the instanced and single-shape depth pipelines so a first ground draw needs no compilation.
+- `DrawCarNormals` marks the car bounds in the 32×18 light grid. Bit 24 of each tile's counts tells
+  `Round` whether to fetch a car normal. Mirrors and uncertain bounds keep the full lookup.
+- `Tile4PS` and `Tile16PS` summarize sky colours near the horizon. `Hills` skips its neighbourhood
+  reads only when the minimum score across the expanded tile exceeds the hill threshold.
+- In dry, fog-free weather, `AirNoShinePS` writes two targets. `AirCore` skips unused depth normals
+  on unlit tiles. The weather passes test wetness before fetching scene colours and adjacent depths.
+  Keep the original `Lamps` calculation. A dry specialization changed 19 RGB pixels across two
+  clear-night captures on the 610M.
 
-- Radeon 610M iGPU: Hong Kong `20.08 -> 15.79 ms` (63.3 fps, -21.4%), Tsukuba day clouds `19.92 -> 17.55 ms` (57.0 fps, -11.9%),
-  Tsukuba clear night `22.44 -> 18.73 ms` (53.4 fps, -16.5%), Tsukuba 16:9 night `30.00 -> 20.51 ms` (48.8 fps, -31.6%),
-  Tsukuba storm night `31.17 -> 22.55 ms` (44.3 fps, -27.7%).
-- Radeon RX 7900 XT dGPU control: Tsukuba clear night `0.521 -> 0.429 ms` (-17.7%), Tsukuba storm night `0.616 -> 0.447 ms`
-  (-27.4%), Tsukuba day clouds `0.624 -> 0.416 ms` (-33.3%), Hong Kong `0.550 -> 0.524 ms` (-4.7%).
+The initial profiling runs preceded the changes to shading and adaptive resolution on main. In a separate
+experiment, replacing the lighting pass's `SelfCopy` with a second render target cost 1.0 ms more per
+picture on the 610M in 24 of 25 alternating blocks. Keeping `carTiles` in a dynamically indexed constant
+buffer cost another 0.91 ms in `AirNoShinePS`. The implementation uses the existing tile header.
 
-Tried and not kept: replacing `envlight`'s `SelfCopy` with `OtherOf` RT ping-pong measured 1.0 ms/picture slower (+3.7%,
-alternating each second on the 610M, 24 of 25 blocks), confirming the same RADV RT-swap penalty behind `GT4_PING_PONG=0`;
-storing `carTiles` in `cbuffer C` with dynamic indexing caused VGPR spill in `AirNoShinePS` (+0.91 ms) and was replaced by
-bit 24 of `tile`. `tools/render_race.py --ini` passes a line of `gt4.ini` to both runs.
+### Radeon 610M measurements
+
+Compared with main at `509b5491` on Linux under Proton, 1411×1058 native in a 1920×1080 window,
+six cars, 360 Hz physics, quick shading and adaptive resolution off. Two alternating runs per build,
+two five-second samples per run after startup, with weather active throughout the Tsukuba samples.
+Pictures per second come from the number drawn during each interval.
+
+| Scene | GPU ms, main | GPU ms, branch | GPU time saved | Pictures/s, main | Pictures/s, branch |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hong Kong, no Rygar | 20.54 | 16.14 | 21.4% | 47.2 | 60.9 |
+| Tsukuba, clear night | 20.22 | 19.32 | 4.4% | 48.8 | 51.1 |
+| Tsukuba, storm | 29.14 | 22.13 | 24.0% | 33.9 | 44.6 |
+
+On Hong Kong the GPU time for shapes on the scene target fell from 7.41 to 5.89 ms. In the storm,
+the remaining weather pass after the sky and wet passes fell from 1.52 to 0.51 ms. Both Tsukuba
+runs were still GPU-bound. These are averages from moving races and exclude shader compilation.
+A cold start made 382 pipelines ahead of play, up from 301. A test cache with 1,303 known pipeline
+keys from earlier experiments caused 877 to load at boot, taking about 13.5 s on this setup.
+
+### Checking two native builds
+
+Use `tools/render_race.py OUT --baseline OLD --exe NEW --tolerance 0 --fraction 0 --check-alpha`.
+This compares RGB, display alpha, camera matrices and the physics trace. Only a constant heap relocation
+at the known entrant pointer offsets is allowed, bounded by the smaller guest RAM size in the logs.
+Repeat `--ini` to give both builds identical settings. For fixed native resolution, use
+`--ini "render_scale = native" --ini "adaptive_resolution = false" --ini "quick_shading = false"`.
+
+Use `--weather-clock` with Rygar weather. Both binaries must support `GT4_ENV_STEP_CLOCK`. For an older
+baseline, apply only the clock instrumentation from `git show a5ed4bfb -- src/host/envlight.cpp` before
+building it. The tool waits for shader compilation and checks that lighting actually ran. The clock
+advances grain and weather with the race step so that both builds receive the same input. It stays off
+during play and performance measurements.
+
+For reproducible startup fields, set `GT4_SPEED=0.025 GT4_SPEED_UNTIL=0.35 GT4_STEP_AHEAD=1 GT4_LAMP_SYNC=1
+GT4_RACE_FREE=0`. Use matching field parity, for example `--steps 241 301 361`. Alpha may retain boot
+art when the startup fields differ. Treat any difference as a failure and check the same build against
+itself to diagnose timing.
+
+The final comparisons on the 610M covered Hong Kong, Tsukuba clear night at 4:3 and 16:9, cloudy day
+and storm at steps 241, 301 and 361. RGB and display alpha matched at all 23,884,350 pixel positions.
+All five 361-step traces, camera comparisons and command replays passed. The first parallel widescreen
+run differed in retained alpha. Running the builds serially with the shader cache enabled matched.
+These checks cover the sampled frames only.
 
 ## Historical performance notes
 
@@ -582,8 +613,8 @@ Afternoon, 15 December (the Godot FM3 research file, MSAA):
   16352. With twenty in sight the GPU's time of a picture 1.06 -> 0.86 ms, the drawing thread's 1.17 -> 1.05: 834 -> 926 pictures
   a second, with the mod 735 -> 815. `GT4_LAMP_TESTS=3` does both in one picture and compares the row: the same to the byte
   at 1x, native and 4x, with and without `clarity` and MSAA (`TestLampTestsE2E`); 0 leaves them as GT4 draws them.
-- `GT4_PS_MERGE` is 2 now: the alpha test that always passes stays in the shapes' shader, and the sharp textures' two samplers
-  are one: a third fewer pipeline changes, the GPU's time 1.11 -> 1.04 ms, the drawing thread's 1.18 -> 1.10.
+- An earlier CPU-bound run with `GT4_PS_MERGE=2` saved a third of the pipeline changes. GPU time fell from
+  1.11 to 1.04 ms and drawing thread time from 1.18 to 1.10 ms. The current default is 0.
 - `GT4_SHAPE_INDIRECT`: a run of shapes is one `ExecuteIndirect` of indexed draws alone, each with its number from a vertex
   buffer of numbers (`SHAPEID`), its constants from the picture's buffer of them: no root constant buffer a shape. 0: as before.
 - The pipelines made at boot come from `renderer/pso_keys.h`: the states seen in play (`kKnownPsos`, and the cache file's), put
