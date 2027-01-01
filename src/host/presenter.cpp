@@ -57,6 +57,7 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
 constexpr UINT kBuffers = 3;
+thread_local int t_opLine = 0; // (GT4_D3D12_DEBUG: the renderer's line that the message is about)
 
 #if !GT4_MACOS
 #include "host/renderer/no_screen.inl"
@@ -947,9 +948,11 @@ bool PresenterInit()
         DWORD cookie = 0;
         if (SUCCEEDED(g_p.device.As(&q)))
             q->RegisterMessageCallback([](D3D12_MESSAGE_CATEGORY, D3D12_MESSAGE_SEVERITY sev, D3D12_MESSAGE_ID id, LPCSTR text, void*) {
-                static int n = 0;
-                if (sev <= D3D12_MESSAGE_SEVERITY_WARNING && n++ < 200)
-                    Log("d3d12 %s %d: %s", sev <= D3D12_MESSAGE_SEVERITY_ERROR ? "error" : "warning", int(id), text);
+                static std::atomic<int> n{ 0 };
+                static std::atomic<uint8_t> told[4096];
+                // (not: a pipeline that is not in the library yet; a clear in another colour than the target's own)
+                if (sev <= D3D12_MESSAGE_SEVERITY_WARNING && id != D3D12_MESSAGE_ID_LOADPIPELINE_NAMENOTFOUND && id != D3D12_MESSAGE_ID_CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE && told[int(id) & 4095] < 12 && told[int(id) & 4095]++ < 12 && n++ < 200)
+                    Log("d3d12 %s %d (line %d): %s", sev <= D3D12_MESSAGE_SEVERITY_ERROR ? "error" : "warning", int(id), t_opLine, text);
             }, D3D12_MESSAGE_CALLBACK_FLAG_NONE, nullptr, &cookie);
         Log("presenter: debug messages to the log %s", cookie ? "on" : "unavailable");
     }
@@ -1402,6 +1405,7 @@ bool g_presenterOps = false;
 
 void PresenterOp(int line)
 {
+    t_opLine = line;
     if (!g_drawAt)
         return;
     DrawNotes& f = g_drawNotes[g_frameIndex];
