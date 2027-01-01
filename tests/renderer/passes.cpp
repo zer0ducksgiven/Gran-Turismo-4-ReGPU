@@ -34,6 +34,7 @@ constexpr uint8_t kBoxed = 0x80;
 constexpr uint8_t kZCopyOnly = 0x40;
 constexpr uint32_t kRim = 0x7E, kStretched = 0x7F;
 bool g_wheels = false;
+static bool WeakGpu() { return false; }
 #include "host/renderer/passes.inl"
 
 // GT4's test of lamp k, its patch of the scene (FBP 6720) at x: worked out in FBP 16288, its result pixel k of 16256

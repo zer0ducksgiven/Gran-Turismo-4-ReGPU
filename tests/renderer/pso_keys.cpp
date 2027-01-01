@@ -72,5 +72,20 @@ int main()
         Check(!(k & kInstancedBit) || OwnShaders(k), "instanced with GT4_SHAPE_INDIRECT=0", k);
     for (const uint32_t k : { 0x0B0B9348u, 0x030FE144u, 0x0303E144u })
         Check(PsoKeysFor(known, ways).count(k), "missing with GT4_SHAPE_INDIRECT=0 and GT4_PS_MERGE=0", k);
+
+    // quick_shading: every draw of a race's shapes finds its quick pipeline made, and none is made that has no shader
+    ways = {}, ways.quick = true;
+    const std::set<uint32_t> quick = PsoKeysFor(known, ways);
+    size_t shapes = 0;
+    for (const uint32_t k : quick)
+    {
+        Check(!PlainOf(k) || !PlainEntry(PlainOf(k), true).empty(), "there is no such shader with quick_shading", k);
+        Check(PsoDrawn(k, 2, true) == k, "its draws take another pipeline with quick_shading", k);
+        Check(!(k & kInstancedBit) || k & kNativeBit, "instanced, and no shape, with quick_shading", k);
+        shapes += k & kQuickBit && k & kNativeBit;
+    }
+    Check(shapes > 50, "few quick pipelines for the shapes", uint32_t(shapes));
+    for (const uint32_t k : plain)
+        Check(quick.count(k), "missing with quick_shading, which draws some things the exact way", k);
     return bad ? 1 : 0;
 }

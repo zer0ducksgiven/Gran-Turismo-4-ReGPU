@@ -10,6 +10,7 @@ constexpr uint32_t kPlainShift = 19;         // 1 plain, 2 filtered, 4 repeated,
 constexpr uint32_t kNativeBit = 1u << 24;    // a native shape (src/native); its culling is in the two bits above
 constexpr uint32_t kNoTestBit = 1u << 27;    // the alpha test left out of the shader (it passes); with no kind: depths alone (DepthFirst)
 constexpr uint32_t kSharpBit = 1u << 28;     // sharp_textures' sampling
+constexpr uint32_t kQuickBit = kSharpBit;    // with quick_shading, never with sharp_textures: the quick shader (QUICK, PsoWays::quick)
 constexpr uint32_t kMergedBit = 1u << 29;    // the merged shapes' vertex shader (GT4_SHAPE_MERGE)
 constexpr uint32_t kMsaaBit = 1u << 30;      // into an MSAA target (MsaaSamples)
 constexpr uint32_t kInstancedBit = 1u << 31; // the shapes of a run in one call, each with its number (GT4_SHAPE_INDIRECT)
@@ -28,15 +29,18 @@ struct PsoWays
     bool instanced = true; // GT4_SHAPE_INDIRECT
     bool sharp = false;    // sharp_textures
     bool msaa = false;     // msaa
+    bool quick = false;    // quick_shading (not with sharp)
 };
 
 // The pipeline a draw takes: its key with the kinds that share a shader (GT4_PS_MERGE) made one. PsoFast draws by it and
 // PsoKeysFor makes by it, so the two cannot part
-inline uint32_t PsoDrawn(uint32_t key, int merge)
+inline uint32_t PsoDrawn(uint32_t key, int merge, bool quick = false)
 {
     uint32_t kinds = key >> kPlainShift & 31;
     if (!kinds)
         return key;
+    if (quick && key & kQuickBit) // (where the GPU is what a picture waits for: its clamps are constants, the alpha test is not merged)
+        return kinds < 8 ? key & ~(4u << kPlainShift) : key;
     if (merge && kinds < 8)
         kinds = key & kSharpBit ? kinds & 3 : 1;
     if (merge >= 2)
@@ -46,7 +50,7 @@ inline uint32_t PsoDrawn(uint32_t key, int merge)
 
 // The pixel shader of g_plainPs's place v (PsoFast's kinds, 32 for native shapes, 64 without the alpha test, 128 sharp),
 // as Compile takes it; empty: no such one
-inline std::string PlainEntry(uint32_t v)
+inline std::string PlainEntry(uint32_t v, bool quick = false)
 {
     const uint32_t kinds = v & 31, more = v >> 5;
     std::string e;
@@ -67,14 +71,15 @@ inline std::string PlainEntry(uint32_t v)
     case 25: e = "ps:PLAIN,TARGET,DATED"; break;
     default: return {};
     }
-    if ((more & 6) && (!(more & 1) || kinds > 7))
+    quick = quick && more & 4;
+    if (quick ? kinds > 3 && kinds != 9 : (more & 6) && (!(more & 1) || kinds > 7))
         return {};
-    if ((more & 4) && kinds != 3 && kinds != 7) // (the bilinear ones, sharp)
+    if (!quick && (more & 4) && kinds != 3 && kinds != 7) // (the bilinear ones, sharp)
         return {};
     if (more & 1)
         e += ",NATIVE";
     if (more & 4)
-        e += ",SHARP";
+        e += quick ? ",QUICK" : ",SHARP";
     if (more & 2)
         e += ",NOTEST";
     return e;
@@ -103,7 +108,14 @@ inline std::set<uint32_t> PsoKeysFor(const std::vector<uint32_t>& seen, const Ps
     std::set<uint32_t> all;
     for (uint32_t k : seen)
     {
-        if ((k & kMsaaBit && !ways.msaa) || (k & kSharpBit && !ways.sharp))
+        if ((k & kMsaaBit && !ways.msaa) || (k & kSharpBit && !ways.sharp && !ways.quick))
+            continue;
+        if (const uint32_t was = k >> kPlainShift & 31; ways.quick && (k & kNativeBit || PlainOf(k)) && !OwnShaders(k) && (was < 8 || was == 9) && k >> 15 & 15 && (was || !(k & kNoTestBit)))
+            for (const uint32_t kind : { was == 9 ? 9u : 1u, was == 9 ? 9u : 3u })
+                for (const uint32_t test : { 0u, kNoTestBit })
+                    if (!test || (k >> 14 & 1))
+                        all.insert((((k | test) & ~(31u << kPlainShift | kMergedBit)) | kind << kPlainShift | kQuickBit | (ways.instanced && k & kNativeBit ? kInstancedBit : 0u)) & ~(ways.instanced && k & kNativeBit ? 0u : kInstancedBit));
+        if (ways.quick && k & kQuickBit)
             continue;
         k = PsoDrawn(k, ways.merge);
         if (k & kNativeBit && !(k & kMergedBit))
@@ -117,7 +129,7 @@ inline std::set<uint32_t> PsoKeysFor(const std::vector<uint32_t>& seen, const Ps
             k = ways.instanced && !ground ? k | kInstancedBit : k & ~kInstancedBit;
         }
         const uint32_t v = PlainOf(k), kinds = k >> kPlainShift & 31;
-        if (v && PlainEntry(v).empty())
+        if (v && PlainEntry(v, ways.quick).empty())
             continue;
         all.insert(k);
         const auto too = [&](uint32_t kind, uint32_t more = 0) { all.insert(PsoDrawn((k & ~(31u << kPlainShift)) | kind << kPlainShift | more, ways.merge)); };

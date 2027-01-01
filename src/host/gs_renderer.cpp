@@ -584,6 +584,15 @@ bool SharedMemoryGpu()
     }();
     return is;
 }
+// graphics in a PC's processor: weak enough for quick_shading and adaptive_resolution (not an Apple chip's, which is not)
+bool WeakGpu()
+{
+#if GT4_MACOS
+    return false;
+#else
+    return SharedMemoryGpu();
+#endif
+}
 // Heaps that small targets and textures are placed in, each at the start of the tightest gap that holds it, in the fullest
 // heap that has one; gaps next to each other become one again. (They were blocks of a power of two that never did: half
 // of what the targets' heaps took was empty.)
@@ -1437,6 +1446,7 @@ struct PictureGrids { uint64_t at = ~0ull; Grid whole, scene, wide; bool race = 
 void AbSinkHolds(const PictureGrids& g);
 D3D12_CPU_DESCRIPTOR_HANDLE AbSinkFor(const Target& t);
 PixelSize NativeSize();
+const PsoWays& Ways();
 Grid g_makeGrid;       // (of a target or Z buffer made now; 0: Scale(), ScaleY())
 PixelSize g_native;    // (this picture's: DrawPicture)
 
@@ -1483,7 +1493,7 @@ bool Init()
     params[8].Descriptor = { 9, 0 };
     params[6].ShaderVisibility = params[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
     params[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL; // (t8 the mesh ring: the livery's decals are read from its end too)
-    D3D12_STATIC_SAMPLER_DESC samp[8]{};
+    D3D12_STATIC_SAMPLER_DESC samp[9]{};
     samp[0].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
     samp[0].AddressU = samp[0].AddressV = samp[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     samp[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
@@ -1509,6 +1519,10 @@ bool Init()
         samp[k].AddressU = k == 4 || k == 6 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         samp[k].AddressV = k == 4 || k == 7 ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     }
+    samp[8] = samp[0]; // s8: QUICK's
+    samp[8].ShaderRegister = 8;
+    samp[8].Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+    samp[8].MaxLOD = 0.0f;
     D3D12_ROOT_SIGNATURE_DESC rs{ 9, params, UINT(std::size(samp)), samp, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT };
     ComPtr<ID3DBlob> blob, err;
     if (!Check(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), "root signature") ||
@@ -1535,7 +1549,7 @@ bool Init()
     const std::set<uint32_t> wanted = PsoKeysWanted();
     for (const uint32_t key : wanted)
         if (const uint32_t v = PlainOf(key); v && std::find(plains.begin(), plains.end(), v) == plains.end())
-            plains.push_back(v), programs.emplace_back(PlainEntry(v), "ps_5_0");
+            plains.push_back(v), programs.emplace_back(PlainEntry(v, Ways().quick), "ps_5_0");
     for (const uint32_t key : wanted) // (a livery's and a cabin's too: else each of PrecompilePsos' threads makes the same one, a second each)
         if (const std::string own = OwnPlainEntry(key); !own.empty() &&
             std::none_of(programs.begin(), programs.end(), [&](const auto& p) { return p.first == own; }))
@@ -1848,6 +1862,63 @@ UINT ScaleY() { return BaseScale() * 2; }
 // the screen's width have a fraction of samples a GS pixel (Target::sx, sy): 2560 / 640 and 1440 / 448 for the scene at
 // 1440p, 1440 / 224 down for a display buffer, and the copies between them and to the window are sample for sample.
 // (native_lines = 0, GT4_NATIVE_LINES=0: whole numbers throughout; 9: in turn each second)
+// adaptive_resolution: where the GPU cannot draw a race at 60 pictures a second (or max_fps, if that is less), the picture is
+// drawn with fewer pixels, a sixteenth of its width and height at a time down to half, and with more again once there is room.
+// auto: graphics in the processor, with render_scale = native. The targets are made again at a change, as when a window's size
+// changes, so it takes a second or two's measure and goes the whole way it has to at once.
+struct Fit
+{
+    UINT sixteenths = 16;
+    std::chrono::steady_clock::time_point since{}, raised{};
+    uint64_t us = 0, pictures = 0;
+    int slow = 0, easy = 0;
+    bool settled = false; // (went up and had to come down again: no more of that this race)
+} g_fit;
+void FitPicture()
+{
+    static const double goalSet = getenv("GT4_FIT_GOAL") ? atof(getenv("GT4_FIT_GOAL")) : 0.0; // (tests)
+    const uint32_t way = GetSettings().adaptiveResolution;
+    Fit& a = g_fit;
+    const auto now = std::chrono::steady_clock::now();
+    const auto start = [&] { a.since = now, PresenterGpuBusy(a.us, a.pictures); };
+    if (!(way == 1 || (way == 2 && GetSettings().renderScale <= 0.0f && WeakGpu())) || !RaceRunning())
+    {
+        if (!RaceRunning())
+            a.slow = a.easy = 0, a.settled = false, a.since = {}; // (its size is kept for the next race: the first seconds count too)
+        if (way == 0)
+            a.sixteenths = 16;
+        return;
+    }
+    if (a.since == std::chrono::steady_clock::time_point{})
+        return start();
+    const double s = std::chrono::duration<double>(now - a.since).count();
+    if (s < 1.0)
+        return;
+    uint64_t us, pictures;
+    PresenterGpuBusy(us, pictures);
+    const double busy = double(us - a.us) / (s * 1e6), fps = double(pictures - a.pictures) / s, ms = pictures > a.pictures ? double(us - a.us) / 1000.0 / double(pictures - a.pictures) : 0.0;
+    start();
+    if (s > 2.0 || !(ms > 0.0))
+        return; // (a load or a pause between)
+    const double goal = goalSet > 0.0 ? goalSet : GetSettings().maxFps ? std::min(60.0, double(GetSettings().maxFps)) : 60.0;
+    const UINT was = a.sixteenths;
+    a.slow = busy > 0.85 && fps < goal * 0.96 ? a.slow + 1 : 0;
+    const double up = double(a.sixteenths + 1) / double(a.sixteenths);
+    a.easy = a.sixteenths < 16 && ms * up * up * goal < 750.0 ? a.easy + 1 : 0;
+    if (a.slow >= 2 && a.sixteenths > 8)
+    {
+        // (the time goes with the pixels but for a part of it: a little further than the square root)
+        const double want = double(a.sixteenths) * std::pow(std::clamp(fps / goal, 0.25, 1.0), 0.6);
+        a.sixteenths = std::clamp(UINT(want), 8u, a.sixteenths - 1);
+        if (now - a.raised < std::chrono::seconds(30) && a.raised != std::chrono::steady_clock::time_point{})
+            a.settled = true;
+        a.slow = 0;
+    }
+    else if (a.easy >= 8 && !a.settled)
+        a.sixteenths++, a.easy = 0, a.raised = now;
+    if (a.sixteenths != was)
+        Log("gs renderer: adaptive_resolution: %.1f pictures a second, %.2f ms each on the GPU (%.0f%% busy): drawn at %u/16 of the size", fps, ms, busy * 100.0, a.sixteenths);
+}
 PixelSize NativeSize()
 {
     static const int env = getenv("GT4_NATIVE_LINES") ? atoi(getenv("GT4_NATIVE_LINES")) : -1;
@@ -1868,8 +1939,16 @@ PixelSize NativeSize()
     }
     if (!w || !h)
         w = 2560, h = 1440;
+    // (a part of the size, adaptive_resolution's or a broken number: in steps that the targets' extents hold whole, ExtentW)
+    const auto part = [](float pw, float ph) { return PixelSize{ std::max(UINT(pw / 40.0f + 0.5f) * 40, 320u), std::max(UINT(ph / 8.0f + 0.5f) * 8, 184u) }; };
+    const float fit = float(g_fit.sixteenths) / 16.0f;
     if (scale <= 0.0f)
-        return { std::clamp(w, 320u, 8192u), std::clamp(h, 180u, 4480u) };
+    {
+        w = std::clamp(w, 320u, 8192u), h = std::clamp(h, 180u, 4480u);
+        return g_fit.sixteenths < 16 ? part(float(w) * fit, float(h) * fit) : PixelSize{ w, h };
+    }
+    if (const float broken = std::max(scale, 0.5f) * fit; broken != std::floor(broken))
+        return part(640.0f * broken * float(Scale()) / float(BaseScale()), std::max(360.0f, 640.0f * float(h) / float(w)) * broken);
     // (a picture wider than 16:9 keeps 360 lines a step and has more columns: Scale)
     const float lines = std::max(360.0f, 640.0f * float(h) / float(w)) * float(BaseScale());
     return { 640 * Scale(), std::min(UINT(lines / 8.0f + 0.5f) * 8, 224 * ScaleY()) };
@@ -2676,6 +2755,8 @@ ComPtr<ID3D12PipelineState> MakePso(uint32_t key, bool& loaded)
         pd.PS = { ps->GetBufferPointer(), ps->GetBufferSize() };
     }
     wchar_t name[10] = L"p";
+    if (key & kQuickBit && Ways().quick)
+        name[0] = L'q'; // (the same key with sharp_textures is another)
     for (int d = 0; d < 8; d++)
         name[1 + d] = L"0123456789ABCDEF"[(key >> (28 - 4 * d)) & 15];
     name[9] = 0;
@@ -2709,7 +2790,7 @@ bool PlainReady(uint32_t v)
         if (g_plainPs[v])
             return true;
     }
-    const std::string e = PlainEntry(v);
+    const std::string e = PlainEntry(v, Ways().quick);
     const ComPtr<ID3DBlob> code = e.empty() ? nullptr : Compile(e.c_str(), "ps_5_0");
     std::lock_guard lock(g_sc.m);
     if (!g_plainPs[v]) // (never replaced: a pipeline may be being made from it)
@@ -2730,6 +2811,7 @@ const PsoWays& Ways()
         w.instanced = env("GT4_SHAPE_INDIRECT", GT4_MACOS ? 0 : 1) != 0 && env("GT4_SHAPE_MERGE", 0) != 1;
         w.sharp = env("GT4_SHARP", GetSettings().sharpTextures) != 0;
         w.msaa = MsaaSamples() > 1;
+        w.quick = !w.sharp && (host::ab::name && !strcmp(host::ab::name, "GT4_QUICK") ? true : env("GT4_QUICK", GetSettings().quickShading == 2 ? WeakGpu() : GetSettings().quickShading) != 0);
         return w;
     }();
     return ways;
@@ -2916,7 +2998,7 @@ ID3D12PipelineState* PsoFast(unsigned blend, unsigned ztst, bool zwrite, unsigne
     // driver than a draw (an FX: +4% frames). GT4_PS_MERGE=0: the shader for each (test); 1: keep NOTEST separate;
     // 2 (default): merge NOTEST and SHARP REPEATED as well (cuts ~30% of pipeline switches with identical output).
     static const int merge = Ways().merge;
-    const uint32_t key = PsoDrawn(PsoKey(blend, ztst, zwrite, mask) | kinds << kPlainShift | nat, merge);
+    const uint32_t key = PsoDrawn(PsoKey(blend, ztst, zwrite, mask) | kinds << kPlainShift | nat, merge, Ways().quick);
     if (!(key >> kPlainShift & 1))
         return PsoFor(blend, ztst, zwrite, mask, nat & ~(kNoTestBit | kSharpBit));
     static const bool started = (std::thread(PlainPsoThread).detach(), true);
@@ -5003,7 +5085,7 @@ bool SquareGrids()
 #if GT4_MACOS
     static const bool on = !getenv("GT4_SQUARE_GRID") || atoi(getenv("GT4_SQUARE_GRID")) != 0;
 #else
-    static const bool on = getenv("GT4_SQUARE_GRID") && atoi(getenv("GT4_SQUARE_GRID")) != 0;
+    static const bool on = getenv("GT4_SQUARE_GRID") ? atoi(getenv("GT4_SQUARE_GRID")) != 0 : SharedMemoryGpu();
 #endif
     return on;
 }
@@ -6796,6 +6878,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     pictureDrawn++;
     const UINT s = Scale();
     const float sy = float(ScaleY());
+    if (!shadow)
+        FitPicture();
     g_native = NativeSize();
     AbSinkHolds(GridsNow());
     // GT4_INTERP_STATS=1: how many primitives have a partner in the previous frame by VU1 batch
@@ -8055,9 +8139,27 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 {
                     const auto from = [](float v, float by) { return int32_t(std::ceil((v + 0.5f) * by - 0.5f)); }; // (the first pixel whose centre is in)
                     // in rows: each from edge to edge, the next starting where it ends
-                    const hal::GsVertex &first0 = p0.v[0], &last1 = f.prims[j - 1].v[1];
+                    // (and the same rectangle again, in the same run: GT4 resets the depths behind the sky twice. Once does)
+                    size_t end = j;
+                    const auto same = [&](size_t a, size_t b) {
+                        const hal::GsPrim &x = f.prims[a], &y = f.prims[b];
+                        return x.count == 2 && y.count == 2 && x.xyoffset == y.xyoffset && x.v[0].x == y.v[0].x && x.v[0].y == y.v[0].y && x.v[1].x == y.v[1].x && x.v[1].y == y.v[1].y && x.v[1].z == y.v[1].z && x.v[1].rgba == y.v[1].rgba;
+                    };
+                    if (GT4_AB_SWITCH("GT4_FILLS", true))
+                        for (size_t k = i + 1; k < j; k++)
+                            if (same(k, i))
+                            {
+                                const size_t period = k - i;
+                                bool all = (j - i) % period == 0;
+                                for (size_t m = k; m < j && all; m++)
+                                    all = same(m, m - period);
+                                if (all)
+                                    end = k;
+                                break;
+                            }
+                    const hal::GsVertex &first0 = p0.v[0], &last1 = f.prims[end - 1].v[1];
                     flatFill = true;
-                    for (size_t k = i; k < j && flatFill; k++)
+                    for (size_t k = i; k < end && flatFill; k++)
                     {
                         const hal::GsPrim& q = f.prims[k];
                         const bool row = k == i || q.v[0].y != f.prims[k - 1].v[0].y;
@@ -8188,7 +8290,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         continue;
                     }
                     // a flat rectangle over everything: a clear (below)
-                    if (flatFill && !date && ztst <= 1 && !(blend && colour) && (mask == 0 || mask == 15 || (noAlpha && mask == 7)))
+                    if (flatFill && !date && ztst <= 1 && !(blend && colour) && (mask == 0 || mask == 15 || (noAlpha && mask == 7) || (mask == 8 && zw && GT4_AB_SWITCH("GT4_FILLS", true))))
                     {
                         const auto whole = [&](ID3D12Resource* x) { const D3D12_RESOURCE_DESC d = x ? x->GetDesc() : D3D12_RESOURCE_DESC{}; return x && fillRect.left <= 0 && fillRect.top <= 0 && fillRect.right >= LONG(d.Width) && fillRect.bottom >= LONG(d.Height); };
                         if (static int told = 0; told < 8 && fillRect.right - fillRect.left >= 1024)
@@ -8264,8 +8366,21 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         if (std::fabs(u) * fb->sx <= std::fabs(p0.v[1].x - p0.v[0].x) * t.sx * 1.005f && std::fabs(w) * fb->sy <= std::fabs(p0.v[1].y - p0.v[0].y) * t.sy * 1.005f && p0.v[0].q == p0.v[1].q)
                             psoKinds += 8;
                     }
+                    // quick_shading: the 3D world's shapes by the quick shader, where the GPU's filter can do what the GS's would
+                    const uint32_t quickBit = [&]() -> uint32_t {
+                        if (!(shapes || (p0.type == 6 && !textured && !blend) || (p0.type >= 3 && p0.type <= 5 && zte && ztst >= 2 && needW >= 512 && !memAligned)) || !Ways().quick || !GT4_AB_SWITCH("GT4_QUICK", true) || !psoKinds || (psoKinds > 7 && psoKinds != 9) || date || scanMask >= 2)
+                            return 0;
+                        if (!textured)
+                            return kQuickBit;
+                        const uint32_t wms = p0.clamp & 3, wmt = (p0.clamp >> 2) & 3;
+                        if (wms == 3 || wmt == 3)
+                            return 0;
+                        if (fb)
+                            return ((p0.tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4) && GetSettings().clarity ? kQuickBit : 0;
+                        return p0.tex >= 0 && f.textures[p0.tex]->w == 1u << ((p0.tex0 >> 26) & 0xF) && f.textures[p0.tex]->h == 1u << ((p0.tex0 >> 30) & 0xF) ? kQuickBit : 0;
+                    }();
                     const bool fastDarken = !shapes && g_r.psoDarken && !textured && !dated && !failing && atst == 1 && !((p0.prim >> 5) & 1) && (eq & 0x400) && !darkens && scanMask < 2 && mask == 15 && !zw && ztst <= 1 && !msNow;
-                    bool drawable = shapes || g_bound.Pso(list, fastDarken ? g_r.psoDarken.Get() : PsoFast(eq, ztst, zw, mask, psoKinds, msBit));
+                    bool drawable = shapes || g_bound.Pso(list, fastDarken ? g_r.psoDarken.Get() : PsoFast(eq, ztst, zw, mask, psoKinds, msBit | quickBit | (quickBit && atst == 1 && !failing ? kNoTestBit : 0)));
                     // GT4_SMOOTH_SHINE=0: the shine on the road in whole levels, as the GS has it; 2: every other second
                     static const int shineMode = getenv("GT4_SMOOTH_SHINE") ? atoi(getenv("GT4_SMOOTH_SHINE")) : 1;
                     const bool smoothShine = shineMode && (shineMode != 2 || (int(hal::GameSeconds()) & 1));
@@ -8300,6 +8415,19 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         consts[51] = SsLightSunGet(g_drawView, consts + 48) ? 1.0f : 0.0f;
                     else if (scanMask >= 2)
                         consts[51] = -float(scanMask);
+                    if (quickBit && textured) // (m9: what CLAMP leaves: in texels, of a target in its own size)
+                    {
+                        const uint32_t wms = p0.clamp & 3, wmt = (p0.clamp >> 2) & 3;
+                        const float gw = fb ? float(fb->w) : 1.0f, gh = fb ? float(fb->h) : 1.0f, px = fb ? 0.5f / fb->sx : 0.5f, py = fb ? 0.5f / fb->sy : 0.5f;
+                        const auto side = [&](uint32_t way, float size, uint32_t a, uint32_t b, float whole, float half, float& lo, float& hi) {
+                            lo = way == 0 ? fb ? half : -1e9f : way == 1 ? half : float(a) + half;
+                            hi = way == 0 ? fb ? whole - half : 1e9f : (way == 1 ? size : float(b) + 1.0f) - half;
+                            if (fb)
+                                hi = std::max(std::min(hi, whole - half), lo), lo /= whole, hi /= whole;
+                        };
+                        side(wms, consts[12], uint32_t(p0.clamp >> 4) & 0x3FF, uint32_t(p0.clamp >> 14) & 0x3FF, gw, px, consts[44], consts[46]);
+                        side(wmt, consts[13], uint32_t(p0.clamp >> 24) & 0x3FF, uint32_t(p0.clamp >> 34) & 0x3FF, gh, py, consts[45], consts[47]);
+                    }
                     g_bound.Constants(list, consts);
                     const bool solid = depthFirst && shapes && !failing && plain && atst == 1 && !eq && !blend && zw && ztst == 2 && mask == 15 && writesAlpha && t.sx == zb.sx && t.sy == zb.sy;
                     if (solid && fbp != uint32_t(f.displayFb & 0x1FF) * 32 && needW >= 512)
@@ -8357,7 +8485,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                 const uint32_t at = f.prims[k].shapeIndex;
                                 const native::ShapeDraw& sd = f.shapes[at];
                                 if (sd.cull != cull)
-                                    flush(), cull = sd.cull, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | kMergedBit | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                    flush(), cull = sd.cull, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, NativeKey(cull) | kMergedBit | msBit | noTest | (sharp ? kSharpBit : quickBit)));
                                 appendMerged(at, sd);
                             }
                             flush();
@@ -8386,7 +8514,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                     while (m < j && !gone(m) && wayOf(m) == way)
                                         m++;
                                 if (way != cull)
-                                    cull = way, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, way | (own ? 0 : kInstancedBit) | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                    cull = way, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, way | (own ? 0 : kInstancedBit) | msBit | noTest | (sharp ? kSharpBit : quickBit)));
                                 if (drawable && own) // (its constants bound: they reach past those the shapes' numbers bring)
                                 {
                                     const uint32_t at = prims[k].shapeIndex;
@@ -8430,7 +8558,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                                 if (InsideOf(at) == 1)
                                     continue;
                                 if (const uint32_t way = NativeWay(at, sd.cull); way != cull)
-                                    cull = way, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, way | msBit | noTest | (sharp ? kSharpBit : 0)));
+                                    cull = way, drawable = g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, way | msBit | noTest | (sharp ? kSharpBit : quickBit)));
                                 if (!drawable)
                                     continue;
                                 list->SetGraphicsRootConstantBufferView(6, shapeGpu + UINT64(at) * kShapeBytes);
