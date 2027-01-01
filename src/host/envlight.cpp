@@ -26,6 +26,7 @@
 #include "castshadow.h"
 #include "envlight_hlsl.h"
 #include "hal/game_abi.h"
+#include "hal/gs.h"
 #include "hal/memory.h"
 #include "hal/modules.h"
 #include "hal/rygar/head_lamps.h"
@@ -136,6 +137,20 @@ double Seconds()
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
     return double(t.QuadPart) / double(f.QuadPart);
+}
+
+// Paired native renderer captures need identical grain, rain and cloud motion at a given race step.
+// Keep shader compilation timings on the real clock.
+double WeatherSeconds()
+{
+    static const bool steps = [] {
+        const char* e = getenv("GT4_ENV_STEP_CLOCK");
+        if (!e || !atoi(e))
+            return false;
+        Log("envlight: race step clock");
+        return true;
+    }();
+    return steps ? (hal::RaceStepsDrawn() + 1.0) / 60.0 : Seconds();
 }
 
 // Where on the lap the camera is: the nearest triangle of the course, looked for a few times a second
@@ -282,7 +297,7 @@ extern "C" int GT4_GAME_ABI gt4_rygar_env_begin(int screen, const float* m, cons
     p->forward = Vec{ -m[2], -m[6], -m[10] }.Unit();
     const RygarWeatherRow& now = p->shown.plan.now;
     Eye& e = g_eyes[p->mirror ? 4 : screen >= 0 && screen < 3 ? screen : 3];
-    const double t = Seconds(), dt = std::clamp(t - e.when, 0.0, 0.1);
+    const double t = WeatherSeconds(), dt = std::clamp(t - e.when, 0.0, 0.1);
     if (p->ground && (p->shown.plan.way < 5 || p->shown.plan.heavy_rain > 0)) // (else the showers go by the place itself)
         Find(e.place, *p->ground, p->eye, t);
     // how hard it falls here
@@ -466,7 +481,7 @@ extern "C" float GT4_GAME_ABI gt4_rygar_env_car_sun(const void* car, const float
     Known& k = known[car];
     if (k.picture != g_now->id || k.ground != ground.serial)
     {
-        const double t = Seconds();
+        const double t = WeatherSeconds();
         const float moved = std::hypot(at[0] - k.at[0], at[1] - k.at[1], at[2] - k.at[2]);
         const bool new_ = k.ground != ground.serial || moved > 15 || t - k.when > .5;
         if (new_ || moved > .2f || g_now->id % 32 == 0)

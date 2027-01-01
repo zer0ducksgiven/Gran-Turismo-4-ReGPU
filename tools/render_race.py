@@ -2,8 +2,10 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 import shutil
+import time
 
 from gt4_auto import GT4Instance, to_wine_path
 import phys_trace
@@ -43,6 +45,8 @@ def capture(args, name, exe, native):
         env["GT4_RACE_FREE"] = "0"
         if not args.profile:
             env["GT4_PHYS_DIV"] = str(args.physics_hz // 60)
+    if args.weather_clock:
+        env["GT4_ENV_STEP_CLOCK"] = "1"
     if name == "candidate" and args.replay_at:
         env["GT4_COMMAND_REPLAY"] = str(args.replay_at)
     instance = GT4Instance.launch(exe=exe, disc=args.disc, direct_race={"course": args.track, "skip_countdown": True}, autodrive=True,
@@ -52,14 +56,26 @@ def capture(args, name, exe, native):
         game = instance.client
         game.wait_for_race()
         current = game.pause()["race_step"]
+        if args.weather_clock:
+            # Compilation runs on a worker. A comparison of two unlit frames would say nothing about weather.
+            deadline = time.monotonic() + 60
+            while "envlight: shaders ready" not in instance.log_path.read_text(errors="replace"):
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"weather shaders never became ready in {name}")
+                time.sleep(0.1)
         for step in args.steps:
             if not 0 < step - current <= 6000:
                 raise ValueError(f"cannot step from {current} to {step}")
-            current = game.step(step - current, timeout=120)["race_step"]
+            # The RPC's own deadline defaults to 15 s, independent of the client socket timeout.
+            current = game.call("step", frames=step - current, timeout_ms=120000, timeout=125)["race_step"]
             if current != step or not game.pause()["in_gate"]:
                 raise RuntimeError(f"race did not pause at {step}")
             # The simulation gate precedes presentation. Let queued frames finish first.
             game.screenshot()
+            if args.weather_clock and step == args.steps[0]:
+                log = instance.log_path.read_text(errors="replace")
+                if "envlight: race step clock" not in log or "envlight: view " not in log:
+                    raise RuntimeError(f"{name} needs Rygar weather and a build with GT4_ENV_STEP_CLOCK")
             view = game.get_camera()
             if not view["has_view"] or not view["has_proj"]:
                 raise RuntimeError(f"no camera at {step}")
@@ -94,6 +110,13 @@ def capture(args, name, exe, native):
     return trace
 
 
+def guest_ram(trace):
+    # The port can allocate more than the retail 32 MiB for larger grids and mods (hal/memory.cpp).
+    log = (trace.parent / "gt4.log").read_text(errors="replace")
+    match = re.search(r"\((\d+) MB of guest RAM\)", log)
+    return (min(240, int(match[1])) if match else 32) << 20
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path, help="new directory for captures and differences")
@@ -107,6 +130,7 @@ def main():
     parser.add_argument("--physics-hz", type=int, choices=[60, 360], default=60)
     parser.add_argument("--baseline", type=Path, help="compare two native builds instead of CPU and native")
     parser.add_argument("--replay-at", type=int, help="require an exact GPU replay of the Nth eligible native picture")
+    parser.add_argument("--weather-clock", action="store_true", help="wait for lighting and advance grain and weather by race step (both builds must support GT4_ENV_STEP_CLOCK)")
     parser.add_argument("--check-alpha", action="store_true", help="also gate display alpha, which can retain boot art")
     parser.add_argument("--tolerance", type=int, default=0)
     parser.add_argument("--fraction", type=float, default=0)
@@ -115,6 +139,8 @@ def main():
     args = parser.parse_args()
     if not (320 <= args.size[0] <= 16384 and 240 <= args.size[1] <= 16384):
         parser.error("size must be between 320x240 and 16384x16384")
+    if args.weather_clock and not (args.baseline or args.arch_opt):
+        parser.error("--weather-clock requires two native runs (--baseline or --arch-opt)")
     if args.replay_at is not None and args.replay_at < 1:
         parser.error("--replay-at must be positive")
     if args.physics_hz != 60 and (args.profile or not args.arch_opt):
@@ -126,9 +152,14 @@ def main():
     args.out.mkdir(parents=True)
     a = capture(args, "reference", args.baseline or args.exe, int(bool(args.baseline or args.arch_opt)))
     b = capture(args, "candidate", args.exe, 1)
-    if not args.arch_opt and [f[0] for f in phys_trace.load(a)] != [f[0] for f in phys_trace.load(b)]:
-        raise ValueError("simulation frame numbers differ")
-    failed = phys_trace.cmd_strict(a, b) if args.arch_opt else phys_trace.cmd_diff(a, b)
+    if args.arch_opt:
+        failed = phys_trace.cmd_strict(a, b)
+    elif args.baseline:
+        failed = phys_trace.cmd_strict(a, b, ram_size=min(guest_ram(a), guest_ram(b)))
+    else:
+        if [f[0] for f in phys_trace.load(a)] != [f[0] for f in phys_trace.load(b)]:
+            raise ValueError("simulation frame numbers differ")
+        failed = phys_trace.cmd_diff(a, b)
     for step in args.steps:
         camera = f"{step:06}.json"
         if (a.parent / camera).read_bytes() != (b.parent / camera).read_bytes():
