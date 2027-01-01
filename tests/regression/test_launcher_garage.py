@@ -94,6 +94,7 @@ def one_at_a_time() -> IO[str]:
 def run(folder: Path, **more: str) -> str:
     root = str(gtmode.ROOT / "tools/dotnet")
     env = {**os.environ, "GT4_LAUNCHER_EXE": str(folder / "gt4pc.exe"), "GT4_GARAGE_KEEP": str(folder), "GT4_AUDIO": "0", **more}
+    env.pop("GT4_SPECII_IMAGE", None)  # exercise the launcher settings, even under tools/dev test
     if Path(root).is_dir():
         env.setdefault("DOTNET_ROOT", root)
     # the launcher opens the game, not gt4_auto: it has a place, a watcher and the tests' own Wine folder all the same
@@ -174,6 +175,26 @@ class LauncherGarage(unittest.TestCase):
 
     def test_ztune_existing_save(self) -> None:
         self.career("ztune")
+
+    def test_existing_save_specii_paints(self) -> None:
+        image = gtmode.specii_image()
+        if image is None:
+            self.skipTest("no Spec II image")
+        folder = install("launcher_garage_paints", "ztune", gtmode.existing_save_card())
+        before = digest(folder / "memcard")
+        ini = folder / "gt4.ini"
+        settings = ini.read_text() + "rygar = true\n"
+        log = folder / "gt4.log"
+        # Only the image changes. Its extra paints need the matching menu models, even for stock cars.
+        ini.write_text(settings.replace("specii_image =", f"specii_image = {image}"))
+        self.assertEqual(run(folder), "made")
+        self.assertTrue("more paints for" in log.read_text(errors="replace"), "Spec II paints missing from the snapshot")
+        self.assertEqual(run(folder), "nothing to do")
+        ini.write_text(settings)
+        log.unlink()
+        self.assertEqual(run(folder), "made")
+        self.assertFalse("more paints for" in log.read_text(errors="replace"), "snapshot still uses Spec II paints")
+        self.assertEqual(digest(folder / "memcard"), before)
 
     def test_ztune_new_save(self) -> None:
         folder = install("launcher_garage_new", "ztune", None)

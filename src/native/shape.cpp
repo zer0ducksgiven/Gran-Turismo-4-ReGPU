@@ -42,7 +42,7 @@ Mesh* g_mesh = new Mesh[size_t(kSets) * kWays];
 // the first half of each one's hash beside its set's others': a lookup that finds its mesh reads one line of these and
 // that mesh's, not the whole set's
 alignas(64) uint64_t g_meshTag[size_t(kSets) * kWays];
-MeshWindow g_window(getenv("GT4_MESH_MB") ? uint32_t(std::clamp(atoi(getenv("GT4_MESH_MB")), 1, 64)) << 20 : kMeshRing);
+MeshWindow g_window(getenv("GT4_MESH_MB") ? uint32_t(std::clamp(atoi(getenv("GT4_MESH_MB")), 1, 64)) << 20 : 32u << 20); // (half of the room kMeshRing leaves: races of 24 and 64 cars are as fast, and it all fills)
 
 std::mutex g_upM;
 std::vector<MeshUpload> g_up;

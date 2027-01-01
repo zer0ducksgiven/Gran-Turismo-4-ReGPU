@@ -74,6 +74,7 @@ constexpr float kUnitsPerMetre = 4096.0f;
 const uint8_t* Blob(uint32_t& tableVersion, uint32_t& atlasVersion);
 // bytes of it from `from` on, copied while nothing changes it
 void Copy(uint8_t* dst, size_t from, size_t bytes);
+bool AllZero(size_t from, size_t bytes); // (what Copy would give)
 // The paint faces changed since the last call: bit slot * 15 + kind * 5 + face (their bytes at kPaintOffset + that *
 // kPaintFaceBytes)
 uint64_t TakePaintDirty();

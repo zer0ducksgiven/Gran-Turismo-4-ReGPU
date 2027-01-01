@@ -75,6 +75,19 @@ try {
   await js(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); land()`); await wait(60)
   same(await js(arrowOn), [true, true, true], "a key: the arrow again")
 
+  const pad = (down = [], axes = [0, 0, 0, 0]) => `tell("pads", [{ id: "a", name: "DualSense Wireless Controller", vendor: 0x054c, product: 0x0ce6, axes: ${JSON.stringify(axes)}, buttons: Array.from({ length: 17 }, (_, i) => ${JSON.stringify(down)}.includes(i) ? 1 : 0) }])`
+  await js(pad([], [0, 0, 0, .25]))
+  await mouse(480, 300)
+  await js(`padTick(); ${pad([], [0, 0, 0, .2])}; ${pad([], [0, 0, 0, .25])}`)
+  same(await js(arrowOn), [false, true, false], "right stick drift around the scroll threshold leaves the mouse visible on Play")
+  await js(pad([], [0, 0, 0, .9]))
+  same(await js(arrowOn), [true, true, true], "a deliberate push brings the controller arrow back")
+  await mouse(510, 300); await js("padTick()")
+  same(await js(arrowOn), [false, true, false], "a held stick cannot take the mouse back on the next poll")
+  await js(`${pad()}; ${pad([], [0, 0, 0, -.9])}`)
+  same(await js(arrowOn), [true, true, true], "after release the stick can take over again")
+  await js(pad())
+
   // the garage: what the save's Home says, and nowhere a tile that does nothing
   const $ = (id) => `document.getElementById("${id}")`
   const key = async (...names) => { for (const k of names) { await js(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "${k}", bubbles: true, cancelable: true }))`); await wait(30) } }
@@ -206,6 +219,10 @@ try {
   await js(`go("report"); $("panels").style.maxHeight = "40rem"; $("bug-title").focus({ preventScroll: true }); $("panels").scrollTop = 0; keys()`)
   const stick = (y) => js(`padsNow = [{ name: "DualSense", kind: "ps", axes: [0, 0, 0, ${y}], buttons: Array(17).fill(0) }]; readPads = () => { }`)
   same(await js(`return [canScroll($("panels")), $("keys").textContent.includes("Scroll")]`), [true, true], "a page that is longer than its place says so")
+  await stick(1); await js("padTick()"); await mouse(550, 300)
+  await js(`$("panels").scrollTop = 0`); await wait(100)
+  same(await js(`return [using, $("panels").scrollTop]`), ["mouse", 0], "taking over with the mouse stops held-stick scrolling")
+  await stick(0); await js("padTick()")
   await stick(1); await wait(500); await stick(0); await wait(30)
   same(await js(`return [$("panels").scrollTop > 100, ${focus}, !!out($("bug-title"))]`), [true, "bug-title", true], "the right stick: the page moves, the pointer doesn't")
   await js(`move(0, 1)`); same(await js(`return [${focus}, out(document.activeElement)]`), ["bug-text", 0], "moved: the view is where the pointer is")
@@ -250,7 +267,6 @@ try {
   await js(`document.querySelector('#bar [data-go=exit]').click()`); await wait(60); await key("Enter"); await wait(60)
   same(await js(`return test.calls.includes("exit")`), true, "yes: it closes")
   // a controller: what it does shows at once, not at the page's next look
-  const pad = (down = [], axes = [0, 0, 0, 0]) => `tell("pads", [{ id: "a", name: "DualSense Wireless Controller", vendor: 0x054c, product: 0x0ce6, axes: ${JSON.stringify(axes)}, buttons: Array.from({ length: 17 }, (_, i) => ${JSON.stringify(down)}.includes(i) ? 1 : 0) }])`
   await js(`go("options", true); ${pad()}`); await wait(50)
   await js(`document.querySelector("#group-list .cat").focus(); ${pad([13])}; window.after = ${act}.textContent; ${pad()}`)
   same(await js(`return [after, using]`), ["Graphics", "ps"], "a press moves the pointer before anything else happens")

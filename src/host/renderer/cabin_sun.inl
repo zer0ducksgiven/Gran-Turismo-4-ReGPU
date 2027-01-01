@@ -89,6 +89,7 @@ void DrawSun(ID3D12GraphicsCommandList* list, D3D12_RESOURCE_STATES read, To&& t
     turn(D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
     to(D3D12_RESOURCE_STATE_COPY_DEST);
     D3D12_TEXTURE_COPY_LOCATION src{ map.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX }, dst{ g_meshRing.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
+    MeshRoom(kSunAt, kSunBytes);
     dst.PlacedFootprint.Offset = kSunAt;
     dst.PlacedFootprint.Footprint = { DXGI_FORMAT_R32_FLOAT, kSunSide, kSunSide, 1, kSunSide * 4 };
     Noted(list, __LINE__)->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
