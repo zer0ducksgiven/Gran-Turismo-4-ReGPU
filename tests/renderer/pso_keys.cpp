@@ -17,7 +17,7 @@ void Check(bool ok, const char* what, uint32_t key)
 constexpr uint32_t kPlainRaces[] = { // Route 5 and New York dry, Tsukuba wet, Seattle
     0x83039348, 0x8303A144, 0x8303A148, 0x8303A348, 0x8303E144, 0x83042000, 0x8307A144, 0x8307A158, 0x8307A168, 0x8307A958,
     0x8307E000, 0x8307E144, 0x830B9348, 0x830BA144, 0x830BA148, 0x830BA348, 0x830BE144, 0x830C2000, 0x830FA144, 0x830FA158,
-    0x830FA168, 0x830FE000, 0x830FE144, 0x834FA158, 0x834FE144, 0x83CC2000, 0x83CFA958, 0x8B006000,
+    0x830FA168, 0x830FE000, 0x830FE144, 0x834FA158, 0x834FE144, 0x83CC2000, 0x83CFA958, 0x8B006000, 0x0B006000,
     0x830FA164, 0x004F9158, // (a replay; clarity off)
 };
 constexpr uint32_t kCockpitRaces[] = { // from the driver's seat: Tsukuba, Deep Forest and Route 5

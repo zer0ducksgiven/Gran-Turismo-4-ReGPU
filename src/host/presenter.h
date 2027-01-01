@@ -132,6 +132,8 @@ bool PresenterMouseToast();
 void PresenterLogVideoMemory();
 // The video memory the OS gives this process (DXGI budget, local segment), bytes; 0 when unknown
 unsigned long long PresenterVideoMemoryBudget();
+// Whether the chosen adapter is integrated / shared-memory graphics (UMA, <=512 MB dedicated VRAM, or AMD APU under vkd3d)
+bool PresenterIntegratedGpu();
 
 struct PresenterPerf
 {

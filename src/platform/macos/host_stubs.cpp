@@ -69,7 +69,7 @@ void DebugPanelCompose(float, const char*, const char*, const char (*)[40], int,
 bool LoadPackImage(const std::filesystem::path&, uint32_t, PackImage&, const char*& why) { why = "no image decoder on the Mac yet"; return false; }
 std::vector<UiGlyphImage> UiFontGlyphs(uint64_t, const hal::GsTexture&, uint32_t, uint64_t& id) { id = 0; return {}; }
 const std::wstring& UiFontName() { static const std::wstring none; return none; }
-D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*) { return {}; }
+D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*, UINT, UINT) { return {}; }
 ID3D12Resource* SsLightDepthCopyTexture() { return nullptr; }
 void SsLightPrepare(ID3D12Device*) {}
 void SsLightDraw(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_CPU_DESCRIPTOR_HANDLE, ID3D12Resource*, const SsLightFrame&, bool, const float*, UINT, UINT) {}

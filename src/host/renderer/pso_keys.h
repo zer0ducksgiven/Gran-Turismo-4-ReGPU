@@ -108,8 +108,12 @@ inline std::set<uint32_t> PsoKeysFor(const std::vector<uint32_t>& seen, const Ps
         k = PsoDrawn(k, ways.merge);
         if (k & kNativeBit && !(k & kMergedBit))
         {
-            // (sslight's ground, depths alone with the general shader, is drawn a shape at a time either way)
-            const bool ground = !(k >> 15 & 15) && !(k >> kPlainShift & 31) && !(k & kNoTestBit);
+            // (sslight's ground, depths alone, is drawn a shape at a time either way — both with the general shader and
+            // with kNoTestBit's null pixel shader, while DepthFirst uses the instanced kNoTestBit variant)
+            const bool depthsOnly = !(k >> 15 & 15) && !(k >> kPlainShift & 31);
+            const bool ground = depthsOnly && !(k & kNoTestBit);
+            if (ways.instanced && depthsOnly && (k & kNoTestBit))
+                all.insert(k & ~kInstancedBit);
             k = ways.instanced && !ground ? k | kInstancedBit : k & ~kInstancedBit;
         }
         const uint32_t v = PlainOf(k), kinds = k >> kPlainShift & 31;

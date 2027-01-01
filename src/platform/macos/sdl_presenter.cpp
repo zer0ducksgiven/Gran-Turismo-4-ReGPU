@@ -412,6 +412,7 @@ bool PresenterTakeCapture() { return false; }
 bool PresenterMouseToast() { return false; }
 void PresenterLogVideoMemory() {}
 unsigned long long PresenterVideoMemoryBudget() { return 0; }
+bool PresenterIntegratedGpu() { return true; }
 [[noreturn]] void PresenterGpuFailure(const char* what, long hr)
 {
     Log("presenter: %s failed (0x%08lx)", what, hr);
