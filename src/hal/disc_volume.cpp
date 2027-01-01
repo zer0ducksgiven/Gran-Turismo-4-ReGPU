@@ -11,6 +11,7 @@
 #include "hal/garage_snap.h"
 #include "hal/mod_events.h"
 #include "hal/mod_script.h"
+#include "hal/option_tiles.h"
 #include "hal/pause_menu.h"
 #include "hal/rygar/volume.h"
 #include "hal/script_patch.h"
@@ -995,6 +996,13 @@ void PlaceFiles()
                 own.push_back({ hal::kMapPack, std::move(map) });
         }
 #endif
+        if (std::vector<uint8_t> tiles = hal::OptionIcons(readNow(hal::kOptionPack)); !tiles.empty()) // the ReGPU tiles' pictures
+        {
+            if (const auto at = ours(hal::kOptionPack); at != own.end())
+                at->bytes = std::move(tiles);
+            else
+                own.push_back({ hal::kOptionPack, std::move(tiles) });
+        }
         if (std::vector<uint8_t> pause = hal::PauseCameraMenu(read("menu/common/pause.strb")); !pause.empty()) // the Ultracam's page
             own.push_back({ "menu/common/pause.strb", std::move(pause) });
     }

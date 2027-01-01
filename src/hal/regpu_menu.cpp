@@ -23,9 +23,14 @@
 #include "hal/cockpit_seat.h"
 #include "hal/menu_scripts.h"
 #include "hal/menu_text.h"
+#include "hal/mod_car4.h"
+#include "hal/mod_mesh.h"
 #include "hal/modules.h"
+#include "hal/option_icons.h"
+#include "hal/option_tiles.h"
 #include "hal/rygar/features.h"
 #include "hal/rygar/weather.h"
+#include "hal/script_patch.h"
 #include "hal/vspec.h"
 #include "host/events.h"
 #include "host/log.h"
@@ -59,7 +64,7 @@ struct Page
     const char* name;  // the page's, in the project
     const char* title; // the tile's words (and the help line's key while it is focused)
     const char* tip;
-    const char* tile;  // the tile's picture, one of the game's own: image/option/<tile>.png
+    const char* tile;  // the tile's picture, image/option/<tile>.png: ours (OptionIcons)
     std::vector<Row> rows;
     const char* over = "ReGPU "; // before the title, at the top of its pane
     int width = 320;             // the pane's
@@ -96,7 +101,7 @@ std::string HelpLine(const std::string& about, const std::string& then)
 }
 Page RygarSwitches()
 {
-    Page p{ "RegpuRygar", "Rygar Edition", "Dynamic time and weather, qualifying, penalties, the used car dealer and more, each with its switch.", "Race", {}, "", 420 };
+    Page p{ "RegpuRygar", "Rygar Edition", "Dynamic time and weather, qualifying, penalties, the used car dealer and more, each with its switch.", "Regpu_rygar", {}, "", 420 };
     p.rows.push_back({ "Rygar Edition", Keep(std::string("All of it, on or off.") + kFromStart), "rygar", [] { return double(hal::ModuleChosen("")); },
         [](double v) { hal::ModuleChoose("", v != 0); }, kOnOff });
     for (const hal::ModuleFeature& f : hal::rygar::kFeatures)
@@ -109,7 +114,7 @@ Page RygarSwitches()
 }
 Page RygarNumbers()
 {
-    Page p{ "RegpuRygarMore", "Rygar options", "Rygar Edition's numbers: how often it rains, how bright the night is, penalties, payouts.", "Misc", {}, "", 420 };
+    Page p{ "RegpuRygarMore", "Rygar options", "Rygar Edition's numbers: how often it rains, how bright the night is, penalties, payouts.", "Regpu_rygar_options", {}, "", 420 };
     for (const hal::ModuleOption& o : hal::rygar::kOptions)
     {
         std::vector<Choice> choices;
@@ -159,7 +164,7 @@ const std::vector<Page>& Pages()
 {
     static const std::vector<Page> pages = [] {
     std::vector<Page> all{
-        { "RegpuGraphics", "Graphics", "The picture: resolution, shape, sharpness and frame rate.", "Color",
+        { "RegpuGraphics", "Graphics", "The picture: resolution, shape, sharpness and frame rate.", "Regpu_graphics",
           {
               { "Display mode", "A window, or the whole screen.", "fullscreen", [] { return double(PresenterIsFullscreen()); },
                 [](double v) { S().fullscreen = v != 0; PresenterSetFullscreen(v != 0); },
@@ -183,7 +188,7 @@ const std::vector<Page>& Pages()
               { "Menu frame rate", "Smoother menus and showrooms. VSync and Max FPS still limit it.", "menu_fps", [] { return double(S().menuFps); },
                 [](double v) { S().menuFps = uint32_t(v); }, { { "60 fps", 60, "60" }, { "120 fps", 120, "120" }, { "180 fps", 180, "180" }, { "240 fps", 240, "240" } } },
           } },
-        { "RegpuEnhance", "Enhancements", "Sharp UI, race gauges, the triggers, sound and Z-tune.", "Misc",
+        { "RegpuEnhance", "Enhancements", "Sharp UI, race gauges, the triggers, sound and Z-tune.", "Regpu_enhancements",
           {
               { "Sharp UI", "The race HUD and text redrawn by hand, always sharp.", "sharp_ui", [] { return double(S().sharpHud); }, [](double v) { S().sharpHud = v != 0; }, kOnOff },
               { "Race gauge", "The chase view's revs, gear and speed.", "race_gauge", [] { return double(S().raceGauge); }, [](double v) { S().raceGauge = uint32_t(v); },
@@ -203,7 +208,7 @@ const std::vector<Page>& Pages()
               { "Event tracks", "Where events race. Randomized deals the tracks out by the seed set in the launcher.", "random_tracks",
                 [] { return double(S().randomTracks); }, [](double v) { S().randomTracks = v != 0; }, kRandom },
           } },
-        { "RegpuRace", "Races", "Bigger grids, longer races, race starts, the drivers and physics.", "Race",
+        { "RegpuRace", "Races", "Bigger grids, longer races, race starts, the drivers and physics.", "Regpu_races",
           {
               { "Cars on grid", "Cars in every race. The game must be restarted to apply it.", "grid_cars", [] { return g_grid > 0 ? g_grid : double(S().gridCars); }, nullptr,
                 { { "6 (PS2)", 6, "6" }, { "7", 7, "7" }, { "8", 8, "8" }, { "9", 9, "9" }, { "10", 10, "10" }, { "11", 11, "11" }, { "12", 12, "12" },
@@ -246,7 +251,7 @@ const std::vector<Page>& Pages()
               { "Physics rate", "How often a race steps its cars. 60 Hz is the PS2's own.", "physics_hz", [] { return double(S().physicsHz); }, [](double v) { S().physicsHz = uint32_t(v); },
                 { { "60 Hz", 60, "60" }, { "120 Hz", 120, "120" }, { "180 Hz", 180, "180" }, { "240 Hz", 240, "240" }, { "360 Hz", 360, "360" } } },
           } },
-        { "RegpuWheel", "Wheel", "A steering wheel's force feedback and rotation.", "Steering",
+        { "RegpuWheel", "Wheel", "A steering wheel's force feedback and rotation.", "Regpu_wheel",
           {
               { "Rotation", "The rotation your wheel's own software is set to.", "wheel_rotation", [] { return double(S().wheel.rotation); },
                 [](double v) { S().wheel.rotation = float(v); },
@@ -265,7 +270,7 @@ const std::vector<Page>& Pages()
                 { { "Off", 0, "0" }, { "25", 25, "25" }, { "50", 50, "50" }, { "75", 75, "75" }, { "100", 100, "100" }, { "125", 125, "125" }, { "150", 150, "150" }, { "200", 200, "200" } } },
               { "Reverse forces", "For a wheel whose forces push the wrong way.", "ffb_invert", [] { return double(S().wheel.invert); }, [](double v) { S().wheel.invert = v != 0; }, kOnOff },
           } },
-        { "RegpuHud", "Race HUD", "What a race shows round the edges: the map, position and times.", "Screen",
+        { "RegpuHud", "Race HUD", "What a race shows round the edges: the map, position and times.", "Regpu_hud",
           {
               HudRow<HUD_MAP>("Course map", "The map of the course, with the cars on it."),
               HudRow<HUD_POSITION>("Position", "Your place in the race."),
@@ -273,7 +278,7 @@ const std::vector<Page>& Pages()
               HudRow<HUD_CLOCK>("Lap timer", "This lap's time, at the top."),
               HudRow<HUD_LAP_TIMES>("Best and last lap", "Your best and last lap times, and the laps so far."),
           } },
-        { "RegpuMeters", "Race meters", "The car's own meters: speed, revs, gear, G, tyres and fuel.", "Unit",
+        { "RegpuMeters", "Race meters", "The car's own meters: speed, revs, gear, G, tyres and fuel.", "Regpu_meters",
           {
               HudRow<HUD_SPEED>("Speedometer", "The speed, and the cockpit view's odometer."),
               HudRow<HUD_REVS>("Rev counter", "The revs and shift light, and the Race gauge if one is chosen."),
@@ -284,7 +289,7 @@ const std::vector<Page>& Pages()
               HudRow<HUD_AIDS>("Warning lights", "The driving aid, brake and oil lights."),
               HudRow<HUD_PEDALS>("Throttle and brake", "Bars showing how hard the pedals are pressed, with a real gearbox the clutch too."),
           } },
-        { "RegpuCamera", "Cameras", "The race views: GT3 style camera, Ultracam and looking around.", "Replay",
+        { "RegpuCamera", "Cameras", "The race views: GT3 style camera, Ultracam and looking around.", "Regpu_cameras",
           {
               { "GT3 style camera", "The chase view follows the car loosely in corners, as GT3's did.", "gt3_camera", [] { return double(S().gt3Camera); },
                 [](double v) { S().gt3Camera = v != 0; }, kOnOff },
@@ -514,6 +519,21 @@ extern "C" int GT4_GAME_ABI gt4_regpu_read(const void* io, int start, char* buf,
     if (r.at >= r.text.size())
         std::string().swap(r.text), r.at = 0;
     return int(n);
+}
+
+// The tiles' pictures, by tools/option_icons.py, in the option screen's pack
+std::vector<uint8_t> hal::OptionIcons(const std::vector<uint8_t>& pack)
+{
+    std::vector<script::Picture> all = script::Unpack(pack);
+    if (all.empty())
+    {
+        Log("regpu options: the option screen's pictures are not as expected: the tiles have none");
+        return {};
+    }
+    for (const OptionIcon& i : kOptionIcons)
+        if (const mods::Image image = mods::ReadImage(i.png, i.size); !image.empty())
+            Put(all, { std::string("image/option/Regpu_") + i.name + ".png", mods::MakePicture(image, image.w, image.h, 256) });
+    return Pack(all);
 }
 
 extern "C" int GT4_GAME_ABI gt4_regpu_rows(int p) { return PageAt(p) ? int(PageAt(p)->rows.size()) : -1; } // -1: no such page
