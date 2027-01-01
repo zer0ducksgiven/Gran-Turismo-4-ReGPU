@@ -29,7 +29,9 @@
 #include "hal/cheats.h"
 #include "hal/game_abi.h"
 #include "hal/ini_text.h"
+#include "hal/challenge.h"
 #include "hal/low_memory.h"
+#include "hal/run_play.h"
 #include "hal/used_lots.h"
 #include "hal/vspec.h"
 #include "host/log.h"
@@ -59,6 +61,7 @@ struct Lot
 {
     std::string label;
     int seed = 0;
+    int metres = -1;  // what makeUsed is told it has run; -1: as it makes it (a run's lot has its own)
     bool race = false, deal = false; // deal: starts at 10-25 % of its value, tagged "Good deal"
     int value = 0, start = 0, ceiling = 0, price = 0; // value: the car new, with what its parts add (0 until made)
     int state = kOpen, bids = 0;
@@ -78,6 +81,7 @@ Lot g_lots[kCars], g_last[kCars]; // this week's cars, and last week's with what
 bool g_view = false;             // the list shows last week's
 struct Past { int week = -1, state[kCars]{}, price[kCars]{}; std::string buyer[kCars]; } g_past; // the week before in the card's file
 int g_current = -1;
+bool g_run = false; // a challenge run's sale: its two cars are the lots, and what became of them is kept in the run (run_play.cpp)
 int g_rivals = 1;
 bool g_dealAlways = false; // tests and the debug panel: a good deal every week
 constexpr uint32_t kDealWeeks = 10;
@@ -120,6 +124,13 @@ int Round100(double v) { return std::max(100, int(v / 100.0 + 0.5) * 100); }
 
 void Save()
 {
+    if (g_run)
+    {
+        for (int i = 0; i < kCars; i++)
+            if (!g_lots[i].label.empty() && g_lots[i].state != kOpen)
+                hal::runplay::SaleIs(i, std::to_string(g_lots[i].state == kWon ? int(kWon) : int(kSold)) + " " + std::to_string(g_lots[i].price) + " " + g_lots[i].buyer);
+        return;
+    }
     if (g_path.empty())
         return;
     std::string t = "; This card's Auction (Z-tune): its own mix of cars, and what was sold or won this week. Delete it for another.\r\n[auction]\r\n";
@@ -309,6 +320,29 @@ void Load(int week)
     Log("auction: week %d, card's number %08X: %s", week, g_salt, list.c_str());
 }
 
+// a run's sale: rivals go up to 15 % past what the run's dealers ask, and nothing is kept here
+void LoadRun()
+{
+    g_path.clear(); // (the card's own is read again when the run is left)
+    g_salt = hal::runplay::SaleSeed(), g_week = 1, g_saleWeek = -1, g_current = -1, g_past = Past();
+    for (int i = 0; i < kCars; i++)
+        g_lots[i] = Lot(), g_last[i] = Lot();
+    int i = 0;
+    for (const hal::runplay::SaleLot& s : hal::runplay::SaleLots())
+    {
+        Lot& l = g_lots[i];
+        l.label = s.label, l.seed = s.seed, l.metres = s.metres, l.value = s.price;
+        l.start = l.price = Round100(s.price * 0.5), l.ceiling = std::max(l.start, Round100(s.price * 1.15));
+        Line("\nlot=" + hal::runplay::SaleWas(i), "lot", l.state, l.price, l.buyer);
+        if (hal::runplay::SaleWas(i).empty())
+            l.state = kOpen, l.price = l.start, l.buyer.clear();
+        if (++i == kCars)
+            break;
+    }
+    if (g_focus >= i)
+        g_focus = 0;
+}
+
 Lot* At(const std::string& i)
 {
     const int n = atoi(i.c_str());
@@ -329,7 +363,7 @@ constexpr double kJumpScare = 0.75;
 // XP for a car bought here: 30 for Cr. 10,000, 60 for 100,000, 90 for a million (a won race of three laps at difficulty 5
 // gives 180). A sale gives half of it, three quarters when it beat the dealer's price
 int DealXp(int price) { return std::clamp(int(std::lround(30 * std::log10(std::max(price, 1000) / 1000.0))), 20, 120); }
-int Level() { return std::clamp(atoi(hal::XpCommand("level")), 1, 30); }
+int Level() { return g_run ? hal::runplay::SaleLevel() : std::clamp(atoi(hal::XpCommand("level")), 1, 30); }
 const char* Reputation() // your driver level as the room sees it
 {
     const int level = Level();
@@ -558,12 +592,22 @@ const char* hal::AuctionCommand(const char* what)
     if (verb == "week") // the page's first question: the week, getElapsedWeek(100000)
     {
         g_view = g_selling = g_picking = false;
-        Load(atoi(arg.c_str()));
+        g_run = hal::RunOn();
+        g_run ? LoadRun() : Load(atoi(arg.c_str()));
         hal::AuctionSoundPrepare();
         return "";
     }
     if (g_week < 0)
         return "";
+    if (verb == "run")
+        return g_run ? "1" : "";
+    if (verb == "left") // a run's sale: whether any car is still to be had
+    {
+        for (const Lot& l : g_lots)
+            if (!l.label.empty() && (l.state == kOpen || l.state == kBidding))
+                return "1";
+        return "";
+    }
     if (verb == "focus")
         return (text = std::to_string(g_focus + 1)).c_str();
     if (verb == "cur")
@@ -583,7 +627,7 @@ const char* hal::AuctionCommand(const char* what)
     if (verb == "bought") // "label place": a car won here is in the garage
     {
         const size_t a = arg.find(' ');
-        if (a == std::string::npos)
+        if (a == std::string::npos || g_run)
             return "";
         g_won.push_back(arg.substr(0, a + 1) + std::to_string(gt4_garage_day(atoi(arg.c_str() + a))));
         if (g_won.size() > 1000)
@@ -617,11 +661,11 @@ const char* hal::AuctionCommand(const char* what)
     }
     if (g_selling && verb == "dealnow")
         return "";
-    if (g_selling && verb != "open" && verb != "deal" && verb != "label" && verb != "seed" && verb != "made" && verb != "race" && verb != "state" && verb != "name" && verb != "listprice" && verb != "buyer" && verb != "worth")
+    if (g_selling && verb != "open" && verb != "deal" && verb != "label" && verb != "km" && verb != "seed" && verb != "made" && verb != "race" && verb != "state" && verb != "name" && verb != "listprice" && verb != "buyer" && verb != "worth")
         return SaleCommand(verb, arg, text);
     if (verb == "dealnow") // the bid page's car
         return g_current >= 0 && g_lots[g_current].deal ? "Good deal" : "";
-    Lot* l = verb == "open" || verb == "deal" || verb == "label" || verb == "seed" || verb == "made" || verb == "race" || verb == "state" || verb == "name" || verb == "listprice" || verb == "buyer" || verb == "worth"
+    Lot* l = verb == "open" || verb == "deal" || verb == "label" || verb == "km" || verb == "seed" || verb == "made" || verb == "race" || verb == "state" || verb == "name" || verb == "listprice" || verb == "buyer" || verb == "worth"
         ? At(arg)
         : g_current >= 0 ? &g_lots[g_current] : nullptr;
     if (!l || l->label.empty())
@@ -630,6 +674,8 @@ const char* hal::AuctionCommand(const char* what)
         text = l->label;
     else if (verb == "seed")
         text = std::to_string(l->seed);
+    else if (verb == "km")
+        text = std::to_string(l->metres);
     else if (verb == "race")
         text = l->race ? "1" : "";
     else if (verb == "deal")
@@ -691,6 +737,8 @@ const char* hal::AuctionCommand(const char* what)
             text = "The price is too near the top for a jump.";
         else if (gt4_credits_now() < bid)
             text = "You need " + Money(bid) + " to bid.";
+        else if (g_run && hal::runplay::SaleFull())
+            text = "Your garage is full: six cars.";
     }
     else if (verb == "bid") // you bid ("bid|jump": jump); the closing bar starts
     {

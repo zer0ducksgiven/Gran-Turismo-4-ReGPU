@@ -94,3 +94,65 @@ void gt4_run_options(void)
     run_unpack_options(g_run_game + OPTIONS, copy);
     run_apply_options((s32 *)(g_run_game + OPTIONS));
 }
+
+/* ---- The twists of a run's race (include/run_rules.h) that are the race's own matter. A replay of it is given the same.
+ * Asked for by DynamicsConductor__initialize and, once a frame, by func_0034DB30. */
+#include "../include/run_rules.h"
+typedef unsigned char u8;
+#define U8(p, o) (*(u8 *)((char *)(p) + (o)))
+#define U16(p, o) (*(unsigned short *)((char *)(p) + (o)))
+#define F(p, o) (*(float *)((char *)(p) + (o)))
+#define P(p, o) (*(char **)((char *)(p) + (o)))
+extern int gt4_run_rule(void); /* src/hal/run_play.cpp */
+extern int gt4_run_wear(void);
+extern char *func_0034C190(void *conductor, int i);
+extern u8 *func_00359510(void *data);
+extern s32 TireWearParameters__isWearAvailable(void *);
+static int g_rule_steps; /* of this race, since it was set up */
+
+/* the seconds the player is held when the others go (GT4's own, of the driving missions; its wait on the screen too) */
+int gt4_run_delay(void)
+{
+    g_rule_steps = 0;
+    return gt4_run_rule() == RUN_RULE_HEAD_START ? 4 : 0;
+}
+/* the player's setup sheet (car_aids.c has its bytes) */
+void gt4_run_sheet(char *spec)
+{
+    int i;
+    if (gt4_run_rule() == RUN_RULE_NO_AIDS)
+        for (i = 0x15E; i <= 0x162; i++) U8(spec, i) = 0;
+}
+/* and the numbers made from it: +0x20 is the weight, in kg */
+void gt4_run_numbers(char *numbers)
+{
+    if (gt4_run_rule() != RUN_RULE_BALLAST) return;
+    gt4_dbg("run: ballast, %d kg and a tenth more", U16(numbers, 0x20));
+    U16(numbers, 0x20) = (unsigned short)(U16(numbers, 0x20) * 11 / 10);
+}
+void gt4_run_step(char *conductor)
+{
+    const int rule = gt4_run_rule();
+    char *car, *data, *wear = conductor + 4;
+    int i;
+    if (!rule) return;
+    car = func_0034C190(conductor, 0), data = P(car, 0x10);
+    if (rule == RUN_RULE_MANUAL && U8(car, 0x544) == 0 && U8(data, 0x234) != 7 && (U8(data, 0x32) < 2 || U8(data, 0x32) > 4))
+        U8(car, 0x546) = 4; /* (not for a CVT, a hybrid or an electric car) */
+    if ((rule == RUN_RULE_FAST_WEAR || rule == RUN_RULE_WORN_TYRES) && g_rule_steps % 7200 == 7199)
+        gt4_dbg("run: tyres, %.0f %.0f %.0f %.0f, grip %.3f", F(car, 0x210), F(car, 0x2FC), F(car, 0x3E8), F(car, 0x4D4), F(car, 0x1B4));
+    if (g_rule_steps++ || !TireWearParameters__isWearAvailable(wear)) return;
+    /* A tyre's wear against its grip (func_00356EF0): three pairs of how much is gone and what that costs, from +8. Here the
+     * tyres of everyone go within the race, or the player's begin a good way down. A tyre begins at about -9900 and a race
+     * of the run's length wears it by gt4_run_wear() */
+    gt4_dbg("run: tyres, wear %.3f %.3f %.3f costs %.3f %.3f %.3f", F(wear, 8), F(wear, 0x10), F(wear, 0x18), F(wear, 0xC), F(wear, 0x14), F(wear, 0x1C));
+    if (rule == RUN_RULE_FAST_WEAR)
+    {
+        const float all = (float)gt4_run_wear();
+        F(wear, 8) = -9900.0f + all * 0.35f, F(wear, 0x10) = -9900.0f + all * 0.6f, F(wear, 0x18) = -9900.0f + all * 1.8f;
+    }
+    if (rule == RUN_RULE_WORN_TYRES) {
+        const int wheels = U8(func_00359510(data), 1);
+        for (i = 0; i < wheels; i++) F(car, 0x164 + i * 0xEC + 0xAC) = F(wear, 0x10);
+    }
+}

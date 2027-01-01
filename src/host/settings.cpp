@@ -1,3 +1,4 @@
+#include "game/include/run_rules.h"
 #include "hal/game_abi.h"
 #include "settings.h"
 #include "settings_profile.h"
@@ -441,8 +442,11 @@ void LoadSettings(const std::filesystem::path& ini)
 }
 
 // whether a race HUD element is shown (src/game/include/hud_show.h's ids)
+extern "C" int GT4_GAME_ABI gt4_run_rule(void);
 extern "C" int GT4_GAME_ABI gt4_hud_show(int id)
 {
+    if (gt4_run_rule() == RUN_RULE_NO_HUD)
+        return 0;
     return id < 0 || id >= 16 || GetSettings().hud[id] ? 1 : 0;
 }
 

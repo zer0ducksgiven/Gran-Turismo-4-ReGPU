@@ -102,6 +102,7 @@ int gt4_vspec_cars(void) throw();
 int gt4_coop_disc_cars(void) throw(); /* a shared race of players whose car changes differ (hal/coop_net.cpp) */
 extern int gt4port_start_used; /* DynamicsConductor__initialize.cpp: the start type this race ran with */
 extern int gt4port_grid_boxes; /* the same: its cars behind the sixth stood in the course's columns */
+extern "C" void gt4_run_step(void *conductor); /* runtime/challenge.c */
 int gt4port_start_wait = 0; /* the frames a mission still holds the player's car (func_001016E8 runs them at speed) */
 int gt4_phys_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_DIV */
 char *getenv(const char *) throw();
@@ -475,6 +476,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 set_dt(self, first, 1);
             /* --- once a frame, before the physics --- */
             MARK(41);
+            if (!solitary)
+                gt4_run_step(self); /* port */
             each(&s, 0, do_00343ED0);
             each(&s, 1, do_00355E10);
             each(&s, 2, do_0035CA60);

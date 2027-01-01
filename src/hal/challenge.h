@@ -10,6 +10,7 @@
 namespace hal
 {
 bool RunOn(); // a run is being played
+std::filesystem::path RunFolder(); // its folder
 // The scripts' side, MUtility::GetFormatString("@synth", "run:..."): see challenge.cpp
 const char* RunCommand(const std::string& what);
 void RunPlace(int place); // a race's end wrote a place (from 1) to its record

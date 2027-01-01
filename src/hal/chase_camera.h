@@ -14,6 +14,7 @@ void ChaseCamerasFile(const std::filesystem::path& file);
 bool ChaseSelectPressed();
 // Whether the chase camera is the view (GT4's own chase view on screen under it).
 bool ChaseActive();
+void ChaseLeave(); // back to the game's own view
 
 // The settings page. Opened from the race pause menu (Select / Tab / the pad's View); while it is open
 // the pad feeds it and the game sees nothing pressed.

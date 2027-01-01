@@ -1,7 +1,7 @@
 # Carzlocke (the challenge run)
 
 A mode of its own on the title menu: a random career with rules of its own, where a lost race costs the car it was lost in.
-This page is how it works in the port. What is there so far is most of a run: its map, races, lots, parts and bosses.
+This page is how it works in the port.
 
 ## The player's career and the run's
 
@@ -71,10 +71,50 @@ The map's pictures are made by `tools/run_art.py` (drawn, `assets/run/`, `src/ha
 
 `GT4_RUN_SEED` sets the seed of a new run (tests); `GT4_RUN_PLACES=116` gives the next races these places without driving them.
 
-`GT4_RUN_FORCE="stop=9,cars=16,sky=2,hour=5,luck=3"` puts one thing everywhere (the numbers of `run_core.h`'s enums), for a look at it.
+`GT4_RUN_FORCE="stop=9,cars=16,sky=2,hour=5,luck=3,twist=6"` puts one thing everywhere (the numbers of `run_core.h`'s enums), for a
+look at it; `stage=8,money=90000,best=8` begins a run there (8 is the finale).
 
-Not there yet: the finale, the twists other than double or nothing and no driving aids, bidding at the sale, the memorial and unlocks.
 The bosses go by their theme until their names are chosen.
+
+## The finale
+
+After the eighth boss. Two rows of stops, then four finalists, each one against one with cars of a theme of their own, and the champion.
+
+- A car that has won a race there is **spent**: it may not race again while another car is left that has not. With none left it may, tired: the rival is 6 points stronger.
+- A lost race costs the car, as ever, and the same race waits for the next one. From the first finalist on nobody sells a car, so a garage that runs out ends the run.
+- There is no luck between its stops. The champion's end is the page `won`.
+
+## Twists
+
+`MakeRace` puts them on some hard and elite races, for a fifth more money and a slightly weaker rival. What the race itself has to do
+asks `gt4_run_rule` (`src/game/include/run_rules.h`):
+
+| Twist | Where |
+|---|---|
+| Worn tyres, tyres that wear fast | `gt4_run_step`: the wear on the player's wheels, or the thresholds for everyone. `RunRow` turns tyre wear on |
+| You start last | the rules' own start place |
+| Ballast | `gt4_run_numbers`: a tenth more weight |
+| Driving aids off | the aids option, and `gt4_run_sheet` |
+| No instruments | `gt4_hud_show` |
+| Manual gearbox | `gt4_run_step`; not for a CVT, a hybrid or an electric car |
+| The others get a head start | `gt4_run_delay`: GT4's own hold of a driving mission, four seconds |
+| View from the car only | `SkipViews` in `iop_pad.cpp` |
+| Double or nothing | `Launch` and `Lost` |
+
+## The sale
+
+The Auction's own two pages (`AuctionMenu`, `AuctionBid`: [AUCTION.md](AUCTION.md)), with the run's two cars as the lots (`LoadRun` in
+`auction.cpp`, `SaleLots` in `run_play.cpp`). Bids open at half of what the run's dealers ask and rivals stop at 15 percent over it. What
+became of each car is kept in `run.ini` (`sale0`, `sale1`), never in the card's `auction.ini`. With the Auction switched off in Z-tune the
+sale is a lot with prices.
+
+## What the runs leave behind
+
+`memorial.ini` in the run's folder outlives a run: the last 24 cars lost, and the records (runs, races won, best stage, times champion).
+The Memorial beside the Garage shows them in the lot's list (view `memorial`).
+
+Getting further than ever before opens another barn for a new run to start from (`BarnFrom`): a kei car at stage 3, a classic at 5, four-wheel
+drive at 7, and after becoming champion a car with no money at all. Nothing is ever taken away, and none is a head start.
 
 ## A race's length, grid and weather
 

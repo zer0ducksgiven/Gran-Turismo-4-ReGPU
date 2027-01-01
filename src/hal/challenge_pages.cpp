@@ -176,8 +176,10 @@ std::string MapPage()
         for (int l = 0; l < run::kLanes; l++)
             stop("N" + std::to_string(s) + std::to_string(l), run_art::kNodes[s][l], 72, 59, 48);
     stop("Boss", run_art::kBoss, 112, 92, 74);
-    in.push_back(m::Node("Composite", m::Name("Garage") + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(512, 326, 112, 82) + " tooltip_key string {\"Change cars, or sell one.\"}\n" +
-        m::Children({ Model("", "11 -10 90 73.6", 30), Words("label", 0, 58, 112, 22, 4, "40 40 44 255", "hb_24", 0.8, " text string {\"Garage\"}\n") })));
+    in.push_back(m::Node("Composite", m::Name("Garage") + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(504, 326, 66, 82) + " tooltip_key string {\"Change cars, or sell one.\"}\n" +
+        m::Children({ Model("", "-3 2 72 58.9", 30), Words("label", 0, 58, 66, 22, 4, "40 40 44 255", "hb_24", 0.62, " text string {\"Garage\"}\n") })));
+    in.push_back(m::Node("Composite", m::Name("Memorial") + " can_focus digit {1}\n tooltip digit {1}\n" + m::Rect(570, 326, 66, 82) + " tooltip_key string {\"The cars that were lost, in every run.\"}\n" +
+        m::Children({ Model("", "-3 2 72 58.9", 20), Words("label", 0, 58, 66, 22, 4, "40 40 44 255", "hb_24", 0.62, " text string {\"Memorial\"}\n") })));
     in.push_back(m::Node("Composite", m::Name("Pin") + m::Rect(0, 0, 44, 36) + m::Children({ Model("image/run/pin.mdl", "0 0 44 36", 0) })));
     // the head: stage, limit, how it goes
     in.push_back(m::ColorFace("head_back", m::Rect(0, 47, 640, 26), { "20 20 24 170", "20 20 24 170", "20 20 24 120", "20 20 24 120" }));
@@ -293,6 +295,9 @@ bool PageScript(std::string& d)
             bg = Pane::Garage["bg"];
             bg.setModelSetPath("image/run/garage.mdl", 1, 0, 0);
             bg.doInitialize(context);
+            bg = Pane::Memorial["bg"];
+            bg.setModelSetPath("image/run/wreath.mdl", 1, 0, 0);
+            bg.doInitialize(context);
             k = 0;
             while (k < )" + nodes + R"() {
                 )" ASK("node|") R"(" + k.toString());
@@ -355,6 +360,10 @@ bool PageScript(std::string& d)
         FunctionText("runNext", { "context" }, R"(
             v = )" ASK("state") R"(");
             while (v != "map") {
+                if (v == "auction") {
+                    start_page(context, AuctionMenu);
+                    return;
+                }
                 if (v == "pop") {
                     does = RunPop::open(context);
                     if (does == "car") {
@@ -652,6 +661,11 @@ bool WayBack(std::string& d)
     )") && InsertText(d, "onActivate", "closeUsedCar", 0, { { "context", 0 } }, R"(
         if ()" RUNS R"() {
             main::sound.play("ok");
+            if ()" ASK("state") R"(") == "auction") {
+                main::menu::MUtility::GetFormatString("@synth", "au:afterwin");
+                start_page(context, AuctionMenu);
+                return 2;
+            }
             BuyCarRoot::close(context);
             start_page(context, UsedCarRoot);
             return 2;
@@ -667,7 +681,7 @@ bool LotScript(std::string& d)
         Year.doInitialize(context);
         enterPage(context, UsedCarRoot, "Carzlocke", 1);
         UsedCarRoot["Common"]["ToolTip"]["tip"].remove();
-        UsedCarRoot["Common"]["ToolTip"]["tip"].value = "You pass by here only once: what you leave is gone.";
+        UsedCarRoot["Common"]["ToolTip"]["tip"].value = )" ASK("tip") R"(");
         i = 0;
         label = )" ASK("car|0") R"(");
         while (label != "") {
@@ -687,6 +701,14 @@ bool LotScript(std::string& d)
             item["Spec3"].text = context.translate(UsedCarRoot, "car_spec3").format(car.getOdometer("%.1t%s"));
             item["Spec3"].visible = 1;
             item["Spec3a"].visible = 0;
+            note = )" ASK("note|") R"(" + i.toString());
+            if (note != "") {
+                track = )" ARG(0) R"(.substr(1);
+                wins = )" ARG(1) R"(;
+                if (track != "") { item["Spec2"].text = context.translate(GTmodeProject, "CourseNameCaption", track); } else { item["Spec2"].visible = 0; }
+                item["Spec2"].adjustScale();
+                item["Spec1"].text = wins;
+            }
             item.defineStatic("gcar", car);
             item.defineStatic("week", 0);
             item.defineStatic("idx", i);
@@ -704,7 +726,10 @@ bool LotScript(std::string& d)
         !InsertText(now, "onCancel", "current_region|_widget", 0, { { "context", 0 } }, R"(
             if ()" RUNS R"() {
                 main::sound.play("cancel");
-                if ()" ASK("lot") R"(") == "By the road") { )" ASK("back") R"("); } else {
+                where = )" ASK("lot") R"(");
+                back = where == "By the road";
+                if (where == "Memorial") { back = 1; }
+                if (back) { )" ASK("back") R"("); } else {
                     if (!openConfirmDialog(context, 1, "Leave the lot? You can't come back to it.")) { return 2; }
                     )" ASK("leave") R"(");
                 }
@@ -718,7 +743,12 @@ bool LotScript(std::string& d)
                     main::sound.play("disable");
                     return 2;
                 }
-                if ()" ASK("picked|") R"(" + event.widget["idx"].toString()) == "full") {
+                take = )" ASK("picked|") R"(" + event.widget["idx"].toString());
+                if (take == "-") {
+                    main::sound.play("disable");
+                    return 2;
+                }
+                if (take == "full") {
                     main::sound.play("disable");
                     openConfirmDialog(context, 2, "Your garage is full: six cars. Sell one first.");
                     return 2;
@@ -898,7 +928,7 @@ std::vector<hal::VspecVolumeFile> hal::RunVolume(const std::function<std::vector
             pack.push_back({ "image/run/car.mdl", std::move(p.data) });
     if (pack.empty())
         return files;
-    MapIcon icons[] = { { "", "image/run/garage.mdl", kRunGarage, false }, { "", "image/run/flag.mdl", kRunFlag, false }, { "", "image/run/elite.mdl", kRunElite, false }, { "", "image/run/crown.mdl", kRunCrown, false }, { "", "image/run/question.mdl", kRunQuestion, false },
+    MapIcon icons[] = { { "", "image/run/garage.mdl", kRunGarage, false }, { "", "image/run/wreath.mdl", kRunWreath, false }, { "", "image/run/flag.mdl", kRunFlag, false }, { "", "image/run/elite.mdl", kRunElite, false }, { "", "image/run/crown.mdl", kRunCrown, false }, { "", "image/run/question.mdl", kRunQuestion, false },
         { "", "image/run/tyres.mdl", kRunTyres, false }, { "", "image/run/spanner.mdl", kRunSpanner, false }, { "", "image/run/pin.mdl", kRunPin, false }, { "", "image/run/gavel.mdl", kGavel, false },
         { "", "image/run/key.mdl", kRunKey, false }, { "", "image/run/lights.mdl", kRunLights, false }, { "", "image/run/wheel.mdl", kRunWheel, false }, { "", "image/run/crates.mdl", kRunCrates, false }, { "", "image/run/swap.mdl", kRunSwap, false } };
     for (MapIcon& icon : icons)

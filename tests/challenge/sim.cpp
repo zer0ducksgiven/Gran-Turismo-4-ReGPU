@@ -43,29 +43,33 @@ static void Paths(uint32_t seed, int stage, const Stage& s, int step, int lane, 
     MUST(open, "seed %u stage %d step %d lane %d: no way on for every car", seed, stage, step, lane);
 }
 
+static int twists[int(Twist::Count)];
 static int lucks[int(Luck::Count)], stops[16];
-struct Result { int stage = 0, races = 0, deaths = 0; bool won = false; double minutes = 0; int money = 0, stuck = 0; };
+struct Result { int stage = 0, races = 0, deaths = 0; bool won = false; int champion = 0, cars = 0; double minutes = 0; int money = 0, stuck = 0; };
 static Result Play(uint32_t seed, double skill, const std::vector<Model>& models)
 {
     Result r;
     Dice luck(seed, 200, 0, 0, 99); // the driving
-    std::vector<Car> garage{ MakeStarter(seed, models) };
+    std::vector<Car> garage{ MakeStarter(seed, models, Barn(seed % uint32_t(Barn::Count))) };
     MUST(garage[0].model >= 0, "seed %u: no starter", seed);
     int money = kStartMoney;
     bool insured = false;
     Luck last = Luck::None;
-    const auto drive = [&](int stage, const Race& race) { // the best car that may enter; true: the target was met
+    const auto fresh = [&] { bool any = false; for (const Car& c : garage) any |= c.name != "spent"; return any; };
+    const auto drive = [&](int stage, const Race& race, bool final = false) { // the best car that may enter; true: the target was met
         int best = -1;
         for (int i = 0; i < int(garage.size()); i++)
-            if (Fits(models[garage[i].model], race.limit) && (best < 0 || garage[i].hp > garage[best].hp))
+            if (!(final && garage[i].name == "spent" && fresh()) && Fits(models[garage[i].model], race.limit) && (best < 0 || garage[i].hp > garage[best].hp))
                 best = i;
         if (best < 0)
             return -1;
         Car& c = garage[best];
-        const double edge = std::log(double(RivalPower(c.hp, 0, stage, race.rival)) / c.hp);
+        const double edge = std::log(double(RivalPower(c.hp, 0, stage, race.rival + (c.name == "spent" ? 6 : 0))) / c.hp);
         double x = skill - 2.2 * edge + (race.target >= 3 ? 1.6 : 0) - (race.twist == Twist::None ? 0 : 0.35);
         const bool met = luck.Below(10000) < 10000 / (1 + std::exp(-x));
         r.races++, r.minutes += race.minutes + 2;
+        if (met && final)
+            return money += race.pay, c.name = "spent", 1;
         if (met)
         {
             money += race.pay;
@@ -165,7 +169,23 @@ static Result Play(uint32_t seed, double skill, const std::vector<Model>& models
                 break;
         }
     }
-    r.stage = kStages, r.won = true, r.money = money;
+    r.stage = kStages, r.won = true, r.cars = int(garage.size());
+    const Stage s = MakeStage(seed, kFinale);
+    const int typical = Typical(models, kFinale);
+    for (int step = 0; step <= kSteps; step++)
+    {
+        const int lane = luck.Below(kLanes);
+        const Stop st = step < kSteps ? s.at[step][lane].stop : Stop::Final;
+        if (st == Stop::Final ? garage.empty() : !rescue(kFinale)) // (nobody sells cars once the finalists are up)
+            return r.money = money, r;
+        if (st == Stop::Lot || st == Stop::Auction)
+            buy(MakeLot(seed, kFinale, step, lane, models, money, false), kFinale, false);
+        else if (st == Stop::Final)
+            while (drive(kFinale, step < kSteps ? MakeRace(seed, kFinale, step, lane, st, 50, typical) : MakeBoss(seed, kFinale, 50, typical), true) != 1)
+                if (garage.empty())
+                    return r.money = money, r;
+    }
+    r.champion = 1, r.money = money;
     return r;
 }
 
@@ -210,28 +230,52 @@ int main(int argc, char** argv)
                 MUST(r.cars <= 6 || r.target >= 3, "a win asked of %d cars", r.cars);
                 MUST(stage || r.sky == Sky::Own || (r.sky != Sky::Storm && r.sky != Sky::Snow), "a storm in stage 1");
             }
+    for (uint32_t seed = 1; seed <= 2000; seed++) // the finale: every way has a lot, a workshop and four finalists
+    {
+        const Stage s = MakeStage(seed, kFinale);
+        for (int lane = 0; lane < kLanes; lane++)
+        {
+            MUST(s.at[0][lane].stop == Stop::Lot || s.at[0][lane].stop == Stop::Auction, "the finale has no lot");
+            for (int step = kFinalFrom; step < kSteps; step++)
+            {
+                const Race r = MakeRace(seed, kFinale, step, lane, s.at[step][lane].stop, 50, 90000);
+                MUST(s.at[step][lane].stop == Stop::Final && r.target == 1 && r.cars == 2 && r.limit == Limit::None && r.twist == Twist::None, "a finalist's race");
+                MUST(FinalTheme(seed, step, lane) != FinalTheme(seed, step, (lane + 1) % kLanes), "two finalists of a kind");
+            }
+        }
+        for (int stage = 0; stage <= kFinale; stage++)
+        {
+            MUST(stage < 1 || MakeLot(seed % 200, stage, 1, 0, models, 0, false).size() == kLotCars, "stage %d: a short lot", stage);
+            const Race t = MakeRace(seed, stage, 1, 1, Stop::Race, 50, 5000);
+            MUST(t.twist != Twist::StartLast || (t.start == t.cars && t.cars <= 8), "last of %d from %d", t.cars, t.start);
+            twists[int(t.twist)]++;
+        }
+    }
     printf("%zu cars; a stage's typical car:", models.size());
-    for (int i = 0; i < kStages; i++)
+    for (int i = 0; i <= kFinale; i++)
         printf(" %d", Typical(models, i));
     printf("\n%-10s %6s %6s %6s %6s %7s   runs that end in each stage\n", "skill", "won", "races", "deaths", "hours", "money");
     for (double skill : { 0.5, 1.0, 1.5, 2.0, 2.5, 3.0 })
     {
-        double won = 0, races = 0, deaths = 0, minutes = 0, money = 0;
+        double won = 0, champions = 0, cars = 0, races = 0, deaths = 0, minutes = 0, money = 0;
         int end[kStages + 1] = {};
         for (uint32_t seed = 1; seed <= uint32_t(runs); seed++)
         {
             const Result r = Play(seed, skill, models);
             end[r.stage]++;
-            won += r.won, races += r.races, deaths += r.deaths, minutes += r.minutes, money += r.money;
+            champions += r.champion, cars += r.cars, won += r.won, races += r.races, deaths += r.deaths, minutes += r.minutes, money += r.money;
         }
         printf("%-10.1f %5.1f%% %6.1f %6.1f %6.1f %7.0f  ", skill, won * 100 / runs, races / runs, deaths / runs, minutes / runs / 60, money / runs);
         for (int i = 0; i < kStages; i++)
             printf(" %4.1f%%", end[i] * 100.0 / runs);
-        puts("");
+        printf("   finale with %.1f cars, won by %.0f%%\n", cars / std::max(won, 1.0), champions * 100 / std::max(won, 1.0));
     }
     printf("stops:");
     for (int i = 1; i <= int(Stop::Swap); i++)
         printf(" %d", stops[i]);
+    printf("\ntwists (none first):");
+    for (int n : twists)
+        printf(" %d", n);
     printf("\nluck (none first):");
     for (int n : lucks)
         printf(" %d", n);

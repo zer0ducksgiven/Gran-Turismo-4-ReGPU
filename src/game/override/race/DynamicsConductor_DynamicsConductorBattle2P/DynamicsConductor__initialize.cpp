@@ -196,6 +196,9 @@ extern "C" int gt4_solo_begin(void *conductor, int replay); /* runtime/solo_star
 extern char DynamicsConductorBattle2P__vtable[];
 extern char DynamicsConductorMission__vtable[];
 extern "C" void gt4_damage_begin(int replay, int mayFull);
+extern "C" int gt4_run_delay(void); /* runtime/challenge.c: a run's race and its twist */
+extern "C" void gt4_run_sheet(char *spec) throw();
+extern "C" void gt4_run_numbers(char *numbers) throw();
 extern "C" void gt4_gearbox_car(void *conductor, int i, const char *spec, const void *worn); /* runtime/gearbox.c */
 static void gt4_choose_damage(Conductor *self) {
     char *base = *(char **)((char *)self->owner + 0x84); /* RaceBase */
@@ -264,6 +267,8 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
     else if (m == 3)
         self->mode = 2;
     func_0034C7E0(self);
+    if (const int held = gt4_run_delay())
+        GRID_DELAY(self, 0) = held;
     if (self->code[0]) {
         ADPSource *src = GetADPsource(self, DynamicsConductor__getCourseType(self), 0);
         int d = -(src->x23 * 10);
@@ -337,7 +342,11 @@ extern "C" void DynamicsConductor__initialize(Conductor *self, int mode) {
             ((void (*)(char *, int, int *, int *, int *, int *))e->fn)((char *)self + e->delta, i, &grid, &arg4,
                                                                        &control, &arg5);
         }
+        if (i == 0)
+            gt4_run_sheet(spec);
         func_003F3B68(cfg, spec, grid, DynamicsConductor__getCourseType(self), 0, D_0069F648);
+        if (i == 0)
+            gt4_run_numbers(cfg);
         start = entry->start;
         p = func_003952C0(owner->course, start);
         pos.x = vx(p);

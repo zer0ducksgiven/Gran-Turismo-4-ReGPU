@@ -159,6 +159,26 @@ SCENES.update({
 })
 
 
+confetti = lambda top, deep: "".join(f'<rect x="{(i * 97) % 940}" y="{top + (i * 61) % deep}" width="11" height="7" transform="rotate({i * 47} {(i * 97) % 940} {top + (i * 61) % deep})" fill="{["#ffd34d", "#ff7a5c", "#8fd0ff", "#fff"][i % 4]}"/>' for i in range(60))
+flat_cap = '<path d="M-26 -206C-28 -232 22 -236 25 -210L36 -203H-24Z" fill="{}"/>'
+top_hat = '<path d="M-36 -210H36V-217H22V-256H-22V-217H-36Z" fill="{}"/>'
+SCENES.update({
+    "champion": '<defs><radialGradient id="g2" cx=".5" cy=".36" r=".8"><stop offset="0" stop-color="#8fc3ea"/><stop offset=".5" stop-color="#2f5f93"/><stop offset="1" stop-color="#121d38"/></radialGradient></defs><rect width="960" height="440" fill="url(#g2)"/>' +
+                "".join(f'<path d="M480 190L{480 + 900 * math.cos(math.radians(a)):.0f} {190 + 900 * math.sin(math.radians(a)):.0f}L{480 + 900 * math.cos(math.radians(a + 11)):.0f} {190 + 900 * math.sin(math.radians(a + 11)):.0f}Z" fill="#fff" opacity=".09"/>' for a in range(0, 360, 22)) +
+                '<path d="M0 372H960V440H0Z" fill="#1c2336"/><path d="M150 440V392H330V330H630V408H810V440Z" fill="#e9ebee"/><path d="M330 330H630V342H330Z" fill="#c8372d"/>' + check(330, 400, 15, 2, 20) +
+                '<g transform="translate(480 176)"><path d="M-58 -92H58C58 -30 40 6 10 18V46H36V62H-36V46H-10V18C-40 6 -58 -30 -58 -92Z" fill="#f2bb35"/><path d="M-58 -80H-88C-90 -40 -70 -18 -42 -14M58 -80H88C90 -40 70 -18 42 -14" stroke="#f2bb35" stroke-width="12" fill="none"/><path d="M-42 -80H-26C-26 -40 -18 -12 -6 4C-32 -10 -42 -40 -42 -80Z" fill="#fff" opacity=".45"/></g>' +
+                car(480, 322, 0.72, "#c8372d") + car(214, 426, 0.66, "#2f6fb5") + car(746, 426, 0.66, "#d9a21b", True) + confetti(20, 290),
+    "finale": sky("#1b1430", "#6a2f4a", "#f08a4b") + '<path d="M0 282L120 250H840L960 282V352H0Z" fill="#241a2e"/>' + "".join(f'<path d="M{x} 60V300" stroke="#4a4358" stroke-width="8"/><g fill="#fff3c4">' + "".join(f'<circle cx="{x - 26 + 26 * k}" cy="{56 + 20 * j}" r="8"/>' for k in range(3) for j in range(2)) + f'</g><path d="M{x - 40} 84L{x - 190} 352H{x + 190}L{x + 40} 84Z" fill="#fff3c4" opacity=".07"/>' for x in (130, 830)) +
+              road(352, "#37333f") + "".join(car(x, y, s, c, f) for x, y, s, c, f in ((212, 372, 0.58, "#2f6fb5", False), (400, 372, 0.58, "#2f8a4a", False), (588, 372, 0.58, "#d9a21b", False), (776, 372, 0.58, "#7b4fa3", False))) + car(480, 428, 1.0, "#c8372d") + check(0, 0, 48, 2, 20),
+    "collector": sky("#a9c7dc", "#f0eddc") + hills("#9db586", "#7d9a69", 270) + '<path d="M560 300V168H880V300Z" fill="#efe6d2"/><path d="M536 172L720 92L904 172Z" fill="#8c4b3a"/>' + "".join(f'<rect x="{x}" y="196" width="34" height="48" fill="#7fa3b8"/>' for x in (590, 656, 750, 816)) + '<path d="M702 300V204H738V300Z" fill="#6a4630"/>' + road(352, "#54575c") +
+                 car(660, 410, 1.18, "#c8372d") + person(300, 416, 1.16, "#5b2f4f", "#2b2433", hat=top_hat.format("#241d2b"), head='<path d="M-14 -196C-6 -190 6 -190 14 -196" stroke="#6b5a4a" stroke-width="5" fill="none"/><circle cx="9" cy="-205" r="8" fill="none" stroke="#e3c15a" stroke-width="2.5"/>',
+                 arm='<path d="M28 -148L86 -140" stroke="#5b2f4f" stroke-width="17" stroke-linecap="round"/><g transform="translate(92 -146)"><rect x="0" y="-16" width="52" height="28" rx="3" fill="#4f9a58"/><rect x="5" y="-22" width="52" height="28" rx="3" fill="#6cbd74"/><circle cx="31" cy="-8" r="8" fill="#e5f4dc"/></g>'),
+    "memorial": sky("#39465c", "#8b93a8", "#e7c9a9") + hills("#4d5d57", "#3b4a45", 290) + '<path d="M0 352H960V440H0Z" fill="#43564a"/>' + "".join(f'<path d="M{x} 352V{y}" stroke="#2c3733" stroke-width="12"/><path d="M{x} {y - 70}C{x + 46} {y - 10} {x + 40} {y + 50} {x} {y + 60}C{x - 40} {y + 50} {x - 46} {y - 10} {x} {y - 70}Z" fill="#2f423a"/>' for x, y in ((120, 220), (846, 200))) +
+                '<path d="M356 382V160C356 108 604 108 604 160V382Z" fill="#2b2f38"/><path d="M370 372V166C370 124 590 124 590 166V372Z" fill="#383d48"/><path d="M320 372H640V396H320Z" fill="#20232a"/><g transform="translate(480 214)"><circle r="44" fill="none" stroke="#c9ccd1" stroke-width="10"/><path d="M0 0L0 -40M0 0L-36 18M0 0L36 18" stroke="#c9ccd1" stroke-width="9"/><circle r="11" fill="#c9ccd1"/></g><path d="M424 300H536M444 324H516" stroke="#8c93a2" stroke-width="7" stroke-linecap="round"/>' +
+                "".join(f'<g transform="translate({x} 404)"><path d="M0 0C-4 -18 -2 -30 0 -40" stroke="#4f8a52" stroke-width="4" fill="none"/><circle cy="-44" r="11" fill="{c}"/><circle cy="-44" r="4" fill="#fff3c4"/></g>' for x, c in ((396, "#d9604f"), (420, "#e9e3da"), (446, "#d9604f"), (552, "#e9e3da"), (576, "#d9604f"))),
+})
+
+
 def draw_scenes(names):
     if len(names) > 8:  # (a page taller than that is cut off)
         return [draw_scenes(names[i:i + 8]) for i in range(0, len(names), 8)]

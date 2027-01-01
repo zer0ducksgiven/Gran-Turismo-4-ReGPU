@@ -11,8 +11,10 @@
 #include "hal/car_facts.h"
 #include "hal/challenge.h"
 #include "game/include/rygar_weather.h"
+#include "game/include/run_rules.h"
 #include "hal/course_photos.h"
 #include "hal/game_abi.h"
+#include "hal/ini_text.h"
 #include "hal/low_memory.h"
 #include "hal/mod_events.h"
 #include "hal/run_art.h"
@@ -33,9 +35,10 @@ using hal::RunPut;
 constexpr const char* kSeries = "am_zzrunx";
 constexpr const char* kBase = "am_sunday_0001";
 // The bosses, by theme. Their names are for the port's owner to give
+static_assert(RUN_RULE_WORN_TYRES == int(Twist::WornTyres) && RUN_RULE_HEAD_START == int(Twist::HeadStart) && RUN_RULE_BONNET == int(Twist::BonnetView));
 constexpr const char* kBosses[kStages] = { "Kei cars", "Hot hatches", "Drift", "Rally", "Muscle", "Classics", "Night racer", "Endurance" };
 
-// tests: GT4_RUN_FORCE="stop=9,cars=16,sky=2,hour=5,luck=3" (the numbers of run_core.h); -1: as it falls
+// tests: GT4_RUN_FORCE="stop=9,cars=16,sky=2,hour=5,luck=3,twist=6,stage=8,money=90000,best=8" (the numbers of run_core.h); -1: as it falls
 int Forced(const char* what)
 {
     static const std::string all = getenv("GT4_RUN_FORCE") ? std::string(",") + getenv("GT4_RUN_FORCE") : "";
@@ -109,6 +112,8 @@ struct Own
 {
     int at = 0, hp = 0, kg = 0, km = 0, wins = 0, parts = 0;
     bool alive = false, traded = false; // traded: gone, but not lost
+    bool spent = false;                 // it has won a race of the finale
+    int paint = 0;                      // what its colour was drawn from
     std::string label, name;
 };
 // The word before a car's name: what it has been through
@@ -133,7 +138,8 @@ std::vector<Own> Garage(bool all = false)
         Own o;
         o.at = i, o.label = f[0], o.hp = atoi(f[1].c_str()), o.kg = atoi(f[2].c_str()), o.km = atoi(f[3].c_str()), o.alive = f[4] == "1", o.traded = f[4] == "2", o.wins = atoi(f[5].c_str());
         o.parts = f.size() > 6 ? atoi(f[6].c_str()) : 0;
-        const std::string word = WordFor(o.km, o.wins, o.parts);
+        o.spent = f.size() > 7 && f[7] == "1", o.paint = f.size() > 8 ? atoi(f[8].c_str()) : 0;
+        const std::string word = o.spent ? "Spent" : WordFor(o.km, o.wins, o.parts);
         o.name = (word.empty() ? "" : word + " ") + CarName(o.label);
         v.push_back(o);
     }
@@ -142,7 +148,7 @@ std::vector<Own> Garage(bool all = false)
 void Keep(const Own& o)
 {
     RunPut("car." + std::to_string(o.at),
-        o.label + "|" + std::to_string(o.hp) + "|" + std::to_string(o.kg) + "|" + std::to_string(o.km) + "|" + (o.alive ? "1" : o.traded ? "2" : "0") + "|" + std::to_string(o.wins) + "|" + std::to_string(o.parts));
+        o.label + "|" + std::to_string(o.hp) + "|" + std::to_string(o.kg) + "|" + std::to_string(o.km) + "|" + (o.alive ? "1" : o.traded ? "2" : "0") + "|" + std::to_string(o.wins) + "|" + std::to_string(o.parts) + "|" + (o.spent ? "1" : "") + "|" + std::to_string(o.paint));
 }
 int LostCars()
 {
@@ -161,14 +167,15 @@ bool Current(Own& o)
 
 // ---- where the run is
 uint32_t Seed() { return uint32_t(strtoul(RunGet("seed").c_str(), nullptr, 10)); }
-int StageNow() { return std::min(Num("stage"), kStages - 1); }
+int StageNow() { return std::min(Num("stage"), kFinale); }
+bool Finale() { return StageNow() == kFinale; }
 int Step() { return Num("step"); } // the step to be chosen; kSteps: the boss
 int Lane() { return Num("lane"); } // where the one before it was made
 Stage MapNow()
 {
     Stage s = MakeStage(Seed(), StageNow());
-    if (const int f = Forced("stop"); f > 0)
-        for (int step = 1; step < kSteps; step++)
+    if (const int f = Forced("stop"); f > 0 && !Finale())
+        for (int step = Forced("stage") > 0 ? 0 : 1; step < kSteps; step++)
             s.at[size_t(step)][1].stop = Stop(f);
     return s;
 }
@@ -179,10 +186,7 @@ Race RolledAt(int step, int lane)
     const int stage = StageNow(), courses = int(Courses(stage).size()), typical = Typical(Models(), stage);
     if (step >= kSteps)
         return MakeBoss(Seed(), stage, courses, typical);
-    Race r = MakeRace(Seed(), stage, step, lane, MapNow().at[size_t(step)][size_t(lane)].stop, courses, typical);
-    if (r.twist != Twist::NoAids && r.twist != Twist::Double) // (the ones the port can do so far)
-        r.twist = Twist::None;
-    return r;
+    return MakeRace(Seed(), stage, step, lane, MapNow().at[size_t(step)][size_t(lane)].stop, courses, typical);
 }
 Race RaceAt(int step, int lane)
 {
@@ -197,6 +201,10 @@ Race RaceAt(int step, int lane)
     }
     if (const int f = Forced("cars"); f > 0 && r.cars > 2)
         r.cars = f, r.target = std::max(3, (f + 2) / 3), r.start = std::min(f, r.target + 2);
+    if (const int f = Forced("twist"); f >= 0 && step < kSteps)
+        r.twist = Twist(f), r.start = r.twist == Twist::StartLast ? r.cars : r.start;
+    if (Own o; Finale() && Current(o) && o.spent) // (it races again when there is no other left, and is tired)
+        r.rival += 6;
     if (const int f = Forced("sky"); f >= 0)
         r.sky = Sky(f);
     if (const int f = Forced("hour"); f >= 0)
@@ -218,7 +226,7 @@ bool Open(int step, int lane) // the next step's stop can be chosen
 }
 const char* StopName(Stop s)
 {
-    constexpr const char* names[] = { "", "Race", "Elite race", "Used cars", "Mechanic", "Scrapyard", "Something by the road", "The sale", "Pink slips", "Full grid", "The funfair", "Two crates", "Swap meet" };
+    constexpr const char* names[] = { "", "Race", "Elite race", "Used cars", "Mechanic", "Scrapyard", "Something by the road", "The sale", "Pink slips", "Full grid", "The funfair", "Two crates", "Swap meet", "Finalist" };
     return names[int(s)];
 }
 const char* LimitName(Limit l)
@@ -232,11 +240,26 @@ std::string Target(const Race& r) { return r.target == 0 ? "Beat the boss" : r.t
 // ---- the race under way
 std::map<std::string, uint32_t> g_courses, g_enemies;
 uint32_t g_key = 0;
+std::vector<uint8_t> g_wear; // the row of a race of the disc's that wears tyres: @0x4F that it does, @0x6B to @0x73 how
+Stop KindOf(int step, int lane) { return step >= kSteps ? Stop::Race : MapNow().at[size_t(step)][size_t(lane)].stop; }
+bool Spare(const Own& o) // there is another car that has not had its race of the finale
+{
+    for (const Own& g : Garage())
+        if (g.at != o.at && !g.spent)
+            return true;
+    return false;
+}
+const char* TwistName(Twist t)
+{
+    constexpr const char* names[int(Twist::Count)] = { "", "", "", "Worn tyres", "Tyres that wear fast", "You start last", "Ballast: a tenth more weight", "Driving aids off", "No instruments",
+        "Manual gearbox", "The others get a head start", "View from the car only", "Double or nothing: 2 cars at stake", "" };
+    return names[int(t)];
+}
 struct Live
 {
     const SynthCourse* course = nullptr;
-    int laps = 1, cars = 6, start = 5, sky = 0, hour = 0, pace = 90, throttle = 100;
-    bool noAids = false;
+    int laps = 1, cars = 6, start = 5, sky = 0, hour = 0, pace = 90, throttle = 100, wear = 0;
+    Twist twist = Twist::None;
     std::vector<uint32_t> pool;
 } g_race;
 std::mutex g_raceLock; // (the game's own reads of the race come from another thread than the page's)
@@ -249,6 +272,8 @@ int LapsNow(const Race& r, const SynthCourse& c)
 std::string Refused(const Own& o, const Race& r)
 {
     const int m = ModelOf(o.label);
+    if (o.spent && Spare(o))
+        return "It has had its race.";
     return m < 0 || !Fits(Models()[size_t(m)], r.limit) ? std::string(LimitName(r.limit)) + "." : "";
 }
 bool Themed(const Model& m, int boss)
@@ -270,8 +295,8 @@ bool Themed(const Model& m, int boss)
 struct Near { double off, ahead; uint32_t enemy; const char* car; };
 std::vector<Near> Rivals(const Own& o, const Race& r, bool boss, double& most)
 {
-    const int power = RivalPower(o.hp, o.parts, StageNow(), r.rival), theme = MapNow().boss, cap = kCap[StageNow()];
-    const bool duel = r.cars == 2 && !boss, one = duel || boss;
+    const bool duel = !boss && KindOf(Step(), Num("pick")) == Stop::Duel, final = !boss && KindOf(Step(), Num("pick")) == Stop::Final, one = duel || boss || final;
+    const int power = RivalPower(o.hp, o.parts, StageNow(), r.rival), theme = boss ? MapNow().boss : final ? FinalTheme(Seed(), Step(), Num("pick")) : -1, cap = kCap[StageNow()];
     // on a wet road driven wheels count for more than power: a rear-wheel drive car is no match for a four-wheel drive one of its own power,
     // so those with a better drive than the player's come after the others, on snow well after
     const auto grip = [](const std::string& label) { const int m = ModelOf(label), d = m < 0 ? 1 : Models()[size_t(m)].drive; return d == 2 ? 2 : d == 1 ? 1 : 0; };
@@ -286,15 +311,15 @@ std::vector<Near> Rivals(const Own& o, const Race& r, bool boss, double& most)
             if (e == g_enemies.end() || c.race || c.ps < 40 || c.ps * 0.98632 > cap + 1) // (a Midget II or a 2CV is slower still than its power says)
                 continue;
             const int m = one && !pass ? ModelOf(c.car) : 0;
-            if (one && !pass && (m < 0 || (boss && !Themed(Models()[size_t(m)], theme))))
+            if (one && !pass && (m < 0 || !Themed(Models()[size_t(m)], theme)))
                 continue;
             // ahead: how much faster than the strongest may be. One that is slower by up to an eighth is as good as any; a faster one is
             // taken when there are not enough of those
             const double ahead = Ahead(c.ps * 0.98632, c.kg, power, o.kg);
-            double off = one ? std::fabs(ahead - (boss ? 0.01 : -0.01)) : ahead > 0 ? 1 + ahead : ahead < -0.13 ? 2 - ahead : 0; // (one alone: the nearest)
+            double off = one ? std::fabs(ahead - (boss ? 0.01 : final ? 0.0 : -0.01)) : ahead > 0 ? 1 + ahead : ahead < -0.13 ? 2 - ahead : 0; // (one alone: the nearest)
             if (grip(c.car) > mine)
                 off += !one && off < 1 ? 1 + slip : slip;
-            if (!boss || pass || std::fabs(ahead) < 0.12)
+            if (!(boss || final) || pass || std::fabs(ahead) < 0.12)
                 close.push_back({ off, ahead, e->second, c.car });
         }
         std::stable_sort(close.begin(), close.end(), [](const Near& a, const Near& b) { return a.off < b.off; });
@@ -347,7 +372,8 @@ std::string Launch(const Own& o, const Race& r, bool boss)
         live.sky = skies[int(r.sky)], live.hour = hours[int(r.hour)];
     }
     live.pace = std::min(100, 80 + 5 * StageNow() / 2 + (r.target >= 3 && (StageNow() || Step()) ? 2 : 0)); // (85 is GT4's Sunday Cup, 100 its hardest races)
-    live.noAids = r.twist == Twist::NoAids;
+    live.twist = r.twist;
+    live.wear = int(r.minutes * 60 * (8 + o.hp / 15.0)); // (a 75 HP car wears a tyre by 6 to 13 a second)
     double most;
     const std::vector<Near> close = Rivals(o, r, boss, most);
     if (close.size() < size_t(live.cars - 1))
@@ -355,7 +381,7 @@ std::string Launch(const Own& o, const Race& r, bool boss)
     for (const Near& n : close)
         live.pool.push_back(n.enemy);
     live.throttle = std::clamp(int(100 - 260 * most), 60, 100); // (a straight takes about the cube root of the power)
-    if (live.cars == 2 && !boss)
+    if (!boss && KindOf(Step(), Num("pick")) == Stop::Duel)
         RunPut("stake", close[0].car);
     Log("run: %zu rivals to choose from, %s and such, %.1f%% too fast, throttle %d%%", close.size(), close[0].car, most * 100, live.throttle);
     Dice d(Seed(), StageNow(), Step(), Num("tries"), 0x60);
@@ -367,6 +393,59 @@ std::string Launch(const Own& o, const Race& r, bool boss)
     g_race = std::move(live);
     return "";
 }
+
+// ---- what every run leaves behind: memorial.ini in the run's folder, with the records and the cars that were lost
+std::map<std::string, std::string> g_kept;
+bool Remember()
+{
+    g_kept.clear();
+    for (const hal::IniSection& s : hal::IniParse(hal::IniRead(hal::RunFolder() / "memorial.ini")))
+        for (const auto& [k, v] : s.keys)
+            g_kept[k] = v;
+    return !g_kept.empty();
+}
+int Record(const std::string& key) { const auto at = g_kept.find(key); return at == g_kept.end() ? 0 : atoi(at->second.c_str()); }
+void Write()
+{
+    std::string text = "; What the runs leave behind: the records, and the cars that were lost.\r\n[memorial]\r\n";
+    for (const auto& [k, v] : g_kept)
+        text += k + "=" + v + "\r\n";
+    if (!hal::IniWrite(hal::RunFolder() / "memorial.ini", text, CREATE_ALWAYS))
+        Log("run: memorial.ini was not written (error %lu)", GetLastError());
+}
+void Record(const std::string& key, int n) { g_kept[key] = std::to_string(n), Write(); }
+constexpr int kGraves = 24;
+// label | paint | km | wins | course, if that is known | stage
+void Bury(const Own& o, const char* course)
+{
+    const int at = Record("cars");
+    g_kept["car." + std::to_string(at)] = o.label + "|" + std::to_string(o.paint) + "|" + std::to_string(o.km) + "|" + std::to_string(o.wins) + "|" + std::string(course) + "|" + std::to_string(StageNow());
+    g_kept.erase("car." + std::to_string(at - kGraves));
+    Record("cars", at + 1);
+}
+void Exhume(const std::string& label) // the last one was found again
+{
+    const int at = Record("cars") - 1;
+    const auto car = g_kept.find("car." + std::to_string(at));
+    if (car == g_kept.end() || Split(car->second)[0] != label)
+        return;
+    g_kept.erase(car), Record("cars", at);
+}
+std::vector<std::vector<std::string>> Dead() // the last one first
+{
+    std::vector<std::vector<std::string>> v;
+    for (int i = Record("cars") - 1; i >= 0 && v.size() < size_t(kGraves); i--)
+        if (const auto at = g_kept.find("car." + std::to_string(i)); at != g_kept.end())
+            if (std::vector<std::string> f = Split(at->second); f.size() > 5 && ModelOf(f[0]) >= 0)
+                v.push_back(std::move(f));
+    return v;
+}
+std::string Records()
+{
+    const int runs = Record("runs"), won = Record("won"), champion = Record("champion"), best = Record("best");
+    return "Runs: " + std::to_string(runs) + "     Races won: " + std::to_string(won) + "     " + (champion ? "Champion: " + std::to_string(champion) + (champion == 1 ? " time" : " times") : best >= kFinale ? "Best: the finale" : "Best: stage " + std::to_string(best + 1));
+}
+constexpr struct { const char *title, *what; } kBarns[int(Barn::Count)] = { { "", "" }, { "The small barn", "a little kei car" }, { "The old barn", "a classic" }, { "The barn on the hill", "a car with four-wheel drive" }, { "The empty barn", "a car and nothing else" } };
 
 // ---- parts: what a win or a mechanic offers. The page asks the game which of them fit
 struct PartKind
@@ -463,13 +542,50 @@ constexpr Story kStories[] = {
     { "police", "Pulled over", "A policeman waves you down.", "You were going rather fast. The fine is 800 Cr.", "Pay the fine", "Argue" },
     { "coin", "Heads or tails", "A man in a very good suit steps out in front of you.", "He bets you 1,500 Cr. on the toss of a coin.", "Take the bet", "Walk away" },
     { "insurance", "The last policy", "An insurance man has one policy left, for 2,500 Cr.", "It saves one car from one lost race.", "Buy it", "No, thanks" },
+    { "friend", "The mechanic's bet", "A mechanic has a part under a cloth. It may be just right, or junk.", "He wants $ for it, as it is.", "Take the chance", "No, thanks" },
+    { "collector", "The collector", "A collector has fallen in love with your *.", "He offers you $ for it, far more than it is worth.", "Sell it", "Keep it" },
+    { "scrap", "A familiar shape", "Someone has pulled your old * out of a ditch and mended it.", "You can have it back for $", "Buy it back", "Leave it" },
     { "wallet", "Lost property", "There is a wallet lying by the road.", "It has 1,200 Cr. in it.", "Keep it", "Hand it in" },
 };
+enum { kBarnStory, kPolice, kCoin, kPolicy, kBetPart, kCollector, kFound, kWallet };
+Car Lost1() // the car that was lost last
+{
+    const std::vector<std::string> f = Split(RunGet("lost." + std::to_string(Num("gone") - 1)));
+    Car c;
+    if (f.size() > 3)
+        c.model = ModelOf(f[0]), c.km = atoi(f[3].c_str());
+    if (c.model >= 0)
+        c.hp = Models()[size_t(c.model)].hp, c.price = UsedPrice(Models()[size_t(c.model)], c.km);
+    return c;
+}
+bool CanBe(int story)
+{
+    Own o;
+    return story == kCollector ? Current(o) && ModelOf(o.label) >= 0 && Garage().size() > 1 : story == kFound ? Lost1().model >= 0 && Garage().size() < size_t(kGarage) : story != kPolicy || !Num("insured");
+}
 int StoryAt() // what the road has: another one at each step of a stage
 {
-    return (Dice(Seed(), StageNow(), 0, 0, 0xA0).Below(int(std::size(kStories))) + Step()) % int(std::size(kStories));
+    int at = Dice(Seed(), StageNow(), 0, 0, 0xA0).Below(int(std::size(kStories))) + Step();
+    while (!CanBe(at % int(std::size(kStories))))
+        at++;
+    return at % int(std::size(kStories));
 }
-Stop KindOf(int step, int lane) { return step >= kSteps ? Stop::Race : MapNow().at[size_t(step)][size_t(lane)].stop; }
+int StorySum(int story)
+{
+    Own o;
+    const auto hundreds = [](int n) { return std::max(300, n / 100 * 100); };
+    switch (story)
+    {
+    case kBarnStory: return 1000;
+    case kPolice: return 800;
+    case kCoin: return 1500;
+    case kPolicy: return 2500;
+    case kBetPart: return hundreds(TypicalNow() * 8 / 100);
+    case kCollector: return Current(o) && ModelOf(o.label) >= 0 ? hundreds(UsedPrice(Models()[size_t(ModelOf(o.label))], o.km) * 3 / 2) : 0;
+    case kFound: return hundreds(Lost1().price / 2);
+    default: return 0;
+    }
+}
 
 void News(const std::string& scene, const std::string& title, const std::string& a, const std::string& b = "")
 {
@@ -493,6 +609,8 @@ std::string LuckKey(Luck l)
 }
 void Roll() // something may happen on the way to the next stop
 {
+    if (Finale())
+        return;
     const int from = Step() ? Lane() : 0;
     Luck l = MakeLuck(Seed(), StageNow(), Step(), from, Luck(Num("luck")), !RunGet("next").empty(), Num("insured"));
     if (const int f = Forced("luck"); f >= 0)
@@ -511,14 +629,23 @@ void Next() // the stop is done with
     {
         RunPut("path", "");
         Put("stage", Num("stage") + 1), Put("step", 0), Put("lane", 0);
-        if (Num("stage") >= kStages)
-            return RunPut("view", "won");
+        const int best = Record("best"), now = Num("stage");
+        Record("best", std::max(best, now));
+        if (now > kFinale)
+            return Record("champion", Record("champion") + 1), RunPut("fresh", best < now ? "1" : ""), RunPut("view", "won");
+        RunPut("view", "map");
+        for (int b = 1; b < int(Barn::Count); b++)
+            if (BarnFrom(Barn(b)) > best && BarnFrom(Barn(b)) <= now)
+                return News("barn", "Another barn", std::string("You have come far enough to know where there is ") + kBarns[b].what + ".", "A new run can start with it."), RunPut("then", now == kFinale ? "finale" : "stay");
+        if (now == kFinale)
+            return RunPut("view", "finale");
     }
     else
         Put("step", Step() + 1);
     RunPut("view", "map");
     Roll();
 }
+void Resume(); // of the same stop, after a car that was got there
 void Done() // with a car or a part that was given: at a stop, or on the way to one
 {
     const bool way = RunGet("after") == "map";
@@ -583,6 +710,10 @@ void AnswerLuck(bool yes)
     }
 }
 // ---- the stops with a choice
+// The sale is held in the Auction's own room (auction.cpp), with the run's two cars for its lots. Without that feature it is a lot
+std::vector<Car> LotNow();
+bool SaleRoom() { return hal::VspecFeature("auction"); }
+int LotSeed(int row) { return Dice(Seed(), StageNow(), Step(), row, 0x90).Below(1000000); } // a lot's car's colour
 int SpinPrice() { return std::max(200, TypicalNow() * 6 / 100 / 100 * 100); }
 PopUp StoryPop()
 {
@@ -600,8 +731,16 @@ PopUp StoryPop()
     }
     default:
     {
-        const Story& s = kStories[StoryAt()];
-        return { s.scene, s.title, s.text1, s.text2, s.yes, s.no };
+        const int at = StoryAt();
+        const Story& s = kStories[at];
+        const auto filled = [&](std::string t) {
+            if (const size_t sum = t.find('$'); sum != std::string::npos)
+                t.replace(sum, 1, Money(StorySum(at)));
+            if (const size_t car = t.find('*'); car != std::string::npos)
+                t.replace(car, 1, at == kFound ? CarName(Models()[size_t(Lost1().model)].label) : Current(o) ? CarName(o.label) : "car");
+            return t;
+        };
+        return { s.scene, s.title, filled(s.text1), filled(s.text2), s.yes, s.no };
     }
     }
 }
@@ -664,11 +803,25 @@ std::string AnswerStory(bool yes)
     if (KindOf(Step(), Lane()) >= Stop::Fair)
         return AnswerStop(yes);
     Dice d(Seed(), StageNow(), Step(), Lane(), 0x81);
-    const int story = StoryAt(), have = Num("money"), cost = story == 0 ? 1000 : story == 1 ? 800 : story == 2 ? 1500 : story == 3 ? 2500 : 0;
+    const int story = StoryAt(), have = Num("money"), sum = StorySum(story), cost = story == kCollector ? 0 : sum;
     if (yes && have < cost)
         return "-";
     const char *scene = kStories[story].scene, *title = kStories[story].title;
-    if (story == 0 && yes)
+    if (story == kBetPart && yes)
+    {
+        Pay(-sum);
+        d.Chance(60) ? (News(scene, title, "Off comes the cloth, and it is a good one!", "Take one for the car you drive."), RunPut("then", "parts")) : News(scene, title, "Off comes the cloth. It is a toaster.", "The mechanic is already gone.");
+    }
+    else if (Own o; story == kCollector && yes && Current(o))
+        o.alive = false, o.traded = true, Keep(o), Pay(sum), News(scene, title, "He drives off in it with a tear in his eye.", "You get " + Money(sum));
+    else if (story == kFound && yes)
+    {
+        const Car c = Lost1();
+        Pay(-sum), Put("gone", Num("gone") - 1), RunPut("lost." + std::to_string(Num("gone")), "");
+        Exhume(Models()[size_t(c.model)].label);
+        Gift(c, scene, title, "A few scars, but it runs. It is yours again:", 0);
+    }
+    else if (story == 0 && yes)
     {
         Pay(-1000);
         const int find = d.Below(3);
@@ -691,7 +844,7 @@ std::string AnswerStory(bool yes)
     }
     else if (story == 3 && yes)
         Pay(-2500), Put("insured", 1), News(scene, title, "You sign on the dotted line.", "The next car you would lose is saved, once.");
-    else if (story == 4)
+    else if (story == kWallet)
         yes ? (Pay(1200), News(scene, title, "Nobody saw you.", "You are 1,200 Cr. richer.")) : (Pay(500), News(scene, title, "The owner is delighted,", "and gives you 500 Cr. for your trouble."));
     else
         Next();
@@ -708,13 +861,20 @@ std::vector<Car> LotNow()
 }
 bool Sold(int i) { return RunGet("sold").find(char('0' + i)) != std::string::npos; }
 
+void Resume()
+{
+    const std::string to = RunGet("resume");
+    RunPut("resume", "");
+    Num("spins") && Num("spins") < 3 && RunGet("after").empty() ? RunPut("view", "story") : Done();
+}
+
 // no car that may race here: what now
 void Stranded()
 {
     if (!Garage().empty() || !RunGet("gift").empty())
         return;
     RunPut("sold", "");
-    RunPut("view", Num("money") >= Cheapest(Models(), StageNow()) && Garage().size() < size_t(kGarage) ? "roadside" : "over");
+    RunPut("view", !(Finale() && Step() >= kFinalFrom) && Num("money") >= Cheapest(Models(), StageNow()) && Garage().size() < size_t(kGarage) ? "roadside" : "over");
 }
 
 // ---- what the pages show
@@ -727,7 +887,13 @@ PopUp Pop() // the pop-up that is due
 {
     const std::string view = RunGet("view");
     if (view == "begin")
-        return { "barn", "Your first car", "It has stood in this barn for years, and it is yours.", "Lose a race with it, and it is gone for good.", "See the car", "" };
+    {
+        const int b = std::clamp(Num("barn"), 0, int(Barn::Count) - 1);
+        return { "barn", b ? kBarns[b].title : "Your first car", b ? std::string("Behind this door: ") + kBarns[b].what + "." : "It has stood in this barn for years, and it is yours.",
+            b == int(Barn::Poor) ? "There is not one credit to go with it." : "Lose a race with it, and it is gone for good.", "See the car", Record("best") >= BarnFrom(Barn(1)) ? "Another barn" : "" };
+    }
+    if (view == "finale")
+        return { "finale", "The finale", "Four finalists and then the champion, and a car that has won is done.", "From the first of them on, nobody sells you another car.", "Go on", "" };
     if (view == "news")
         return { RunGet("scene"), RunGet("news1"), RunGet("news2"), RunGet("news3"), "OK", "" };
     if (view == "story")
@@ -743,9 +909,9 @@ PopUp Pop() // the pop-up that is due
     if (view == "roadside")
         return { "over", "An empty garage", "You have no car left.", "A dealer by the road can still sell you one.", "See the cars", "" };
     if (view == "won")
-        return { "boss", "All eight bosses beaten!", Tally(), "The finale is still being built.", "Start a new run", "" };
-    return { "over", "The run is over", "No car, and no money for another one.",
-        "You reached stage " + std::to_string(Num("stage") + 1) + ": " + Tally(), "Start a new run", "" };
+        return { "champion", "You are the champion!", Tally(), RunGet("fresh").empty() ? "That makes " + std::to_string(Record("champion")) + " runs won." : "There is a new barn to start from: a car, and no money at all.", "Start a new run", "" };
+    return { "over", "The run is over", Finale() && Step() >= kFinalFrom ? "No car, and nobody sells you one now." : "No car, and no money for another one.",
+        (Finale() ? std::string("You reached the finale: ") : "You reached stage " + std::to_string(Num("stage") + 1) + ": ") + Tally(), "Start a new run", "" };
 }
 const SynthCourse* CourseOf(const Race& r)
 {
@@ -771,7 +937,7 @@ std::string Weather(const Race& r) // "Night, rain"
 std::string Rules(const Race& r) // whom it is for, its weather, and its twist
 {
     const std::string sky = Weather(r);
-    return std::string(LimitName(r.limit)) + (sky.empty() ? "" : "     " + sky) + (r.twist == Twist::Double ? "     Double or nothing: 2 cars at stake" : r.twist == Twist::NoAids ? "     Driving aids off" : "");
+    return std::string(LimitName(r.limit)) + (sky.empty() ? "" : "     " + sky) + (r.twist == Twist::None ? "" : std::string("     ") + TwistName(r.twist));
 }
 std::string Field(const Race& r, bool boss) { return r.cars == 2 ? boss ? "one against one" : "one against one, for the cars" : std::to_string(r.cars) + " cars"; }
 bool StopAt(const std::string& name, int& step, int& lane)
@@ -783,12 +949,21 @@ bool StopAt(const std::string& name, int& step, int& lane)
     step = name[1] - '0', lane = name[2] - '0';
     return step >= 0 && step < kSteps && lane >= 0 && lane < kLanes;
 }
-std::string BossName() { return std::string("Boss: ") + kBosses[MapNow().boss]; }
+std::string BossName() { return Finale() ? "The champion" : std::string("Boss: ") + kBosses[MapNow().boss]; }
+std::string RaceName(int step, int lane)
+{
+    if (step >= kSteps)
+        return BossName();
+    const Stop s = KindOf(step, lane);
+    return s == Stop::Final ? "Finalist " + std::to_string(step - kFinalFrom + 1) + " of 4: " + kBosses[FinalTheme(Seed(), step, lane)] : StopName(s);
+}
 std::vector<std::string> StopLines(const std::string& name) // the map's: of the stop looked at
 {
     int step, lane;
     if (name == "Garage")
         return { "Garage", "Change cars, or sell one.", std::to_string(Garage().size()) + " of " + std::to_string(kGarage) + " places taken" };
+    if (name == "Memorial")
+        return { "Memorial", "The cars that were lost, in every run.", Records(), "" };
     if (!StopAt(name, step, lane))
         return { "Choose where to go next." };
     const Stop s = KindOf(step, lane);
@@ -796,13 +971,13 @@ std::vector<std::string> StopLines(const std::string& name) // the map's: of the
     {
         const Race r = RaceAt(step, lane);
         const SynthCourse* c = CourseOf(r);
-        return { step >= kSteps ? BossName() : StopName(s), c ? std::string("@") + c->course : "", LapsOf(r) + (r.cars > 6 ? ", " + Field(r, false) : "") + "     " + Target(r) + "     " + Money(r.pay),
+        return { RaceName(step, lane), c ? std::string("@") + c->course : "", LapsOf(r) + (r.cars > 6 ? ", " + Field(r, false) : "") + "     " + Target(r) + "     " + Money(r.pay),
             s == Stop::Duel && step == Step() && !DuelCar(lane).empty() ? "Win, and you get their " + CarName(DuelCar(lane)) + "." + (Weather(r).empty() ? "" : "     " + Weather(r)) : Rules(r) };
     }
     switch (s)
     {
     case Stop::Lot: return { StopName(s), "Four cars, and you only pass by once." };
-    case Stop::Auction: return { StopName(s), "Two of the better cars about, at a price." };
+    case Stop::Auction: return { StopName(s), "Two of the better cars about, to the highest bidder." };
     case Stop::Mechanic: return { StopName(s), "Three parts for the car you drive." };
     case Stop::Scrapyard: return { StopName(s), "One free part, off the cars you have lost." };
     case Stop::Fair: return { StopName(s), "Try your luck at the wheel of fortune." };
@@ -820,9 +995,9 @@ std::vector<std::string> RaceCard() // title, course, laps, target, pay, rules, 
     const bool riding = Current(o);
     const bool boss = Step() >= kSteps, duel = !boss && KindOf(Step(), lane) == Stop::Duel;
     const std::string next = RunGet("next"), won = duel ? DuelCar(lane) : "", sky = Weather(r);
-    const std::string twist = r.twist == Twist::Double ? "Double or nothing: 2 cars at stake" : r.twist == Twist::NoAids ? "Driving aids off" : next == "crowd" ? "A big crowd: half as much pay again" : next == "quiet" ? "No crowd: a quarter less pay" :
+    const std::string twist = r.twist != Twist::None ? TwistName(r.twist) : next == "crowd" ? "A big crowd: half as much pay again" : next == "quiet" ? "No crowd: a quarter less pay" :
         next == "colds" ? "Tired rivals" : next == "practice" ? "Rivals who have practised" : next == "bet" ? "A bet of " + Money(Num("bet")) + " that you come first" : "None";
-    return { boss ? BossName() : StopName(KindOf(Step(), lane)), c ? std::string("@") + c->course : "", LapsOf(r) + ", " + Field(r, boss) + (r.cars > 2 ? ", from place " + std::to_string(r.start) : ""), Target(r),
+    return { RaceName(Step(), lane), c ? std::string("@") + c->course : "", LapsOf(r) + ", " + Field(r, !duel) + (r.cars > 2 ? ", from place " + std::to_string(r.start) : ""), Target(r),
         won.empty() ? Money(r.pay) : "Their " + CarName(won) + ", and " + Money(r.pay), LimitName(r.limit), twist, riding ? o.name : "No car",
         riding ? std::to_string(o.hp) + " HP     " + std::to_string(o.kg) + " kg     " + std::to_string(o.wins) + (o.wins == 1 ? " win" : " wins") : "", riding ? Refused(o, r) : "Choose a car in the garage.",
         sky.empty() ? "Fine" : sky };
@@ -831,7 +1006,9 @@ std::vector<std::string> RaceCard() // title, course, laps, target, pay, rules, 
 std::string State()
 {
     const std::string view = RunGet("view");
-    return view == "map" || view == "race" ? view : view == "lot" || view == "roadlot" ? "lot" : view == "parts" || view == "shop" || view == "scrap" ? "parts" : "pop";
+    if (view == "sale")
+        return SaleRoom() ? "auction" : "lot";
+    return view == "map" || view == "race" ? view : view == "lot" || view == "roadlot" || view == "memorial" ? "lot" : view == "parts" || view == "shop" || view == "scrap" ? "parts" : "pop";
 }
 const char* GroupOf(int kind) // the tuning shop's colours for a kind of part
 {
@@ -852,6 +1029,14 @@ std::string Press(const std::string& name)
 {
     const std::string view = RunGet("view");
     int step, lane;
+    if (name == "Memorial")
+    {
+        if (view != "map")
+            return "-";
+        if (!Dead().empty())
+            return RunPut("view", "memorial"), "";
+        return News("memorial", "The memorial", "No car has been lost yet.", "Long may it last."), RunPut("then", "stay"), "";
+    }
     if (StopAt(name, step, lane))
     {
         if (!Open(step, lane))
@@ -862,8 +1047,8 @@ std::string Press(const std::string& name)
             return RunPut("view", "race"), "";
         Put("lane", lane);
         g_offers.clear();
-        RunPut("sold", ""), RunPut("spins", "");
-        RunPut("view", s == Stop::Lot || s == Stop::Auction ? "lot" : s == Stop::Mechanic ? "shop" : s == Stop::Scrapyard ? "scrap" : "story");
+        RunPut("sold", ""), RunPut("spins", ""), RunPut("sale0", ""), RunPut("sale1", "");
+        RunPut("view", s == Stop::Lot ? "lot" : s == Stop::Auction ? SaleRoom() ? "sale" : "lot" : s == Stop::Mechanic ? "shop" : s == Stop::Scrapyard ? "scrap" : "story");
         if (s == Stop::Scrapyard && !LostCars())
             News("scrap", "The scrapyard", "Nothing here is yours: you have lost no car yet.", "Long may it last.");
         return "";
@@ -891,13 +1076,26 @@ std::string Press(const std::string& name)
         return "start";
     }
     if (view == "begin")
-        return "car";
+    {
+        if (yes)
+            return "car";
+        int b = Num("barn");
+        do
+            b = (b + 1) % int(Barn::Count);
+        while (Record("best") < BarnFrom(Barn(b)));
+        return Put("barn", b), "";
+    }
+    if (view == "finale")
+        return RunPut("view", "map"), Stranded(), "";
+
     if (view == "roadside")
         return RunPut("view", "roadlot"), "";
     if (view == "news")
     {
         const std::string then = RunGet("then");
         RunPut("then", "");
+        if (then == "finale")
+            return RunPut("view", "finale"), "";
         if (then == "parts" || then == "story")
             return g_offers.clear(), RunPut("view", then), "";
         if (then == "stake") // a duel won: its car
@@ -921,8 +1119,7 @@ std::string Press(const std::string& name)
         if (yes && !RunGet("gift").empty())
             return "car";
         RunPut("gift", ""), Pay(Num("cash"));
-        const std::string fair = Num("spins") && Num("spins") < 3 && RunGet("after").empty() ? "story" : "";
-        fair.empty() ? Done() : RunPut("view", fair);
+        Resume();
         return Stranded(), "";
     }
     if (view == "story")
@@ -950,6 +1147,9 @@ void hal::runplay::Begin()
     RunPut("seed", set ? set : std::to_string(std::random_device{}() % 1000000000));
     Put("money", kStartMoney), Put("stage", 0), Put("step", 0), Put("lane", 0), Put("cars", 0), Put("riding", -1);
     RunPut("view", "begin"), RunPut("path", "");
+    Remember(), Record("runs", Record("runs") + 1);
+    if (const int f = Forced("stage"); f > 0) // (tests: from there on)
+        Put("stage", f), Put("money", Forced("money")), Record("best", std::max(Record("best"), Forced("best")));
     Log("run: seed %s", RunGet("seed").c_str());
 }
 
@@ -962,12 +1162,14 @@ bool hal::runplay::Placed(int place)
     if (!boss)
         Put("lane", Num("pick"));
     Pay(r.pay);
-    const bool duel = !boss && KindOf(Step(), Lane()) == Stop::Duel;
+    const bool duel = !boss && KindOf(Step(), Lane()) == Stop::Duel, final = Finale();
     const std::string bet = Settle(place);
-    Put("won", Num("won") + 1), Put("tries", Num("tries") + 1);
+    Put("won", Num("won") + 1), Put("tries", Num("tries") + 1), Record("won", Record("won") + 1);
     Own o;
     if (Current(o))
-        o.wins++, Keep(o);
+        o.wins++, o.spent = final, Keep(o);
+    if (final)
+        return News(boss ? "champion" : "won", boss ? "The champion is beaten!" : "Finalist " + std::to_string(Step() - kFinalFrom + 1) + " is out!", "You are paid " + Money(r.pay), boss ? "Nobody is left to race." : "This car has done its part. Take another one for the next."), RunPut("then", ""), true;
     News(boss ? "boss" : "won", boss ? "The boss is beaten!" : place == 1 ? "You won!" : "Place " + std::to_string(place) + ": that will do", "You are paid " + Money(r.pay) + bet, duel ? "And the keys to the other car." : "And you may choose one part for your car.");
     RunPut("then", duel ? "stake" : "parts");
     return true;
@@ -975,23 +1177,25 @@ bool hal::runplay::Placed(int place)
 void hal::runplay::Lost()
 {
     const bool boss = Step() >= kSteps;
+    const bool stay = boss || Finale(); // (these are raced until they are won)
     const Race r = RaceAt(Step(), Num("pick"));
-    if (!boss)
+    const SynthCourse* const course = CourseOf(r);
+    if (!stay)
         Put("lane", Num("pick"));
     Put("tries", Num("tries") + 1);
     const std::string bet = Settle(0);
-    RunPut("then", boss ? "stay" : "");
+    RunPut("then", stay ? "stay" : "");
     Own o;
     if (!Current(o))
         return;
     if (Num("insured"))
         return Put("insured", 0), News("insurance", "Saved by the insurance", "You missed the target, but the policy covers your car." + bet, "The policy is used up now.");
-    o.alive = false, Keep(o);
+    o.alive = false, Keep(o), Bury(o, course ? course->course : "");
     std::string also;
     if (const std::vector<Own> left = Garage(); r.twist == Twist::Double && !left.empty())
     {
         Own second = left[size_t(Dice(Seed(), StageNow(), Step(), Num("tries"), 0xA0).Below(int(left.size())))];
-        second.alive = false, Keep(second), also = second.name;
+        second.alive = false, Keep(second), Bury(second, course ? course->course : ""), also = second.name;
     }
     also.empty() ? News("lost", "Lost", "You missed the target, and your car is gone for good:", o.name) :
                    News("lost", "Lost", "Double or nothing, and it is nothing. Two cars are gone for good:", o.name + ", " + also);
@@ -1010,12 +1214,12 @@ int g_price = 0;       // of the car being bought
 bool g_told = false;   // the game has the run's money
 int g_cash = 0;        // what it was told
 std::string g_seen;    // the cars the game has
-constexpr const char* kModels[] = { "", "flag", "elite", "car", "spanner", "tyres", "question", "gavel", "key", "lights", "wheel", "crates", "swap" };
+constexpr const char* kModels[] = { "", "flag", "elite", "car", "spanner", "tyres", "question", "gavel", "key", "lights", "wheel", "crates", "swap", "elite" };
 }
 static Car Given() // the car that is given: a gift, or the run's first
 {
     if (RunGet("gift").empty())
-        return MakeStarter(Seed(), Models());
+        return MakeStarter(Seed(), Models(), Barn(std::clamp(Num("barn"), 0, int(Barn::Count) - 1)));
     const std::vector<std::string> f = Split(RunGet("gift"));
     Car c;
     c.model = ModelOf(f[0]), c.km = f.size() > 1 ? atoi(f[1].c_str()) : 50000;
@@ -1049,7 +1253,7 @@ std::string hal::runplay::Do(const std::string& what)
     if (w == "line")
         return nth(StopLines(focus));
     if (w == "head")
-        return nth({ "Stage " + std::to_string(StageNow() + 1) + " of " + std::to_string(kStages), "Rivals: up to " + std::to_string(kCap[StageNow()]) + " HP",
+        return nth({ Finale() ? std::string("The finale") : "Stage " + std::to_string(StageNow() + 1) + " of " + std::to_string(kStages), "Rivals: up to " + std::to_string(kCap[StageNow()]) + " HP",
             Num("again") ? "Cut off: race it again" : Num("insured") ? "Insured, once" : std::to_string(Num("won")) + " won, " + std::to_string(LostCars()) + (LostCars() == 1 ? " car lost" : " cars lost") });
     if (w == "chart" || w == "photo")
     {
@@ -1161,12 +1365,26 @@ std::string hal::runplay::Do(const std::string& what)
     if (w == "leave")
         return Done(), Stranded(), RunWrite(), "";
     if (w == "back") // out of the roadside lot
-        return RunPut("view", RunGet("view") == "roadlot" ? "roadside" : RunGet("view")), "";
+        return RunPut("view", RunGet("view") == "roadlot" ? "roadside" : RunGet("view") == "memorial" ? "map" : RunGet("view")), "";
+    if (w == "tip")
+        return RunGet("view") == "memorial" ? Records() : "You pass by here only once: what you leave is gone.";
+    if (w == "note") // (under a car of the memorial: where it was lost)
+        return RunGet("view") == "memorial" && size_t(n(1)) < Dead().size() ? "@" + Dead()[size_t(n(1))][4] + "|" + Dead()[size_t(n(1))][3] + (Dead()[size_t(n(1))][3] == "1" ? " win" : " wins") : "";
     if (w == "lot")
     {
         if (RunGet("view") == "roadlot")
             return "By the road";
+        if (RunGet("view") == "memorial")
+            return "Memorial";
         return KindOf(Step(), Lane()) == Stop::Auction ? "The sale" : "Used cars";
+    }
+    if (w == "car" && RunGet("view") == "memorial")
+    {
+        const auto dead = Dead();
+        if (size_t(n(1)) >= dead.size())
+            return "";
+        const std::vector<std::string>& f = dead[size_t(n(1))];
+        return f[0] + "|" + f[1] + "|" + std::to_string(atoi(f[2].c_str()) * 1000) + "|" + (atoi(f[5].c_str()) >= kStages ? "The finale" : "Stage " + std::to_string(atoi(f[5].c_str()) + 1)) + "|";
     }
     if (w == "car")
     {
@@ -1178,6 +1396,8 @@ std::string hal::runplay::Do(const std::string& what)
     }
     if (w == "picked")
     {
+        if (RunGet("view") == "memorial")
+            return "-";
         const std::vector<Car> lot = LotNow();
         if (size_t(n(1)) >= lot.size())
             return "-";
@@ -1198,27 +1418,34 @@ std::string hal::runplay::Do(const std::string& what)
     {
         Own o;
         o.at = n(1), o.hp = n(2), o.kg = n(3), o.alive = true;
-        const int row = Num("buying");
+        const bool won = a.size() > 5; // at the sale: what was bid for it, and which it was
+        const int row = won ? n(5) : Num("buying");
         const std::vector<Car> lot = row < 0 ? std::vector<Car>{ Given() } : LotNow();
         if (size_t(std::max(row, 0)) >= lot.size())
             return "";
         const Car& c = lot[size_t(std::max(row, 0))];
         o.label = Models()[size_t(c.model)].label, o.km = c.km;
+        o.paint = row < 0 ? int((Seed() + uint32_t(Num("cars")) * 7919) % 1000000) : LotSeed(row);
         Put("cars", std::max(Num("cars"), o.at + 1));
         Keep(o);
         if (row >= 0) // (the game takes the money itself, on its next page)
         {
-            Pay(-c.price), g_cash -= c.price, RunPut("sold", RunGet("sold") + char('0' + row));
+            const int price = won ? n(4) : c.price;
+            Pay(-price), g_cash -= price, RunPut("sold", RunGet("sold") + char('0' + row));
             if (RunGet("view") == "roadlot")
                 RunPut("view", "map");
         }
         else if (RunGet("view") == "gift")
         {
             RunPut("gift", "");
-            Num("spins") && Num("spins") < 3 && RunGet("after").empty() ? RunPut("view", "story") : Done();
+            Resume();
         }
         else
+        {
             RunPut("view", "map");
+            if (Num("barn") == int(Barn::Poor))
+                Put("money", 0);
+        }
         Put("newest", o.at);
         RunWrite();
         Log("run: a car for %d Cr: %s, %d HP, %d kg, place %d", row < 0 ? 0 : c.price, o.label.c_str(), o.hp, o.kg, o.at);
@@ -1280,7 +1507,37 @@ std::string hal::runplay::Do(const std::string& what)
     }
     return "";
 }
-void hal::runplay::Entered() { g_told = false, g_price = 0, g_offers.clear(); }
+std::vector<hal::runplay::SaleLot> hal::runplay::SaleLots()
+{
+    std::vector<SaleLot> lots;
+    int row = 0;
+    for (const Car& c : LotNow())
+        lots.push_back({ Models()[size_t(c.model)].label, LotSeed(row++), c.km * 1000, c.price });
+    return lots;
+}
+std::string hal::runplay::SaleWas(int lot) { return RunGet("sale" + std::to_string(lot)); }
+void hal::runplay::SaleIs(int lot, const std::string& what) { RunPut("sale" + std::to_string(lot), what), RunWrite(); }
+bool hal::runplay::SaleFull() { return Garage().size() >= size_t(kGarage); }
+uint32_t hal::runplay::SaleSeed() { return Dice(Seed(), StageNow(), Step(), Lane(), 0x5A).Below(0x3FFFFFFF) | 1; }
+int hal::runplay::SaleLevel() { return 1 + 3 * StageNow(); }
+void hal::runplay::Entered()
+{
+    g_told = false, g_price = 0, g_offers.clear();
+    const bool first = !Remember();
+    if (first) // (a run from before there was a memorial)
+    {
+        Record("runs", 1), Record("best", Num("stage")), Record("won", Num("won"));
+        for (int i = 0; i < Num("gone"); i++)
+            if (const std::vector<std::string> f = Split(RunGet("lost." + std::to_string(i))); f.size() > 5)
+            {
+                Own o;
+                o.label = f[0], o.km = atoi(f[3].c_str()), o.wins = atoi(f[5].c_str());
+                Bury(o, "");
+            }
+    }
+    if (RunGet("view") == "won" && Num("stage") == kFinale) // (and one that ended where the finale now is)
+        Record("best", std::max(Record("best"), kFinale)), Put("step", 0), Put("lane", 0), RunPut("path", ""), RunPut("view", "finale");
+}
 
 // what the car being looked at costs on the game's own pages; 0: what the game says
 extern "C" int GT4_GAME_ABI gt4_run_price(void) { return hal::RunOn() ? g_price : 0; }
@@ -1291,7 +1548,7 @@ extern "C" const char* GT4_GAME_ABI gt4_run_name(int index, unsigned metres, con
         return name;
     static std::map<std::string, const char*> made; // (the game keeps none of them long, but they are few)
     const std::vector<std::string> f = index >= 0 ? Split(RunGet("car." + std::to_string(index))) : std::vector<std::string>{};
-    const std::string word = WordFor(int(metres / 1000), f.size() > 5 ? atoi(f[5].c_str()) : 0, f.size() > 6 ? atoi(f[6].c_str()) : 0);
+    const std::string word = f.size() > 7 && f[7] == "1" ? "Spent" : WordFor(int(metres / 1000), f.size() > 5 ? atoi(f[5].c_str()) : 0, f.size() > 6 ? atoi(f[6].c_str()) : 0);
     if (word.empty())
         return name;
     const auto [at, isNew] = made.try_emplace(word + " " + name, nullptr);
@@ -1308,6 +1565,8 @@ void hal::RunStart()
         return Log("run: the disc's tables did not read, no challenge run's races");
     const std::string race = std::string(kSeries) + "_0001";
     g_key = VspecNewKey(race);
+    if (std::map<uint32_t, std::vector<uint8_t>> rows; races.count("en_grandvalley300_0001") && VspecRows("RACE", rows))
+        g_wear = rows[races.at("en_grandvalley300_0001")];
     ModEventsOwn(kSeries, "Carzlocke", "A race of the run", kBase, "",
         "RACE +" + race + " from " + kBase + " @0x45:u8=0 @0x46:u8=0 @0x48:u8=0 @0x49:u8=0 @0x4A:u8=0 @0x38:s16=0 @0x3A:s16=0 @0x92:u8=0 @0x94:u8=0 @0x95:u8=0 @0x96:u8=0\n");
 }
@@ -1329,6 +1588,9 @@ bool hal::RunRow(uint32_t key, void* row)
     r[0x43] = uint8_t(g_race.laps), r[0x3E] = uint8_t(g_race.cars), r[0x4A] = g_race.course->tire;
     memset(r + 0x57, g_race.pace, 8); // the drivers' speed and braking, percent
     memset(r + 0x5F, g_race.throttle, 4);
+    const bool wear = g_race.twist == Twist::WornTyres || g_race.twist == Twist::FastWear;
+    if (wear && g_wear.size() >= 0x74)
+        r[0x4F] = g_wear[0x4F], memcpy(r + 0x6B, &g_wear[0x6B], 9);
     return true;
 }
 int hal::RunPool(uint32_t key, void* to)
@@ -1352,12 +1614,20 @@ extern "C" int GT4_GAME_ABI gt4_run_stock(void)
 {
     return !g_live ? 0 : hal::VspecFeature("road_tyres") ? 2 : 1;
 }
-bool hal::RunNoAids()
+int hal::RunRule()
 {
     if (!g_live)
-        return false;
+        return 0;
     std::lock_guard guard(g_raceLock);
-    return g_race.noAids;
+    return int(g_race.twist);
+}
+bool hal::RunNoAids() { return RunRule() == RUN_RULE_NO_AIDS; }
+extern "C" int GT4_GAME_ABI gt4_run_rule(void) { return hal::RunRule(); }
+// how far this race should wear a tyre, in the game's own count
+extern "C" int GT4_GAME_ABI gt4_run_wear(void)
+{
+    std::lock_guard guard(g_raceLock);
+    return std::max(g_race.wear, 1000);
 }
 
 // its grid: how many cars it has (0: this is no run's race), and the player's place in it from 0

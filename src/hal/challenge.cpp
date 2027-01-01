@@ -127,6 +127,7 @@ bool hal::RunOn()
 
 // "enter": "load" (it has a save), "new" or "" (it can't); "loaded": its save is in; "leave"; "on": "1" while one is played
 // "renew": a new run; "p|...": its page's (run_play.cpp), "arg|n": a part of the last answer to that
+std::filesystem::path hal::RunFolder() { return g_dir; }
 std::string hal::RunGet(const std::string& key) { return Get(key); }
 void hal::RunPut(const std::string& key, const std::string& value) { Put(key, value); }
 void hal::RunWrite() { Write(); }

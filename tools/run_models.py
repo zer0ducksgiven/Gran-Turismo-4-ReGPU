@@ -239,6 +239,23 @@ def crates():  # a big one and a small one, with ribbons
     return tris, [(206, 160, 98), (150, 106, 58), (214, 44, 40), WHITE], (0.05, 0.0, 2.9, 2.2)
 
 
+def wreath():  # a winner's wreath on a black stone
+    K, G, Y = range(3)
+    tris = box((-0.66, 0, -0.26), (0.66, 0.12, 0.26), K) + box((-0.52, 0.12, -0.13), (0.52, 1.16, 0.13), K)
+    tris += slab([(-0.52, 1.16), (0.52, 1.16), (0.52, 1.18), (0.0, 1.34), (-0.52, 1.18)], 0.13, K)  # its top
+    for s in (1, -1):
+        for i in range(8):
+            a = math.radians(-78 + 19.5 * i)
+            x, y = s * 0.33 * math.cos(a), 0.66 + 0.35 * math.sin(a)
+            d = np.array([s * -math.sin(a), math.cos(a)])
+            n = np.array([d[1], -d[0]])
+            at = np.array([x, y])
+            leaf = [tuple(at - d * 0.11), tuple(at + n * 0.065), tuple(at + d * 0.13), tuple(at - n * 0.065)]
+            tris += moved(slab(leaf, 0.035, G), np.eye(3), np.array([0, 0, 0.17]))
+    tris += moved(slab([(0.0, 0.34), (0.16, 0.16), (0.07, 0.15), (0.0, 0.24), (-0.07, 0.15), (-0.16, 0.16)], 0.04, Y), np.eye(3), np.array([0, 0, 0.19]))
+    return tris, [(58, 60, 68), (66, 150, 74), GOLD, WHITE], (0.0, 0.0, 2.1, 1.2)
+
+
 def swap():  # two arrows that chase each other
     A, B = 0, 1
     tris, T, cy = [], 0.11, 0.80
@@ -255,6 +272,6 @@ def swap():  # two arrows that chase each other
 
 text = ("#pragma once\n// The challenge run's icons, by tools/run_models.py (map_models.h has what is what)\n#include \"hal/map_models.h\"\n")
 for one in (("RunFlag", flag, 0.80), ("RunElite", elite, 0.78), ("RunCrown", crown, 0.90), ("RunQuestion", question, 0.80), ("RunTyres", tyres, 0.80), ("RunSpanner", spanner, 0.76), ("RunPin", pin, 0.75), ("RunGarage", garage, 0.86),
-            ("RunKey", key, 0.78), ("RunLights", lights, 0.84), ("RunWheel", wheel, 0.80), ("RunCrates", crates, 0.80), ("RunSwap", swap, 0.78)):
+            ("RunKey", key, 0.78), ("RunLights", lights, 0.84), ("RunWheel", wheel, 0.80), ("RunCrates", crates, 0.80), ("RunSwap", swap, 0.78), ("RunWreath", wreath, 0.84)):
     text += emit(*one)
 (ROOT / "src/hal/run_models.h").write_text(text, encoding="utf-8", newline="\n")

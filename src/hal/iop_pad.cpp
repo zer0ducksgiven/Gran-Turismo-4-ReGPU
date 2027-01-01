@@ -27,6 +27,8 @@
 #include "hal/kernel.h"
 #include "hal/memory.h"
 #include "hal/spu2.h"
+#include "../game/include/run_rules.h"
+#include "run_play.h"
 #include "chase_camera.h"
 #include "cockpit_seat.h"
 #include "pad_layout.h"
@@ -1025,11 +1027,17 @@ void SkipViews(uint16_t& pressed)
     }
     const auto& s = GetSettings();
     const uint64_t now = GetTickCount64();
-    if (!Driving() || ChaseActive() || view < 0 || view > 2 || s.raceViews[view] || now - g_raceViewAt.load() > 300 || view == leaving)
+    // a run's race from the car only: the views up the chase camera's way are out, and the bonnet is in whatever is set
+    const bool inside = Driving() && hal::RunRule() == RUN_RULE_BONNET;
+    if (inside && ChaseActive())
+        ChaseLeave();
+    const bool allowed[] = { s.raceViews[0], s.raceViews[1] || (inside && !s.raceViews[0]), s.raceViews[2] && !inside };
+    const bool chase = s.chase.inCycle && !inside;
+    if (!Driving() || ChaseActive() || view < 0 || view > 2 || allowed[view] || now - g_raceViewAt.load() > 300 || view == leaving)
         return;
-    if (!s.raceViews[0] && !s.raceViews[1] && !s.raceViews[2] && !(s.chase.inCycle))
+    if (!allowed[0] && !allowed[1] && !allowed[2] && !chase)
         return;
-    if (view == 2 && s.chase.inCycle)
+    if (view == 2 && chase)
     {
         if (ChaseSelectPressed())
             Log("pad: the chase view is off: Ultracam in its place");

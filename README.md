@@ -150,8 +150,9 @@ map, race the same events together, and if one of you wins, you all do. While yo
 ### Carzlocke
 
 A roguelike mode on the title menu, under Gran Turismo Mode. You start with one cheap car and a map of branching stops: races,
-used car lots, parts, bosses and chance events. **Lose a race and you lose the car you raced.** Each run is different and keeps its
-own save, so your career isn't touched. [How it works](docs/CHALLENGE-RUN.md).
+used car lots, auctions, parts and chance events, with a boss at the end of each of eight stages. **Lose a race and you lose the car
+you raced.** The finale asks for a garage, not one car: four finalists and then the champion, and a car that wins is done. Each run is
+different and keeps its own save, so your career isn't touched. [How it works](docs/CHALLENGE-RUN.md).
 
 ### Tuning and GT Auto
 
