@@ -47,7 +47,7 @@ def capture(args, name, exe, native):
         env["GT4_COMMAND_REPLAY"] = str(args.replay_at)
     instance = GT4Instance.launch(exe=exe, disc=args.disc, direct_race={"course": args.track, "skip_countdown": True}, autodrive=True,
                                   clock_seed=42, physics_hz=args.physics_hz, extra_env=env, profile=args.profile,
-                                  width=args.size[0], height=args.size[1])
+                                  ini_extra=args.ini, width=args.size[0], height=args.size[1])
     try:
         game = instance.client
         game.wait_for_race()
@@ -110,6 +110,8 @@ def main():
     parser.add_argument("--check-alpha", action="store_true", help="also gate display alpha, which can retain boot art")
     parser.add_argument("--tolerance", type=int, default=0)
     parser.add_argument("--fraction", type=float, default=0)
+    parser.add_argument("--ini", action="append", default=[], metavar="LINE",
+                        help='a line of gt4.ini for both runs, e.g. "rygar = true" (repeatable)')
     args = parser.parse_args()
     if not (320 <= args.size[0] <= 16384 and 240 <= args.size[1] <= 16384):
         parser.error("size must be between 320x240 and 16384x16384")
