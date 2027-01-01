@@ -605,7 +605,7 @@ struct Pass
     ComPtr<ID3D12DescriptorHeap> srvs, rtvs;
     UINT srvStep = 0, next = 0;
     ComPtr<ID3D12Resource> mask, maskDepth, falling, sky, held; // and the depths it was made with; the drops in the air; the sky alone; a pixel a light (HeldPS)
-    ComPtr<ID3D12Resource> tile4, tile16; // 1/4 and 1/16 tile summaries: R = min sky hill score (dilated), G = max carFaces alpha
+    ComPtr<ID3D12Resource> tile4, tile16; // 1/4 and 1/16 tile summaries of the minimum sky hill score
     ComPtr<ID3D12Resource> air[3]; // AirPS's
     ComPtr<ID3D12Resource> eyes;   // one pixel, ShadePS's: how much shade the eye is used to
     ComPtr<ID3D12Resource> marks; // a stencil as large as the target: which pixels are done

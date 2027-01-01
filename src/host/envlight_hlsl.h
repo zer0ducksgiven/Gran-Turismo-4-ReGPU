@@ -519,22 +519,19 @@ float3 Sky(float3 dir, float3 day, const int skyTime)
             if (moonOn > 0)
             {
                 const float m = dot(dir, moon);
-                [branch] if (m > .5)
+                float3 disc = 0;
+                if (m > .9997)
                 {
-                    float3 disc = 0;
-                    if (m > .9997)
-                    {
-                        // a ball lit from one side by its age (moonAge), with its grey seas
-                        const float3 side = normalize(cross(float3(0, 1, 0), moon));
-                        const float2 q = float2(dot(dir, side), dot(dir, cross(moon, side))) / .0135;
-                        const float r2 = dot(q, q);
-                        const float3 ball = float3(q, sqrt(saturate(1 - r2)));
-                        const float lit = smoothstep(-.05, .35, dot(ball, normalize(float3(sin(moonAge), .25, -cos(moonAge)))));
-                        const float seas = smoothstep(.35, .7, Soft(q * 2.1 + 7, 33)) * .7 + Soft(q * 6 + 3, 34) * .3;
-                        disc = smoothstep(1, .86, r2) * (.012 + lit) * (.52 - .34 * seas) * float3(.86, .85, .80);
-                    }
-                    n += moonOn * (1 - c * .92) * (disc + pow(saturate(m), 900) * .018 + pow(saturate(m), 40) * .0012);
+                    // a ball lit from one side by its age (moonAge), with its grey seas
+                    const float3 side = normalize(cross(float3(0, 1, 0), moon));
+                    const float2 q = float2(dot(dir, side), dot(dir, cross(moon, side))) / .0135;
+                    const float r2 = dot(q, q);
+                    const float3 ball = float3(q, sqrt(saturate(1 - r2)));
+                    const float lit = smoothstep(-.05, .35, dot(ball, normalize(float3(sin(moonAge), .25, -cos(moonAge)))));
+                    const float seas = smoothstep(.35, .7, Soft(q * 2.1 + 7, 33)) * .7 + Soft(q * 6 + 3, 34) * .3;
+                    disc = smoothstep(1, .86, r2) * (.012 + lit) * (.52 - .34 * seas) * float3(.86, .85, .80);
                 }
+                n += moonOn * (1 - c * .92) * (disc + pow(saturate(m), 900) * .018 + pow(saturate(m), 40) * .0012);
             }
             if (c > 0)
             {
@@ -810,7 +807,7 @@ uint4 TileHeader(uint2 at)
 void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, bool isSurface, out float3 sum, out float3 shine, out float3 glow)
 {
     float3 spec = 0, masts = 0, beams = 0;
-    sum = shine = glow = 0;
+    sum = glow = 0;
     const uint4 hdr = TileHeader(at);
     const uint tBox = hdr.x, nBox = hdr.y, tLit = tBox + nBox, nLit = hdr.z, tSeen = tLit + nLit, nSeen = hdr.w;
     const float haze = 1 + 7 * saturate(fog * 60) + 3 * saturate(rain + snow);
@@ -827,11 +824,7 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, bool
             [branch] if (d2 < reach2)
             {
                 const float kind = light[which].kind;
-#ifdef DRY
-                on = kind < .5 || (kind < 1.5 && dot(to, light[which].dir) < 0);
-#else
                 on = kind < .5 || ((kind < 1.5 || gloss > 0) && dot(to, light[which].dir) < 0); // (a car's shine only ahead; tail lights only on glossy surfaces)
-#endif
             }
             [branch] if (on)
             {
@@ -839,7 +832,6 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, bool
                 const float away = sqrt(d2);
                 const float3 l = to / max(away, 1e-3);
                 const float ahead = dot(-l, s.dir);
-#ifndef DRY
                 float3 h = 0;
                 float streak = 0;
                 [branch] if (gloss > 0)
@@ -850,7 +842,6 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, bool
                 [branch] if (s.kind > 1.5)
                     spec += s.colour * saturate(ahead * 2) * streak * 2.2 / (1 + d2 * .02);
                 else
-#endif
                 {
                     float a = 1 - d2 / reach2;
                     a *= a;
@@ -886,26 +877,13 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, bool
                         beams += s.colour * (a * shape * smoothstep(-.02, .03, dot(N, l)) * (BACK + (1 - BACK) * nl));
                     else
                         sum += s.colour * (a * shape * (.15 + .85 * nl));
-#ifndef DRY
                     if (s.kind > .5)
                         spec += s.colour * a * (.15 * saturate(ahead * 4) + .85 * shape) * streak * .5;
                     else if (streak > 0) // (water mirrors what is seen in it at a flat angle, far ahead, and little of what stands above the road just before the car)
                         masts += s.colour * a * streak * saturate(.1 + 2.5 * pow(1 - saturate(dot(V, h)), 5));
-#endif
                 }
             }
         }
-        // (no brighter than a sunny day: one car's beams close by just reach it, a whole grid's together aren't more)
-        const float full = dot(sum, float3(.3, .59, .11)), eased = full / (1 + .3 * full);
-        sum *= (eased > 1 ? 1 + (eased - 1) / (1 + 2 * (eased - 1)) : eased) / max(full, 1e-6);
-        // (eyes used to the night see what a beam falls on brighter than that: up to MOST times, and a whole grid's no more)
-        static const float MOST = 3.2;
-        sum += beams / (1 + dot(beams, float3(.3, .59, .11)) / MOST);
-#ifndef DRY
-        // (a mast's many lamps mirrored in a wet road, one over the other: a streak, not a white sheet; paler the lighter the day is)
-        masts *= lerp(.35, 1, night * night) * (.3 + .7 * pow(1 - saturate(dot(N, V)), 5)) / (1 + 5 * dot(masts, float3(.3, .59, .11))); // (and less of it at one's feet)
-        shine = masts + spec / (1 + 2.8 * dot(spec, float3(.3, .59, .11)));
-#endif
     }
     [branch] if (nSeen > 0)
     {
@@ -934,6 +912,15 @@ void Lamps(float3 P, float3 N, float3 V, float gloss, uint2 at, float dist, bool
             }
         }
     }
+    // (no brighter than a sunny day: one car's beams close by just reach it, a whole grid's together aren't more)
+    const float full = dot(sum, float3(.3, .59, .11)), eased = full / (1 + .3 * full);
+    sum *= (eased > 1 ? 1 + (eased - 1) / (1 + 2 * (eased - 1)) : eased) / max(full, 1e-6);
+    // (eyes used to the night see what a beam falls on brighter than that: up to MOST times, and a whole grid's no more)
+    static const float MOST = 3.2;
+    sum += beams / (1 + dot(beams, float3(.3, .59, .11)) / MOST);
+    // (a mast's many lamps mirrored in a wet road, one over the other: a streak, not a white sheet; paler the lighter the day is)
+    masts *= lerp(.35, 1, night * night) * (.3 + .7 * pow(1 - saturate(dot(N, V)), 5)) / (1 + 5 * dot(masts, float3(.3, .59, .11))); // (and less of it at one's feet)
+    shine = masts + spec / (1 + 2.8 * dot(spec, float3(.3, .59, .11)));
 }
 // The lamps and the mist for this pixel from the four of AirPS around it, as far as they show the same surface (P, N; far: the sky).
 // False: none does

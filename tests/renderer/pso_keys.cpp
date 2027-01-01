@@ -74,11 +74,10 @@ int main()
         const auto merged = PsoKeysFor(known, shared);
         for (const uint32_t k : plain)
             Check(merged.count(PsoDrawn(k, merge)), "missing with shared pixel shaders", k);
-        std::vector<uint32_t> restart = known;
-        restart.insert(restart.end(), merged.begin(), merged.end());
-        const auto warmed = PsoKeysFor(restart, ways);
-        for (const uint32_t k : plain)
-            Check(warmed.count(k), "merged cache lost a shader variant", k);
+        const std::vector<uint32_t> restart(merged.begin(), merged.end());
+        Check(PsoKeysFor(restart, shared) == merged, "shared cache changes on restart", merge);
+        for (const uint32_t k : merged)
+            Check(PsoDrawn(k, merge) == k, "shared pipeline cannot be drawn", k);
     }
     for (const uint32_t k : { 0x83042168u, 0x831FA144u, 0x832FE000u, 0x8B3BA144u, 0x8B1C2168u, 0x003BA148u })
         Check(plain.count(k), "missing specialized sampler or alpha test", k);

@@ -57,6 +57,28 @@ void FoldDarken(hal::GsFrame& f)
     }
 }
 
+// A bounding box and a sum of areas cannot rule out a gap balanced by an overlap.
+// Accept one sprite or a run of adjacent strips with exactly matching edges.
+bool SpriteCover(const hal::GsPrim* data, size_t count, float left, float top, float right, float bottom)
+{
+    const auto& first = data[0];
+    const float x = first.v[0].x, y = first.v[0].y;
+    if (x > left || y > top)
+        return false;
+    bool columns = true, rows = true;
+    float endX = x, endY = y;
+    for (size_t i = 0; i < count; i++)
+    {
+        const auto& p = data[i];
+        if ((p.regBits & 0x20) || p.xyoffset != first.xyoffset || p.v[0].x >= p.v[1].x || p.v[0].y >= p.v[1].y)
+            return false;
+        columns &= p.v[0].x == endX && p.v[0].y == y && p.v[1].y == first.v[1].y;
+        rows &= p.v[0].y == endY && p.v[0].x == x && p.v[1].x == first.v[1].x;
+        endX = p.v[1].x, endY = p.v[1].y;
+    }
+    return (columns || rows) && endX >= right && endY >= bottom;
+}
+
 // What a picture draws for nothing is left out:
 //  - the scene's depths, copied to a half and then a quarter of the size for the spray and the smoke to be tested against, on
 //    a track and at a moment with neither (nothing later in the picture uses the copy; the next picture makes its own);
@@ -159,18 +181,6 @@ void DropDead(hal::GsFrame& f)
     {
         static const bool envDebug = getenv("GT4_ENV_DEBUG") != nullptr;
         const auto plainNoZ = [](const hal::GsPrim& p) { return !(p.test & 0x4001) && (!((p.test >> 16) & 1) || ((p.test >> 17) & 3) == 1) && ((p.zbuf >> 32) & 1); };
-        const auto boxArea = [&](size_t a, size_t e, float* o) {
-            o[0] = o[1] = 1e9f, o[2] = o[3] = -1e9f;
-            float area = 0;
-            for (size_t k = a; k < e; k++)
-            {
-                const float dy = (f.smode2 & 3) == 3 ? (float((data[k].xyoffset >> 32) & 0xF) - 8.0f) / 16.0f : 0.0f;
-                for (int c = 0; c < 2; c++)
-                    o[0] = std::min(o[0], data[k].v[c].x), o[1] = std::min(o[1], data[k].v[c].y + dy), o[2] = std::max(o[2], data[k].v[c].x), o[3] = std::max(o[3], data[k].v[c].y + dy);
-                area += (data[k].v[1].x - data[k].v[0].x) * (data[k].v[1].y - data[k].v[0].y);
-            }
-            return area;
-        };
         for (size_t i = 0; i < n; i++)
         {
             const hal::GsPrim& g = data[i];
@@ -180,7 +190,7 @@ void DropDead(hal::GsFrame& f)
             size_t gEnd = i + 1;
             bool allZero = g.v[1].x > g.v[0].x && g.v[1].y > g.v[0].y;
             while (gEnd < n && data[gEnd].type == 6 && !data[gEnd].darken && data[gEnd].prim == g.prim && data[gEnd].tex0 == g.tex0 && data[gEnd].alpha == g.alpha &&
-                   data[gEnd].frame == g.frame && data[gEnd].test == g.test && data[gEnd].scissor == g.scissor && data[gEnd].fbTex == g.fbTex)
+                   data[gEnd].frame == g.frame && data[gEnd].test == g.test && data[gEnd].zbuf == g.zbuf && data[gEnd].xyoffset == g.xyoffset && data[gEnd].scissor == g.scissor && data[gEnd].fbTex == g.fbTex)
             {
                 if ((data[gEnd].v[1].rgba & 0xFFFFFF) != 0 || data[gEnd].v[1].x <= data[gEnd].v[0].x || data[gEnd].v[1].y <= data[gEnd].v[0].y)
                     allZero = false;
@@ -189,8 +199,12 @@ void DropDead(hal::GsFrame& f)
             const uint32_t to = fbpOf(g);
             if (allZero)
             {
-                float gb[4];
-                boxArea(i, gEnd, gb);
+                float left = g.v[0].x, top = g.v[0].y, right = g.v[1].x, bottom = g.v[1].y;
+                for (size_t j = i + 1; j < gEnd; j++)
+                {
+                    left = std::min(left, data[j].v[0].x), top = std::min(top, data[j].v[0].y);
+                    right = std::max(right, data[j].v[1].x), bottom = std::max(bottom, data[j].v[1].y);
+                }
                 for (size_t k = gEnd; k < n; k++)
                 {
                     const hal::GsPrim& q = data[k];
@@ -214,16 +228,13 @@ void DropDead(hal::GsFrame& f)
                     if (usesAd)
                         break;
                     // Check if this run unconditionally overwrites alpha over at least gb with the same scissor
-                    if (q.type == 6 && !q.darken && (q.frame >> 56) != 0xFF && ((q.frame >> 24) & 0xF) != 1 && q.scissor == g.scissor && plainNoZ(q))
+                    if (q.type == 6 && !q.darken && (q.frame >> 56) == 0 && ((q.frame >> 24) & 0x3F) == 0 && q.xyoffset == g.xyoffset && q.scissor == g.scissor && plainNoZ(q))
                     {
                         size_t oEnd = k + 1;
                         while (oEnd < n && data[oEnd].type == 6 && !data[oEnd].darken && data[oEnd].frame == q.frame && data[oEnd].prim == q.prim &&
-                               data[oEnd].alpha == q.alpha && data[oEnd].test == q.test && data[oEnd].scissor == q.scissor && data[oEnd].fbTex == q.fbTex)
+                               data[oEnd].alpha == q.alpha && data[oEnd].test == q.test && data[oEnd].zbuf == q.zbuf && data[oEnd].scissor == q.scissor && data[oEnd].fbTex == q.fbTex)
                             oEnd++;
-                        float ob[4];
-                        const float oArea = boxArea(k, oEnd, ob);
-                        if (ob[0] <= gb[0] + 0.01f && ob[1] <= gb[1] + 0.01f && ob[2] >= gb[2] - 0.01f && ob[3] >= gb[3] - 0.01f &&
-                            std::fabs(oArea - (ob[2] - ob[0]) * (ob[3] - ob[1])) < 1.0f)
+                        if (SpriteCover(data + k, oEnd - k, left, top, right, bottom))
                         {
                             for (size_t d = i; d < gEnd; d++)
                                 data[d].type = kDeadPrim;
@@ -1037,17 +1048,11 @@ void DropZeroOverlay(hal::GsFrame& f)
         }
         const float sw = float((sc >> 16) & 0x7FF) + 1.0f, sh = float((sc >> 48) & 0x7FF) + 1.0f;
         size_t cEnd = i;
-        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, area = 0.0f;
         while (cEnd < n && v[cEnd].type == 6 && v[cEnd].count == 2 && v[cEnd].frame == c0.frame && v[cEnd].prim == c0.prim &&
                v[cEnd].test == c0.test && v[cEnd].zbuf == c0.zbuf && v[cEnd].scissor == sc && !v[cEnd].Mem() && !v[cEnd].darken &&
                v[cEnd].v[1].rgba == 0)
-        {
-            x0 = std::min(x0, v[cEnd].v[0].x), y0 = std::min(y0, v[cEnd].v[0].y);
-            x1 = std::max(x1, v[cEnd].v[1].x), y1 = std::max(y1, v[cEnd].v[1].y);
-            area += (v[cEnd].v[1].x - v[cEnd].v[0].x) * (v[cEnd].v[1].y - v[cEnd].v[0].y);
             cEnd++;
-        }
-        if (x0 > 0.01f || y0 > 0.01f || x1 < sw - 0.6f || y1 < sh - 0.6f || area < sw * sh - 1.0f)
+        if (!SpriteCover(v.data() + i, cEnd - i, 0, 0, sw - .5f, sh - .5f))
         {
             i = cEnd;
             continue;
@@ -1068,7 +1073,7 @@ void DropZeroOverlay(hal::GsFrame& f)
         {
             const hal::GsPrim& p = v[oEnd];
             const uint32_t tfx = uint32_t((p.tex0 >> 35) & 3);
-            const bool addZero = ((p.prim >> 4) & 1) && ((p.prim >> 6) & 1) && !((p.prim >> 5) & 1) && !p.Mem() && !p.darken &&
+            const bool addZero = ((p.frame >> 24) & 0x3F) == 1 && ((p.prim >> 4) & 1) && ((p.prim >> 6) & 1) && !((p.prim >> 5) & 1) && !p.Mem() && !p.darken &&
                                  (p.alpha & 0xCF) == 0x48 && (tfx == 0 || tfx == 1) && ((p.zbuf >> 32) & 1) && !(p.test & 0x4001);
             // Sampling must stay strictly inside the cleared [0, sw) x [0, sh) box (REGION_CLAMP or in-bounds clamped UV)
             const uint32_t wms = uint32_t(p.clamp & 3), wmt = uint32_t((p.clamp >> 2) & 3);
@@ -1090,7 +1095,6 @@ void DropZeroOverlay(hal::GsFrame& f)
         }
         // Verify nothing after oEnd reads buf, reads zbuf (if written), or reads dst's alpha
         bool safe = true;
-        bool dstOverwritten = false;
         for (size_t k = oEnd; k < n && safe; k++)
         {
             const hal::GsPrim& q = v[k];
@@ -1105,7 +1109,7 @@ void DropZeroOverlay(hal::GsFrame& f)
                 if (!q.IsLocalCopy() && zbpOf(q) == zbuf && (((q.test >> 16) & 1) && ((q.test >> 17) & 3) > 1))
                     safe = false;
             }
-            if (!dstOverwritten && !q.IsLocalCopy() && fbpOf(q) == dst)
+            if (!q.IsLocalCopy() && fbpOf(q) == dst)
             {
                 if (((q.test >> 14) & 1) || (((q.prim >> 6) & 1) && ((q.alpha >> 4) & 3) == 1))
                     safe = false;

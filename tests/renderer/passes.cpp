@@ -239,6 +239,25 @@ int main()
         DropDead(f);
         assert(f.prims[0].type == kDeadPrim && f.prims[2].type == 6);
 
+        auto masked = dark;
+        masked.frame |= 1ull << 56;
+        f.prims = { zeroGlare, masked };
+        DropDead(f);
+        assert(f.prims[0].type == 6);
+
+        // Equal total area and bounds, but the overlap on the left hides a gap on the right.
+        auto first = dark, mid = dark, last = dark;
+        first.v[1].x = 199.5f;
+        mid.v[0].x = 99.5f, mid.v[1].x = 299.5f;
+        last.v[0].x = 399.5f;
+        f.prims = { zeroGlare, first, mid, last };
+        DropDead(f);
+        assert(f.prims[0].type == 6);
+        mid.v[0].x = 199.5f, mid.v[1].x = 399.5f;
+        f.prims = { zeroGlare, first, mid, last };
+        DropDead(f);
+        assert(f.prims[0].type == kDeadPrim);
+
         // Non-zero RGB glare must stay.
         hal::GsPrim litGlare = zeroGlare;
         litGlare.v[1].rgba = 0x80404040;
@@ -273,6 +292,12 @@ int main()
         f.prims = { clr, ov };
         DropZeroOverlay(f);
         assert(f.prims[0].type == kDeadPrim && f.prims[1].type == kDeadPrim);
+
+        auto stripes = clr;
+        stripes.regBits |= 0x20;
+        f.prims = { stripes, ov };
+        DropZeroOverlay(f);
+        assert(f.prims[0].type == 6 && f.prims[1].type == 6);
 
         // Non-zero clear color must stay.
         hal::GsPrim nzClr = clr;
