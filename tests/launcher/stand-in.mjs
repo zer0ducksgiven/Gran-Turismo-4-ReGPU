@@ -106,6 +106,7 @@ function creator(test) {
 }
 
 export const fake = (platform, { first = false } = {}) => `(() => {
+  navigator.getGamepads = () => [] // (the PC's own controllers would press buttons in the tests)
   const settings = ${JSON.stringify(first ? { ...settings, disc: "", launcherSetup: false, vspec: false } : settings)}
   ${campaigns}
   ${creator}
