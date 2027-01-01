@@ -249,12 +249,11 @@ uint64_t g_fbDrawn[512];
 // page since makes local memory current again): its FBP in blocks and FBW
 struct PageDraw { uint64_t stamp; uint32_t fbp, fbw; };
 PageDraw g_pageDrawn[512];
-#if GT4_SPECII
 // The last draw that wrote each page's alpha bytes (for PSMT8H reads). Spec II clears its two
 // 640x224 buffers at 0 and 2240 with one 24-bit 640x448 sprite into the first, so the pages of the
 // second were last drawn by buffer 0 while the camera-cut snapshot's alpha bytes live in 2240's own.
+// GT4 draws there between the snapshot and the crossfade too.
 PageDraw g_pageAlphaDrawn[512];
-#endif
 uint32_t g_pageDraws[512]; // draws into each page (ClutLoad's memo: a CLUT made of what was drawn)
 uint64_t g_pageTouched[512]; // g_uploadCount of the last upload into each page, changed or not
 alignas(64) uint64_t g_buildSerial = 0; // identifies the frame being built
@@ -353,12 +352,7 @@ int PrimVertices(int type)
 // what is there (the renderer's target does)
 bool GpuPage(uint32_t page, uint32_t& fbp, uint32_t& fbw, bool alphaBytes = false)
 {
-#if GT4_SPECII
     const PageDraw& d = alphaBytes && g_pageAlphaDrawn[page & 511].stamp > g_pageTouched[page & 511] ? g_pageAlphaDrawn[page & 511] : g_pageDrawn[page & 511];
-#else
-    (void)alphaBytes;
-    const PageDraw& d = g_pageDrawn[page & 511];
-#endif
     if (!d.stamp || d.stamp <= g_pageTouched[page & 511])
         return false;
     fbp = d.fbp, fbw = d.fbw;
@@ -379,10 +373,13 @@ void PageIntoBuffer(hal::GsPrim& p)
     if (fbw != 0 || (fpsm != 0 && fpsm != 1)) // (FBW 1 is GT4's 64-wide scratch buffers' own)
         return;
     // the widest buffer (then the nearest) whose 8 rows of pages hold this one: a small buffer
-    // drawn earlier inside a frame buffer (the race's 128-wide ones) must not hide it
+    // drawn earlier inside a frame buffer (the race's 128-wide ones) must not hide it. One as wide as the
+    // screen holds 448 lines, two of the 224-line ones: at a race's start nothing was drawn in the one between
+    // the two screen buffers yet, where the snapshot's green goes. Its first row alone was found, the rest became
+    // targets of their own, and the picture before the race faded out magenta, over a green one.
     uint32_t base = 0, bw = 0;
     for (uint32_t b = page + 1; b-- > 0;)
-        if (g_baseFbw[b] > bw && page - b < g_baseFbw[b] * 8u)
+        if (g_baseFbw[b] > bw && page - b < g_baseFbw[b] * (g_baseFbw[b] >= 10 ? 14u : 8u))
             base = b, bw = g_baseFbw[b];
     if (bw < 2)
         return;
@@ -457,14 +454,12 @@ void MarkDrawnPages(const hal::GsPrim& p)
             g_pageDraws[(fbp / 32 + py * pw + px) & 511]++;
             if (d.stamp != stamp || d.fbp != fbp || d.fbw != fbw)
                 d = { stamp, fbp, fbw }, g_fbDrawnVersion++;
-#if GT4_SPECII
             if (fpsm == 0 && (uint32_t(p.frame >> 32) >> 24) != 0xFF)
             {
                 PageDraw& a = g_pageAlphaDrawn[(fbp / 32 + py * pw + px) & 511];
                 if (a.stamp != stamp || a.fbp != fbp || a.fbw != fbw)
                     a = { stamp, fbp, fbw }, g_fbDrawnVersion++;
             }
-#endif
         }
     if (same && (x1 - x0) * (y1 - y0) <= (done.x1 - done.x0) * (done.y1 - done.y0))
         done.version = g_fbDrawnVersion; // (the larger box stays the one remembered)
@@ -1522,10 +1517,8 @@ void LocalCopy(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg)
             g_pageDraws[pg & 511]++;
             if (pd.stamp != stamp || pd.fbp != dbp || pd.fbw != dbw)
                 pd = { stamp, dbp, dbw }, g_fbDrawnVersion++;
-#if GT4_SPECII
             if (dpsm == 0)
                 g_pageAlphaDrawn[pg & 511] = { stamp, dbp, dbw };
-#endif
         });
         g_primCount++;
         return;

@@ -6092,6 +6092,10 @@ void GsRendererFrame()
     // (not for the views' frames, nor those between them, a readback's say: its hold showed the buffer's
     // last picture, another view's, in the next view's place)
     const bool hold = have && f.view < 0 && !g_tri.untagged && HoldsShown(f);
+    // (as wide as it was, too: a race's first picture, drawn into the buffer shown, stretched the page before it for a frame)
+    static bool wasWide = false;
+    if (have)
+        wasWide = g_r.wide = hold ? wasWide : g_r.wide;
     // the pictures between the last frame and this one: before it, or after it on a
     // double-buffered screen (InBetweenPlan)
     g_inPictures = hold ? -13 : 1;
@@ -10650,6 +10654,39 @@ void PairScrolled(const hal::GsFrame& p, const hal::GsFrame& f)
     }
 }
 
+// Whether this frame's b, which goes with the frame before's p[j], lies corner for corner on another flat picture of that
+// frame that showed something else. GT4_INB_TRADE=0, for tests: never
+std::vector<std::pair<float, uint32_t>> g_stood; // the frame before's flat pictures by their first corner's x
+bool g_stoodKnown = false;                       // (listed when first asked for, each frame)
+bool Traded(const hal::GsFrame& p, uint32_t j, const hal::GsFrame& f, const hal::GsPrim& b)
+{
+    static const bool on = !getenv("GT4_INB_TRADE") || atoi(getenv("GT4_INB_TRADE")) != 0;
+    if (!on || !Textured(b))
+        return false;
+    if (!g_stoodKnown)
+    {
+        g_stoodKnown = true, g_stood.clear();
+        for (uint32_t i = 0; i < p.prims.size(); i++)
+            if (const hal::GsPrim& a = p.prims[i]; !a.batch && a.type != native::kPrimShape && Textured(a) && Finite(a.v[0].x) && Shows(a))
+                g_stood.push_back({ a.v[0].x, i });
+        std::sort(g_stood.begin(), g_stood.end());
+    }
+    for (auto at = std::lower_bound(g_stood.begin(), g_stood.end(), std::pair<float, uint32_t>{ b.v[0].x - 0.6f, 0u }); at != g_stood.end() && at->first <= b.v[0].x + 0.6f; ++at)
+    {
+        const hal::GsPrim& a = p.prims[at->second];
+        if (at->second == j || a.type != b.type || a.count != b.count || (a.frame & 0x1FF) != (p.prims[j].frame & 0x1FF) || a.scissor != b.scissor)
+            continue;
+        hal::GsVertex was[3];
+        Was(p, a, f, b, was);
+        bool same = true;
+        for (int k = 0; k < b.count && same; k++)
+            same = std::fabs(was[k].x - b.v[k].x) < 0.6f && std::fabs(was[k].y - b.v[k].y) < 0.6f;
+        if (same && !SameTexels(p, a, f, b))
+            return true;
+    }
+    return false;
+}
+
 int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt)
 {
     const hal::GsFrame& p = g_in.prev;
@@ -10800,6 +10837,7 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
         }
     }
     PairScrolled(p, f);
+    g_stoodKnown = false;
     // the rest by key
     for (uint32_t i = 0; i < f.prims.size(); i++)
     {
@@ -10878,6 +10916,10 @@ int InBetweenPlan(hal::GsFrame& f, std::chrono::steady_clock::time_point takenAt
                     }
                     break;
                 }
+        // (come to rest exactly where another picture stood the frame before: two traded places, neither moved. The Quick Menu's
+        // orange button and the grey one it takes the place of slid over the rows between)
+        if (j >= 0 && !b.batch && moved > 6.0f && Traded(p, uint32_t(j), f, b))
+            j = -1;
         // GT4_INB_DEBUG=d: each 2D primitive's pairing, those that moved more than d GS pixels and
         // those left unpaired (a pairing study: "frame" is the picture number before this frame's)
         static const float dbg = getenv("GT4_INB_DEBUG") ? float(atof(getenv("GT4_INB_DEBUG"))) : -1.0f;
