@@ -58,6 +58,9 @@ namespace
 {
 constexpr UINT kBuffers = 3;
 
+#if !GT4_MACOS
+#include "host/renderer/no_screen.inl"
+#endif
 struct Presenter
 {
     HWND window = nullptr;
@@ -971,6 +974,17 @@ bool PresenterInit()
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     sd.Flags = g_p.tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
     ComPtr<IDXGISwapChain1> sc1;
+#if !GT4_MACOS
+    if (getenv("GT4_NO_SCREEN") && atoi(getenv("GT4_NO_SCREEN")))
+    {
+        sd.Width = std::max(sd.Width, 8u), sd.Height = std::max(sd.Height, 8u);
+        auto* none = new NoScreen;
+        none->device = g_p.device, none->desc = sd;
+        sc1.Attach(none);
+        Check(none->Make(), "GT4_NO_SCREEN");
+    }
+    else
+#endif
     Check(g_p.factory->CreateSwapChainForHwnd(g_p.queue.Get(), g_p.window, &sd, nullptr, nullptr, &sc1), "CreateSwapChainForHwnd");
     g_p.factory->MakeWindowAssociation(g_p.window, DXGI_MWA_NO_ALT_ENTER); // we handle Alt+Enter
     Check(sc1.As(&g_p.swapChain), "IDXGISwapChain3");
