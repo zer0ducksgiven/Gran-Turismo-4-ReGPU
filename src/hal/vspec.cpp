@@ -2471,7 +2471,11 @@ static const char* impl_gt4_vspec_menu(const char* what)
 {
     static std::string text;
     if (!strcmp(what, "version"))
-        text = "ReGPU " GT4PC_VERSION " Z-tune";
+    {
+        // (0.99.1 is the first release candidate of 1.0: the number stays below 1.0's, which is an update to it)
+        constexpr std::string_view v = GT4PC_VERSION, rc = "0.99.";
+        text = v.starts_with(rc) ? "ReGPU 1.0 RC" + std::string(v.substr(rc.size())) + " Z-tune" : "ReGPU " GT4PC_VERSION " Z-tune";
+    }
     else if (!strncmp(what, "Dealer", 6))
         for (text = what + 6; char& c : text)
             c = char(tolower(uint8_t(c)));

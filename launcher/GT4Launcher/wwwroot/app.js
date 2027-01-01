@@ -240,9 +240,11 @@ function macWords() {
   while (walk.nextNode()) if (say(walk.currentNode.data) !== walk.currentNode.data) walk.currentNode.data = say(walk.currentNode.data)
 }
 
+// 0.99.1 is the first release candidate of 1.0
+const versionName = v => String(v).replace(/^0\.99\.(\d+)$/, "1.0 RC$1")
 function renderUpdate() {
   const u = update
-  $("v-installed").textContent = (u && u.installed) || (state && state.version) || "-"
+  $("v-installed").textContent = versionName((u && u.installed) || (state && state.version) || "-")
   $("v-latest").textContent = (u && u.latest) || "-"
   shellRender()
   const us = $("update-state")

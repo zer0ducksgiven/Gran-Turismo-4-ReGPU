@@ -667,7 +667,7 @@ function shellRender() {
   $("head-xp-name").textContent = x.name
   const tile = $("bar").querySelector('[data-go="update"]')
   if (tile) {
-    tile.dataset.help = ready ? `Update: Version ${update.latest} is ready. You have ${update.installed}` : update && update.latest ? `Update: You have the latest version, ${update.installed}. See what is new in it` : "Update: Your version, the latest one and what is new in it"
+    tile.dataset.help = ready ? `Update: Version ${update.latest} is ready. You have ${versionName(update.installed)}` : update && update.latest ? `Update: You have the latest version, ${versionName(update.installed)}. See what is new in it` : "Update: Your version, the latest one and what is new in it"
     if (ready === !tile.querySelector(".badge")) ready ? tile.append(el("div", "badge", "1")) : tile.querySelector(".badge").remove()
   }
   choice("quality", QUALITY)
@@ -679,7 +679,7 @@ function shellRender() {
   }
   for (const r of document.querySelectorAll("input[type=range]")) r.style.setProperty("--p", (r.value - r.min) / (r.max - r.min) * 100 + "%")
   fill($("launcherWindow"), [{ value: "auto", name: "Automatic" }, { value: "full", name: "Fullscreen" }, { value: "window", name: "Window" }], state.settings.launcherWindow)
-  $("about-version").textContent = "Version " + state.version
+  $("about-version").textContent = "Version " + versionName(state.version)
   xpList()
   const changed = changedKeys()
   for (const e of document.querySelectorAll("#panels .changed")) e.classList.remove("changed")
