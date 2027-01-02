@@ -354,13 +354,15 @@ void gt4_coop_event_field(char *course) {
     char spec[0x178];
     gt4_coop_cars_set(role ? n : 0);
     if (!role) return;
+    /* +0x198, where a car's input comes from: 0x100 this copy's wheel and pad, 0 nobody here. Only car[0] has 0x100, as in
+       GT4's own network race (RaceNetBattleInformation__virtual_12): another car with it gives the wheel its forces too. */
     for (i = n - guests; n - guests > 1 && i < n && !later; i++) { /* (the added cars are some car, whatever comes) */
         func_004452F8(car[i] + 0x20, car[1] + 0x20);
-        I32(car[i], 0x198) = I32(car[1], 0x198);
+        I32(car[i], 0x198) = 0;
     }
     if (role == 2) {
         if (!guest_count) return; /* nothing came: this race is its own */
-        gt4_coop_entry_put(-1, n, I32(course, 0), I32(car[0], 0x3444), I32(car[0], 0x198), 0, car[0] + 0x20);
+        gt4_coop_entry_put(-1, n, I32(course, 0), I32(car[0], 0x3444), 0, 0, car[0] + 0x20);
         I32(course, 0) = guest_laps;
         for (i = 0; i < n; i++) {
             const int at = i == 0 ? own : i == own ? 0 : i;
@@ -369,7 +371,7 @@ void gt4_coop_event_field(char *course) {
             I32(c, 0x3444) = start;
             if (c != car[0]) { /* (its own car as it is) */
                 func_004452F8(c + 0x20, spec);
-                I32(c, 0x198) = kind;
+                I32(c, 0x198) = 0;
             }
             slot_put(at, c, came);
         }
@@ -378,10 +380,10 @@ void gt4_coop_event_field(char *course) {
             const int guest = i - (n - guests) + 1; /* (the first is 1) */
             if (i && guest > 0 && take_entry(-guest, &count, &laps, &start, &kind, spec)) {
                 func_004452F8(car[i] + 0x20, spec);
-                I32(car[i], 0x198) = kind;
+                I32(car[i], 0x198) = 0;
                 slot_put(i, car[i], POINTS(i));
             }
-            gt4_coop_entry_put(i, n, I32(course, 0), I32(car[i], 0x3444), I32(car[i], 0x198), POINTS(i), car[i] + 0x20);
+            gt4_coop_entry_put(i, n, I32(course, 0), I32(car[i], 0x3444), 0, POINTS(i), car[i] + 0x20);
         }
     }
     func_003C0700(course);
