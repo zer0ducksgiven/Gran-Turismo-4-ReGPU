@@ -8,7 +8,8 @@ decompilation, and the PlayStation 2's hardware is replaced with native PC code,
 renderer modelled on [ReGPU](https://github.com/zer0ducksgiven/ReGPU). It comes with [Z-tune](#z-tune), its own
 overhaul of GT Mode.
 
-**Latest release: [1.0](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v1.0.0)**, which adds the
+**Latest release: [1.0.1](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v1.0.1)**, a small fix for
+[1.0](https://github.com/zer0ducksgiven/Gran-Turismo-4-ReGPU/releases/tag/v1.0.0), which added the
 cockpit view with 3D interiors, [Carzlocke](#carzlocke), [campaigns](docs/CAMPAIGNS.md) and, as a beta,
 [GT Mode co-op](#gt-mode-co-op-beta).
 [Install it](#installing), see
