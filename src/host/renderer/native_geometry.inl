@@ -110,6 +110,7 @@ bool MeshBlank(UINT64 at, UINT64 bytes)
 }
 void MeshRoom(UINT64 at, UINT64 bytes)
 {
+#if !GT4_MACOS // (all of it is there from the start)
     if (!g_meshReserved || !bytes)
         return;
     std::vector<bool>& has = g_meshHas;
@@ -143,6 +144,7 @@ void MeshRoom(UINT64 at, UINT64 bytes)
         RenderQueue()->UpdateTileMappings(g_meshRing.Get(), 1, &from, &size, heaps.back().Get(), 1, &flags, &heapTile, &tiles, D3D12_TILE_MAPPING_FLAG_NONE);
         has[k] = true, used += kMeshChunk;
     }
+#endif
 }
 void MeshCopy(ID3D12GraphicsCommandList* list, int line, UINT64 at, ID3D12Resource* from, UINT64 off, UINT64 bytes)
 {

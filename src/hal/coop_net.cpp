@@ -733,7 +733,7 @@ void RoomWork()
                 Log("co-op: in session %s as the %s, seat %d", g.code.c_str(), g.role == 1 ? "host" : "guest", g.seat);
                 State(g.role == 1 ? CoopLink::Waiting : CoopLink::Searching);
                 if (g.role == 2 && GetSettings().coopName.empty() && !getenv("GT4_COOP_NAME"))
-                    sprintf_s(g.mine.name, "Player %d", g.seat + 1);
+                    sprintf_s(g.mine.name, sizeof g.mine.name, "Player %d", g.seat + 1);
                 if (g.role == 1 && !g.codeFile.empty())
                     if (HANDLE f = CreateFileA(g.codeFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); f != INVALID_HANDLE_VALUE)
                     {
@@ -1115,7 +1115,7 @@ void Start()
     if (name && *name)
         strncpy_s(g.mine.name, name, _TRUNCATE);
     else
-        sprintf_s(g.mine.name, "Player %d", g.seat + 1);
+        sprintf_s(g.mine.name, sizeof g.mine.name, "Player %d", g.seat + 1);
     g.mine.week = -1;
     Ticks();
     g.mine.busy = 1;

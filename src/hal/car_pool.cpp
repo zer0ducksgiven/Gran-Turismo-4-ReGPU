@@ -13,7 +13,7 @@
 #include "low_memory.h"
 #include "memory.h"
 #include "../host/log.h"
-#include <Windows.h>
+#include <windows.h>
 #include <algorithm>
 #include <atomic>
 #include <cmath>

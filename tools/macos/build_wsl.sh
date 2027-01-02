@@ -25,7 +25,8 @@ if gone:
 #    GT4_SYNC_GAME=1 sends them too)
 items="tools/macos tools/port_build.py tools/port_link.py tools/host_toolchain.py tools/x64_obj.py tools/x64_slots.py tools/x64_varargs.py tools/x64_recomp.py src/game/runtime src/game/include"
 [ "${GT4_SYNC_GAME:-0}" = 1 ] && items="$items build/game/src build/game/include build/game/variadic.json"
-(cd "$here" && tar cf - --exclude='*.dylib' --exclude='*.so' $items) | wsl.exe -e sh -c 'cd ~/gt4mac/repo && tar xf -'
+(cd "$here" && tar cf - --exclude='*.dylib' --exclude='*.so' $items) | wsl.exe -e bash -c 'cd ~/gt4mac/repo && rm -rf src/game/runtime src/game/include && tar xf - &&
+    for o in build/game/macos/gen/rt_*.o; do n=${o##*/rt_}; [ -f src/game/runtime/${n%.o}.c ] || rm -fv $o; done' # (another branch's would be linked)
 
 # 2. the address step as a Linux plug-in, rebuilt when its source changed
 wsl.exe -e bash -c 'cd ~/gt4mac/repo/tools/macos/guestptr && L=~/llvm23/bin &&

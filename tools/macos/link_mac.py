@@ -143,7 +143,7 @@ def main():
             # the GS renderer's shaders, HLSL to Metal at run time (d3d12_sdl.cpp's D3DCompile)
             "-lglslang", "-lglslang-default-resource-limits", "-lSPIRV", *(["-lMachineIndependent", "-lGenericCodeGen", "-lOSDependent"] if (DEPS / "version.txt").exists() else []), "-lspirv-cross-c", "-lspirv-cross-msl", "-lspirv-cross-hlsl",
             "-lspirv-cross-cpp", "-lspirv-cross-reflect", "-lspirv-cross-glsl", "-lspirv-cross-util", "-lspirv-cross-core",
-            "-framework", "CoreFoundation", "-framework", "Foundation", "-framework", "CoreGraphics", "-framework", "CoreText", "-framework", "ImageIO", "-framework", "CoreVideo"]
+            "-framework", "AppKit", "-framework", "CoreFoundation", "-framework", "Foundation", "-framework", "CoreGraphics", "-framework", "CoreText", "-framework", "ImageIO", "-framework", "CoreVideo"]
     # As on Windows, the game objects go in as a library (gt4game.lib there): a member comes in only for a name
     # still undefined, so the runtime's own versions (gen/rt_*.o, linked as objects) and the host's win, and a
     # member nothing needs never meets its duplicates. The library is rebuilt when the object list is newer.

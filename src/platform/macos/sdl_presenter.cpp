@@ -255,6 +255,8 @@ unsigned PresenterGpuPending()
 }
 // the last present's fence value, and whether the GPU is through with one (any thread: gt4_race_step_wait)
 uint64_t PresenterGpuSent() { return g_signalled.load(std::memory_order_acquire); }
+uint64_t PresenterDoneFence() { return g_fence ? g_fence->GetCompletedValue() : 0; }
+double PresenterGpuFrameMs() { return 0; } // (not known: the count of steps drawn together is the pacing's own)
 bool PresenterGpuReached(uint64_t fence) { return !fence || !g_fence || g_fence->GetCompletedValue() >= fence; }
 bool PresenterGpuBound() { return PresenterGpuPending() >= 2; }
 void PresenterGpuBusy(uint64_t& us, uint64_t& pictures)

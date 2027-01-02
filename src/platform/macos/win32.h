@@ -39,6 +39,7 @@ typedef const wchar_t* LPCWSTR;
 typedef void* HANDLE;
 typedef HANDLE HMODULE, HINSTANCE, HGDIOBJ, HWND, HKEY;
 typedef long HRESULT;
+typedef HANDLE HGLOBAL;
 
 typedef union _LARGE_INTEGER {
     struct { DWORD LowPart; LONG HighPart; };
@@ -90,6 +91,9 @@ typedef struct _SECURITY_ATTRIBUTES { DWORD nLength; LPVOID lpSecurityDescriptor
 #define ERROR_ALREADY_EXISTS 183
 #define ERROR_ENVVAR_NOT_FOUND 203
 #define ERROR_IO_PENDING 997
+#define _TRUNCATE ((size_t)-1)
+#define CF_TEXT 1
+#define GMEM_MOVEABLE 2
 #define S_OK 0
 // (long is 64 bits here: by its low 32, or 0x80004005 and all the others would count as successes)
 #define SUCCEEDED(hr) ((int)(hr) >= 0)
@@ -160,7 +164,9 @@ static inline void gt4_mac_yield(void) { __asm__ __volatile__("yield"); }
 #define UNREFERENCED_PARAMETER(x) (void)(x)
 
 // ---- intrinsics ------------------------------------------------------------------------------
+#if defined(__aarch64__)
 static inline uint64_t __rdtsc(void) { uint64_t v; __asm__ __volatile__("mrs %0, cntvct_el0" : "=r"(v)); return v; }
+#endif
 static inline uint64_t _byteswap_uint64(uint64_t v) { return __builtin_bswap64(v); }
 static inline uint32_t _byteswap_ulong(uint32_t v) { return __builtin_bswap32(v); }
 static inline uint16_t _byteswap_ushort(uint16_t v) { return __builtin_bswap16(v); }
@@ -277,6 +283,16 @@ DWORD GetEnvironmentVariableA(LPCSTR name, LPSTR buf, DWORD size);
 DWORD GetEnvironmentVariableW(LPCWSTR name, LPWSTR buf, DWORD size);
 BOOL SetEnvironmentVariableA(LPCSTR name, LPCSTR value);
 BOOL SetEnvironmentVariableW(LPCWSTR name, LPCWSTR value);
+// the clipboard (web_mac.mm)
+BOOL OpenClipboard(HWND);
+BOOL CloseClipboard(void);
+BOOL EmptyClipboard(void);
+HANDLE GetClipboardData(UINT format);
+HANDLE SetClipboardData(UINT format, HANDLE text);
+static inline HGLOBAL GlobalAlloc(UINT, SIZE_T n) { return malloc(n); }
+static inline void* GlobalLock(HGLOBAL h) { return h; }
+static inline BOOL GlobalUnlock(HGLOBAL) { return 1; }
+static inline HGLOBAL GlobalFree(HGLOBAL h) { return free(h), nullptr; }
 int WideCharToMultiByte(UINT cp, DWORD flags, LPCWSTR w, int wn, LPSTR s, int sn, LPCSTR, BOOL*);
 int MultiByteToWideChar(UINT cp, DWORD flags, LPCSTR s, int sn, LPWSTR w, int wn);
 

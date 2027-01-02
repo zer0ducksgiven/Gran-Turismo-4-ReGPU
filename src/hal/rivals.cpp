@@ -6,6 +6,7 @@
 #include "hal/vspec.h"
 #include "hal/vspec_synth_cars.h"
 #include "host/log.h"
+#include <windows.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

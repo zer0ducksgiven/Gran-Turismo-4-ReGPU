@@ -62,6 +62,45 @@ void gt4_mac_text(const char* s, double size, int w, int h, uint8_t* cover)
             CFRelease(r);
 }
 
+// Co-op's words over a race (boot_screen.cpp draws them with GDI): the letters' cover, as wide as they are
+static void Words(const char* s, double size, int pad, int h, uint32_t& w, std::vector<uint8_t>& cover)
+{
+    CFStringRef text = CFStringCreateWithCString(nullptr, s, kCFStringEncodingUTF8);
+    if (!text)
+        text = CFStringCreateWithCString(nullptr, s, kCFStringEncodingWindowsLatin1);
+    CTFontRef font = CTFontCreateUIFontForLanguage(kCTFontUIFontEmphasizedSystem, size, nullptr);
+    const void* keys[] = { kCTFontAttributeName };
+    const void* values[] = { font };
+    CFDictionaryRef how = CFDictionaryCreate(nullptr, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CFAttributedStringRef styled = CFAttributedStringCreate(nullptr, text, how);
+    CTLineRef line = CTLineCreateWithAttributedString(styled);
+    CGFloat up = 0, down = 0;
+    w = uint32_t(std::max(1.0, std::ceil(CTLineGetTypographicBounds(line, &up, &down, nullptr)))) + 2 * uint32_t(pad);
+    cover.assign(size_t(w) * size_t(h), 0);
+    if (CGContextRef c = CGBitmapContextCreate(cover.data(), w, size_t(h), 8, w, nullptr, uint32_t(kCGImageAlphaOnly)))
+    {
+        CGContextSetTextPosition(c, pad, (h - (up + down)) / 2 + down);
+        CTLineDraw(line, c);
+        CGContextRelease(c);
+    }
+    CFRelease(line), CFRelease(styled), CFRelease(how), CFRelease(font), CFRelease(text);
+}
+void CoopNameMask(const char* text, float height, uint32_t& w, uint32_t& h, std::vector<uint8_t>& cover)
+{
+    h = uint32_t(std::ceil(height * 1.2f));
+    Words(text, height * 0.85, 0, int(h), w, cover); // (Windows' size counts the line's room above and below)
+}
+void CoopNoticeCompose(float scale, const char* text, uint32_t& w, uint32_t& h, std::vector<uint8_t>& rgba)
+{
+    h = uint32_t(std::lround(62 * scale));
+    std::vector<uint8_t> cover;
+    Words(text, 24 * scale, int(32 * scale), int(h), w, cover);
+    rgba.assign(size_t(w) * h * 4, 255);
+    for (size_t i = 0; i < cover.size(); i++)
+        for (int c = 0; c < 3; c++)
+            rgba[i * 4 + c] = uint8_t((c == 0 ? 218 : c == 1 ? 130 : 12) * (255 - cover[i]) / 255);
+}
+
 bool BootScreenCompose(uint32_t w, uint32_t h, const char* title, uint32_t done, uint32_t total, const char* detail, double t, std::vector<uint8_t>& rgba)
 {
     if (!w || !h)

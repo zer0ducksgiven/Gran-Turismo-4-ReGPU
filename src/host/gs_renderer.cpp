@@ -580,8 +580,12 @@ bool SharedMemoryGpu()
     static const bool is = [] {
         if (const char* e = getenv("GT4_UMA"))
             return atoi(e) != 0;
+#if GT4_MACOS // (the port's own Metal layer keeps its uploads apart: as measured there)
+        return false;
+#else
         D3D12_FEATURE_DATA_ARCHITECTURE a{};
         return SUCCEEDED(g_r.device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &a, sizeof a)) && a.UMA;
+#endif
     }();
     return is;
 }

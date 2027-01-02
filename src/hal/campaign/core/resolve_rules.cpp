@@ -6,6 +6,7 @@
 #include "hal/campaign/core/mod_event_format.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace camp::gt4r::campaign::detail {
 

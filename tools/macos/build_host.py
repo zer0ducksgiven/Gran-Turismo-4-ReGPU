@@ -31,7 +31,7 @@ def _headers_mtime():
     return newest
 
 
-SRC_DIRS = ["src/hal", "src/hal/gt4r", "src/hal/rygar", "src/host", "src/host/renderer", "src/native", "src/disc", "src/platform/macos"]
+SRC_DIRS = ["src/hal", "src/hal/gt4r", "src/hal/rygar", "src/hal/campaign", "src/hal/campaign/core", "src/hal/campaign/editor", "src/host", "src/host/renderer", "src/native", "src/disc", "src/platform/macos"]
 # Windows-only by nature: replaced by src/platform/macos versions (or not on the Mac yet)
 MAC_EXCLUDE = {
     "src/host/presenter.cpp",
@@ -57,7 +57,7 @@ def sources():
     for d in SRC_DIRS:
         p = ROOT / d
         if p.exists():
-            out += sorted(x for x in p.iterdir() if x.suffix in (".cpp", ".c"))
+            out += sorted(x for x in p.iterdir() if x.suffix in (".cpp", ".c", ".mm"))
     return [s for s in out if s.relative_to(ROOT).as_posix() not in MAC_EXCLUDE]
 
 
@@ -69,7 +69,7 @@ def compile_one(src, force):
     if not force and obj.exists() and obj.stat().st_mtime > max(src.stat().st_mtime, HEADERS_MTIME, versioned):
         return rel, 0, ""
     obj.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [*(CXX if src.suffix == ".cpp" else CC), *FLAGS, "-c", str(src), "-o", str(obj)]
+    cmd = [*(CC if src.suffix == ".c" else CXX), *FLAGS, *(["-fobjc-arc", "-fno-objc-msgsend-selector-stubs", "-fno-objc-msgsend-class-selector-stubs"] if src.suffix == ".mm" else []), "-c", str(src), "-o", str(obj)]
     r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     return rel, r.returncode, r.stderr
 
@@ -102,6 +102,12 @@ def main():
     stamp = OUT / "version.txt"
     if not stamp.exists() or stamp.read_text() != VERSION:
         stamp.write_text(VERSION)
+    # objects whose source is gone (another branch's) would be linked all the same
+    there = {s.relative_to(ROOT).as_posix().replace("/", "__") + ".o" for s in sources()}
+    for o in (OUT / "obj").glob("*.o"):
+        if o.name not in there:
+            print("removed", o.name)
+            o.unlink()
     srcs = [s for s in sources() if not a.only or a.only in s.as_posix()]
     missing, failed = Counter(), {}
     with ThreadPoolExecutor(a.jobs) as ex:
