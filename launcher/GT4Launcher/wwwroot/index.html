@@ -210,6 +210,14 @@ Digital. The Gran Turismo name and logo are theirs.</p>
 <span>Car detail in races</span>
 <select id="carDetail"></select>
 </label>
+<div class="toggle-row not-mac" data-tip="Car paint mirrors what is really around it: the other cars, the barriers and the buildings, instead of GT4's one blurred picture. Needs a graphics card with ray tracing, such as a GeForce RTX or a Radeon RX 6000, and lowers the frame rate. Without one, nothing changes.">
+<div><div class="toggle-title">Ray-traced reflections</div><div class="toggle-sub">Real surroundings in the paint</div></div>
+<button class="switch" id="rtReflections" role="switch"></button>
+</div>
+<div class="toggle-row not-mac" data-tip="In daylight, each car's shadow on the road has the car's own shape, sharp at its edge, instead of GT4's soft blob. Night races keep GT4's shadows. Needs a graphics card with ray tracing, such as a GeForce RTX or a Radeon RX 6000, and lowers the frame rate. Without one, nothing changes.">
+<div><div class="toggle-title">Ray-traced car shadows</div><div class="toggle-sub">Shadows with the car's real shape</div></div>
+<button class="switch" id="rtCarShadows" role="switch"></button>
+</div>
 <div class="toggle-row" data-tip="The game's full-screen effects use every pixel of the higher resolution, and the picture is filtered to the window instead of point sampled. Off: the PS2's own result, blockier.">
 <div><div class="toggle-title">Clarity</div><div class="toggle-sub">Sharper effects and scaling</div></div>
 <button class="switch" id="clarity" role="switch"></button>

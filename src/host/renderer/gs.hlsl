@@ -1200,6 +1200,12 @@ PO ps(P i) {
 #endif
         float4 t = Sampled(uv, gsq);
         if (mode.w > 0.5) t.a = mode.w - 1.0;
+#ifdef NATIVE
+        [branch] if (m10.w < -0.5 && m10.w > -1.5) { // (a car's reflection: what a ray found there, rt_reflect.inl)
+            const float4 found = pal.Load(int3(i.p.xy, 0));
+            t.rgb = t.rgb * (1.0 - found.a) + found.rgb;
+        }
+#endif
 #ifdef LIVERY
         // The car the eye is in: its window frames, mirrors and wheel are cut out of small pictures whose points are solid
         // or clear, nothing between: steps as large as a finger from the driver's seat. How solid it is about this point,

@@ -5427,6 +5427,7 @@ constexpr uint32_t kShapeJob = 0xFFFFFFFFu;
 
 #include "renderer/native_geometry.inl"
 #include "renderer/car_normals.inl"
+#include "renderer/rt_reflect.inl"
 
 void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& r, Vertex* vb)
 {
@@ -7251,6 +7252,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
         };
         constexpr uint32_t shapesMark = 1;
+        RtReflectScene(f, list, texSlot, passDone, g_drawView);
         PhaseMark("draw prep");
         const bool looked = std::exchange(g_insideFor, nullptr) == &f;
         if (!looked)
@@ -7279,6 +7281,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (s.pad == kOursMark)
                 s.whole = 0;
             native::FoldCull(s), g_oursDrawn |= s.cull != 1;
+            if (RtShadowHides(uint32_t(&s - folded.shapes.data())))
+                s.indices = 0;
         }
         const bool original = GetSettings().profile == Profile::Original;
         const bool depthFirst = g_native.h && !shadow && g_depthFirst.On();
@@ -7336,6 +7340,17 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 continue;
             }
             const uint32_t fbp = uint32_t(p0.frame & 0x1FF) * 32; // FBP in 2048-word units -> blocks of 64 words... kept as an id
+            // the first of GT4's own sun shadows: the traced ones go onto the course here instead (rt_reflect.inl)
+            if (p0.type == native::kPrimShape && (p0.alpha & 0xFF) == 0x44 && RtShadowHides(p0.shapeIndex))
+            {
+                Target& t = TargetFor(fbp, list);
+                Depth& z = DepthFor(uint32_t(p0.zbuf & 0x1FF), list, 0, 0);
+                MsResolve(list, t), MsDepthResolve(list, z);
+                Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                if (z.tex && RtShadowDraw(list, t, z, p0.shapeIndex))
+                    t.writes++;
+                passDone();
+            }
             if (sslDirty && ((p0.prim >> 4) & 1) && p0.fbTex >= 0 && uint32_t(p0.fbTex) == ssl.fbp && fbp != ssl.fbp)
                 sslApply(); // (the world read by another target: lit first)
             // What the target must hold: what the primitives drawn into it from here (in a row) can
@@ -7655,7 +7670,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (const UINT hs = UpscaledFor(*f.textures[p0.tex], p0.tex0, srv, list, up))
                     uiBase = srv, srv = hs, uiScale = float(up);
             const bool curved = fb && !mem && p0.memPal >= 0; // (FoldCurves)
-            const UINT srv1 = mem ? (mc ? mc->srv : texSlot(p0.memPal)) : curved ? texSlot(p0.memPal) : uiBase;
+            const UINT traced = mem || curved || uiBase ? 0 : RtReflectFor(f, p0); // (a car's reflection, ray-traced: rt_reflect.inl)
+            const UINT srv1 = mem ? (mc ? mc->srv : texSlot(p0.memPal)) : curved ? texSlot(p0.memPal) : traced ? traced : uiBase;
             const uint32_t tfx = uint32_t((p0.tex0 >> 35) & 3);
             // TEST: the alpha test and what a failing pixel still writes, the depth test; ZBUF: the Z buffer
             const uint64_t test = p0.test;
@@ -8353,7 +8369,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     const bool filtered = plain && textured && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && (p0.clamp & 15) == 0;
                     unsigned psoKinds = darkens && !mem && fb && !date && uiScale == 1.0f && paintCoat == 0.0f ? (ontoDisplay ? 15u : 11u) : plain ? 1u | unsigned(filtered) << 1 | unsigned(repeated) << 2 : ordinary && fb ? (curved && dated ? 0u : dated ? 25u : curved ? 13u : 9u) : 0u;
                     const unsigned scanMask = (p0.regBits >> 4) & 3;
-                    if (scanMask >= 2)
+                    if (scanMask >= 2 || traced)
                         psoKinds = 0;
                     // (LEAN: a target over the screen, one sample a pixel; GT4_LEAN=0: not, 2: every other second)
                     static const int leanMode = getenv("GT4_LEAN") ? atoi(getenv("GT4_LEAN")) : 1;
@@ -8413,6 +8429,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         consts[51] = SsLightSunGet(g_drawView, consts + 48) ? 1.0f : 0.0f;
                     else if (scanMask >= 2)
                         consts[51] = -float(scanMask);
+                    else if (traced)
+                        consts[51] = -1.0f;
                     if (quickBit && textured) // (m9: what CLAMP leaves: in texels, of a target in its own size)
                     {
                         const uint32_t wms = p0.clamp & 3, wmt = (p0.clamp >> 2) & 3;

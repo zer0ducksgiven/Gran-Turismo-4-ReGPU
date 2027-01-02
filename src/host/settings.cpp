@@ -357,6 +357,8 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "ss_lighting") s.ssLighting = ParseBool(value);
         else if (key == "ss_lighting_strength") s.ssLightingStrength = ParseFloat(value, 0.0f, 2.0f, s.ssLightingStrength);
         else if (key == "rt_shadows") s.rtShadows = ParseBool(value);
+        else if (key == "rt_reflections") s.rtReflections = ParseBool(value);
+        else if (key == "rt_car_shadows") s.rtCarShadows = ParseBool(value);
         else if (key == "paint_coat") s.paintCoat = ParseFloat(value, 0.0f, 1.0f, s.paintCoat);
         else if (key == "adaptive_resolution") s.adaptiveResolution = value == "auto" ? 2u : ParseBool(value) ? 1u : 0u;
         else if (key == "quick_shading") s.quickShading = value == "auto" ? 2u : ParseBool(value) ? 1u : 0u;
@@ -413,13 +415,13 @@ void LoadSettings(const std::filesystem::path& ini)
     profile.Migrate(s);
 #if GT4_MACOS
     // not on the Mac yet (host_stubs.cpp), whatever a gt4.ini from Windows says: left on, some only turn fast paths off
-    s.ssLighting = s.rtShadows = s.texturePacks = s.discordStatus = false;
+    s.ssLighting = s.rtShadows = s.rtReflections = s.rtCarShadows = s.texturePacks = s.discordStatus = false;
 #endif
     if (const char* e = getenv("GT4_LIGHTING_DEV"); (!e || atoi(e) == 0) && LeaveOutUnfinished(s))
         Log("settings: screen-space lighting, ray-traced shadows, clear-coat paint and HDR are left out of this version: off");
     if (OldRenderer())
     {
-        s.nativeLines = s.sharpTextures = s.ssLighting = s.rtShadows = false, s.paintCoat = 0.0f, s.msaa = 0, s.sceneLines = 2.0f;
+        s.nativeLines = s.sharpTextures = s.ssLighting = s.rtShadows = s.rtReflections = s.rtCarShadows = false, s.paintCoat = 0.0f, s.msaa = 0, s.sceneLines = 2.0f;
         Log("settings: the old renderer (old_renderer = true): the native renderer and its effects are off");
     }
     Log("settings: chase camera %s, orbit %d (0 rear, 1 middle, 2 front), fov %.0f, distance %.1f m, height %.1f m, tilt %.1f, orbit swing %.0f %%, orbit lag %.0f %%, look ahead %.2f m, speed fov %.0f, speed pull-back %.1f m, shake %.0f %%",

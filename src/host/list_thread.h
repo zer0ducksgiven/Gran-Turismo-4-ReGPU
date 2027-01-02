@@ -21,4 +21,9 @@ ID3D12GraphicsCommandList* Begin(ID3D12GraphicsCommandList* real, ID3D12CommandA
 uint64_t Closed();          // the list closed last, for Until (renderer thread)
 void Until(uint64_t closed); // that list is written to its end (any thread)
 void Drain();               // every call so far is made (renderer thread)
+// A ray tracing structure's build, which ID3D12GraphicsCommandList has no call for (asked for the interface that has, a list is written
+// without the thread from there on). Of one geometry, if it is of triangles
+#if !GT4_MACOS
+void BuildStructure(ID3D12GraphicsCommandList* list, const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& d);
+#endif
 }

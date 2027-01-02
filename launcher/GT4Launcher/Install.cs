@@ -85,6 +85,8 @@ public sealed class GameSettings
     public string LastCampaign { get; set; } = "";
     public bool NativeLines { get; set; } = true;
     public bool SharpTextures { get; set; }
+    public bool RtReflections { get; set; }
+    public bool RtCarShadows { get; set; }
     public int Msaa { get; set; }
     public double SceneLines { get; set; } = 1;
     public string Resolution { get; set; } = "1920x1080";
@@ -274,7 +276,7 @@ public sealed class GameSettings
         return new
         {
             s.Profile, s.PhysicsHz, s.MenuFps, s.FrameInterpolation, s.Aspect, s.RenderScale, s.NativeLines, s.SceneLines,
-            s.Clarity, s.SharpTextures, s.Msaa, s.TexturePacks, s.CarDetail, s.Ultrawide, s.Deflicker,
+            s.Clarity, s.SharpTextures, s.Msaa, s.TexturePacks, s.CarDetail, s.RtReflections, s.RtCarShadows, s.Ultrawide, s.Deflicker,
             s.Tonemap, s.SharpUi, s.UiUpscale,
             s.ClearSound, s.TriggerEffects, s.ShowroomRotate, s.LookCamera, s.Gt3Camera, s.ChaseCamera
         };
@@ -362,6 +364,8 @@ public sealed class GameSettings
                 case "look_camera": s.LookCamera = Bool(v); break;
                 case "native_lines": s.NativeLines = Bool(v); break;
                 case "sharp_textures": s.SharpTextures = Bool(v); break;
+                case "rt_reflections": s.RtReflections = Bool(v); break;
+                case "rt_car_shadows": s.RtCarShadows = Bool(v); break;
                 case "msaa": s.Msaa = int.TryParse(v, out var samples) ? Math.Clamp(samples, 0, 8) : 0; break;
                 case "scene_lines": s.SceneLines = Num(v, 1, 2, 1); break;
                 case "width": w = v; break;
@@ -501,6 +505,8 @@ public sealed class GameSettings
             ("look_camera", B(LookCamera)),
             ("native_lines", B(NativeLines)),
             ("sharp_textures", B(SharpTextures)),
+            ("rt_reflections", B(RtReflections)),
+            ("rt_car_shadows", B(RtCarShadows)),
             ("msaa", Math.Clamp(Msaa, 0, 8).ToString(CultureInfo.InvariantCulture)),
             ("scene_lines", Math.Clamp(SceneLines, 1, 2).ToString(CultureInfo.InvariantCulture)),
             ("width", w.ToString(CultureInfo.InvariantCulture)),
