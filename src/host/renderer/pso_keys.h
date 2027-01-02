@@ -25,7 +25,7 @@ inline bool SunShaders(uint32_t key) { return OwnShaders(key) && (key & kSunBits
 // what decides which pipeline a draw takes, the same for a whole run of the game
 struct PsoWays
 {
-    int merge = 2;         // GT4_PS_MERGE: 0 each kind its shader, 1 the plain kinds share one, 2 the alpha test's as well
+    int merge = 0;         // GT4_PS_MERGE: 0 each kind its shader, 1 the plain kinds share one, 2 the alpha test's as well
     bool instanced = true; // GT4_SHAPE_INDIRECT
     bool sharp = false;    // sharp_textures
     bool msaa = false;     // msaa
@@ -122,8 +122,12 @@ inline std::set<uint32_t> PsoKeysFor(const std::vector<uint32_t>& seen, const Ps
         k = PsoDrawn(k, ways.merge);
         if (k & kNativeBit && !(k & kMergedBit))
         {
-            // (sslight's ground, depths alone with the general shader, is drawn a shape at a time either way)
-            const bool ground = !(k >> 15 & 15) && !(k >> kPlainShift & 31) && !(k & kNoTestBit);
+            // (sslight's ground, depths alone, is drawn a shape at a time either way — both with the general shader and
+            // with kNoTestBit's null pixel shader, while DepthFirst uses the instanced kNoTestBit variant)
+            const bool depthsOnly = !(k >> 15 & 15) && !(k >> kPlainShift & 31);
+            const bool ground = depthsOnly && !(k & kNoTestBit);
+            if (ways.instanced && depthsOnly && (k & kNoTestBit))
+                all.insert(k & ~kInstancedBit);
             k = ways.instanced && !ground ? k | kInstancedBit : k & ~kInstancedBit;
         }
         const uint32_t v = PlainOf(k), kinds = k >> kPlainShift & 31;
@@ -197,4 +201,13 @@ inline constexpr uint32_t kKnownPsos[] = {
     0x8103A158, 0x8103E000, 0xA703A144, 0xA703E000, 0xA707A144, 0xA307A958,
     // a pass over a whole picture that does go into an MSAA target (a race with msaa and Rygar Edition)
     0x408F9158,
+    // A ground draw at Tsukuba and the specialized samplers and alpha tests seen in menus and races.
+    // Keep only observed combinations so boot doesn't compile every sampler for every blend state.
+    0x03042168,
+    0x00089364, 0x000A1364, 0x00191364, 0x001B9000, 0x001B9344, 0x001B9348, 0x001BA144, 0x001BA148, 0x001BA344, 0x001BE144,
+    0x001C2000, 0x001F9000, 0x001FA144, 0x001FA148, 0x001FA158, 0x001FE000, 0x001FE144, 0x002FE000, 0x003BA144, 0x003BA148,
+    0x003BE144, 0x003C2000, 0x003F9000, 0x003FA144, 0x003FA158, 0x003FE000, 0x003FE144, 0x031FA144, 0x031FA168, 0x031FE000,
+    0x031FE144, 0x032FA144, 0x032FE000, 0x032FE144, 0x033FA144, 0x033FA168, 0x033FE000, 0x033FE144, 0x0B1BA144, 0x0B1BA148,
+    0x0B1BE144, 0x0B1C1144, 0x0B1C2000, 0x0B1C2168, 0x0B1FA158, 0x0B1FE000, 0x0B1FE144, 0x0B2FE000, 0x0B3BA144, 0x0B3BA148,
+    0x0B3BA344, 0x0B3BE144, 0x0B3C2000, 0x0B3FA158, 0x0B3FE000, 0x0B3FE144,
 };

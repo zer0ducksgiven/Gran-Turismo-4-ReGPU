@@ -45,7 +45,7 @@ bool SsLightCameraFor(int view);
 // GT4 draws the ground (the road, verges, run-off) depth-tested but without writing depth: the world's
 // Z buffer has nothing there. The pass works from a copy of it (this, a DSV of it in DEPTH_WRITE) into
 // which the renderer draws those primitives' depths again; GT4's own buffer is left as it drew it.
-D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* depth);
+D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* depth, UINT copyW = 0, UINT copyH = 0);
 // the copy itself, for another pass that reads it (envlight.h), in DEPTH_WRITE
 ID3D12Resource* SsLightDepthCopyTexture();
 // Draws the pass into `target` (an RGBA8 render target, in RENDER_TARGET; its RTV `rtv`) from `depth`

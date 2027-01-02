@@ -697,7 +697,7 @@ bool SsLightCameraFor(int view)
 }
 
 #if !GT4_MACOS
-D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* depth)
+D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* depth, UINT copyW, UINT copyH)
 {
     if (!Init(device))
         return {};
@@ -749,7 +749,15 @@ D3D12_CPU_DESCRIPTOR_HANDLE SsLightDepthCopy(ID3D12Device* device, ID3D12Graphic
         list->ResourceBarrier(2, b);
     };
     both(D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_DEST);
-    list->CopyResource(g.zcopy.Get(), depth);
+    if (copyW && copyH && (copyW < UINT(dd.Width) || copyH < dd.Height))
+    {
+        const D3D12_BOX box{ 0, 0, 0, std::min(copyW, UINT(dd.Width)), std::min(copyH, dd.Height), 1 };
+        const D3D12_TEXTURE_COPY_LOCATION to{ g.zcopy.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {} };
+        const D3D12_TEXTURE_COPY_LOCATION from{ depth, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {} };
+        list->CopyTextureRegion(&to, 0, 0, 0, &from, &box);
+    }
+    else
+        list->CopyResource(g.zcopy.Get(), depth);
     both(D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     return dsv;
 }

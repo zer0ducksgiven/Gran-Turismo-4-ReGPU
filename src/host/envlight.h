@@ -22,6 +22,7 @@ struct Target
     UINT slot = 0;                  // the renderer's frame slot (its memory is used again once that comes round)
     uint64_t frame = 0;             // and the frame's number
     ID3D12Resource* normals = nullptr; // which way the cars' surfaces face in the view, where alpha is 1 (R10G10B10A2, readable; car_normals.inl). Null: by the depths
+    const uint32_t* carTiles = nullptr; // optional 32x18 bitmask (18 uint32_t rows) of tiles touched by normals over [0, gsW*sx) x [0, gsH*sy)
 };
 bool On(); // there may be something to do: the feature is on
 bool Due(); // or it is a challenge run, some of whose races have weather: its shaders are wanted by then

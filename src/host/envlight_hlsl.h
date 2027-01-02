@@ -110,6 +110,8 @@ StructuredBuffer<Glass> glass : register(t20);
 StructuredBuffer<float4> lap : register(t21); // since way 5, two for each of the lap's stretches (RygarGround): the water, that on the racing line, in the hollows; the snow, on the line, beside the road
 Texture2D<float4> carFaces : register(t22); // which way the cars' surfaces face, from the corners of their meshes (car_normals.inl), where alpha is 1
 Texture2DArray<float2> castBounds : register(t23); // 32x32x5 (min, max) shadow depth bounds (castshadow.h) for exact early-out
+Texture2D<float> tile4 : register(t24);  // 1/4-res tile summary (min sky hill score over 4x4)
+Texture2D<float> tile16 : register(t25); // 1/16-res tile summary (dilated min sky hill score for Hills() skip)
 static const uint2 TILES = uint2(32, 18);
 static const uint TILE = 159; // the most lights of one
 static const float FAR = 1.5 / 16777216; // depths below: the sky's own scenery (race func_00342470 gives it 1)
@@ -504,12 +506,15 @@ float3 Sky(float3 dir, float3 day, const int skyTime)
                 const float3 a = abs(dir);
                 const float m = max(a.x, max(a.y, a.z));
                 const float2 q = (a.y == m ? dir.xz : a.x == m ? dir.yz : dir.xy) / m * 190;
+                const float px = max(fwidth(q.x), .02);
                 const uint face = (a.y == m ? 0 : a.x == m ? 1 : 2) * 2 + (dot(dir, 1) > 0);
                 const int2 cell = int2(floor(q));
                 const float r = Rand(cell.x, cell.y, 77 + face);
-                const float2 at = float2(Rand(cell.x, cell.y, 78), Rand(cell.x, cell.y, 79)) * .7 + .15;
-                const float px = max(fwidth(q.x), .02);
-                n += r > .975 ? stars * (1 - c) * saturate(dir.y * 6) * pow((r - .975) / .025, 4) * .35 * min(1, .008 / (px * px)) * saturate(1.3 - length(q - floor(q) - at) / max(.09, px)) : 0;
+                [branch] if (r > .975)
+                {
+                    const float2 at = float2(Rand(cell.x, cell.y, 78), Rand(cell.x, cell.y, 79)) * .7 + .15;
+                    n += stars * (1 - c) * saturate(dir.y * 6) * pow((r - .975) / .025, 4) * .35 * min(1, .008 / (px * px)) * saturate(1.3 - length(q - floor(q) - at) / max(.09, px));
+                }
             }
             if (moonOn > 0)
             {
@@ -706,21 +711,65 @@ float4 ShadePS() : SV_Target
     return float4(smoothstep(.55, 1, dark_ / 256), 0, 0, shadeNew);
 }
 static float shut = 0;
-struct EnvOut { float4 pos : SV_Position; nointerpolation float shut : TEXCOORD0; };
+static float3 vAmbientLit = 1;
+static float2 vRayScale = 0, vRayBias = 0;
+static float3 vFallLight = 0;
+struct EnvOut
+{
+    float4 pos : SV_Position;
+    nointerpolation float shut : TEXCOORD0;
+    nointerpolation float3 ambientLit : TEXCOORD1;
+    nointerpolation float4 raySB : TEXCOORD2;
+    nointerpolation float3 fallLight : TEXCOORD3;
+};
 EnvOut EnvVS(uint id : SV_VertexID)
 {
     EnvOut o;
     const float2 uv = float2((id << 1) & 2, id & 2);
-    o.pos = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1), o.shut = castOn > 0 ? eyes.Load(int3(0, 0, 0)) * sunOn : 0;
+    o.pos = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+    o.shut = castOn > 0 ? eyes.Load(int3(0, 0, 0)) * sunOn : 0;
+    o.ambientLit = pow(ambient, 1 - own * night);
+    o.raySB = float4(2.0 / (area.z * fx), -2.0 / (area.w * fy), (-2.0 * area.x / area.z - 1.0 - ox) / fx, (2.0 * area.y / area.w + 1.0 - oy) / fy);
+    o.fallLight = lerp(fogColour * 1.2 + .06 * (1 - night), float3(.0025, .0027, .0032), night) * 1.1;
     return o;
+}
+
+// 1/4-res tile summary: min sky hill score over 4x4 (scissored on CPU to the horizon band)
+float Tile4PS(float4 sv : SV_Position) : SV_Target
+{
+    const int2 base = int2(sv.xy) * 4;
+    float minHill = 1.0;
+    [unroll] for (int dy = 0; dy < 4; dy++)
+        [unroll] for (int dx = 0; dx < 4; dx++)
+        {
+            const float4 s = skyWas.Load(int3(base + int2(dx, dy), 0));
+            const float score = s.a > 0 ? 1.0 : saturate(max(s.r, max(s.g, s.b)) + 1.1 * max(s.b - s.r, 0));
+            minHill = min(minHill, score);
+        }
+    return minHill;
+}
+// 1/16-res tile summary: dilated min sky hill score (covering Hills() +-2*s1, -5*s1 for s1 <= 3)
+float Tile16PS(float4 sv : SV_Position) : SV_Target
+{
+    const int2 t = int2(sv.xy), b = t * 4;
+    uint t4w, t4h;
+    tile4.GetDimensions(t4w, t4h);
+    // Any tap outside [0, t4w) x [0, t4h) may read out-of-bounds skyWas (0,0,0,0) -> score 0
+    if (b.x < 2 || b.y < 4 || b.x + 5 >= int(t4w) || b.y + 3 >= int(t4h))
+        return 0.0;
+    float minHill = 1.0;
+    for (int dy = -4; dy <= 3; dy++)
+        for (int dx = -2; dx <= 5; dx++)
+            minHill = min(minHill, tile4.Load(int3(b + int2(dx, dy), 0)));
+    return minHill;
 }
 
 // --- light ---
 // Which way the surface there faces for a lamp's light. N: the flat triangle's, from the depths. A car is made of few and large ones, and
 // was seen to be; its meshes know how round it is
-float3 Round(int2 tc, float3 N)
+float3 Round(int2 tc, float3 N, uint2 at)
 {
-    [branch] if (normals <= 0)
+    [branch] if (normals <= 0 || !(tile[(min(at.y, TILES.y - 1) * TILES.x + min(at.x, TILES.x - 1)) * 2 + 1] >> 24))
         return N;
     const float4 s = carFaces.Load(int3(tc, 0));
     const float3 n = normalize((s.rgb * 2 - 1) * float3(fx < 0 ? -1 : 1, fy < 0 ? -1 : 1, 1) + 1e-6); // (a mirror's picture is the other way round)
@@ -898,7 +947,11 @@ bool Around(int2 tc, float3 P, float3 N, bool far, float2 rayScale, float2 rayBi
         const bool same = far || P.z > 1500 ? g.w > 1500 : g.w < 5e4 && abs(dot(N, cRay * g.w - P)) < .03 + P.z * .003;
         if (!same)
             continue;
+#ifdef DRY
+        const float4 a = far ? 0 : nearLit.Load(int3(c, 0));
+#else
         const float4 a = nearLit.Load(int3(c, 0));
+#endif
         float4 b = float4(0, 0, 0, 1);
 #ifdef DRY
         [branch] if (fog > 0) // (all there is to know from it then)
@@ -1108,6 +1161,11 @@ float Hills(int2 tc, float height, float4 before)
 {
     if (height > .32 || own > .6)
         return 0;
+    const int s1 = max(int(area.w / 448), 1);
+    // Exact skip: if every pixel in the reachable 9-tap neighbourhood has score >= 0.55 (> 0.54, since sky <= 1),
+    // every hill tap is guaranteed 0 and Hills() == 0 without any skyWas.Load.
+    [branch] if (s1 <= 3 && all(area.xy == 0) && tile16.Load(int3(tc >> 4, 0)) >= .55)
+        return 0;
     float sky = .28;
     [unroll] for (int k = 0; k < 6; k++)
     {
@@ -1117,7 +1175,6 @@ float Hills(int2 tc, float height, float4 before)
     }
     // (its own light spots go with what is round them: above and at the sides, as a hill goes down to the horizon)
     float self = 0, round_ = 0;
-    const int s1 = max(int(area.w / 448), 1);
     [unroll] for (int j = 0; j < 9; j++)
     {
         const int2 o = j == 0 ? 0 : int2((j % 3 - 1) * 2, j < 3 ? 0 : j < 6 ? -2 : -5) * s1;
@@ -1284,9 +1341,33 @@ float4 Env(const int mode, const bool most, const bool dark, const int skyTime, 
         if (d >= FAR)
             discard;
     }
-    const float4 was = scene.Load(int3(tc, 0));
-    const float2 rayScale = float2(2.0 / (area.z * fx), -2.0 / (area.w * fy));
-    const float2 rayBias = float2((-2.0 * area.x / area.z - 1.0 - ox) / fx, (2.0 * area.y / area.w + 1.0 - oy) / fy);
+    float4 on = 0;
+    float2 md = 0;
+    float rains = 0 /* there */, wetness = 0, level = 0, pool = 0, gloss = 0, deep_ = 0 /* the film, since way 5 */, dark_ = 0 /* the water's own shade, 0..1 */, slush = 0;
+#ifndef DRY
+    // In wet weather, discard mode 1 (wet pixels) and mode 2 (dry pixels) BEFORE 4x DepthAt normal computation, scene.Load and Around().
+    if (mode == 1 || mode == 2)
+    {
+        md = maskDep.Load(int3(tc, 0));
+        on = WOf(d) > WOf(md.x) * .996 ? mask.Load(int3(tc, 0)) : 0;
+        wetness = on.r * (1 - on.g);
+        dark_ = wetness;
+        if (way4 > 1.5)
+        {
+            const float film_ = deep_ = Unpacked(on.r), bare_ = 1 - on.g;
+            pool = saturate((on.b * 255 - 128) / 127) * bare_; // (a half is 128 of 255: none must stay none)
+            wetness = max(smoothstep(.05, 1.0, film_) * bare_, pool);
+            dark_ = max((1 - exp(-film_ * 9)) * bare_, pool);
+            slush = 1 - exp(-film_ * 6);
+        }
+        if (mode == 1 && wetness > 0)
+            discard;
+        if (mode == 2 && wetness <= 0)
+            discard;
+    }
+#endif
+    float4 was = (mode == 1 || mode == 2) ? 0 : scene.Load(int3(tc, 0));
+    const float2 rayScale = vRayScale, rayBias = vRayBias;
     const float3 ray = float3(px * rayScale + rayBias, 1.0); // (at the distance 1)
     const float3 dirV = normalize(ray), dirW = WorldDir(dirV);
     // What of this pixel is scenery (part), and its own colour (raw). GT4 draws leaves, wires and whole rows of far trees over the sky
@@ -1339,15 +1420,14 @@ float4 Env(const int mode, const bool most, const bool dark, const int skyTime, 
         discard; // skyKept <= 0 with non-zero d < FAR: leave for EnvRest
     if (mode == 3 && part > 0)
     {
-        // Semi-transparent foliage needing Veil(dirW, 1e5) or wet/snowy flat scenery: leave for EnvRest so SkyPass stays tiny
+        // Semi-transparent foliage needing Veil(dirW, 1e5) or snowy flat scenery: leave for EnvRest so SkyPass stays tiny
         if (part < 1 && ((fieldSide > 0 && max(rainMost, snowMost) > 0) || (fog > 0 && roofX)))
             discard;
 #ifndef DRY
-        if (rainMost > 0 || snowMost > 0 || white > 0 || coverOut > 0 || coverIn > 0)
+        if (snowMost > 0 || white > 0 || coverOut > 0 || coverIn > 0)
             discard;
 #endif
     }
-    float3 day = Lin(raw);
     const float3 V = -dirV;
     const uint2 at = uint2((px - area.xy) / area.zw * float2(TILES));
     float3 sum, shine;
@@ -1356,8 +1436,6 @@ float4 Env(const int mode, const bool most, const bool dark, const int skyTime, 
     float dist = 1e5;
     // what is there: a surface, or the sky far away
     float3 P = float3(0, 0, 1e6), N = float3(0, 0, -1), NW = 0, PW = 0, wetN = 0;
-    float4 on = 0;
-    float rains = 0 /* there */, wetness = 0, level = 0, pool = 0, gloss = 0, deep_ = 0 /* the film, since way 5 */, dark_ = 0 /* the water's own shade, 0..1 */, slush = 0;
     float seen_ = 1; // how much of the ripples a pixel can still show: from afar they are finer than that, and only dull the mirror
     float cachedOpen = -1;
     if (part > 0) // (its d may be below 0: depthBase is, on some courses)
@@ -1379,35 +1457,35 @@ float4 Env(const int mode, const bool most, const bool dark, const int skyTime, 
                 N = -N;
         }
     }
-    if (mode != 2 && most && !Around(tc, P, N, part <= 0, rayScale, rayBias, sum, shine, glow, veil))
+    if (most && !Around(tc, P, N, part <= 0, rayScale, rayBias, sum, shine, glow, veil))
         discard;
+    if (mode == 1 || mode == 2)
+        was = scene.Load(int3(tc, 0)), raw = was.rgb;
+    float3 day = Lin(raw);
     if (part > 0 && mode != 3)
     {
         NW = WorldDir(N);
 #ifdef DRY
         on = dark || flat_ ? 0 : float4(0, 0, WOf(d) > WOf(maskDep.Load(int3(tc, 0)).x) * .996 ? mask.Load(int3(tc, 0)).ba : 0);
-#else
-        const float2 md = flat_ ? 0 : maskDep.Load(int3(tc, 0));
-        on = !flat_ && WOf(d) > WOf(md.x) * .996 ? mask.Load(int3(tc, 0)) : 0;
-#endif
         wetness = on.r * (1 - on.g);
         dark_ = wetness;
-#ifndef DRY
-        if (way4 > 1.5)
+#else
+        if (mode == 0)
         {
-            const float film_ = deep_ = Unpacked(on.r), bare_ = 1 - on.g;
-            pool = saturate((on.b * 255 - 128) / 127) * bare_; // (a half is 128 of 255: none must stay none)
-            wetness = max(smoothstep(.05, 1.0, film_) * bare_, pool);
-            dark_ = max((1 - exp(-film_ * 9)) * bare_, pool);
-            slush = 1 - exp(-film_ * 6);
+            md = flat_ ? 0 : maskDep.Load(int3(tc, 0));
+            on = !flat_ && WOf(d) > WOf(md.x) * .996 ? mask.Load(int3(tc, 0)) : 0;
+            wetness = on.r * (1 - on.g);
+            dark_ = wetness;
+            if (way4 > 1.5)
+            {
+                const float film_ = deep_ = Unpacked(on.r), bare_ = 1 - on.g;
+                pool = saturate((on.b * 255 - 128) / 127) * bare_; // (a half is 128 of 255: none must stay none)
+                wetness = max(smoothstep(.05, 1.0, film_) * bare_, pool);
+                dark_ = max((1 - exp(-film_ * 9)) * bare_, pool);
+                slush = 1 - exp(-film_ * 6);
+            }
         }
-        if (mode == 1 && wetness > 0)
-            discard;
-        if (mode == 2 && wetness <= 0)
-            discard;
 #endif
-        if (mode == 2 && most && !Around(tc, P, N, false, rayScale, rayBias, sum, shine, glow, veil))
-            discard;
         PW = World(P);
         rains = RainAt(PW.xz);
         level = saturate(NW.y);
@@ -1464,7 +1542,7 @@ float4 Env(const int mode, const bool most, const bool dark, const int skyTime, 
         ;
     else [branch] if (quality > 1 || !Around(tc, P, N, part <= 0, rayScale, rayBias, sum, shine, glow, veil))
     {
-        Lamps(P, wetness > 0 ? normalize(lerp(N, wetN, .7)) : flat_ ? N : Round(tc, N), V, gloss, at, dist, part > 0, sum, shine, glow);
+        Lamps(P, wetness > 0 ? normalize(lerp(N, wetN, .7)) : flat_ ? N : Round(tc, N, at), V, gloss, at, dist, part > 0, sum, shine, glow);
         veil = Veil(dirW, dist);
     }
     if (mode != 1 && mode != 2)
@@ -1560,9 +1638,15 @@ float4 Env(const int mode, const bool most, const bool dark, const int skyTime, 
         }
         base *= lerp(1, .52, dark_);
         float cover = 0;
-        if (mode != 3)
-        {
 #ifndef DRY
+        if (mode == 3)
+        {
+            rains = RainAt(PW.xz);
+            if (rains > 0)
+                base *= lerp(1, .86, saturate(rains * 2) * Open(PW));
+        }
+        else
+        {
             const float localWhite = way4 > .5 ? max(coverOut, coverIn * ShowerFieldAt(PW.xz)) : white;
             const float open = rains > 0 || localWhite > 0 ? (cachedOpen >= 0 ? cachedOpen : Open(PW)) : 1;
             if (rains > 0)
@@ -1581,15 +1665,15 @@ float4 Env(const int mode, const bool most, const bool dark, const int skyTime, 
                 const float shade = saturate(dot(day, float3(.3, .59, .11)) * 1.5 + .35);
                 base = lerp(base, float3(.62, .66, .72) * lerp(1, .62, slush * (1 - .6 * cover)) * shade * (.9 + .1 * speck), cover * .94); // (slush is grey)
             }
-#endif
         }
+#endif
         // what is left of the day, the night's own, and the lamps
         // (what shines of itself in a night's or an evening's painting stays bright)
-        float3 light_ = pow(ambient, 1 - own * night);
+        float3 light_ = vAmbientLit;
         if (own > 0 && own < 1)
             light_ = lerp(light_, 1, night * smoothstep(.12, .45, max(day.r, max(day.g, day.b))));
         if (moonOn > 0) // (moonlight comes from somewhere: Fill has added what it makes of a level road)
-            light_ *= lerp(1, .55 + .75 * saturate(dot((mode == 3 || flat_) ? NW : WorldDir(Round(tc, N)), moon)), night * moonOn);
+            light_ *= lerp(1, .55 + .75 * saturate(dot((mode == 3 || flat_) ? NW : WorldDir(Round(tc, N, at)), moon)), night * moonOn);
         light_ = lerp(light_, 1, within) * sunny; // (a tunnel's lamps burn at night as they do by day)
         c = base * light_;
         // (GT4's asphalt is painted for the sun, nearly black: lifted as a share of itself, so that its grain, its patches and its lines stay)
@@ -1616,82 +1700,38 @@ float4 Env(const int mode, const bool most, const bool dark, const int skyTime, 
         if (mode == 0 && !most && debug > 5.5)
             return float4(sum * .5, 1);
         if (mode == 0 && !most && debug > .5)
-            return float4(debug > 3.5 && debug < 4.5 ? float3(frac(P.z * .1), frac(PW.y), frac(P.z * .01)) : debug > 2.5 ? on.rgb : debug > 1.5 ? Round(tc, N) * .5 + .5 : float3(on.r, on.g, on.a), was.a);
+            return float4(debug > 3.5 && debug < 4.5 ? float3(frac(P.z * .1), frac(PW.y), frac(P.z * .01)) : debug > 2.5 ? on.rgb : debug > 1.5 ? Round(tc, N, at) * .5 + .5 : float3(on.r, on.g, on.a), was.a);
     }
     c = (mode == 1 || mode == 2 ? c : lerp(behind, c, part)) + glow;
     // in the air: lit by the sky and by the car's own beams
-    const float3 fallLight = lerp(fogColour * 1.2 + .06 * (1 - night), float3(.0025, .0027, .0032), night) * 1.1;
-    const float beam = dot(dirV, onward) > 0 ? length(onward) * exp(-pow((dirV.y + .02) / .16, 2)) * exp(-pow(dot(dirV, aside) / .5, 2)) : 0;
     if (max(rainMost, snowMost) > 0)
     {
+        const float beam = dot(dirV, onward) > 0 ? length(onward) * exp(-pow((dirV.y + .02) / .16, 2)) * exp(-pow(dot(dirV, aside) / .5, 2)) : 0;
         const float2 fallen = drops.Load(int3(tc, 0));
         c = lerp(c, fogColour * lerp(lerp(.5, 1.2, night), 1.25, snowShare) + .0012 * night, min(fallen.y, .7)); // (from afar it is grey, not bright)
-        c += min(fallen.x, lerp(1, .8, snowShare)) * (fallLight + float3(.32, .32, .30) * beam);
+        c += min(fallen.x, lerp(1, .8, snowShare)) * (vFallLight + float3(.32, .32, .30) * beam);
     }
     // (the night's dark shades are few in 8 bits: a fine grain between them)
     const float grain = Rand(tc.x, tc.y, asuint(clock)) + Rand(tc.y, tc.x, asuint(clock) + 1) - 1;
     return float4(Out(c) + grain / 255, was.a);
 }
-float4 EnvPS(EnvOut i) : SV_Target
-{
-    shut = i.shut;
-    return Env(0, false, false, 0, int2(i.pos.xy));
-}
-float4 EnvMostPS(EnvOut i) : SV_Target
-{
-    shut = i.shut;
-    return Env(1, true, false, 0, int2(i.pos.xy));
-}
-float4 EnvDarkPS(EnvOut i) : SV_Target
-{
-    shut = i.shut;
-    return Env(1, true, true, 0, int2(i.pos.xy));
-}
-float4 EnvWetPS(EnvOut i) : SV_Target
-{
-    shut = i.shut;
-    return Env(2, true, false, 0, int2(i.pos.xy));
-}
-float4 EnvWetDayPS(EnvOut i) : SV_Target
-{
-    shut = i.shut;
-    return Env(2, true, false, 1, int2(i.pos.xy));
-}
-float4 EnvWetDarkPS(EnvOut i) : SV_Target
-{
-    shut = i.shut;
-    return Env(2, true, true, 0, int2(i.pos.xy));
-}
-float4 EnvWetNightPS(EnvOut i) : SV_Target
-{
-    shut = i.shut;
-    return Env(2, true, true, 2, int2(i.pos.xy));
-}
-float4 EnvSkyPS(EnvOut i) : SV_Target
-{
-    shut = i.shut;
-    return Env(3, true, false, 0, int2(i.pos.xy));
-}
-float4 EnvSkyDayPS(EnvOut i) : SV_Target
-{
-    shut = i.shut;
-    return Env(3, true, false, 1, int2(i.pos.xy));
-}
-float4 EnvSkyNightPS(EnvOut i) : SV_Target
-{
-    shut = i.shut;
-    return Env(3, true, false, 2, int2(i.pos.xy));
-}
+void LoadEnvOut(EnvOut i) { shut = i.shut, vAmbientLit = i.ambientLit, vRayScale = i.raySB.xy, vRayBias = i.raySB.zw, vFallLight = i.fallLight; }
+float4 EnvPS(EnvOut i) : SV_Target { LoadEnvOut(i); return Env(0, false, false, 0, int2(i.pos.xy)); }
+float4 EnvMostPS(EnvOut i) : SV_Target { LoadEnvOut(i); return Env(1, true, false, 0, int2(i.pos.xy)); }
+float4 EnvDarkPS(EnvOut i) : SV_Target { LoadEnvOut(i); return Env(1, true, true, 0, int2(i.pos.xy)); }
+float4 EnvWetPS(EnvOut i) : SV_Target { LoadEnvOut(i); return Env(2, true, false, 0, int2(i.pos.xy)); }
+float4 EnvWetDayPS(EnvOut i) : SV_Target { LoadEnvOut(i); return Env(2, true, false, 1, int2(i.pos.xy)); }
+float4 EnvWetDarkPS(EnvOut i) : SV_Target { LoadEnvOut(i); return Env(2, true, true, 0, int2(i.pos.xy)); }
+float4 EnvWetNightPS(EnvOut i) : SV_Target { LoadEnvOut(i); return Env(2, true, true, 2, int2(i.pos.xy)); }
+float4 EnvSkyPS(EnvOut i) : SV_Target { LoadEnvOut(i); return Env(3, true, false, 0, int2(i.pos.xy)); }
+float4 EnvSkyDayPS(EnvOut i) : SV_Target { LoadEnvOut(i); return Env(3, true, false, 1, int2(i.pos.xy)); }
+float4 EnvSkyNightPS(EnvOut i) : SV_Target { LoadEnvOut(i); return Env(3, true, false, 2, int2(i.pos.xy)); }
 // Every pixel with its own lamps, for the high quality, while the sun is down
-float4 EnvNightPS(EnvOut i) : SV_Target
-{
-    shut = i.shut;
-    return Env(0, false, true, 0, int2(i.pos.xy));
-}
+float4 EnvNightPS(EnvOut i) : SV_Target { LoadEnvOut(i); return Env(0, false, true, 0, int2(i.pos.xy)); }
 // Dedicated lightweight half-resolution pass for lamps, mist (Veil) and daytime sky occlusion (no Sky/Hills/SSR/shadows)
-Air AirPS(float4 sv : SV_Position)
+void AirCore(float4 sv, out float4 outLit, out float4 outShine, out float4 outGlow)
 {
-    Air o = (Air)0;
+    outLit = outShine = outGlow = 0;
     const int2 tc = clamp(int2(sv.xy) * 2, int2(area.xy), int2(area.xy + area.zw) - 1);
     const float2 px = float2(tc) + .5;
     float d = dep.Load(int3(tc, 0));
@@ -1736,13 +1776,19 @@ Air AirPS(float4 sv : SV_Position)
     }
     float3 P = float3(0, 0, 1e6), N = float3(0, 0, -1), NW = 0, PW = 0, wetN = 0;
     float dist = 1e5, gloss = 0, wetness = 0;
+    const uint nLit = TileHeader(at).z;
+#ifdef DRY
+    const bool needN = part > 0 && !flat_ && (nLit > 0 || (castOn > 0 && night < 1));
+#else
+    const bool needN = part > 0 && !flat_ && nLit > 0;
+#endif
     if (part > 0)
     {
         P = ray * WOf(d);
         dist = length(P);
         if (flat_)
             N = V;
-        else
+        else if (needN)
         {
             const float3 l = float3(ray.x - rayScale.x, ray.y, 1.0) * WOf(DepthAt(tc - int2(1, 0)));
             const float3 r = float3(ray.x + rayScale.x, ray.y, 1.0) * WOf(DepthAt(tc + int2(1, 0)));
@@ -1757,7 +1803,7 @@ Air AirPS(float4 sv : SV_Position)
         wetN = N;
 #ifndef DRY
         // Only compute wet normal / gloss when this tile actually has lighting lamps (skip in daytime storms!)
-        [branch] if (!flat_ && TileHeader(at).z > 0)
+        [branch] if (!flat_ && nLit > 0)
         {
             const float2 md = maskDep.Load(int3(tc, 0));
             const float4 on = WOf(d) > WOf(md.x) * .996 ? mask.Load(int3(tc, 0)) : 0;
@@ -1804,7 +1850,8 @@ Air AirPS(float4 sv : SV_Position)
 #endif
     }
     float3 sum, shine, glow;
-    Lamps(P, wetness > 0 ? normalize(lerp(N, wetN, .7)) : flat_ ? N : Round(tc, N), V, gloss, at, dist, part > 0, sum, shine, glow);
+    const float3 lampN = (part > 0 && nLit > 0) ? (wetness > 0 ? normalize(lerp(N, wetN, .7)) : flat_ ? N : Round(tc, N, at)) : N;
+    Lamps(P, lampN, V, gloss, at, dist, part > 0, sum, shine, glow);
     float2 veil = Veil(dirW, dist);
 #ifdef DRY
     veil.x = 1;
@@ -1816,7 +1863,20 @@ Air AirPS(float4 sv : SV_Position)
             veil.x = SkySeen(World(P), NW, 3.5);
     }
 #endif
-    o.lit = float4(sum, veil.x), o.shine = float4(shine, veil.y), o.glow = float4(glow, part > 0 ? min(P.z, 4e4) * (sunOn <= 0 && OfCar(P, at) ? -1 : 1) : 6e4);
+    outLit = float4(sum, veil.x), outShine = float4(shine, veil.y), outGlow = float4(glow, part > 0 ? min(P.z, 4e4) * (sunOn <= 0 && OfCar(P, at) ? -1 : 1) : 6e4);
+}
+Air AirPS(float4 sv : SV_Position)
+{
+    Air o;
+    AirCore(sv, o.lit, o.shine, o.glow);
+    return o;
+}
+struct AirNoShine { float4 lit : SV_Target0, glow : SV_Target1; };
+AirNoShine AirNoShinePS(float4 sv : SV_Position)
+{
+    AirNoShine o;
+    float4 unused;
+    AirCore(sv, o.lit, unused, o.glow);
     return o;
 }
 )";

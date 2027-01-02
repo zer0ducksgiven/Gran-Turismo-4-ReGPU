@@ -92,10 +92,10 @@ def cmd_info(path):
     print("  position candidates (car offsets):", [hex(o) for o in (find_pos(frames) or [])])
 
 
-def is_ptr(block, off):
+def is_ptr(block, off, ram_size=0x02000000):
     """A guest RAM address (heap pointers differ between runs and are not physics)"""
     v = struct.unpack_from("<I", block, off)[0]
-    return 0x00100000 <= v < 0x02000000
+    return 0x00100000 <= v < ram_size
 
 
 # Retail entrant pointers observed in the six-car trace. Require the same
@@ -104,7 +104,7 @@ def is_ptr(block, off):
 RELOCATIONS = (0, 4, 8, 12, 16, 0xF8, 0xFC, 0x100, 0xD0C, 0x107C)
 
 
-def cmd_strict(a, b):
+def cmd_strict(a, b, *, ram_size=0x02000000):
     fa, fb = load(a, strict=True), load(b, strict=True)
     if len(fa) != len(fb):
         print(f"trace lengths differ: {len(fa)} vs {len(fb)}")
@@ -119,7 +119,7 @@ def cmd_strict(a, b):
                 continue
             fixed = bytearray(y)
             for off in RELOCATIONS:
-                if is_ptr(x, off) and is_ptr(y, off) and u32(y, off) - u32(x, off) == delta:
+                if is_ptr(x, off, ram_size) and is_ptr(y, off, ram_size) and u32(y, off) - u32(x, off) == delta:
                     fixed[off:off + 4] = x[off:off + 4]
             if x != fixed:
                 off = next(i for i, (l, r) in enumerate(zip(x, fixed)) if l != r)

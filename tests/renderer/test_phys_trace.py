@@ -35,6 +35,15 @@ class StrictTrace(unittest.TestCase):
         self.assertEqual(self.compare(record(1, 128) + record(2, 256)), 1)
         self.assertEqual(self.compare(record(1, 128, 128) + record(2, 128)), 1)
 
+    def test_expanded_guest_ram(self):
+        self.a.write_bytes(record(1, 0x02000000))
+        self.b.write_bytes(record(1, 0x02000080))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(phys_trace.cmd_strict(self.a, self.b), 1)
+            self.assertEqual(phys_trace.cmd_strict(self.a, self.b, ram_size=64 << 20), 0)
+            self.b.write_bytes(record(1, 0x02000080, other=128))
+            self.assertEqual(phys_trace.cmd_strict(self.a, self.b, ram_size=64 << 20), 1)
+
     def test_clock_and_frame_numbers(self):
         self.assertEqual(self.compare(record(1) + record(2, clock=1)), 1)
         self.assertEqual(self.compare(record(1) + record(3)), 1)

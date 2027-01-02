@@ -76,7 +76,8 @@ class TestModsAndGone(SlowMenus):
             self.skipTest("no Spec II 1.10 image (set GT4_SPECII_IMAGE)")
         folder = Path(tempfile.mkdtemp(prefix="gt4_slow_menus."))
         self.addCleanup(shutil.rmtree, folder, True)
-        car_mods.make(folder / "mods")
+        self.dir = folder  # TestGone.buy checks the model's paint in a dealer screenshot here.
+        car_mods.make(folder / "mods", model=True)
         s = self.start("SlowMenus_mods", "ztune_specii", ("rygar = true",), rich(), folder / "mods")
         car_mods.TestGone.buy(self, s)
         self.assertTrue(s.logged(f"mods: new car: {car_mods.NAME}"))

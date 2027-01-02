@@ -17,7 +17,7 @@ void Check(bool ok, const char* what, uint32_t key)
 constexpr uint32_t kPlainRaces[] = { // Route 5 and New York dry, Tsukuba wet, Seattle
     0x83039348, 0x8303A144, 0x8303A148, 0x8303A348, 0x8303E144, 0x83042000, 0x8307A144, 0x8307A158, 0x8307A168, 0x8307A958,
     0x8307E000, 0x8307E144, 0x830B9348, 0x830BA144, 0x830BA148, 0x830BA348, 0x830BE144, 0x830C2000, 0x830FA144, 0x830FA158,
-    0x830FA168, 0x830FE000, 0x830FE144, 0x834FA158, 0x834FE144, 0x83CC2000, 0x83CFA958, 0x8B006000,
+    0x830FA168, 0x830FE000, 0x830FE144, 0x834FA158, 0x834FE144, 0x83CC2000, 0x83CFA958, 0x8B006000, 0x0B006000,
     0x830FA164, 0x004F9158, // (a replay; clarity off)
 };
 constexpr uint32_t kCockpitRaces[] = { // from the driver's seat: Tsukuba, Deep Forest and Route 5
@@ -55,7 +55,7 @@ int main()
         for (const uint32_t k : *made)
         {
             Check(!PlainOf(k) || !PlainEntry(PlainOf(k)).empty(), "there is no such shader", k);
-            Check(PsoDrawn(k, 2) == k, "its draws take another pipeline", k);
+            Check(PsoDrawn(k, ways.merge) == k, "its draws take another pipeline", k);
             Check(!(k & kInstancedBit) || k & kNativeBit, "instanced, and no shape", k);
         }
     for (const uint32_t k : plain)
@@ -65,6 +65,22 @@ int main()
     ways = {};
     std::vector<uint32_t> kept(all.begin(), all.end());
     Check(PsoKeysFor(kept, ways) == plain, "a cache kept with other settings makes other pipelines", 0);
+
+    // The same known states still cover every draw with either level of shader sharing.
+    for (const int merge : { 1, 2 })
+    {
+        PsoWays shared;
+        shared.merge = merge;
+        const auto merged = PsoKeysFor(known, shared);
+        for (const uint32_t k : plain)
+            Check(merged.count(PsoDrawn(k, merge)), "missing with shared pixel shaders", k);
+        const std::vector<uint32_t> restart(merged.begin(), merged.end());
+        Check(PsoKeysFor(restart, shared) == merged, "shared cache changes on restart", merge);
+        for (const uint32_t k : merged)
+            Check(PsoDrawn(k, merge) == k, "shared pipeline cannot be drawn", k);
+    }
+    for (const uint32_t k : { 0x83042168u, 0x831FA144u, 0x832FE000u, 0x8B3BA144u, 0x8B1C2168u, 0x003BA148u })
+        Check(plain.count(k), "missing specialized sampler or alpha test", k);
 
     // The switches that draw the old way get the old pipelines
     ways.instanced = false, ways.merge = 0;
@@ -80,7 +96,7 @@ int main()
     for (const uint32_t k : quick)
     {
         Check(!PlainOf(k) || !PlainEntry(PlainOf(k), true).empty(), "there is no such shader with quick_shading", k);
-        Check(PsoDrawn(k, 2, true) == k, "its draws take another pipeline with quick_shading", k);
+        Check(PsoDrawn(k, ways.merge, true) == k, "its draws take another pipeline with quick_shading", k);
         Check(!(k & kInstancedBit) || k & kNativeBit, "instanced, and no shape, with quick_shading", k);
         shapes += k & kQuickBit && k & kNativeBit;
     }

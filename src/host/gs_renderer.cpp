@@ -253,6 +253,7 @@ struct Renderer
     ComPtr<ID3D12PipelineState> psoDepthCopy; // GrowDepth
     ComPtr<ID3D12PipelineState> psoRescale;   // RescaleTarget
     ComPtr<ID3D12PipelineState> psoCurves;    // CurvePass
+    ComPtr<ID3D12PipelineState> psoDarken;    // untextured BlendFloors sprite pass (e.g. Cd * 0x7F >> 7)
     ComPtr<ID3D12PipelineState> psoCopy;      // plainCopy
     ComPtr<ID3D12PipelineState> psoCopyOver;  // the same where a run's vertices are (Target::copied)
     ComPtr<ID3D12PipelineState> psoDepthRescale; // GrowDepth, with other lines
@@ -1542,10 +1543,10 @@ bool Init()
         std::thread([] { cabin::LookAhead(), dash::MakeHands(); }).detach();
     LoadShaderCache();
     constexpr int kRescaleVs = 11;
-    static const char* const kEntries[21][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
+    static const char* const kEntries[22][2] = { { "vs", "vs_5_0" }, { "ps", "ps_5_0" }, { "blitvs", "vs_5_0" }, { "blitps", "ps_5_0" }, { "depthvs", "vs_5_0" }, { "depthps", "ps_5_0" }, { "pickps", "ps_5_0" },
                                                 { "zcopyps", "ps_5_0" }, { "upscaleps", "ps_5_0" }, { "vsn:NATIVE", "vs_5_0" }, { "ps:NATIVE", "ps_5_0" }, { "rescalevs", "vs_5_0" }, { "rescaleps", "ps_5_0" }, { "depthscaleps", "ps_5_0" }, { "curvesps", "ps_5_0" },
                                                 { "copyps", "ps_5_0" }, { "vsn:NATIVE,INSTANCED", "vs_5_0" },
-                                                { "vsn:NATIVE,LIVERY", "vs_5_0" }, { "ps:NATIVE,LIVERY", "ps_5_0" }, { "vsn:NATIVE,SUNNY", "vs_5_0" }, { "ps:NATIVE,SUNNY", "ps_5_0" } };
+                                                { "vsn:NATIVE,LIVERY", "vs_5_0" }, { "ps:NATIVE,LIVERY", "ps_5_0" }, { "vsn:NATIVE,SUNNY", "vs_5_0" }, { "ps:NATIVE,SUNNY", "ps_5_0" }, { "darkenps", "ps_5_0" } };
     // those, then the PLAIN ones of the pipelines to be made (PsoFast)
     std::vector<std::pair<std::string, const char*>> programs;
     for (const auto& e : kEntries)
@@ -1701,6 +1702,17 @@ bool Init()
         rs.NumRenderTargets = 1, rs.RTVFormats[1] = DXGI_FORMAT_UNKNOWN;
         if (!Check(g_r.device->CreateGraphicsPipelineState(&rs, IID_PPV_ARGS(&g_r.psoCurves)), "curves PSO"))
             return false;
+        if (codes[21])
+        {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC dk = g_r.pd;
+            dk.VS = { g_r.vsCode->GetBufferPointer(), g_r.vsCode->GetBufferSize() };
+            dk.PS = { codes[21]->GetBufferPointer(), codes[21]->GetBufferSize() };
+            dk.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+            dk.BlendState.RenderTarget[1].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED;
+            dk.DepthStencilState.DepthEnable = FALSE;
+            dk.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+            Check(g_r.device->CreateGraphicsPipelineState(&dk, IID_PPV_ARGS(&g_r.psoDarken)), "darken PSO");
+        }
         if (auto zps = codes[7]) // ZCopy: the GS's vertices, the depths out
         {
             D3D12_GRAPHICS_PIPELINE_STATE_DESC zd = dd;
@@ -2798,9 +2810,8 @@ const PsoWays& Ways()
     static const PsoWays ways = [] {
         const auto env = [](const char* name, int otherwise) { const char* e = getenv(name); return e ? atoi(e) : otherwise; };
         PsoWays w;
-        // (The Mac: its GPU is what a picture waits for, not the drawing thread, so there each kind has its own shader. And its
-        // indirect draws are played back one by one, so the shapes' numbers by instance save nothing.)
-        w.merge = env("GT4_PS_MERGE", GT4_MACOS ? 0 : 2);
+        w.merge = env("GT4_PS_MERGE", w.merge);
+        // On Mac, indirect draws are played back one by one, so per-instance shape numbers save nothing.
         w.instanced = env("GT4_SHAPE_INDIRECT", GT4_MACOS ? 0 : 1) != 0 && env("GT4_SHAPE_MERGE", 0) != 1;
         w.sharp = env("GT4_SHARP", GetSettings().sharpTextures) != 0;
         w.msaa = MsaaSamples() > 1;
@@ -2986,10 +2997,8 @@ ID3D12PipelineState* PsoFast(unsigned blend, unsigned ztst, bool zwrite, unsigne
         return PsoFor(blend, ztst, zwrite, mask, nat & ~(kNoTestBit | kSharpBit));
     static const uint32_t only = getenv("GT4_PLAIN_KINDS") ? uint32_t(atoi(getenv("GT4_PLAIN_KINDS"))) : 31u; // (tests)
     kinds &= only;
-    // The plain kinds' FILTERED/REPEATED shaders are left to the plain one (the same results, worked out per pixel): half
-    // the pipeline changes of a race picture went between those alone, and a change costs the drawing thread more in the
-    // driver than a draw (an FX: +4% frames). GT4_PS_MERGE=0: the shader for each (test); 1: keep NOTEST separate;
-    // 2 (default): merge NOTEST and SHARP REPEATED as well (cuts ~30% of pipeline switches with identical output).
+    // Keep FILTERED, REPEATED and NOTEST specialized by default. To trade pixel work for fewer pipeline
+    // switches on a CPU-bound run, GT4_PS_MERGE=1 shares sampling code and 2 also shares the alpha test.
     static const int merge = Ways().merge;
     const uint32_t key = PsoDrawn(PsoKey(blend, ztst, zwrite, mask) | kinds << kPlainShift | nat, merge, Ways().quick);
     if (!(key >> kPlainShift & 1))
@@ -3984,6 +3993,14 @@ void CompareCopy(ID3D12GraphicsCommandList* list, Target& from, Target& to, cons
     checks.push_back(std::move(c));
 }
 
+// A boxed copy keeps the target and the pixels outside the draw intact. GT4_PING_PONG=1 tries a
+// second render target where the pass can replace the whole picture. 2 alternates every second.
+bool PingPong()
+{
+    static const int mode = getenv("GT4_PING_PONG") ? atoi(getenv("GT4_PING_PONG")) : 0;
+    return mode == 2 ? (int(hal::GameSeconds()) & 1) != 0 : GT4_AB_SWITCH("GT4_PING_PONG", false);
+}
+
 // A draw whose texture is the frame buffer it draws into (GT4's car thumbnails: the picture drawn
 // onto itself half a texel over, filtered, and alpha passes reading their own alpha) reads a copy
 // made just before it; a resource cannot be read and written by one draw. Its ab plane is not
@@ -4787,6 +4804,8 @@ Target& OwnPicture(uint32_t n, ID3D12GraphicsCommandList* list)
 }
 // GsPrim::regBits: drawn only within a box, in 4 GS pixels, in fogcol's upper half: x0, y0, x1, y1 from its lowest byte (CarBox)
 constexpr uint8_t kBoxed = 0x80;
+// GsPrim::regBits: Z-format copy whose destination is only read as depth (DropDead): skip redundant colour draw, run zcopyps alone
+constexpr uint8_t kZCopyOnly = 0x40;
 // A wheel's blur (OwnWheels): the rim, and the rim stretched and turned, 64 x 192 each at the scale of the buffer it ends in.
 // Marked by these numbers, where a car's reflections have theirs.
 constexpr uint32_t kRim = 0x7E, kStretched = 0x7F;
@@ -6289,12 +6308,12 @@ void GsRendererFrame()
         g_own.clear(), g_wheels = false;
         // (what comes before the renderer's own state is asked for: done ahead for a race's pictures)
         // (one frame at a time: the passes keep things from picture to picture)
-        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); TileSets(q), q.tileSets.clear(), MirrorPrims(q), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q), OwnWheels(q); }), true);
+        static const bool ahead = (hal::GsPrepareWith([](hal::GsFrame& q) { std::lock_guard one(passing); DropZeroOverlay(q), TileSets(q), q.tileSets.clear(), MirrorPrims(q), FoldDarken(q), DropDead(q), LampOrder(q), ShineFirst(q), OwnReflections(q), OwnWheels(q); }), true);
         (void)ahead;
         if (!f.prepared)
         {
             std::lock_guard one(passing);
-            TileSets(f), MirrorPrims(f);
+            DropZeroOverlay(f), TileSets(f), MirrorPrims(f);
             PhaseMark("tiles");
             FoldDarken(f), DropDead(f), LampOrder(f), ShineFirst(f);
         }
@@ -7101,11 +7120,16 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
         };
         // The world's Z buffer with the ground's depths drawn into it as well (SsLightDepthCopy)
-        const auto groundDepths = [&](Target& t, Depth* zb, const std::vector<SsLightGround>& ground, uint32_t zbp) {
+        const auto groundDepths = [&](Target& t, Depth* zb, const std::vector<SsLightGround>& ground, uint32_t zbp, UINT useW, UINT useH) {
             const float s = t.sx, sy = t.sy;
             bool copy = false;
             if (!ground.empty())
-                if (const D3D12_CPU_DESCRIPTOR_HANDLE zc = SsLightDepthCopy(g_r.device, list, zb->tex.Get()); zc.ptr)
+            {
+                UINT copyW = UINT(std::lround(useW * s)), copyH = UINT(std::lround(useH * sy));
+                for (const SsLightGround& gr : ground)
+                    if (gr.zbp == zbp)
+                        copyW = std::max(copyW, UINT(std::max<LONG>(gr.rect.right, 0))), copyH = std::max(copyH, UINT(std::max<LONG>(gr.rect.bottom, 0)));
+                if (const D3D12_CPU_DESCRIPTOR_HANDLE zc = SsLightDepthCopy(g_r.device, list, zb->tex.Get(), copyW, copyH); zc.ptr)
                 {
                     copy = true, PresenterGpuMark(9011u << 16);
                     const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { Rtv(t.rtv), AbSinkFor(t) };
@@ -7152,6 +7176,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     if (told < 1)
                         told++, Log("sslight: %zu ground draws' depths drawn into the copy", ground.size());
                 }
+            }
             return copy;
         };
         const auto passDone = [&] { // (a pass has set its own of these)
@@ -7181,7 +7206,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     SsLightFrame lf = ssl.f;
                     lf.view = g_drawView, lf.sx = s, lf.sy = sy;
                     lf.gsW = std::min({ lf.gsW, t.w, zb->w }), lf.gsH = std::min({ lf.gsH, t.h, zb->h });
-                    const bool copy = sslCopied = groundDepths(t, zb, g_sslGround, ssl.zbp);
+                    const bool copy = sslCopied = groundDepths(t, zb, g_sslGround, ssl.zbp, lf.gsW, lf.gsH);
                     SsLightDraw(g_r.device, list, t.tex.Get(), Rtv(t.rtv), zb->tex.Get(), lf, copy, rtTris.data(), UINT(rtTris.size() / 9), g_r.frame);
                     passDone();
                     g_cnt.draws += 2;
@@ -7202,20 +7227,23 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 t.writes++;
                 MsResolve(list, t), MsDepthResolve(list, *zb);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-                const bool copy = (sslCopied && ssl.zbp == env->zbp) || groundDepths(t, zb, env->ground, env->zbp);
+                const bool copy = (sslCopied && ssl.zbp == env->zbp) || groundDepths(t, zb, env->ground, env->zbp, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }));
+                const UINT ew = std::min({ env->w, t.w, zb->w }), eh = std::min({ env->h, t.h, zb->h });
                 ID3D12Resource* normals = nullptr;
                 if (const float reach = env->cars.empty() || !shapeMem ? 0.0f : envlight::Normals(picture); reach > 0)
                 {
                     PresenterGpuMark(9012u << 16);
                     const bool ours = g_oursDrawn || LiveryAny() || !g_insideRun.empty(); // (as the shapes' own draws)
-                    normals = DrawCarNormals(list, f, env->cars, t, Dsv(zb->dsv), shapeGpu, shapeIndirect, native::FoldedCull() && !ours, reach);
+                    normals = DrawCarNormals(list, f, env->cars, t, Dsv(zb->dsv), shapeGpu, shapeIndirect, native::FoldedCull() && !ours, reach, ew, eh);
                     g_bound.Forget();
                 }
                 PresenterGpuMark(9010u << 16);
-                Target& scene = SelfCopy(t, list);
+                const D3D12_RESOURCE_DESC etd = t.tex->GetDesc();
+                const D3D12_BOX envBox{ 0, 0, 0, std::min(UINT(etd.Width), UINT(std::lround(ew * t.sx))), std::min(etd.Height, UINT(std::lround(eh * t.sy))), 1 };
+                Target& scene = SelfCopy(t, list, envBox.right > 0 && envBox.bottom > 0 ? &envBox : nullptr);
                 Transition(list, scene, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-                envlight::Target to{ scene.tex.Get(), copy ? SsLightDepthCopyTexture() : zb->tex.Get(), Rtv(t.rtv), g_drawView, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }), t.sx, t.sy, UINT(g_r.frame), g_r.number, normals };
+                envlight::Target to{ scene.tex.Get(), copy ? SsLightDepthCopyTexture() : zb->tex.Get(), Rtv(t.rtv), g_drawView, ew, eh, t.sx, t.sy, UINT(g_r.frame), g_r.number, normals, normals ? g_carNormals.tiles : nullptr };
                 drawn = envlight::Draw(g_r.device, list, picture, to);
                 passDone();
                 g_cnt.draws += 2;
@@ -7243,7 +7271,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 t.writes++;
                 MsDepthResolve(list, *zb);
                 Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
-                const bool copy = groundDepths(t, zb, env->ground, env->zbp);
+                const bool copy = groundDepths(t, zb, env->ground, env->zbp, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }));
                 envlight::Target to{ nullptr, copy ? SsLightDepthCopyTexture() : zb->tex.Get(), {}, g_drawView, std::min({ env->w, t.w, zb->w }), std::min({ env->h, t.h, zb->h }), t.sx, t.sy, UINT(g_r.frame), g_r.number };
                 envlight::DrawGround(g_r.device, list, picture, to);
                 sslCopied = false;
@@ -7444,13 +7472,27 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             {
                 g_depthFirst.Close();
                 MsResolve(list, t); // (its texture changes hands below)
-                // into the other texture, the target from here on
-                Target* was = &OtherOf(t, list);
-                const D3D12_RESOURCE_DESC td = t.tex->GetDesc(), od = was->tex->GetDesc();
-                if (td.Width == od.Width && td.Height == od.Height)
-                    std::swap(t.tex, was->tex), std::swap(t.state, was->state), std::swap(t.rtv, was->rtv), std::swap(t.srv, was->srv);
+                const bool usePingPong = PingPong();
+                const D3D12_RESOURCE_DESC td = t.tex->GetDesc();
+                const float rect[4] = { float(std::lround(p0.v[0].x * s)), float(std::lround(p0.v[0].y * sy)), float(std::lround(p0.v[1].x * s)), float(std::lround(p0.v[1].y * sy)) };
+                const D3D12_RECT all{ 0, 0, std::min(LONG(td.Width), LONG(Rows(float(std::min(t.usedW, t.w)), s)) + 2), std::min(LONG(td.Height), LONG(Rows(float(std::min(t.usedH, t.h)), sy)) + 2) };
+                // Without ping-pong, t already holds unmodified pixels outside rect, so SelfCopy + curvesps only need rect itself.
+                const D3D12_RECT tight{ std::clamp<LONG>(LONG(std::floor(rect[0])), 0, LONG(td.Width)), std::clamp<LONG>(LONG(std::floor(rect[1])), 0, LONG(td.Height)),
+                                        std::clamp<LONG>(LONG(std::ceil(rect[2])), 0, LONG(td.Width)), std::clamp<LONG>(LONG(std::ceil(rect[3])), 0, LONG(td.Height)) };
+                const D3D12_RECT passRect = usePingPong ? all : (tight.right > tight.left && tight.bottom > tight.top ? tight : all);
+                const D3D12_BOX curveBox{ UINT(passRect.left), UINT(passRect.top), 0, UINT(std::max<LONG>(passRect.right, passRect.left + 1)), UINT(std::max<LONG>(passRect.bottom, passRect.top + 1)), 1 };
+                Target* was = nullptr;
+                if (usePingPong)
+                {
+                    was = &OtherOf(t, list);
+                    const D3D12_RESOURCE_DESC od = was->tex->GetDesc();
+                    if (td.Width == od.Width && td.Height == od.Height)
+                        std::swap(t.tex, was->tex), std::swap(t.state, was->state), std::swap(t.rtv, was->rtv), std::swap(t.srv, was->srv);
+                    else
+                        was = &SelfCopy(t, list, &curveBox);
+                }
                 else
-                    was = &SelfCopy(t, list);
+                    was = &SelfCopy(t, list, &curveBox);
                 {
                     BarrierBatch bb;
                     bb.Tex(list, *was, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, __LINE__);
@@ -7461,13 +7503,11 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 const D3D12_CPU_DESCRIPTOR_HANDLE rt = Rtv(t.rtv);
                 list->OMSetRenderTargets(1, &rt, FALSE, nullptr);
                 const D3D12_VIEWPORT vp{ 0, 0, float(td.Width), float(td.Height), 0, 1 };
-                const D3D12_RECT all{ 0, 0, std::min(LONG(td.Width), LONG(Rows(float(std::min(t.usedW, t.w)), s)) + 2), std::min(LONG(td.Height), LONG(Rows(float(std::min(t.usedH, t.h)), sy)) + 2) };
                 list->RSSetViewports(1, &vp);
-                list->RSSetScissorRects(1, &all);
+                list->RSSetScissorRects(1, &passRect);
                 list->SetPipelineState(g_r.psoCurves.Get());
                 list->SetGraphicsRootDescriptorTable(1, SrvGpu(was->srv));
                 list->SetGraphicsRootDescriptorTable(2, SrvGpu(curves));
-                const float rect[4] = { float(std::lround(p0.v[0].x * s)), float(std::lround(p0.v[0].y * sy)), float(std::lround(p0.v[1].x * s)), float(std::lround(p0.v[1].y * sy)) };
                 SetConsts(list, rect, 4, 8); // (m0)
                 g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(3, 1, 0, 0);
                 g_bound.Forget();
@@ -7973,7 +8013,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 }
                 static const int light = getenv("GT4_LIGHT_COPIES") ? atoi(getenv("GT4_LIGHT_COPIES")) : 1; // (0: whole colours copied as before, 2: every other second)
                 const bool lighter = light && (light != 2 || (int(hal::GameSeconds()) & 1));
-                if (lighter && shaderBlend && !date && !(p0.regBits & kBoxed) && !(darkens && g_glareInPlace) && uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0 && box.left == 0 && box.top == 0 && box.right >= std::min(tw, UINT(Rows(float(t.usedW), s))) &&
+                if (lighter && shaderBlend && PingPong() && !date && !(p0.regBits & kBoxed) && !(darkens && g_glareInPlace) && uint32_t(p0.frame >> 32) == 0 && ((p0.frame >> 24) & 0xF) == 0 && box.left == 0 && box.top == 0 && box.right >= std::min(tw, UINT(Rows(float(t.usedW), s))) &&
                     box.bottom >= std::min(th, UINT(Rows(float(t.usedH), sy))) && sc % 2048 == 0)
                 {
                     // all of the target, read and written: into the other texture, the target from here on
@@ -8394,7 +8434,9 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             return ((p0.tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4) && GetSettings().clarity ? kQuickBit : 0;
                         return p0.tex >= 0 && f.textures[p0.tex]->w == 1u << ((p0.tex0 >> 26) & 0xF) && f.textures[p0.tex]->h == 1u << ((p0.tex0 >> 30) & 0xF) ? kQuickBit : 0;
                     }();
-                    bool drawable = shapes || g_bound.Pso(list, PsoFast(eq, ztst, zw, mask, psoKinds, msBit | (sharp && filtered ? kSharpBit : quickBit | (quickBit && atst == 1 && !failing ? kNoTestBit : 0))));
+                    const bool fastDarken = !shapes && g_r.psoDarken && !textured && !dated && !failing && atst == 1 && !((p0.prim >> 5) & 1) && (eq & 0x400) && !darkens && scanMask < 2 && mask == 15 && !zw && ztst <= 1 && !msNow;
+                    const uint32_t shaderBits = sharp && filtered ? kSharpBit : quickBit | (quickBit && atst == 1 && !failing ? kNoTestBit : 0);
+                    bool drawable = shapes || g_bound.Pso(list, fastDarken ? g_r.psoDarken.Get() : PsoFast(eq, ztst, zw, mask, psoKinds, msBit | shaderBits));
                     // GT4_SMOOTH_SHINE=0: the shine on the road in whole levels, as the GS has it; 2: every other second
                     static const int shineMode = getenv("GT4_SMOOTH_SHINE") ? atoi(getenv("GT4_SMOOTH_SHINE")) : 1;
                     const bool smoothShine = shineMode && (shineMode != 2 || (int(hal::GameSeconds()) & 1));
@@ -8583,7 +8625,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                             g_cnt.worked = true, g_cnt.draws += j - i;
                         }
                     }
-                    else if (drawable)
+                    else if (drawable && !(zcopy && !failing && (p0.regBits & kZCopyOnly)))
                         g_cnt.worked = true, g_cnt.draws++, Noted(list, __LINE__)->DrawInstanced(used - first, 1, viewEach ? 0 : UINT(first), 0);
                     // the ground (depth-tested, opaque, no depth written) into the world: kept to draw its depths for
                     // the screen-space lighting (SsLightDepthCopy)

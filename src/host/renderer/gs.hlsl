@@ -1499,6 +1499,25 @@ float4 curvesps(float4 p : SV_Position) : SV_Target {
     }
     return c;
 }
+// Untextured shader-blended sprites (BlendFloors, e.g. GT4's Cd * 0x7F >> 7 darken pass over the whole scene):
+// exact same byte arithmetic as ps's OWN_BLEND without the rest of the general shader.
+PO darkenps(P i) {
+    PO o;
+    precise float3 stepped = floor(i.c.rgb * 255.0 + 0.01) / 255.0;
+    const float af = i.c.a;
+    const uint code = uint(m7.w) - 1u, sel = code & 255u;
+    const bool cd = (sel & 3u) == 1u || ((sel >> 2) & 3u) == 1u || ((sel >> 6) & 3u) == 1u || (((sel >> 4) & 3u) == 1u && !(code & 256u));
+    const float4 dst = cd ? DST_AT(i.p.xy) : float4(0, 0, 0, 0);
+    const float3 Cs = floor(stepped * 255.0 + 0.5), Cd = floor(dst.rgb * 255.0 + 0.5);
+    const float As = clamp(floor(af * 128.0 + 0.5), 0.0, 255.0), Ad = (code & 256u) ? 128.0 : floor(dst.a * 128.0 + 0.5);
+    const float3 A = (sel & 3u) == 0u ? Cs : (sel & 3u) == 1u ? Cd : float3(0, 0, 0);
+    const float3 B = ((sel >> 2) & 3u) == 0u ? Cs : ((sel >> 2) & 3u) == 1u ? Cd : float3(0, 0, 0);
+    const float C = ((sel >> 4) & 3u) == 0u ? As : ((sel >> 4) & 3u) == 1u ? Ad : float((code >> 9) & 255u);
+    const float3 D = ((sel >> 6) & 3u) == 0u ? Cs : ((sel >> 6) & 3u) == 1u ? Cd : float3(0, 0, 0);
+    o.c = float4(clamp(floor((A - B) * C / 128.0) + D, 0.0, 255.0) / 255.0, i.c.a);
+    o.a = clamp(floor(af * 128.0 + 0.5), 0.0, 255.0) / 255.0;
+    return o;
+}
 P blitvs(BV i) { P o; o.p = i.p; o.c = i.c; o.t = i.t; return o; }
 // The shown rectangle (c: u0, v0, u1, v1) into the window. Point sampling at an uneven ratio drops
 // or doubles rows; this blends only across texel edges (sharp bilinear) when it magnifies, and
