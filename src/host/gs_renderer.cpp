@@ -8283,7 +8283,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     g_bound.Constants(list, consts);
                 };
                 // the pixels that pass the alpha test, then those that fail it with what TEST.AFAIL
-                // leaves them: nothing (KEEP), colour only (FB_ONLY, RGB_ONLY) or depth only (ZB_ONLY)
+                // leaves them: nothing (KEEP), colour and alpha (FB_ONLY), colour alone (RGB_ONLY) or depth only (ZB_ONLY)
                 for (int step = 0; step < 3; step++)
                 {
                     const bool alphaPass = step == 2;
@@ -8314,9 +8314,12 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     // channel are not kept)
                     const uint32_t fbmsk = uint32_t(p0.frame >> 32);
                     const bool noAlpha = ((p0.frame >> 24) & 0xF) == 1; // PSMCT24: no alpha channel
+                    // (RGB_ONLY keeps the alpha there, in a 32-bit target alone: the seats' outlines cleared it under a car's rear
+                    // window, and the glass adds its reflection by it, so it stayed black in their shape)
+                    const bool keepAlpha = failing && afail == 3 && ((p0.frame >> 24) & 0xF) == 0;
                     unsigned mask = 0;
                     for (int c = 0; colour && c < 4; c++)
-                        if (((fbmsk >> (c * 8)) & 0xFF) != 0xFF && !(c == 3 && noAlpha))
+                        if (((fbmsk >> (c * 8)) & 0xFF) != 0xFF && !(c == 3 && (noAlpha || keepAlpha)))
                             mask |= 1u << c;
                     if (alphaPass)
                         mask = 8;
