@@ -108,6 +108,17 @@ public sealed class Bridge
                     s.Save();
                     return State();
                 }
+            case "europe.pick": // the European disc, for its music: picking one chooses that soundtrack
+                {
+                    var files = await OpenFiles("Choose your European Gran Turismo 4 disc image", null, false,
+                        [("PS2 disc images", ["*.iso", "*.bin", "*.img"]), ("All files", ["*.*"])]);
+                    if (files is not { Length: > 0 }) return State();
+                    if (Discs.EuropeProblem(files[0]) is { } wrong) throw new ArgumentException(wrong);
+                    var s = GameSettings.Load();
+                    (s.EuropeDisc, s.Soundtrack) = (files[0], "europe");
+                    s.Save();
+                    return State();
+                }
             // ---- the GT2 music pack (Gt2Music.cs)
             case "gt2.state": return Gt2Music.State();
             case "gt2.install": // null: cancelled
@@ -499,6 +510,8 @@ public sealed class Bridge
                 exe = File.Exists(Paths.Exe),
                 disc = File.Exists(settings.Disc),
                 discName = string.IsNullOrEmpty(settings.Disc) ? "" : Path.GetFileName(settings.Disc),
+                europeDisc = File.Exists(settings.EuropeDisc),
+                europeDiscName = string.IsNullOrEmpty(settings.EuropeDisc) ? "" : Path.GetFileName(settings.EuropeDisc),
                 save = File.Exists(Path.Combine(mc, Saves.Gt4Save, Saves.Gt4Save)),
                 card = Saves.ActiveName,
                 running = Game.Running,

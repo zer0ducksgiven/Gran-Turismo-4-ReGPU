@@ -140,6 +140,12 @@ static class StartTests
             same(true, Discs.Problem(europe)?.Contains("SCUS-97328"), "what is needed instead of the European one");
             same(true, Discs.Problem(hash)?.Contains('#'), "a # in its path, which the game can't read");
             same(true, Discs.Problem(small)?.Contains("e.iso"), "no disc image");
+            string europeHash = Image(dir, "g#.iso", "SCES_517.19");
+            same(null, Discs.EuropeProblem(europe), "the European disc has the European music");
+            same(true, Discs.EuropeProblem(usa)?.Contains("SCES-51719"), "the American one hasn't");
+            same(true, Discs.EuropeProblem(other)?.Contains("another game"), "nor has another game");
+            same(true, Discs.EuropeProblem(small)?.Contains("e.iso"), "nor something else");
+            same(true, Discs.EuropeProblem(europeHash)?.Contains('#'), "a # in the European one's path");
         }
         finally { Directory.Delete(dir, true); }
     }

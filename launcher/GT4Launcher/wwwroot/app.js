@@ -164,6 +164,7 @@ function render() {
   fill($("padLayout"), [...o.padLayouts, ...other], set.padLayout)
   if (!o.fps.includes(set.maxFps)) { const x = el("option", "", fpsName(set.maxFps)); x.value = String(set.maxFps); $("maxFps").append(x); $("maxFps").value = String(set.maxFps) }
   for (const k of ["vsync", "frameInterpolation", "clarity", "rtReflections", "rtCarShadows", "texturePacks", "deflicker", "perfOverlay", "sharpUi", "clearSound", "triggerEffects", "controllerBackground", "lookCamera", "showroomRotate", "gt3Camera", "chaseCamera", "skipMissionWait", "coop", "vspec", "ultrawide", "ffbInvert", "tonemap", "oldRenderer", "telemetry", "discordStatus", "legacySpecII", "useSpecIIImage", "specIISounds", "specIIEventChanges"]) $(k).classList.toggle("on", !!set[k])
+  renderEurope(set)
   renderEvo(set)
   renderModules()
   const oldSpecII = state.checks.specii && set.legacySpecII // the old Spec II build: only where it is installed already
@@ -1053,6 +1054,32 @@ $("card-delete").onclick = async () => {
   closeLayer($("card-modal")) // (it would go on with the next card, Delete and all)
   await savesCall("saves.delete", { name: cardSel }, "Deleted (a backup was kept).")
 }
+
+// ---- the soundtrack, on the Sound page: the disc's own, or the European disc's (gt4.ini soundtrack and europe_disc)
+
+function renderEurope(set) {
+  const c = state.checks
+  fill($("soundtrack"), [{ value: "usa", name: "USA (your disc)" }, { value: "europe", name: "Europe" }], set.soundtrack)
+  $("europe-field").hidden = set.soundtrack !== "europe"
+  $("europe-disc").textContent = c.europeDiscName || "None chosen"
+  $("europe-disc").classList.toggle("missing", !c.europeDisc)
+  $("europe-pick").textContent = c.europeDiscName ? "Change…" : "Choose…"
+  const gone = set.soundtrack === "europe" && !c.europeDisc
+  $("europe-status").textContent = gone ? "That disc image isn't there any more, so the American music plays. Choose it again." : ""
+  $("europe-status").className = "status" + (gone ? " error" : "")
+}
+async function pickEurope() {
+  try {
+    state = await call("europe.pick")
+    render()
+  } catch (e) {
+    render() // (the list goes back to what is set)
+    $("europe-status").textContent = e.message
+    $("europe-status").className = "status error"
+  }
+}
+$("europe-pick").onclick = pickEurope
+$("soundtrack").onchange = (e) => e.target.value === "europe" && !state.checks.europeDisc ? pickEurope() : change({ soundtrack: e.target.value })
 
 // ---- the GT2 music pack, on the Enhancements page (Gt2Music.cs)
 

@@ -319,6 +319,10 @@ struct Settings
     // the launcher's Saves page). Empty: port0. GT4_MEMCARD (a whole path) wins over it.
     std::string memoryCard;
     std::string specIIImage; // specii_image: the user's own Spec II v1.10 image, for its sounds, course, events and cars (docs/SPECII-ASSETS.md)
+    // soundtrack = usa | europe, and europe_disc: the user's own European GT4 image (SCES-51719), whose music plays in the
+    // place of the disc's with soundtrack = europe (hal::EuropeImage)
+    bool europeMusic = false;
+    std::string europeDisc;
     bool specIISounds = true; // specii_sounds: with that image, the cars' recorded engines are Spec II's (off: the disc's own)
     bool specIIEventChanges = true; // specii_event_changes: with that image, GT4's own events as Spec II changed them
 

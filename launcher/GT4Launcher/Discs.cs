@@ -6,9 +6,10 @@ namespace GT4Launcher;
 public static class Discs
 {
     public const string Wanted = "SCUS_973.28";
+    public const string Europe = "SCES_517.19";
     static readonly Dictionary<string, string> Others = new()
     {
-        ["SCES_517.19"] = "European", ["SCPS_170.01"] = "Japanese", ["SCKA_300.01"] = "Korean", ["SCAJ_300.06"] = "Asian", ["SCAJ_300.07"] = "Asian", ["SCAJ_300.08"] = "Asian",
+        [Europe] = "European", ["SCPS_170.01"] = "Japanese", ["SCKA_300.01"] = "Korean", ["SCAJ_300.06"] = "Asian", ["SCAJ_300.07"] = "Asian", ["SCAJ_300.08"] = "Asian",
     };
     const string Online = "SCUS_974.36"; // the public beta of GT4 Online; Spec II and other mods are made on it
 
@@ -33,6 +34,13 @@ public static class Discs
         : !Game.IsDiscImage(path) ? $"{System.IO.Path.GetFileName(path)} isn't a PS2 DVD image (an .iso of the disc, or a .chd)."
         : DiscSound.Identify(path) is { } d && d.Serial != Wanted ? (d.Serial == Online ? "This is GT4 Online or a mod made from it (Spec II, for example)" : Others.TryGetValue(d.Serial, out var where) ? $"This is the {where} disc" : "This is another game")
             + $", {d.Serial.Replace("_", "-").Replace(".", "")}. The game needs the American Gran Turismo 4, SCUS-97328."
+        : null;
+
+    /// <summary>Why the European disc's music can't be read from this image, or null. The game reads it as it is, so not from a .chd.</summary>
+    public static string? EuropeProblem(string path) =>
+        path.Contains('#') ? "The game can't read a path with # in it: move or rename the image."
+        : DiscSound.Identify(path) is not { } d ? $"{System.IO.Path.GetFileName(path)} can't be read as a PS2 disc image. It has to be an .iso (not a .chd)."
+        : d.Serial != Europe ? $"{(d.Serial == Wanted ? "This is the American disc" : Others.TryGetValue(d.Serial, out var where) ? $"This is the {where} disc" : "This is another game")}, {d.Serial.Replace("_", "-").Replace(".", "")}. The European music comes from the European Gran Turismo 4, SCES-51719."
         : null;
 
     public static List<Found> Find(double seconds = 4)

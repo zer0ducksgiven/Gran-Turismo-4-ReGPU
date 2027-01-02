@@ -774,6 +774,76 @@ std::vector<uint8_t> hal::SpecIIFile(const char* path)
     return SpecIIFileLocked(path);
 }
 
+// ---- The European disc's music: the user's own image of it (SCES-51719), optional and only read. The game asks for all its
+// music in /bgm/us (the races' and the Jukebox's songs, the jingles, the table that lists them) and /music/us (the menus'
+// songs); the European disc has the same files, in the same form, in /bgm/uk and /music/uk, with songs the American one
+// hasn't. Each is put past the end of the disc under its American name, and read from that image when the game asks.
+namespace
+{
+std::filesystem::path g_europePath;
+HANDLE g_europeFile = INVALID_HANDLE_VALUE; // open as long as the game runs
+
+bool EuropeRead(uint64_t at, void* out, uint32_t bytes)
+{
+    OVERLAPPED o = {}; // an offset of its own with every read
+    o.Offset = DWORD(at), o.OffsetHigh = DWORD(at >> 32);
+    DWORD got = 0;
+    return g_europeFile != INVALID_HANDLE_VALUE && ReadFile(g_europeFile, out, bytes, &got, &o) && got == bytes;
+}
+
+// has: whether a mod has its own file for a path, which stays
+void PlaceEuropeMusic(const Volume& volume, const std::function<bool(const std::string&)>& has)
+{
+    if (g_europePath.empty())
+        return;
+    g_europeFile = CreateFileW(g_europePath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    LARGE_INTEGER length = {};
+    uint64_t size = 0;
+    const char* why = nullptr;
+    std::optional<Volume> europe;
+    std::vector<std::pair<std::string, Patch>> files;
+    if (g_europeFile == INVALID_HANDLE_VALUE || !GetFileSizeEx(g_europeFile, &length))
+        why = "it does not open";
+    else if (const uint64_t vol = IsoRootFile(EuropeRead, "GT4.VOL", size); !vol)
+        why = "no GT4.VOL";
+    else if (europe = ReadVolume(EuropeRead, vol + uint64_t(kContents) * kPage); !europe)
+        why = "its GT4.VOL can't be read";
+    else
+    {
+        std::unordered_map<std::string, uint8_t*> nodes;
+        IndexNodes(*europe, nodes);
+        if (!nodes.count("bgm/uk/ads.inf") || !nodes.count("music/uk/mid.inf"))
+            why = "it is not the European disc";
+        for (const auto& [path, node] : nodes)
+        {
+            if (why)
+                break;
+            const bool song = !path.compare(0, 7, "bgm/uk/"), menu = !path.compare(0, 9, "music/uk/");
+            if ((!song && !menu) || node[0] != 1) // (none of them is packed)
+                continue;
+            Patch p{ 0, {}, g_europeFile, U32(node + 9), europe->files + uint64_t(U32(node + 1)) * kPage };
+            if (p.from + p.size > uint64_t(length.QuadPart))
+                why = "it is cut short";
+            files.emplace_back(song ? "bgm/us/" + path.substr(7) : "music/us/" + path.substr(9), std::move(p));
+        }
+    }
+    if (why) // all of it or none: the table names songs only that disc has
+    {
+        Log("European disc: %ls is not used for the music: %s", g_europePath.c_str(), why);
+        if (g_europeFile != INVALID_HANDLE_VALUE)
+            CloseHandle(g_europeFile), g_europeFile = INVALID_HANDLE_VALUE;
+        return;
+    }
+    size_t placed = 0;
+    for (auto& [path, p] : files)
+        if (!has(path))
+            AddFile(volume, path, std::move(p)), placed++;
+    Log("European disc: %zu music files from %ls", placed, g_europePath.c_str());
+}
+}
+
+void hal::EuropeImage(const std::filesystem::path& image) { g_europePath = image; }
+
 namespace
 {
 // Whether a mod's file for this path is one the game can use, as far as is known: a car's engine sound that isn't crashes the race
@@ -936,6 +1006,7 @@ void PlaceFiles()
         AddFile(*volume, path, { 0, {}, h, uint64_t(size) });
         Log("mods: %s, a new file (%llu bytes)", w.rel.c_str(), (unsigned long long)size);
     }
+    PlaceEuropeMusic(*volume, [&](const std::string& path) { return wanted.count(path) || g_added.count(Lower(path)); });
     if (hal::VspecOn() && SpecII())
         for (const Served& f : kSpecIIServed)
             if (const char* path = f.path; !known.count(Lower(path)) && !g_added.count(Lower(path)))

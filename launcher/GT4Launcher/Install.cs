@@ -209,6 +209,10 @@ public sealed class GameSettings
     public Dictionary<string, string> RygarValues { get; set; } = [];
     /// <summary>Z-tune tab, Spec II content: the game reads the checked Spec II disc image (specii_image; use_specii_image keeps the switch).</summary>
     public bool UseSpecIIImage { get; set; }
+    /// <summary>Sound, Soundtrack: usa, the disc's own music, or europe, the European disc's (soundtrack), and that disc's
+    /// image (europe_disc; picked with europe.pick only).</summary>
+    public string Soundtrack { get; set; } = "usa";
+    public string EuropeDisc { get; set; } = "";
     /// <summary>With the image: recorded engines are Spec II's (specii_sounds).</summary>
     public bool SpecIISounds { get; set; } = true;
     /// <summary>With the image: GT4's own events as Spec II changed them (specii_event_changes).</summary>
@@ -312,6 +316,7 @@ public sealed class GameSettings
         }
         var s = settings.Deserialize<GameSettings>(json) ?? throw new ArgumentException("No settings.");
         s.Disc = on.Disc; // picked with disc.pick only
+        s.EuropeDisc = on.EuropeDisc; // and with europe.pick
         s.MemoryCard = on.MemoryCard; // picked on the Saves page only
         s.LastCampaign = on.LastCampaign; // picked on the Campaigns page only
         s.SettingsReset = on.SettingsReset; // ResetOnce's only
@@ -443,6 +448,8 @@ public sealed class GameSettings
                 case "rygar_on": s.RygarOn = EvoOffOf(v); break;
                 case var o when o.StartsWith("rygar_") && ModuleValue(o, v): s.RygarValues[o["rygar_".Length..]] = v; break;
                 case "use_specii_image": s.UseSpecIIImage = Bool(v); break;
+                case "soundtrack": s.Soundtrack = v == "europe" ? "europe" : "usa"; break;
+                case "europe_disc": s.EuropeDisc = v; break;
                 case "specii_sounds": s.SpecIISounds = Bool(v); break;
                 case "specii_event_changes": s.SpecIIEventChanges = Bool(v); break;
                 case "random_prizes": s.RandomPrizes = Bool(v); break;
@@ -582,6 +589,8 @@ public sealed class GameSettings
             ("rygar_off", EvoOffOf(RygarOff)),
             ("rygar_on", EvoOffOf(RygarOn)),
             ("use_specii_image", B(UseSpecIIImage)),
+            ("soundtrack", Soundtrack == "europe" ? "europe" : "usa"),
+            ("europe_disc", EuropeDisc.Contains('#') || EuropeDisc.Any(char.IsControl) ? "" : EuropeDisc),
             ("specii_sounds", B(SpecIISounds)),
             ("specii_event_changes", B(SpecIIEventChanges)),
             // the checked image, for the game (the game cuts a line at '#'; Spec II's own exe is not given it: SpecII.Launch)

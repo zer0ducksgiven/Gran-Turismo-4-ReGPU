@@ -88,6 +88,23 @@ static class Tests
         Directory.Delete(top, true);
     }
 
+    // The soundtrack: the disc's own unless the file says the European disc's, whose image only europe.pick changes.
+    static void Soundtrack(JsonSerializerOptions web)
+    {
+        var file = Path.GetTempFileName();
+        File.WriteAllText(file, "soundtrack = japan\n");
+        Same("usa", GameSettings.Load(file).Soundtrack, "a soundtrack there isn't");
+        File.WriteAllText(file, "soundtrack = europe\neurope_disc = /games/gt4 (Europe).iso\n");
+        var shown = JsonSerializer.SerializeToNode(GameSettings.Load(file), web)!;
+        var page = shown.DeepClone();
+        page["soundtrack"] = "usa";
+        page["europeDisc"] = "/games/other.iso";
+        GameSettings.FromPage(new System.Text.Json.Nodes.JsonObject { ["settings"] = page, ["shown"] = shown }, web, file).Save(file);
+        Same("soundtrack = usa", Line(file, "soundtrack"), "the American soundtrack again");
+        Same("europe_disc = /games/gt4 (Europe).iso", Line(file, "europe_disc"), "the European disc stays known");
+        File.Delete(file);
+    }
+
     static int Main(string[] args)
     {
         if (CampaignTests.Stands(args)) return CampaignTests.Stand(args); // (as gt4pc: CampaignTests.cs)
@@ -121,6 +138,7 @@ static class Tests
 
         // through the page and back (Bridge.cs), one value changed and one back at its normal
         var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Soundtrack(web);
         var text = JsonSerializer.Serialize(s, web).Replace("\"penalty_s\":\"7\"", "\"penalty_s\":\"3\"").Replace(",\"payout\":\"1.5\"", "");
         s = JsonSerializer.Deserialize<GameSettings>(text, web)!;
         s.RygarValues["evil\nkey"] = "1";

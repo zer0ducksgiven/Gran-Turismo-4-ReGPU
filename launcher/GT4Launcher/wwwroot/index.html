@@ -48,9 +48,18 @@
 <div><div class="toggle-title">Clear sound</div><div class="toggle-sub">Sharper engines and effects than the PS2's own filter</div></div>
 <button class="switch" id="clearSound" role="switch"></button>
 </div>
-<div class="sub-head">MIDI songs, on the World Map</div><p class="hint">Put MIDI files (.mid) in the midi folder and GT4 plays them on the World Map, every other time you open it, with its own instruments.</p><div class="bt"><button class="pill" data-open="midi" data-tip="Opens the midi folder. The songs you put there play on the World Map, every other time you open it.">Open the midi folder</button></div>
+<label class="field" data-tip="GT4 came out with other music in Europe: 97 songs in the Jukebox instead of the American disc's 65, in races, replays and slideshows. Europe plays that disc's music, races and menus, in place of your American disc's. A Race playlist with every song in it gets the other disc's songs; one you chose yourself keeps those both discs have. Takes effect the next time the game starts. Not in Spec II."><span>Soundtrack</span><select id="soundtrack"></select></label>
+<div class="field" id="europe-field" hidden data-tip="Your own European Gran Turismo 4 (SCES-51719) as an .iso. Only its music is used, read from the image while you play: nothing is copied and the image is never changed. The game itself still runs from your American disc.">
+<div class="main"><div class="toggle-title">Your European disc</div></div>
+<div class="file-row">
+<div class="file-name" id="europe-disc">None chosen</div>
+<button class="primary small" id="europe-pick">Choose…</button>
+</div>
+</div>
+<div class="status" id="europe-status"></div>
+<div class="sub-head">MIDI songs, on the World Map</div><p class="hint">Put MIDI files (.mid) in the midi folder and GT4 plays them on its own instruments, every other time it opens.</p><div class="bt"><button class="pill" data-open="midi" data-tip="Opens the midi folder. The songs you put there play on the World Map, every other time you open it.">Open the midi folder</button></div>
 <div class="sub-head">Gran Turismo 2's music</div>
-<p class="hint lead"><span class="badge-on" id="gt2-on" hidden>Installed</span> Adds GT2's nine menu songs to GT4's menus, beside GT4's own.</p>
+<p class="hint lead"><span class="badge-on" id="gt2-on" hidden>Installed</span> Adds GT2's nine menu songs to GT4's menus, made from your own disc: none come with the port. Not in Spec II.</p>
 <div class="field" data-tip="The World Map takes turns between the two games' songs; Home, the License Center, the race event lists and GT Auto pick one at random each time you open them. Your own Gran Turismo 2 disc as a .cue, .bin or .iso. GT2 comes on two discs: this needs the GT Mode disc (called Simulation Mode on some), not the Arcade one. The songs are made on this PC from your image, which is only read, never changed.">
 <div class="main"><div class="toggle-title">Your Gran Turismo 2 disc</div><div class="toggle-sub">GT Mode (Simulation) disc: .cue, .bin or .iso</div></div>
 <div class="file-row">
@@ -60,8 +69,7 @@
 </div>
 </div>
 <div class="status" id="gt2-status"></div>
-<p class="hint">No GT2 music comes with the port: it's made from the disc you choose. Not in Spec II.</p>
-<div class="sub-head not-mac">mp3 songs, in races</div><p class="hint not-mac">Put mp3 files in the mp3 folder and they join the Jukebox, with their own title, artist and genre. Add them to the Race or Slideshow playlist there. Up to 63 songs, read when the game starts.</p><div class="bt not-mac"><button class="pill" data-open="mp3" data-tip="Opens the mp3 folder. The songs you put there are added to the races' music, up to 63 of them.">Open the mp3 folder</button></div>
+<div class="sub-head not-mac">mp3 songs, in races</div><p class="hint not-mac">Put mp3 files in the mp3 folder and they join the Jukebox, up to 63. Add them to its Race or Slideshow playlist.</p><div class="bt not-mac"><button class="pill" data-open="mp3" data-tip="Opens the mp3 folder. The songs you put there are added to the races' music, up to 63 of them (31 with the European soundtrack).">Open the mp3 folder</button></div>
 </section>
 <section class="panel" data-at="options/controls" data-way="noside" data-title="Controls" hidden>
 <div class="dcards" id="ctl-cards"></div><div class="bt"><button class="pill" data-go="options/controls/pad">Advanced…</button></div>

@@ -1831,6 +1831,14 @@ int wmain(int argc, wchar_t** argv)
             hal::SpecIIImage(std::filesystem::path(wide));
         }
     }
+    { // the European disc's image, for its music; test runs: GT4_EUROPE_DISC (empty: none)
+        const char* e = getenv("GT4_EUROPE_DISC");
+        const std::string& set = GetSettings().europeDisc;
+        if (e)
+            hal::EuropeImage(std::filesystem::path(e));
+        else if (GetSettings().europeMusic && !set.empty())
+            hal::EuropeImage(std::filesystem::path(std::u8string(set.begin(), set.end())));
+    }
 #endif
     if (!hal::GarageMode())
     {
