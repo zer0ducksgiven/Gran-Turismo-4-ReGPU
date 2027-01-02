@@ -63,6 +63,22 @@ class SlowMenus(unittest.TestCase):
         s.wait_for(s.on_map, "the map")
 
 
+class TestMenuWarmup(unittest.TestCase):
+    def test_frame_cap(self):
+        # The shared-memory guard logs the first request and prevents actual compute work on any adapter.
+        for cap in (120, 60):
+            with self.subTest(cap=cap):
+                s = Career.start(f"MenuWarmup_{cap}", "original", ini=("rygar = true", "menu_fps = 120", f"max_fps = {cap}"),
+                                 env={"GT4_GPU_WARM_AS": "shared", "GT4_GPU_WARM": None})
+                try:
+                    s.boot_to_map()
+                    s.open_map_icon("Home", "HomeRoot")
+                    s.look()
+                    self.assertEqual(bool(s.logged("gpu warm: off, the graphics share")), cap > 60)
+                finally:
+                    s.close(gone_wrong(self))
+
+
 class TestNoMods(SlowMenus):
     def test_it(self):
         self.home(self.start("SlowMenus_none", "original", ("rygar = false",)))

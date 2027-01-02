@@ -1,4 +1,4 @@
-// The GPU kept awake in the menus (GpuKeepWarm, from the renderer's menu frames and from page changes).
+// The GPU kept awake in high frame rate menus (GpuKeepWarm, from the renderer's menu frames and from page changes).
 //
 // A menu standing still is next to no work: within 2 or 3 s the driver has the GPU's clocks at a tenth (an RTX 4070: 2500
 // MHz to 210) and takes it seconds to raise them again. The first pictures of whatever was done next, a list scrolled or
@@ -12,6 +12,7 @@
 // Not on battery, nor with graphics that share the processor's memory and power (they would only take from the game).
 // GT4_GPU_WARM=0: off; =n: n hundredths busy. GT4_GPU_WARM_AS=battery or shared: as on such a PC (tests).
 #include "gs_renderer.h"
+#include "hal/gs.h"
 #include "log.h"
 #include "precise_sleep.h"
 #include "presenter.h"
@@ -212,7 +213,10 @@ void GpuWarmTouched() { g_touched.store(Now(), std::memory_order_relaxed); }
 // a menu's frame, any thread
 void GpuKeepWarm()
 {
-    static const bool off = getenv("GT4_GPU_WARM") && !atoi(getenv("GT4_GPU_WARM"));
+    // Only extra menu pictures need the shorter frame budget. MenuPictures already accounts for
+    // the display and FPS caps, and can change while the game is running. Keep explicit overrides.
+    static const char* const overrideShare = getenv("GT4_GPU_WARM");
+    const bool off = overrideShare ? !atoi(overrideShare) : hal::MenuPictures() <= 1;
     if (off || !RenderDevice() || !PresenterInFront() || Now() - g_touched.load(std::memory_order_relaxed) > 60'000'000'000 || !WorthIt())
         return;
     static const bool started = (std::thread(Warm).detach(), true);
