@@ -434,6 +434,7 @@ float4 LiveryTexel(int2 at) {
 // directions and the point (metres), all in the car's own space
 static float3 g_mN, g_mV, g_mL, g_mP;
 static float g_mPixel;
+static float3 g_mDx, g_mDy; // (the point's steps to the next pixels)
 float3 LiveryHash(int3 c) {
     uint3 h = uint3(c) * uint3(73856093u, 19349663u, 83492791u);
     uint n = h.x ^ h.y ^ h.z;
@@ -518,9 +519,19 @@ float2 ScratchWorn(uint car, uint face, float u, float h) {
 }
 float ScratchNoise(float2 p, int seed) {
     const float2 b = floor(p), f = p - b, u = f * f * (3.0 - 2.0 * f);
-    const int2 i = int2(b);
-    return lerp(lerp(LiveryHash(int3(i, seed)).x, LiveryHash(int3(i + int2(1, 0), seed)).x, u.x),
-                lerp(LiveryHash(int3(i + int2(0, 1), seed)).x, LiveryHash(int3(i + int2(1, 1), seed)).x, u.x), u.y);
+    // (LiveryHash's first number at the cell's four corners, their products worked out together: it is asked for eight times a pixel)
+    const uint2 i = uint2(int2(b)) * uint2(73856093u, 19349663u), j = i + uint2(73856093u, 19349663u);
+    uint4 n = uint4(i.x ^ i.y, j.x ^ i.y, i.x ^ j.y, j.x ^ j.y) ^ (uint(seed) * 83492791u);
+    n = (n ^ (n >> 13)) * 1274126177u;
+    const float4 r = float4((n ^ (n >> 16)) & 65535u) / 65535.0;
+    return lerp(lerp(r.x, r.y, u.x), lerp(r.z, r.w, u.x), u.y);
+}
+// The same where its cells may be smaller than a pixel: there its mean, for nothing (what a pixel holds several of only sparkles)
+float ScratchGrain(float2 p, int seed, float cells) { // (cells: how many of them a pixel holds)
+    const float far = smoothstep(0.6, 1.4, cells);
+    float n = 0.5;
+    [branch] if (far < 1.0) n = lerp(ScratchNoise(p, seed), 0.5, far);
+    return n;
 }
 // The scratches at a point of a worn face: x the fine ones and y the gouges, how much of each covers the pixel (0..1);
 // z the rubbed haze between them. Lines along the face, each of its own height, length and width; what is thinner than a pixel is as faint
@@ -528,11 +539,15 @@ float3 ScratchLines(float a, float h, float worn, int seed) {
     const float px = max(g_mPixel, 0.0004);
     h += 0.010 * (ScratchNoise(float2(a * 1.7, 0.5), seed) - 0.5) + 0.004 * a; // (not dead level)
     // (worn in patches: some of it took more than the rest)
-    const float spots = ScratchNoise(float2(a * 2.3, h * 16.0), seed + 11) * 0.65 + ScratchNoise(float2(a * 9.0, h * 60.0), seed + 13) * 0.35;
+    const float spots = ScratchNoise(float2(a * 2.3, h * 16.0), seed + 11) * 0.65 + ScratchGrain(float2(a * 9.0, h * 60.0), seed + 13, px * 60.0) * 0.35;
     const float much = saturate(pow(worn, 0.75) * (0.45 + 1.1 * spots));
     float2 cover = 0.0;
     [loop] for (int k = 0; k < 3; k++) {
         const float pitch = k == 0 ? 0.0042 : k == 1 ? 0.013 : 0.041, len = k == 0 ? 0.16 : k == 1 ? 0.42 : 0.80;
+        // (further off, where a pixel holds several lines: their mean)
+        const float mean = smoothstep(0.5, 1.5, px / pitch);
+        float c = much * 0.8 * (k == 2 ? 0.14 : 0.26); // (of a line's width, wide below, in the middle)
+        [branch] if (mean < 1.0) {
         const float y = h / pitch;
         const int row = int(floor(y));
         const float3 r = LiveryHash(int3(row, k, seed));
@@ -541,32 +556,43 @@ float3 ScratchLines(float a, float h, float worn, int seed) {
         const float t = frac(s), wide = pitch * (k == 2 ? 0.06 + 0.16 * q.y : 0.14 + 0.24 * q.y);
         const float on = smoothstep(0.0, 0.25, much * (k == 2 ? 0.75 : 0.95) - q.x) * smoothstep(0.0, 0.12, t) * smoothstep(1.0, 0.55, t);
         const float d = abs(frac(y) - (0.3 + 0.4 * q.z)) * pitch, line1 = saturate((wide * 0.5 - d) / px + 0.5) * pow(min(wide / px, 1.0), 0.6); // (a glint shows further off than its width would)
-        // (further off, where a pixel holds several lines: their mean)
-        const float mean = smoothstep(0.5, 1.5, px / pitch), c = lerp(line1 * on, much * 0.8 * wide / pitch, mean);
+        c = lerp(line1 * on, much * 0.8 * wide / pitch, mean);
+        }
         if (k == 2) cover.y = c; else cover.x = 1.0 - (1.0 - cover.x) * (1.0 - c);
     }
     // (the haze in streaks too)
-    const float streaks = ScratchNoise(float2(a * 3.1, h * 140.0), seed + 17) * 0.6 + ScratchNoise(float2(a * 1.3, h * 45.0), seed + 19) * 0.4;
+    const float streaks = ScratchGrain(float2(a * 3.1, h * 140.0), seed + 17, px * 140.0) * 0.6 + ScratchGrain(float2(a * 1.3, h * 45.0), seed + 19, px * 45.0) * 0.4;
     return float3(cover, much * smoothstep(0.05, 0.6, much) * smoothstep(0.15, 0.75, streaks) * 1.3);
 }
-void Scratches(float3 mp, float4 mh, float3 nrm, uint surf, uint car, float shade, float keep, inout float3 c, inout float cover, inout float gloss, inout float3 sheen) {
-    if (surf > 1u) return; // (paint, and lights and trim: there the faint ones alone)
-    // (as LiveryApply has it, x is + on the car's left in the world; the collisions' is + on its right)
-    mp.x = -mp.x;
+// How worn the body is at a point of a shape's surface (x; y who did it), and where that is: asked first, as most of a scratched body is not
+// (mp: from the box's middle as the game has it, x + on the car's left in the world, z + at the back)
+static float2 g_sWorn = 0.0, g_sIn = 0.0;
+static float g_sHigh = 0.0;
+float ScratchesAt(float3 mp, float4 mh, float3 nrm, uint surf, uint car) {
+    g_sWorn = 0.0;
+    [branch] if (surf > 1u) return 0.0; // (paint, and lights and trim: there the faint ones alone)
+    mp.z = -mp.z; // (the collisions' is + at the front)
     const float h = mp.y + mh.y, upright = smoothstep(0.3, 0.6, length(nrm.xz));
-    if (upright <= 0.0) return;
+    [branch] if (upright <= 0.0) return 0.0;
     // (each height's lines start and stop at a place of their own, over some 40 cm)
-    const float ragged = (ScratchNoise(float2(h * 38.0, 3.5), int(car) + 5) * 0.65 + ScratchNoise(float2(h * 170.0, 8.5), int(car) + 6) * 0.35 - 0.5) * 0.6;
+    const float ragged = (ScratchNoise(float2(h * 38.0, 3.5), int(car) + 5) * 0.65 + ScratchGrain(float2(h * 170.0, 8.5), int(car) + 6, g_mPixel * 170.0) * 0.35 - 0.5) * 0.6;
     // A face's scratches run on round the corner onto the next, fading over some 60 cm: a bumper's corner turns from the one
     // to the other, and they would stop dead where its panel faces the other way. (in: how far in from the side, from the end)
     const float2 in2 = max(mh.xz - abs(mp.xz), 0.0);
     // (by the place alone, not by how the panel is turned: that jumps from one flat of a bumper to the next)
     const float2 on = 1.0 - smoothstep(0.0, 1.0, saturate((in2 - in2.yx - 0.05 + ragged * 0.5) / 0.6));
     const float side = upright * on.x, end = upright * on.y;
-    const float2 s = side > 0.0 ? ScratchWorn(car, mp.x < 0.0 ? 0u : 1u, (mp.z + ragged) / mh.z, h) * float2(side, 1.0) : 0.0;
-    const float2 e = end > 0.0 ? ScratchWorn(car, mp.z < 0.0 ? 2u : 3u, (mp.x + ragged * 0.6) / mh.x, h) * float2(end, 1.0) : 0.0;
+    float2 s = 0.0, e = 0.0;
+    [branch] if (side > 0.0) s = ScratchWorn(car, mp.x < 0.0 ? 0u : 1u, (mp.z + ragged) / mh.z, h) * float2(side, 1.0);
+    [branch] if (end > 0.0) e = ScratchWorn(car, mp.z < 0.0 ? 2u : 3u, (mp.x + ragged * 0.6) / mh.x, h) * float2(end, 1.0);
     const float2 worn = s.x >= e.x ? s : e;
-    if (worn.x < 0.01) return;
+    g_sWorn = worn, g_sIn = in2, g_sHigh = h;
+    return worn.x;
+}
+void Scratches(float3 mp, uint surf, uint car, float shade, float keep, inout float3 c, inout float cover, inout float gloss, inout float3 sheen) {
+    const float2 worn = g_sWorn, in2 = g_sIn;
+    const float h = g_sHigh;
+    [branch] if (worn.x < 0.01 || keep <= 0.0) return;
     // (one way along for both, side and end: the same lines go round)
     const float along = mp.z + clamp(mp.z * 2.0, -1.0, 1.0) * in2.x;
     const float3 l = ScratchLines(along, h, worn.x, int(car) * 97) * keep * (surf == 1u ? 0.6 : 1.0);
@@ -590,7 +616,7 @@ void LiveryApply(float3 mp, float4 mh, uint decals, uint cls, uint scratched, fl
     const uint surf = cls == 3u ? 0u : cls; // (4: a badge)
     mp.xz = -mp.xz; // (GT4's cars face -z, their left at +x: x made + on the right, z + at the front)
     // the surface's direction (the plane of this pixel's 2x2 quad): a decal only where the surface faces its side
-    const float3 nrm = normalize(cross(ddx(mp), ddy(mp)) + 1e-12);
+    const float3 nrm = normalize(cross(g_mDx, g_mDy) + 1e-12) * float3(-1.0, 1.0, -1.0); // (taken before the branch this is in)
     // How lit the surface is here, for the decal's and paint's own colour. On the paint: its brightness as drawn over its
     // own (its texture's: GT4's light, shading and the scene's darkness all in it, as a white decal there would be lit).
     // Elsewhere, and where the paint's is not known: GT4's lighting, the vertex colour's brightness (the texture times it
@@ -667,7 +693,7 @@ void LiveryApply(float3 mp, float4 mh, uint decals, uint cls, uint scratched, fl
     }
     // (bare metal is as light as the place it is in: how lit it is above is against GT4's light there, which a shadow dims)
     const float there = dot(vc, kLum) * (255.0 / 128.0) * (kTexture / 0.85) * 1.6;
-    if (scratched > 0u) Scratches(mp, mh, nrm, surf, scratched - 1u, min(shade, max(there / sqrt(1.0 + there * there), 0.02)), keep, c, cover, gloss, sheen);
+    [branch] if (scratched > 0u) Scratches(mp, surf, scratched - 1u, min(shade, max(there / sqrt(1.0 + there * there), 0.02)), keep, c, cover, gloss, sheen);
 }
 #endif
 #ifdef INSTANCED
@@ -1325,6 +1351,7 @@ PO ps(P i) {
         float cover, gloss;
         // (metallic paint: the directions; without the mesh's normal, the triangle's own)
         const float3 dx = ddx(i.mp.xyz), dy = ddy(i.mp.xyz);
+        g_mDx = dx, g_mDy = dy;
         g_mP = i.mp.xyz, g_mPixel = max(length(dx), length(dy));
         g_mV = normalize(i.k1.xyz - i.mp.xyz);
         const bool normals = i.k1.w > 0.5 && dot(i.mn.xyz, i.mn.xyz) > 0.01;
@@ -1336,7 +1363,17 @@ PO ps(P i) {
         // the decal count and the class tint flag. A livery number of zero is valid.
         uint2 header = 0;
         [branch] if (i.k0.w >= 0.0) header = meshes.Load2(kLivery);
-        LiveryApply(i.mp.xyz, i.k0, header.x, cls, uint(scratched + 0.5), i.c.rgb, i.mn.w, liveryTex, shine, lc, cover, gloss, sheen);
+        bool any = i.k0.w >= 0.0;
+        [branch] if (scratched > 0.5) {
+            const float worn = ScratchesAt(i.mp.xyz, i.k0, normalize(cross(dx, dy) + 1e-12), cls == 3u ? 0u : cls, uint(scratched + 0.5) - 1u);
+            any = any || worn >= 0.01;
+        }
+        cover = 0.0, gloss = 1.0, sheen = 1.0;
+        [branch] if (any && cls == 3u && i.k0.w < 0.0) { // (the reflection of a body with scratches alone: as much less of it as they cover on the whole, not line by line)
+            const float much = saturate(pow(g_sWorn.x, 0.75));
+            cover = much * 0.5, gloss = 1.0 - 0.45 * much;
+        } else if (any)
+            LiveryApply(i.mp.xyz, i.k0, header.x, cls, uint(scratched + 0.5), i.c.rgb, i.mn.w, liveryTex, shine, lc, cover, gloss, sheen);
         if (cls == 3u)
             // GT4's reflection layer: less of it over matte vinyl and paint, and not in the colour of the paint under them
             // (GT4 tints some cars' reflections: teal ones turned orange paint yellow)

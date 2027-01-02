@@ -24,5 +24,10 @@ uint32_t Race();   // changes when a race starts and all are gone
 void SetPaint(int car, const float rgb[3]);
 // For the renderer: a car's map when it is not version `seen` (which it brings up to date)
 bool Take(int car, uint32_t& seen, uint8_t* out);
+// Which cells of a car's map are worn at all: a bit a column, for each row of each face
+struct WornCells { uint64_t row[kFaces][kRows]; };
+bool Cells(int car, WornCells& out);
+// Whether a part of the body can show any: its box from the body's middle and half the body's size, as the shader has them (metres)
+bool Reaches(const WornCells& cells, const float lo[3], const float hi[3], const float half[3]);
 bool TakeHead(uint32_t& seen, uint8_t* out);
 } // namespace scratches

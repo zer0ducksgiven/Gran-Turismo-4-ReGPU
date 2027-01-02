@@ -97,6 +97,8 @@ inline uint32_t PlainOf(uint32_t key)
 inline std::string OwnPlainEntry(uint32_t key)
 {
     const uint32_t kinds = key >> kPlainShift & 31;
+    if (OwnShaders(key) && !SunShaders(key) && (kinds == 9 || kinds == 25)) // (GT4's reflection over a body: a target's picture, by the target's alpha. The
+        return std::string("ps:PLAIN,TARGET") + (kinds == 25 ? ",DATED" : "") + ",NATIVE,LIVERY" + (key & kNoTestBit ? ",NOTEST" : ""); // full shader took half a scratched car's time there)
     if (!OwnShaders(key) || !(kinds & 1) || kinds > 7)
         return {};
     return std::string("ps:PLAIN") + (kinds & 2 ? ",FILTERED" : "") + (kinds & 4 ? ",REPEATED" : "") +

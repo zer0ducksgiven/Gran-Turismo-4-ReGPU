@@ -201,10 +201,11 @@ static bool GlassPart(std::vector<dash::Part>& out, const ownwheel::Piece& from,
         const auto row = [&](int k) { return t.at[k][0] * v.p[0] + t.at[k][1] * v.p[1] + t.at[k][2] * v.p[2] + t.at[k][3]; };
         const V3 p{ row(0), row(1), row(2) }, off = p - t.middle, n = Unit(t.aim + (off - t.normal * Dot(off, t.normal)) * t.bend), d = Unit(p - t.eye);
         V3 r = d - n * (2 * Dot(d, n));
-        // (the world behind was drawn from the driver's place, not the glass': where this ray meets the road, or 14 m on, from there)
-        r = r * (1 / std::max(r.z, 0.05f));
-        const float reach = r.y < -1e-3f ? std::min(14.0f, std::max(p.y, 0.3f) / -r.y) : 14.0f;
-        r = p + r * reach - g_car.eye;
+        // (the world behind was drawn from the driver's place, not the glass': where this ray is 14 m on, from there. All of it by the one
+        // upright plane: with what is below the horizon taken where the ray meets the road, a few metres back, a car close behind had
+        // its wheels a quarter of its width beside its roof, leaning and too wide)
+        constexpr float kReach = 14.0f;
+        r = p + r * (kReach / std::max(r.z, 0.05f)) - g_car.eye;
         const float back = std::max(r.z, 0.05f);
         const float x = all ? off.x / 0.1f : std::clamp(r.x / back / mirrors::kTanX, -0.985f, 0.985f);
         const float y = all ? off.y / 0.04f : std::clamp((r.y / back + kDown) / mirrors::kTanY, -0.97f, 0.97f);
