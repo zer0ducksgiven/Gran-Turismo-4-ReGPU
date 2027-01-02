@@ -34,8 +34,9 @@ extern "C" E *func_00438170(P *p) {
         } while (i < n);
     }
     if (cnt != 0) {
+        p->flag = 0;
         p->cur = p->cur % cnt;
-        if (p->flag == 0) mend(p, cnt);
+        mend(p, cnt);
     } else {
         p->flag = 1;
     }
