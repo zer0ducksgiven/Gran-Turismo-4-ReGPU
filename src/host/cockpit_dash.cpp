@@ -71,6 +71,7 @@ std::atomic<ULONGLONG> g_ownAt{ 0 }, g_valuesAt{ 0 }, g_carAt{ 0 };
 std::atomic<int> g_mode{ dash::kFull };
 std::atomic<bool> g_shown{ false };
 std::vector<dash::CarPiece> g_ownCar;
+std::vector<mirror_reach::Car> g_behind; // (OwnCar)
 uint32_t g_ownTold = 0, g_ownShape = 0; // how often OwnCar has told it, and the last time its shape was another
 std::vector<uint8_t> g_figure; // the driver's arms this picture (cockpit_arms.inl), for the last 4 MB of the meshes
 std::atomic<ULONGLONG> g_armsAt{ 0 }; // the driver's arms of ours drawn in the cockpit view
@@ -634,9 +635,10 @@ int MirrorPaint(uint32_t& triangles, uint32_t& points, float at[3], float uv[7][
     triangles = q.triangles, points = q.points, std::copy(q.at, q.at + 3, at), std::memcpy(uv, q.uv, sizeof q.uv);
     return q.many;
 }
-void OwnCar(std::vector<CarPiece>&& pieces)
+void OwnCar(std::vector<CarPiece>&& pieces, std::vector<mirror_reach::Car>&& behind)
 {
     std::lock_guard lock(g_lock);
+    g_behind = std::move(behind);
     // The body stands still in the car and only its light changes: a piece where it was (within a millimetre: its place is worked
     // out from what GT4 draws with) keeps its points and its number, and what is made of its shape is kept too (FlankParts)
     static uint32_t shapes = 0;

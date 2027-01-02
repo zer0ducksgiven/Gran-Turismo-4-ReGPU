@@ -186,35 +186,87 @@ static void TurnMirrors(const float eyeNow[3], bool turned, bool on)
     }
 }
 
+// The glass in triangles small enough (under a centimetre) that where the picture bends, beside a car close behind, shows no corners
+struct FineGlass { std::weak_ptr<const cabin::Cabin> of; const ownwheel::Piece* from = nullptr; std::vector<V3> points; std::vector<uint16_t> order; };
+static const FineGlass& FineOf(const ownwheel::Piece& from)
+{
+    static std::vector<FineGlass> kept;
+    std::erase_if(kept, [](const FineGlass& g) { return g.of.lock() != g_cabin; });
+    for (const FineGlass& g : kept)
+        if (g.from == &from)
+            return g;
+    FineGlass& g = kept.emplace_back();
+    g.of = g_cabin, g.from = &from;
+    for (const ownwheel::Vertex& v : from.vertices)
+        g.points.push_back({ v.p[0], v.p[1], v.p[2] });
+    std::vector<std::array<uint32_t, 3>> todo;
+    for (size_t i = 0; i + 2 < from.indices.size(); i += 3)
+        todo.push_back({ from.indices[i], from.indices[i + 1], from.indices[i + 2] });
+    std::unordered_map<uint64_t, uint32_t> halves; // (an edge is halved once for both its triangles)
+    while (!todo.empty())
+    {
+        const std::array<uint32_t, 3> q = todo.back();
+        todo.pop_back();
+        int longest = 0;
+        float most = 0;
+        for (int e = 0; e < 3; e++)
+            if (const V3 d = g.points[q[size_t(e)]] - g.points[q[size_t((e + 1) % 3)]]; Dot(d, d) > most)
+                most = Dot(d, d), longest = e;
+        const uint32_t a = q[size_t(longest)], b = q[size_t((longest + 1) % 3)], c = q[size_t((longest + 2) % 3)];
+        if (most < 0.008f * 0.008f || g.points.size() > 6000)
+        {
+            for (const uint32_t n : q)
+                g.order.push_back(uint16_t(n));
+            continue;
+        }
+        const auto [at, fresh] = halves.try_emplace(uint64_t(std::min(a, b)) << 32 | std::max(a, b), uint32_t(g.points.size()));
+        if (fresh)
+            g.points.push_back((g.points[a] + g.points[b]) * 0.5f);
+        todo.push_back({ a, at->second, c }), todo.push_back({ at->second, b, c });
+    }
+    return g;
+}
+
 // from: the glass' piece, its points in the car (metres)
 static bool GlassPart(std::vector<dash::Part>& out, const ownwheel::Piece& from, const MirrorTurn& t)
 {
-    if (!t.set || from.vertices.empty() || g_figure.size() + from.vertices.size() * 40 + from.indices.size() * 2 + 32 > (3u << 20))
+    if (!t.set || from.vertices.empty())
+        return false;
+    const FineGlass& fine = FineOf(from);
+    if (g_figure.size() + fine.points.size() * 40 + fine.order.size() * 2 + 32 > (3u << 20))
         return false;
     dash::Part q;
-    q.mesh = dash::kFigureAt + uint32_t(g_figure.size()), q.verts = uint32_t(from.vertices.size()), q.indices = uint32_t(from.indices.size());
+    q.mesh = dash::kFigureAt + uint32_t(g_figure.size()), q.verts = uint32_t(fine.points.size()), q.indices = uint32_t(fine.order.size());
     size_t at = g_figure.size();
-    g_figure.resize(at + from.vertices.size() * 40);
+    g_figure.resize(at + fine.points.size() * 40);
     static const bool all = std::getenv("GT4_MIRROR_ALL") != nullptr; // (tests: the whole picture on every glass)
-    for (const ownwheel::Vertex& v : from.vertices)
+    static std::vector<mirror_reach::Ray> rays;
+    rays.clear();
+    const float eye[3] = { g_car.eye.x, g_car.eye.y, g_car.eye.z }; // (the world behind was drawn from the driver's place, not the glass')
+    float most = 1;
+    for (const V3& v : fine.points)
     {
-        const auto row = [&](int k) { return t.at[k][0] * v.p[0] + t.at[k][1] * v.p[1] + t.at[k][2] * v.p[2] + t.at[k][3]; };
+        const auto row = [&](int k) { return t.at[k][0] * v.x + t.at[k][1] * v.y + t.at[k][2] * v.z + t.at[k][3]; };
         const V3 p{ row(0), row(1), row(2) }, off = p - t.middle, n = Unit(t.aim + (off - t.normal * Dot(off, t.normal)) * t.bend), d = Unit(p - t.eye);
         V3 r = d - n * (2 * Dot(d, n));
-        // (the world behind was drawn from the driver's place, not the glass': where this ray meets the road, or 14 m on, from there)
         r = r * (1 / std::max(r.z, 0.05f));
-        const float reach = r.y < -1e-3f ? std::min(14.0f, std::max(p.y, 0.3f) / -r.y) : 14.0f;
-        r = p + r * reach - g_car.eye;
-        const float back = std::max(r.z, 0.05f);
-        const float x = all ? off.x / 0.1f : std::clamp(r.x / back / mirrors::kTanX, -0.985f, 0.985f);
-        const float y = all ? off.y / 0.04f : std::clamp((r.y / back + kDown) / mirrors::kTanY, -0.97f, 0.97f);
+        rays.push_back({ { p.x, p.y, p.z }, { r.x, r.y, 1 } });
+        most = std::min(most, mirror_reach::Most(rays.back(), eye, 0.985f * mirrors::kTanX));
+    }
+    for (const mirror_reach::Ray& ray : rays)
+    {
+        const V3 p{ ray.p[0], ray.p[1], ray.p[2] }, off = p - t.middle;
+        float seen[2];
+        mirror_reach::Seen(ray, eye, mirror_reach::Inverse(ray, eye, g_behind.data(), int(g_behind.size()), most), seen);
+        const float x = all ? off.x / 0.1f : std::clamp(seen[0] / mirrors::kTanX, -0.985f, 0.985f);
+        const float y = all ? off.y / 0.04f : std::clamp((seen[1] + kDown) / mirrors::kTanY, -0.97f, 0.97f);
         const float w[6] = { p.x, p.y, p.z, (mirrors::kLeft + mirrors::kWide * (0.5f + 0.5f * x)) / 1024.0f, (mirrors::kTop + mirrors::kHigh * (0.5f - 0.5f * y)) / 1024.0f, 1 };
         const int32_t full[4] = { 128, 128, 128, 128 };
         std::memcpy(g_figure.data() + at, w, 24), std::memcpy(g_figure.data() + at + 24, full, 16), at += 40;
     }
     q.index = dash::kFigureAt + uint32_t(g_figure.size());
-    const uint8_t* ix = reinterpret_cast<const uint8_t*>(from.indices.data());
-    g_figure.insert(g_figure.end(), ix, ix + from.indices.size() * 2);
+    const uint8_t* ix = reinterpret_cast<const uint8_t*>(fine.order.data());
+    g_figure.insert(g_figure.end(), ix, ix + fine.order.size() * 2);
     g_figure.resize((g_figure.size() + 15) & ~size_t(15));
     q.at[0][0] = q.at[1][1] = q.at[2][2] = 1;
     q.cabin = q.mirror = true, q.own = 0.92f;

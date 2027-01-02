@@ -306,6 +306,11 @@ faces away from. The housings are models in `cabins/mirrors`, one file to a body
 `mirrors.txt` there says which car has which, and which of GT4's pieces they stand for. The flank seen in the glass is GT4's
 own body, read while the game runs.
 
+The world behind is drawn once for all three panes, from the driver's eyes, so where a pane finds something in that picture
+depends on how far off it is. The road's distance is known and the rest is taken to be 14 m away; the cars close behind are found
+among that picture's shapes, and each is given its distance by the shape of its side (`src/host/mirror_reach.h`), or it would lean
+over and have a pointed nose. `GT4_MIRROR_LOG=1` tells where it finds them.
+
 The door mirrors' housings and arms follow the shape of GT4's own on each car: measured from them, then made smooth, with an
 opening, a dark inner edge and a pane of their own that can turn. Where GT4's cannot be made out (a flat picture, scraps of
 the body) a plain housing or arm of about that size stands in.

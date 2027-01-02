@@ -813,6 +813,39 @@ static const float (*g_k)[4];
 // door mirrors see the car from where they are) and kept for their glasses, its points in the car (dash::OwnCar)
 struct OwnLook { hal::GsPrim prim; std::shared_ptr<const hal::GsTexture> tex; };
 static std::vector<OwnLook> g_ownLook; // OwnCar's pieces' registers and textures
+// The other cars in that picture, near enough for the mirrors to ask how far off they are (mirror_reach.h): a car's body is many
+// pieces drawn from one place. car, unit: a piece of the own one
+template <class F>
+static std::vector<mirror_reach::Car> CarsBehind(const hal::GsFrame& f, const native::ShapeDraw& car, float unit, const F& there)
+{
+    struct Body { double at[3], back[2]; int n; };
+    static std::vector<Body> bodies;
+    bodies.clear();
+    for (const hal::GsPrim& p : f.prims)
+    {
+        if (!there(p))
+            continue;
+        const native::ShapeDraw& sd = f.shapes[p.shapeIndex];
+        double at[3], ways[3][3];
+        if (sd.pre < 1 || sd.pre > 3 || sd.light == 0 || !PlaceIn(car, unit, sd, at, ways) || !(at[2] > -4 && at[2] < 18 && std::fabs(at[0]) < 15 && std::fabs(at[1]) < 4))
+            continue;
+        const auto same = std::find_if(bodies.begin(), bodies.end(), [&](const Body& b) { return std::fabs(b.at[0] - at[0]) + std::fabs(b.at[1] - at[1]) + std::fabs(b.at[2] - at[2]) < 0.02; });
+        if (same != bodies.end())
+            same->n++;
+        else if (const double l = std::hypot(ways[2][0], ways[2][2]); l > 1e-12 && bodies.size() < 256)
+            bodies.push_back({ { at[0], at[1], at[2] }, { ways[2][0] / l, ways[2][2] / l }, 1 });
+    }
+    std::stable_sort(bodies.begin(), bodies.end(), [](const Body& a, const Body& b) { return a.n > b.n; });
+    std::vector<mirror_reach::Car> out;
+    for (const Body& b : bodies) // (the wheels and the driver have places of their own, within their car)
+        if (b.n >= 4 && std::none_of(out.begin(), out.end(), [&](const mirror_reach::Car& c) { return std::hypot(c.at[0] - b.at[0], c.at[2] - b.at[2]) < 1.7; }))
+            out.push_back({ { float(b.at[0]), float(b.at[1]), float(b.at[2]) }, { float(b.back[0]), float(b.back[1]) } });
+    if (static const bool trace = getenv("GT4_MIRROR_LOG") != nullptr; trace)
+        if (static int told = 0; told++ % 120 == 0)
+            for (const mirror_reach::Car& c : out)
+                Log("cockpit mirrors: a car at %.2f %.2f %.2f, its back to %.2f %.2f", c.at[0], c.at[1], c.at[2], c.back[0], c.back[1]);
+    return out;
+}
 static void OwnCarAside(hal::GsFrame& f, uint64_t mark)
 {
     struct Place { double eye[3]; size_t first, n; };
@@ -902,7 +935,7 @@ static void OwnCarAside(hal::GsFrame& f, uint64_t mark)
     if (static const bool trace = getenv("GT4_MIRROR_LOG") != nullptr; trace)
         if (static int told = 0; told++ % 120 == 0)
             Log("cockpit mirrors: %zu pieces of the own car", pieces.size());
-    dash::OwnCar(std::move(pieces));
+    dash::OwnCar(std::move(pieces), CarsBehind(f, car, unit, there));
 }
 void MirrorPrims(hal::GsFrame& f)
 {

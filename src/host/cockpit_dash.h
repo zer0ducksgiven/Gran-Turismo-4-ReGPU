@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "cockpit_cabin.h"
+#include "mirror_reach.h"
 
 #include "hal/gs_tex.h"
 
@@ -94,7 +95,7 @@ bool DoorMirrorsAt(float at[4]);
 struct CarPoint { float p[3], n[3], s, t; int32_t c[4]; };
 struct CarPiece { std::vector<CarPoint> points; std::vector<uint16_t> order; bool oneSided = false, over = false; uint32_t shape = 0; }; // (over: a see-through layer on others;
 // shape: OwnCar's own number, the same as long as its points are where they were)
-void OwnCar(std::vector<CarPiece>&& pieces);
+void OwnCar(std::vector<CarPiece>&& pieces, std::vector<mirror_reach::Car>&& behind); // behind: the other cars in the same picture
 uint64_t Lever(); // the texture of its gear lever, when the 3D dashboard has one of its own; 0: none
 uint64_t Wheel(); // the same of its steering wheel; 0 as well while one of ours is drawn in its stead
 bool WheelStands(float at[3]); // where GT4 has it, if the cabin has one of its own: what stands there is GT4's, whatever its texture (cars that share a cabin, other paints)
