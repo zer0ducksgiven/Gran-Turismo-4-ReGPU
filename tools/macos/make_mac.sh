@@ -123,6 +123,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>LSMinimumSystemVersion</key><string>$MIN</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.racing-games</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSLocalNetworkUsageDescription</key><string>Co-op links you directly to a friend on the same home network. Nothing else needs this.</string>
 </dict>
 </plist>
 EOF

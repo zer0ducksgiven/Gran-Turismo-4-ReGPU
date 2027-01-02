@@ -56,5 +56,7 @@ Steering wheels, mouse control in the game's menus, texture packs, your own mp3 
 mapping, triple screens and VR.
 
 Co-op is a beta on every system. Players on a Mac, Windows and Linux can play together if they all have the same version.
+To play with someone on your own home network, macOS asks once whether GT4 ReGPU may reach devices on it: choose Allow. You
+can change it later in System Settings, Privacy & Security, Local Network. Playing over the internet doesn't need it.
 
 `licences` holds the licences of the libraries and code this version is built with.

@@ -130,13 +130,14 @@ void Raw(const Addr& to, const void* data, size_t n)
 {
     if (p.s == INVALID_SOCKET || !to.port)
         return;
+    long long sent = 0;
     if (p.six)
     {
         sockaddr_in6 a{};
         a.sin6_family = AF_INET6;
         a.sin6_port = htons(to.port);
         memcpy(&a.sin6_addr, to.ip, 16);
-        sendto(p.s, static_cast<const char*>(data), int(n), 0, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        sent = sendto(p.s, static_cast<const char*>(data), int(n), 0, reinterpret_cast<sockaddr*>(&a), sizeof a);
     }
     else if (to.v4())
     {
@@ -144,8 +145,14 @@ void Raw(const Addr& to, const void* data, size_t n)
         a.sin_family = AF_INET;
         a.sin_port = htons(to.port);
         memcpy(&a.sin_addr, to.ip + 12, 4);
-        sendto(p.s, static_cast<const char*>(data), int(n), 0, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        sent = sendto(p.s, static_cast<const char*>(data), int(n), 0, reinterpret_cast<sockaddr*>(&a), sizeof a);
     }
+#if GT4_MACOS // (the system's own answer until the player has allowed it: System Settings, Privacy & Security, Local Network)
+    static bool told = false;
+    if (sent < 0 && errno == EHOSTUNREACH && Rank(to) == 0 && !told)
+        told = true, Log("co-op: macOS doesn't let the game reach this home network. Allow GT4 ReGPU in System Settings, Privacy & Security, Local Network");
+#endif
+    (void)sent;
 }
 
 // ---- the encryption ----
@@ -300,27 +307,39 @@ void SendSmall(Way& w, const Addr& to, uint8_t what)
 void FindOwn()
 {
     p.own.clear();
+    sockaddr_in6 me{};
+    int size = sizeof me;
+    getsockname(p.s, reinterpret_cast<sockaddr*>(&me), &size);
+    const auto add = [&](const sockaddr* at) {
+        Addr a;
+        a.port = ntohs(me.sin6_port); // (at the same place in both kinds)
+        if (at->sa_family == AF_INET)
+            a.ip[10] = a.ip[11] = 0xff, memcpy(a.ip + 12, &reinterpret_cast<const sockaddr_in*>(at)->sin_addr, 4);
+        else if (at->sa_family == AF_INET6 && p.six)
+            memcpy(a.ip, &reinterpret_cast<const sockaddr_in6*>(at)->sin6_addr, 16);
+        if (Usable(a) && p.own.size() < 6)
+            p.own.push_back(a);
+    };
+#if GT4_MACOS // (its own name often has no address there)
+    ifaddrs* all = nullptr;
+    if (getifaddrs(&all) != 0)
+        return;
+    for (const int family : { AF_INET, AF_INET6 })
+        for (const ifaddrs* i = all; i; i = i->ifa_next)
+            if (i->ifa_addr && i->ifa_addr->sa_family == family && (i->ifa_flags & IFF_UP))
+                add(i->ifa_addr);
+    freeifaddrs(all);
+#else
     char name[256] = "";
     addrinfo want{}, *got = nullptr;
     want.ai_socktype = SOCK_DGRAM;
     gethostname(name, sizeof name);
     if (getaddrinfo(name, nullptr, &want, &got) != 0)
         return;
-    sockaddr_in6 me{};
-    int size = sizeof me;
-    getsockname(p.s, reinterpret_cast<sockaddr*>(&me), &size);
     for (const addrinfo* i = got; i; i = i->ai_next)
-    {
-        Addr a;
-        a.port = ntohs(me.sin6_port); // (at the same place in both kinds)
-        if (i->ai_family == AF_INET)
-            a.ip[10] = a.ip[11] = 0xff, memcpy(a.ip + 12, &reinterpret_cast<sockaddr_in*>(i->ai_addr)->sin_addr, 4);
-        else if (i->ai_family == AF_INET6 && p.six)
-            memcpy(a.ip, &reinterpret_cast<sockaddr_in6*>(i->ai_addr)->sin6_addr, 16);
-        if (Usable(a) && p.own.size() < 6)
-            p.own.push_back(a);
-    }
+        add(i->ai_addr);
     freeaddrinfo(got);
+#endif
 }
 
 void TellAddresses(int i)

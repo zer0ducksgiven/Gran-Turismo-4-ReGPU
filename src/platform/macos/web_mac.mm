@@ -60,7 +60,7 @@ void Over(const std::shared_ptr<Link>& l, int status)
     l->over = true;
     l->wake.notify_all();
 }
-void Listen(const std::shared_ptr<Link>& l, NSURLSessionWebSocketTask* task)
+void Listen(std::shared_ptr<Link> l, NSURLSessionWebSocketTask* task) // (by value: a block keeps a reference as one, and it outlives the call)
 {
     [task receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage* message, NSError* error) {
         if (error || !message)

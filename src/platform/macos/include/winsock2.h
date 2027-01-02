@@ -10,6 +10,8 @@
 #include <netdb.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <cerrno>
 typedef int SOCKET;
 typedef struct WSAData { WORD wVersion, wHighVersion; char szDescription[257], szSystemStatus[129]; } WSADATA;
