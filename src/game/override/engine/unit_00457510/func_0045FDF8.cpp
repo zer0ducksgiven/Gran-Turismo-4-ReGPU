@@ -75,17 +75,47 @@ extern "C" void func_0045FDF8(int gt4_a0, int gt4_a1, int gt4_a2, int gt4_a3) {
 
 
 /* GT4 port: a Jukebox playlist (the Race list, the Slideshow list: GranTurismo4::BGMPlayList) has one entry per
-   Library song, in the table's order: { the song's key (the hash of its file name), a flag, "in the list", its
-   place in the list and the same again, -1 when not in it }. A list saved before your songs joined, or when
-   other songs were in the folder, is put back in the table's order: each song keeps its entry by its key, a new
-   song comes in not in the list, and a song whose file is gone leaves it, the places closing up. The Jukebox
-   reads the lists (MPlayList__get_play_data.cpp), a race copies one (RacePS2Base__virtual_102.cpp,
-   RacePhotoMode__virtual_102.cpp): both put them right first. */
+   Library song, in the table's order: { the song's key (the hash of its file name), used, "in the list", its
+   playback place and its Jukebox place, -1 when not in it }. A list saved before your songs joined, when other
+   songs were in the folder, or with song keys from another disc is put back in the table's order: each song
+   keeps its entry by its key, a new song comes in not in the list, and a song whose file is gone leaves it with
+   the playback and Jukebox places closed up separately. If active songs were lost and none remain, the disc's
+   own tracks for that list are restored instead of leaving races silent (while a list whose keys all matched
+   and had no active songs stays intentionally empty). The Jukebox reads the lists (MPlayList__get_play_data.cpp),
+   a race copies one (RacePS2Base__virtual_102.cpp, RacePhotoMode__virtual_102.cpp): both put them right first. */
+extern char *D_00622F4C;
 extern "C" long long func_0044FEC0(const char *);
+extern "C" void func_00437E98(void *, signed char);
 extern "C" void gt4_dbg(const char *, ...);
+
+struct BGMPlayEnt { long long id; unsigned char t8, t9; signed char a, b; char pad[4]; };
+
+static int starts_with(const char *s, const char *p) {
+ if (!s) return 0;
+ while (*p) if (*s++ != *p++) return 0;
+ return 1;
+}
+
+static void compact_order(BGMPlayEnt *e, int count, int which) {
+ unsigned char done[128];
+ for (int i = 0; i < count; i++) done[i] = 0;
+ for (int place = 0;; place++) {
+  int next = -1, best = 128;
+  for (int i = 0; i < count; i++) {
+   if (!e[i].t9 || done[i]) continue;
+   int v = which ? (int)e[i].b : (int)e[i].a;
+   if (v < 0) v = 127;
+   if (next < 0 || v < best) { next = i; best = v; }
+  }
+  if (next < 0) break;
+  done[next] = 1;
+  if (which) e[next].b = (signed char)place;
+  else e[next].a = (signed char)place;
+ }
+}
+
 extern "C" void gt4_mp3_list(void *list) {
- struct Ent { long long id; unsigned char t8, t9; signed char a, b; char pad[4]; };
- struct L { int n; int pad0; short s8; char pad[6]; Ent e[128]; };
+ struct L { int n; unsigned short cur; signed char p6; unsigned char flag; short s8; char pad[6]; BGMPlayEnt e[128]; };
  struct Song { const char *s[5]; int w; };
  struct List { Song *songs; unsigned count; };
  L *l = (L *)list;
@@ -100,31 +130,64 @@ extern "C" void gt4_mp3_list(void *list) {
   if (same && l->e[i].id != key[i]) same = 0;
  }
  if (same) return;
- Ent old[128];
+ BGMPlayEnt old[128];
  const int oldN = l->n;
  for (int i = 0; i < 128; i++) old[i] = l->e[i];
  int dropped = 0;
  for (int j = 0; j < oldN; j++) {
   int found = 0;
   for (int i = 0; i < count && !found; i++) found = old[j].id == key[i];
-  if (!found && old[j].a >= 0) dropped = 1;
+  if (!found && old[j].t9 != 0) dropped = 1;
  }
+ int keptActive = 0;
  for (int i = 0; i < count; i++) {
   int j = 0;
   while (j < oldN && old[j].id != key[i]) j++;
-  if (j < oldN) l->e[i] = old[j];
-  else { l->e[i] = old[i]; l->e[i].id = key[i]; l->e[i].t8 = 0; l->e[i].t9 = 0; l->e[i].a = -1; l->e[i].b = -1; }
- }
- for (int i = count; i < 128; i++) { l->e[i].id = 0; l->e[i].t8 = 0; l->e[i].t9 = 1; l->e[i].a = -1; l->e[i].b = -1; }
- if (dropped) /* close up the places: the k-th in the list by its old place becomes place k */
-  for (int place = 0, from = -1;; place++) {
-   int next = -1;
-   for (int i = 0; i < count; i++)
-    if (l->e[i].a > from && (next < 0 || l->e[i].a < l->e[next].a)) next = i;
-   if (next < 0) break;
-   from = l->e[next].a;
-   l->e[next].a = l->e[next].b = (signed char)place;
+  if (j < oldN) {
+   l->e[i] = old[j];
+   if (l->e[i].t9 != 0) keptActive++;
+   else { l->e[i].t8 = 1; l->e[i].a = -1; l->e[i].b = -1; }
+  } else {
+   l->e[i].id = key[i]; l->e[i].t8 = 1; l->e[i].t9 = 0; l->e[i].a = -1; l->e[i].b = -1;
+   for (int k = 0; k < 4; k++) l->e[i].pad[k] = 0;
   }
+ }
+ for (int i = count; i < 128; i++) {
+  l->e[i].id = 0; l->e[i].t8 = 0; l->e[i].t9 = 1; l->e[i].a = -1; l->e[i].b = -1;
+  for (int k = 0; k < 4; k++) l->e[i].pad[k] = 0;
+ }
+ if (keptActive == 0 && count > 0 && (dropped || oldN == 0)) {
+  const int slide = D_00622F4C && (char *)l == D_00622F4C + 0x39550;
+  const char *prefix = slide ? "photo_" : "race_";
+  int matched = 0;
+  for (int i = 0; i < count; i++) if (starts_with(library->songs[i].s[1], prefix)) matched++;
+  int place = 0;
+  for (int i = 0; i < count; i++) {
+   if (matched == 0 || starts_with(library->songs[i].s[1], prefix)) {
+    l->e[i].t8 = 0; l->e[i].t9 = 1; l->e[i].a = (signed char)place; l->e[i].b = (signed char)place;
+    place++;
+   } else {
+    l->e[i].t8 = 1; l->e[i].t9 = 0; l->e[i].a = -1; l->e[i].b = -1;
+   }
+  }
+  l->n = count;
+  l->cur = 0;
+  l->flag = 0;
+  func_00437E98(l, l->p6 == 1 ? 1 : 0);
+  gt4_dbg("jukebox: list %p from %d songs to %d, restored %d disc songs", l, oldN, count, place);
+  return;
+ }
+ if (keptActive > 0) {
+  if (dropped) {
+   compact_order(l->e, count, 0);
+   compact_order(l->e, count, 1);
+  }
+  if (l->cur >= keptActive) l->cur = 0;
+  l->flag = 0;
+ } else {
+  l->cur = 0;
+  l->flag = 1;
+ }
  gt4_dbg("jukebox: list %p from %d songs to %d%s", l, oldN, count, dropped ? ", places closed up" : "");
  l->n = count;
 }
