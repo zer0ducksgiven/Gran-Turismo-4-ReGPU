@@ -2,6 +2,7 @@
 
 Change view (Select / Back / V) goes: chase, bonnet, **cockpit**, bumper. The eye is where the car's driver has theirs,
 in every car, left- or right-hand drive. `GT4_COCKPIT=0` (environment) leaves GT4's own three.
+The chosen view is kept from race to race and in the save, the cockpit too; where there is no cockpit view it opens as the bumper view.
 
 ## Where the eye is
 
