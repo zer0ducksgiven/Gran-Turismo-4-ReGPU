@@ -252,7 +252,7 @@ struct Link
     CoopLink state = CoopLink::Off;
     std::string code, error;
     std::string codeFile; // a test's
-    int64_t stateAt = 0;
+    int64_t stateAt = 0, askedAt = 0;
 };
 Link g;
 std::atomic<uint32_t> g_held{ 0 }; // the pad as last seen (CoopInput)
@@ -698,6 +698,10 @@ const char* Refused(int status, bool host)
 }
 
 const char* const kNoWay = "No direct connection could be made: one of your routers blocks it";
+const char* const kNoHost = "The host's game does not answer: ask your friend for a new code";
+
+// (g.m held) a guest whose host the service has not named yet
+bool HostAway() { return g.role == 2 && g.room && g.state == CoopLink::Searching && g.p[0].state == CoopLink::Off; }
 
 // (g.m held) the host: that seat is free again
 void Gone(int seat, const char* why)
@@ -758,6 +762,7 @@ void RoomWork()
             if (g.role == 2 && g.p[0].name.empty() && g.p[0].state == CoopLink::Searching && now - g.stateAt > 30 * 3000)
             {
                 Log("co-op: no direct connection");
+                PathWhy(0);
                 return Leave(kNoWay); // (the host gave up a moment earlier)
             }
             Log("co-op: %s", what == "left" ? "the host ended the session" : "the session is gone");
@@ -794,6 +799,17 @@ void RoomWork()
         return;
     while (PathSays(line))
         RoomSay(line);
+    // in the session, but its host's game is not: the service says go once both are. Asked for again, for a host who comes back
+    if (HostAway())
+    {
+        if (now - g.stateAt > 60 * 3000)
+        {
+            Log("co-op: the host's game is not in the session");
+            return Leave(kNoHost);
+        }
+        if (now - g.askedAt > 5 * 3000)
+            g.askedAt = now, RoomSay("again 0");
+    }
     bool searching = false, linked = false;
     for (int i = 0; i < kSeats; i++)
     {
@@ -821,6 +837,7 @@ void RoomWork()
         if (p.state == CoopLink::Searching && p.name.empty() && now - p.stateAt > 60 * 3000)
         {
             Log("co-op: no direct connection");
+            PathWhy(i);
             if (g.role == 2)
                 return Leave(kNoWay);
             RoomSay("drop " + std::to_string(i));
@@ -2101,6 +2118,7 @@ extern "C" void GT4_GAME_ABI gt4_coop_lobby(int what, char* out, int n)
             : link == CoopLink::Waiting ? (Met() ? "The code still works: " + Spaced(g.code) : "You can play on while you wait. The session stays open.")
             : link == CoopLink::Ended ? "Start a new session to play on together."
             : linked ? (room ? "Open a race to invite your friends. More can join with " + Spaced(g.code) + "." : "Open a race or an event, and your friends are invited to it.")
+            : Ticks() - g.stateAt > 5 * 3000 && HostAway() ? "The host's game is not answering. Waiting for it to come back."
             : Ticks() - g.stateAt > 12 * 3000 ? "No direct connection so far: one of your routers may be blocking it." : "This can take up to a minute.";
         break;
     case 2: t = linked ? std::to_string(Count(Friends()) + 1) + " of " + std::to_string(kSeats) + " Players" : off ? "Offline" : link == CoopLink::Waiting ? "Waiting" : link == CoopLink::Ended ? "Ended" : "Connecting"; break;

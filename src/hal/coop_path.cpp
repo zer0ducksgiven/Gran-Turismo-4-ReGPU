@@ -4,7 +4,8 @@
 // the nonce), its tag (16). The key is the room's and new with every "go", so a counter never comes twice with a key.
 // What is not from the other, or comes a second time, is dropped.
 //
-// Finding each other: each tells the room its addresses (its own networks', the one a STUN server sees), then both send
+// Finding each other: each tells the room its addresses (its own networks', the one a STUN server sees, and the one of a
+// port its router opened: hal/coop_port.h), then both send
 // a probe to all of the other's until one is answered. The host picks the nearest that works; the guest answers
 // where the host's messages come from. There is no relay: two whose routers let nothing through can't play together.
 //
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include "hal/coop_path.h"
+#include "hal/coop_port.h"
 #include "host/log.h"
 
 namespace
@@ -50,6 +52,7 @@ struct Way // to one other player (by seat)
     Addr peer;
     double probeAt = 0, worksAt = 0;
     std::string told; // the addresses last told
+    bool heard = false, answered = false, elsewhere = false; // so far: a message, an answer, from an address not told
 };
 struct Path
 {
@@ -64,6 +67,7 @@ struct Path
     uint8_t stunId[12] = {};
     double stunAt = 0;
     bool stunWaits = false;
+    uint16_t port = 0; // the socket's
 } p;
 
 double Now()
@@ -286,7 +290,11 @@ void Served(const uint8_t* d, int n)
     {
         p.stunWaits = false;
         if (mapped.port)
+        {
+            if (!p.outside.port)
+                Log("co-op: this PC's internet address was found, its port %s by the router", mapped.port == p.port ? "kept" : "changed");
             p.outside = mapped;
+        }
     }
 }
 
@@ -336,8 +344,10 @@ void FindOwn()
     gethostname(name, sizeof name);
     if (getaddrinfo(name, nullptr, &want, &got) != 0)
         return;
-    for (const addrinfo* i = got; i; i = i->ai_next)
-        add(i->ai_addr);
+    for (const int family : { AF_INET, AF_INET6 }) // (a PC can have more IPv6 ones than there is room for)
+        for (const addrinfo* i = got; i; i = i->ai_next)
+            if (i->ai_addr->sa_family == family)
+                add(i->ai_addr);
     freeaddrinfo(got);
 #endif
 }
@@ -346,8 +356,11 @@ void TellAddresses(int i)
 {
     std::string line = "addr " + std::to_string(i) + " ";
     const size_t head = line.size();
-    if (p.outside.port && Usable(p.outside))
-        line += Text(p.outside);
+    Addr door;
+    if (Parse(PortOpened(), door) && Usable(door))
+        line += Text(door);
+    if (p.outside.port && Usable(p.outside) && !Same(p.outside, door))
+        line += (line.size() > head ? "," : "") + Text(p.outside);
     for (const Addr& a : p.own)
         line += (line.size() > head ? "," : "") + Text(a);
     if (line.size() > head && line != p.way[i].told)
@@ -358,7 +371,7 @@ void Linked(Way& w, const Addr& a)
 {
     w.peer = a;
     if (!w.ready)
-        Log("co-op: linked %s", Rank(a) == 0 ? "directly, on the home network" : "directly");
+        Log("co-op: linked %s", Rank(a) == 0 ? "directly, on the home network" : a.v4() ? "directly" : "directly, by IPv6");
     w.ready = true;
 }
 
@@ -409,12 +422,14 @@ bool Arrived(Way& w, const Addr& from, const uint8_t* d, int n, bool newest)
             Candidate c;
             c.a = from;
             w.found.push_back(c), it = w.found.end() - 1; // (its router gave it another port for us)
+            w.elsewhere = true;
         }
+        w.heard = true;
         if (d[1] == kProbe)
             SendSmall(w, from, kAnswer);
         else if (d[1] == kAnswer)
         {
-            it->works = true;
+            it->works = w.answered = true;
             if (!w.worksAt)
                 w.worksAt = Now();
         }
@@ -458,9 +473,15 @@ void PathOpen(const std::string& stun)
     const char* e = getenv("GT4_COOP_PATH");
     p.blocked = e && !strcmp(e, "blocked");
     if (p.s == INVALID_SOCKET)
+    {
         OpenSocket(), p.outside = {};
+        sockaddr_in6 me{};
+        int size = sizeof me;
+        p.port = getsockname(p.s, reinterpret_cast<sockaddr*>(&me), &size) == 0 ? ntohs(me.sin6_port) : uint16_t(0);
+        PortOpen(p.port);
+    }
     if (!Parse(stun, p.stun) || (!Usable(p.stun) && !getenv("GT4_COOP_SERVER"))) // (a test's is on this PC)
-        p.stun = {};
+        p.stun = {}, Log("co-op: the server that tells this PC's internet address was not found");
     p.stunAt = 0;
     FindOwn();
 }
@@ -482,13 +503,35 @@ void PathGo(int seat, bool host, const std::string& key)
 void PathDrop(int seat)
 {
     Way& w = p.way[seat];
-    w.going = w.ready = false;
+    w.going = w.ready = w.heard = w.answered = w.elsewhere = false;
     w.found.clear();
     SetKey(w, "");
 }
 
+// Why no link came about, for the log: what kinds of addresses there were, never the addresses themselves (players
+// send their logs in, and these are their friends').
+void PathWhy(int seat)
+{
+    const Way& w = p.way[seat];
+    const auto kinds = [](const std::vector<Addr>& all) {
+        int n[3] = {};
+        for (const Addr& a : all)
+            n[a.v4() ? (Rank(a) == 0 ? 0 : 2) : 1]++;
+        return std::to_string(n[0]) + " home, " + std::to_string(n[1]) + " IPv6, " + std::to_string(n[2]) + " internet";
+    };
+    std::vector<Addr> theirs, ours = p.own;
+    for (const Candidate& c : w.found)
+        theirs.push_back(c.a);
+    Log("co-op:   this PC: %s; seen from the internet: %s; port opened by the router: %s", kinds(ours).c_str(),
+        p.outside.port ? p.outside.port == p.port ? "yes" : "yes, port changed" : "no", PortOpened().empty() ? "no" : "yes");
+    Log("co-op:   theirs: %s", kinds(theirs).c_str());
+    Log("co-op:   their messages %s%s, answers to ours %s", w.heard ? "came" : "never came", w.elsewhere ? " (from an address they did not tell)" : "",
+        w.answered ? "came" : "never came");
+}
+
 void PathClose()
 {
+    PortClose();
     for (int i = 0; i < kPathSeats; i++)
         PathDrop(i);
     p.stun = {};

@@ -12,6 +12,7 @@ void PathOpen(const std::string& stun); // "1.2.3.4:3478"
 void PathGo(int seat, bool host, const std::string& key); // they are in the room: from the start, with this key
 void PathDrop(int seat);
 void PathClose();
+void PathWhy(int seat); // no link: to the log, what was tried
 void PathHear(int seat, const std::string& list); // their addresses
 bool PathSays(std::string& line); // a line for the room
 bool PathReady(int seat);         // they can be sent to
