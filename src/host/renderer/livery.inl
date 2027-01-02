@@ -1738,6 +1738,11 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
                 return -1;
             if (cls == 3 && Ways().quick) // (with quick_shading the reflection runs over them as over the paint: dimming it there took as long as they did)
                 return -1;
+            // (a body drawn partly so and partly in GT4's own batches spares the GPU and costs the drawing thread more draws: with a graphics
+            // card the thread is what a picture waits for, and 24 cars that had touched cost an FX 3 to 4% of its frames.)
+            static const bool apart = getenv("GT4_SCRATCH_PANELS") ? atoi(getenv("GT4_SCRATCH_PANELS")) != 0 : GT4_MACOS || WeakGpu() || Ways().quick; // (1, 0: tests)
+            if (!apart)
+                return slot;
             const auto& sd = f.shapes[shape];
             // Mixed vertices can move outside the first mesh's bounds.
             if (sd.pre >= 4 || sd.verts > 128 || g_scratchBounds[car].Touches(ShapeBounds(sd).data(), &g_liveryBoxes[size_t(slot) * 8]))
