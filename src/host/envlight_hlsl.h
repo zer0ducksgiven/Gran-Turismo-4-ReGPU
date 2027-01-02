@@ -1031,7 +1031,12 @@ DropOut DropVS(uint corner : SV_VertexID, uint id : SV_InstanceID)
 float2 DropPS(DropOut i) : SV_Target
 {
     const float d = dep.Load(int3(i.pos.xy, 0));
-    if (d > 0 && WOf(d) < i.pos.w)
+#ifdef GT4_SDL_BUFFERS // (Metal and Vulkan give one over it)
+    const float away = 1 / i.pos.w;
+#else
+    const float away = i.pos.w;
+#endif
+    if (d > 0 && WOf(d) < away)
         discard;
     const float much = i.how.x * (i.how.y > 0 ? exp(-dot(i.at, i.at) * 4.5) : saturate(1.4 - abs(i.at.x) * 1.4) * saturate(1 - abs(i.at.y)));
     return i.how.z > 0 ? float2(0, much) : float2(much, 0);

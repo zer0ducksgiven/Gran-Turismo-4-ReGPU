@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 # The version: gt4pc.exe's version resource (src/gt4pc.rc.in), which the launcher's updater reads.
-project(gt4pc VERSION 0.11.7 LANGUAGES C CXX RC)
+project(gt4pc VERSION 1.0.0 LANGUAGES C CXX RC)
 
 # 32-bit x86 on purpose: the decompiled game code assumes 4-byte pointers in its structs and in the
 # data it loads (docs/ARCHITECTURE.md, "Why 32-bit"). Configure through build.cmd, which sets up an
@@ -175,7 +175,7 @@ if(EXISTS "${GT4_SPECII_LIB}" AND EXISTS "${GT4_SPECII_VU0}")
     else()
         target_compile_options(gt4pc-specii PRIVATE /arch:SSE2 /utf-8 /Zc:preprocessor)
     endif()
-    target_link_libraries(gt4pc-specii PRIVATE zlibstatic chdr-static chdr-lzma d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid windowscodecs ole32 mfplat mfreadwrite mfuuid "${GT4_SPECII_LIB}")
+    target_link_libraries(gt4pc-specii PRIVATE zlibstatic chdr-static chdr-lzma d3d12 dxgi d3dcompiler dwrite bcrypt winmm onecore dinput8 dxguid ws2_32 windowscodecs ole32 mfplat mfreadwrite mfuuid "${GT4_SPECII_LIB}")
     target_link_options(gt4pc-specii PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup ${GT4_ADDRESSES} /DYNAMICBASE:NO /FIXED /BASE:0x60000000 /MAP "/INCLUDE:_gt4s_functable")
     set_property(TARGET gt4pc-specii APPEND PROPERTY LINK_DEPENDS "${GT4_SPECII_LIB}")
     add_custom_command(TARGET gt4pc-specii POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:gt4pc-specii>/fonts")

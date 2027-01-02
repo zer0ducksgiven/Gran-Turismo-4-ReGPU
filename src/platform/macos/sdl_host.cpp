@@ -26,6 +26,7 @@
 
 #include <xinput.h>
 
+#include "hal/coop.h"
 #include "hal/game_abi.h"
 #include "hal/spu2.h"
 #include "host/perf_overlay.h"
@@ -560,6 +561,15 @@ bool PresenterPump()
             }
             if (down && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F8) // the frame rate overlay (fn+F8 on a Mac keyboard)
                 PerfOverlayToggle();
+            if (down) // (co-op's lobby takes a typed name or code: coop_lobby.cpp)
+            {
+                const bool cmd = e.key.mod & SDL_KMOD_GUI;
+                const SDL_Keycode c = SDL_GetKeyFromScancode(e.key.scancode, e.key.mod & ~SDL_KMOD_GUI, false);
+                if (cmd && e.key.scancode == SDL_SCANCODE_V)
+                    CoopChar(22); // (Ctrl+V)
+                else if (!cmd && c < 128)
+                    CoopChar(unsigned(c));
+            }
             Key(e.key.scancode, down, down && !e.key.repeat ? std::max<uint32_t>(GetTickCount() - EventAge(e.key.timestamp), 1) : 0);
             break;
         }
@@ -781,6 +791,7 @@ extern "C" void GT4_GAME_ABI gt4_quit_game() // the title menu's Quit: as the wi
     e.type = SDL_EVENT_QUIT;
     SDL_PushEvent(&e);
 }
+bool PresenterMouseAt(float& x, float& y) { return x = y = 0, false; } // (the mouse does not drive the menus here)
 unsigned PresenterMouseRaw() { return g_mouseButtons; }
 unsigned PresenterMouseButtons() { return livery::EditorOpen() ? 0u : g_mouseButtons.load(); } // (the livery editor has the mouse)
 bool PresenterMousePicture(float& u, float& v)

@@ -87,14 +87,18 @@
 <div><div class="toggle-title">Skip mission waits</div><div class="toggle-sub">When a mission holds your car while the others go</div></div>
 <button class="switch" id="skipMissionWait" role="switch"></button>
 </div>
-<div class="toggle-row" data-tip="How many cars start every race: Arcade, GT Mode events and championships. The extra rivals are picked the way the game picks its own. Each extra car costs CPU time in the physics: past about 48 cars even a fast PC can slow down at times, and the largest grids, up to 128, are there for the spectacle. You hear the engines of the six cars nearest you, as in a race of six; saved replays keep the first eight cars, and pit crews and B-spec show the first six.">
+<div class="toggle-row" data-tip="A beta: it works, but needs more testing, so expect some bugs and please report them. Adds a Co-op place to GT Mode's World Map. Start a session there and give your friends the code, or join with theirs. Your name, the session code and the other co-op settings are there too. Guests connect directly to the host's PC. Off: the place is gone, invitations can't reach you and the game makes no co-op connections. Takes effect the next time the game starts. Not in Spec II.">
+<div><div class="toggle-title">GT Mode co-op<span class="badge-on">Beta</span></div><div class="toggle-sub">Race GT Mode's events with friends, up to six players. Still being tested</div></div>
+<button class="switch" id="coop" role="switch"></button>
+</div>
+<div class="toggle-row" data-tip="You always start last, so a bigger grid is a harder race, and more laps give you more time to work up from the back. How many cars start every race: Arcade, GT Mode events and championships. The extra rivals are picked the way the game picks its own. Each extra car costs CPU time in the physics: past about 48 cars even a fast PC can slow down at times, and the largest grids, up to 128, are there for the spectacle. You hear the engines of the six cars nearest you, as in a race of six; saved replays keep the first eight cars, and pit crews and B-spec show the first six.">
 <div><div class="toggle-title">Cars on the grid</div><div class="toggle-sub">In every race, Arcade and GT Mode alike</div></div>
 <select id="gridCars" aria-label="Cars on the grid"></select>
 </div>
 <div class="toggle-row" data-tip="GT Mode events and championships run this many times their usual laps, to the nearest whole lap: 5 laps become 8 at 1.5x. A one-lap race needs 1.5x or more to grow. Prize money stays the same. Arcade has its own lap setting; endurance races, licences and missions keep their length. Takes effect the next time the game starts; in the game, the Options screen (ReGPU, Enhancements, Career laps) changes it from the next race.">
 <div><div class="toggle-title">Career race laps</div><div class="toggle-sub">For GT Mode events and championships</div></div>
 <select id="lapMultiplier" aria-label="Career race laps"></select>
-</div><p class="hint">You always start last, so a bigger grid is a harder race. More laps give you more time to work up from the back.</p>
+</div>
 </section>
 <section class="panel " data-at="options/disc" data-title="Disc" hidden>
 <div class="field" data-tip="Your own Gran Turismo 4 disc (NTSC-U, SCUS-97328) as an .iso image. The game reads it while it runs, so keep it where it is.">
@@ -206,6 +210,14 @@ Digital. The Gran Turismo name and logo are theirs.</p>
 <span>Car detail in races</span>
 <select id="carDetail"></select>
 </label>
+<div class="toggle-row not-mac" data-tip="Car paint mirrors what is really around it: the other cars, the barriers and the buildings, instead of GT4's one blurred picture. Needs a graphics card with ray tracing, such as a GeForce RTX or a Radeon RX 6000, and lowers the frame rate. Without one, nothing changes.">
+<div><div class="toggle-title">Ray-traced reflections</div><div class="toggle-sub">Real surroundings in the paint</div></div>
+<button class="switch" id="rtReflections" role="switch"></button>
+</div>
+<div class="toggle-row not-mac" data-tip="In daylight, each car's shadow on the road has the car's own shape, sharp at its edge, instead of GT4's soft blob. Night races keep GT4's shadows. Needs a graphics card with ray tracing, such as a GeForce RTX or a Radeon RX 6000, and lowers the frame rate. Without one, nothing changes.">
+<div><div class="toggle-title">Ray-traced car shadows</div><div class="toggle-sub">Shadows with the car's real shape</div></div>
+<button class="switch" id="rtCarShadows" role="switch"></button>
+</div>
 <div class="toggle-row" data-tip="The game's full-screen effects use every pixel of the higher resolution, and the picture is filtered to the window instead of point sampled. Off: the PS2's own result, blockier.">
 <div><div class="toggle-title">Clarity</div><div class="toggle-sub">Sharper effects and scaling</div></div>
 <button class="switch" id="clarity" role="switch"></button>

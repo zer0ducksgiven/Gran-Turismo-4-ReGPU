@@ -12,6 +12,6 @@ namespace hal
 {
 inline bool DialTex0(uint64_t tex0) { return ((uint32_t(tex0) >> 20) & 0x3F) == 0x3F; }
 // What a dial TEX0 asks for: TBP0 = what | style << 3 | scale << 5 | miles << 9, CBP = the red zone in 50 rpm
-enum DialWhat { kDialFace, kDialLit, kDialSprites };
+enum DialWhat { kDialFace, kDialLit, kDialSprites, kDialName };
 std::shared_ptr<const GsTexture> DialTexture(uint64_t tex0);
 }

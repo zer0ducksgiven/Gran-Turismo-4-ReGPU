@@ -19,6 +19,7 @@
 #include "hal/ultrawide.h"
 #include "host/xr.h"
 #include "hal/gs_mem.h"
+#include "hal/mod_courses.h"
 #include "hal/gs_upload.h"
 #include "hal/aes_hash.h"
 
@@ -2397,7 +2398,7 @@ void LampLight(native::ShapeDraw& s, float light)
         for (int a = 0; a < 4; a++)
             row[0][a] = 0, row[1][a] = 255, row[2][a] = a < 3 ? full : 128.0f;
     }
-    s.alphaMin = 0;
+    s.alphaMin = 0, s.lamp = 1;
     // Z is a W + b, the depth a + b / W
     float along = 0, length = 0;
     for (int r = 0; r < 3; r++)
@@ -2980,7 +2981,7 @@ void FinishBuilding(std::unique_lock<std::mutex>& lock)
     // them made the next frame decode and hash every texture in use again. In a race some ~2 MB
     // textures come new every frame (drawn into, then read), which filled the content cache every
     // 50 frames or so, and each clear made a late frame.
-    static const size_t contentMb = getenv("GT4_TEXCONTENT_MB") ? size_t(atoi(getenv("GT4_TEXCONTENT_MB"))) : sizeof(void*) == 8 ? 256 : 96; // (tests)
+    static const size_t contentMb = getenv("GT4_TEXCONTENT_MB") ? size_t(atoi(getenv("GT4_TEXCONTENT_MB"))) : mods::AnyCourse() ? 512 : 256; // (tests)
     static std::vector<std::pair<uint64_t, uint64_t>> order; // (used, content hash)
     static size_t next = 0; // (the ones before it are done with)
     if (g_texByContentBytes > (contentMb << 20) || next < order.size())

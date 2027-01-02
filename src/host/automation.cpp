@@ -1517,7 +1517,7 @@ Value HandleCommand(const Value& req)
         const std::string key = req.GetStr("key", "");
         const float v = float(req.GetNum("value", 0.0));
         const struct { const char* key; bool* on; } switches[] = {
-            { "ss_lighting", &s.ssLighting }, { "ss_shadows", &s.ssShadows }, { "rt_shadows", &s.rtShadows }, { "sharp_textures", &s.sharpTextures },
+            { "ss_lighting", &s.ssLighting }, { "ss_shadows", &s.ssShadows }, { "rt_shadows", &s.rtShadows }, { "rt_reflections", &s.rtReflections }, { "rt_car_shadows", &s.rtCarShadows }, { "sharp_textures", &s.sharpTextures },
             { "clarity", &s.clarity }, { "deflicker", &s.deflicker }, { "sharp_ui", &s.sharpHud }, { "gt3_camera", &s.gt3Camera } };
         const struct { const char* key; float* f; } sizes[] = {
             { "ss_lighting_strength", &s.ssLightingStrength }, { "paint_coat", &s.paintCoat }, { "scene_lines", &s.sceneLines } };

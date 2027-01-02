@@ -54,6 +54,55 @@ static float gt4_far_row(Obj *o, const Vec3 *pt, const Section *sec) {
     return res;
 }
 
+/* GT4 port: on a mod's track, a lap that crosses itself on the level or drives the same tarmac twice (the Top Gear test
+   track): the rows of both stretches hold the point, and the disc's rule, the row nearest in height, throws a car from
+   one to the other. The stretch that goes on from where a place this close was last asked for is taken instead. The
+   drivers' lines ask as they load, point after point and metres apart: there it goes on from the point before. */
+struct Asked { float x, z, v; };
+static Asked gt4_asked[256];
+static unsigned gt4_askedNext;
+static Asked gt4_pointBefore;
+extern "C" { int gt4_v_unplaced; }
+
+static float gt4_ahead(const Obj *o, float a, float b) { /* how far apart two places are, the short way round */
+    float d = fabsf(a - b);
+    return d > o->period - d ? o->period - d : d;
+}
+
+static float gt4_same_stretch(Obj *o, const Vec3 *pt, const Section *sec, float best, float res) {
+    float v[8];
+    int n = 0;
+    for (int i = sec->start; i < sec->start + sec->count && n < 8; i++) {
+        const int k = o->index[i];
+        Vert *a = o->verts + k, *b = o->verts + (k + 1 == o->wrap ? 0 : k + 1);
+        Result r;
+        if (!func_003E6610(&r, pt, &a->a, &b->a, &a->b, &b->b) && !func_003E6610(&r, pt, &a->b, &b->b, &a->c, &b->c)) continue;
+        if (fabsf(r.height) > best + 3.0f) continue; /* another level's */
+        float at = a->f24 + ((b->f24 < a->f24 ? b->f24 + o->period : b->f24) - a->f24) * r.u;
+        if (o->period < at) at -= o->period;
+        v[n++] = at;
+    }
+    bool two = false;
+    for (int i = 0; i < n; i++) two |= gt4_ahead(o, v[i], res) > 60.0f;
+    if (two) {
+        float near = 64.0f, was = -1.0f; /* within 8 m */
+        if (gt4_v_unplaced) {
+            const float x = pt->x - gt4_pointBefore.x, z = pt->z - gt4_pointBefore.z;
+            if (x * x + z * z < 3600.0f) was = gt4_pointBefore.v;
+        } else for (int i = 1; i <= 256; i++) { /* the newest first */
+            const Asked &q = gt4_asked[(gt4_askedNext - i) & 255];
+            const float x = pt->x - q.x, z = pt->z - q.z, d = x * x + z * z;
+            if (d < near) near = d, was = q.v;
+        }
+        if (was >= 0.0f)
+            for (int i = 0; i < n; i++)
+                if (gt4_ahead(o, v[i], was) < gt4_ahead(o, res, was)) res = v[i];
+    }
+    Asked &q = gt4_v_unplaced ? gt4_pointBefore : gt4_asked[gt4_askedNext++ & 255];
+    q.x = pt->x, q.z = pt->z, q.v = res;
+    return res;
+}
+
 extern "C" float GT4Course__RunwayData__getVCoord(Obj *o, const Vec3 *pt, Hint *hint) {
     short hb = hint->b;
     if (hint->b < 0 || hb == 0) {
@@ -107,5 +156,6 @@ extern "C" float GT4Course__RunwayData__getVCoord(Obj *o, const Vec3 *pt, Hint *
         }
     } while (++i < end);
     if (best == D_006A39F8 && gt4_race_on_mod_course()) return gt4_far_row(o, pt, sec);
+    if (gt4_race_on_mod_course()) return gt4_same_stretch(o, pt, sec, best, res);
     return res;
 }

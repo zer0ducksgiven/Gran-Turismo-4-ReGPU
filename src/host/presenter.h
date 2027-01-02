@@ -107,6 +107,7 @@ void* PresenterWindow();
 // Borderless fullscreen on or off (Alt+Enter's), from any thread
 bool PresenterIsFullscreen();
 void PresenterSetFullscreen(bool on);
+bool PresenterMouseAt(float& x, float& y); // in the window, in pixels; false: the mouse does not drive the menus
 unsigned PresenterMouseButtons();
 // When a key was pressed in the window (GetTickCount's clock): each press once, 0 when there is none left
 uint32_t PresenterTakeKeyPress(int vk);

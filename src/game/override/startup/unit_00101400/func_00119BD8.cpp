@@ -12,6 +12,7 @@ s64 func_004454C8(void *);
 s8 SPEC_DATABASE__CarEquipments__getVariationOrder(void *);
 }
 extern char *D_00622F4C;
+extern "C" int gt4_coop_series_seat(void *info); /* GT4 port: runtime/coop_menu.c */
 extern "C" void func_00119BD8(Sx *selfp, s32 a1) {
     char *self = (char *)selfp;
     char *g = D_00622F4C;
@@ -35,7 +36,7 @@ extern "C" void func_00119BD8(Sx *selfp, s32 a1) {
             e++;
         } while (i < 6);
         /* GT4 port: grid > 6 cars: the drivers past the sixth, for whom the memory card has no room */
-        s32 n = *(s32 *)(self + 0x118);
+        s32 n = *(s32 *)(self + 0x118) - gt4_coop_series_seat(self); /* (not the other players of a shared series, the last) */
         if (n > gt4_champ_slots) n = gt4_champ_slots;
         gt4_champ_keep(g + 0x38BF8, 0);
         for (i = 6; i < n; i++) {

@@ -66,7 +66,8 @@ bool Deck(DeckTop& out);
 bool Room(float out[3], bool turned);
 // The same for the damage's code, which keeps the dents out of it (game/runtime/damage_model.c): in tenths of a millimetre, 3: 1
 // for a car turned half round, 4 to 7: DoorMirrorsAt's (7: 0 without). 0 all: not known (GT4_INSIDE_ROOM=0, tests)
-int RoomPart(int which);
+int RoomPart(int which); // (8, 9: told by the damage code, whether the player's car has no dents, or some)
+bool Dented();
 bool LooksTurned(const float eye[3]); // whether the eye, as the pieces give it, is that of the car turned half round
 // The cabin's parts for the views from outside (renderer/dash.inl OutsideCabins): as Parts' own, but none that moves by a piece
 // of GT4's (an open car's wheel and lever: GT4 draws its own there)
@@ -96,6 +97,7 @@ struct CarPiece { std::vector<CarPoint> points; std::vector<uint16_t> order; boo
 void OwnCar(std::vector<CarPiece>&& pieces);
 uint64_t Lever(); // the texture of its gear lever, when the 3D dashboard has one of its own; 0: none
 uint64_t Wheel(); // the same of its steering wheel; 0 as well while one of ours is drawn in its stead
+bool WheelStands(float at[3]); // where GT4 has it, if the cabin has one of its own: what stands there is GT4's, whatever its texture (cars that share a cabin, other paints)
 // GT4's own wheel in an open car whose 3D dashboard has none, as it is drawn now: its middle, and its ways to the right (metres, any
 // length); where its gear lever's foot is
 bool WantsWheel(float at[3]); // whether that is asked for, and about where it is

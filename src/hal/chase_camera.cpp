@@ -423,6 +423,7 @@ bool CustomView(float* m, int index, const double off[3], const float* pivot0, c
 }
 
 bool ChaseActive() { return g_active.load(std::memory_order_relaxed); }
+void ChaseLeave() { g_active = false, g_custom = -1; }
 
 void ChaseCamerasFile(const std::filesystem::path& file)
 {

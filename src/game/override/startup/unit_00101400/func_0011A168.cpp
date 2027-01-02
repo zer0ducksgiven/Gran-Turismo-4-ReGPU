@@ -30,7 +30,20 @@ extern "C" void func_0011A168(char *arg0, Obj *arg1, A2 *arg2) {
     char *c0, *c1;
     s32 *c2, *c3;
     if (l->p8->p0->p18->b5B6 == 0) {
-        func_0011A2D8(arg0, arg1, arg2);
+        func_0011A2D8(arg0, arg1, arg2); /* (the race was left: the player last, without points) */
+        {
+            /* GT4 port: every car, for the entry list, in the same order; +0x4A0 the real place */
+            const s32 n = fp->p60->count;
+            s32 k = 0;
+            Item *p = fp->p60->head;
+            for (s32 c = 0; c < n; c++, p = p->next) {
+                const s32 at = p->f14 == 0 ? n - 1 : k++;
+                VEntry *e = (VEntry *)(arg1->vt + 0x60);
+                gt4_grid_note(at, (char *)p + 0x20);
+                gt4_grid_note_stats(at, e->fn((char *)arg1 + e->delta, p->f14), p->f14 == 0 ? 0 : func_00447598(fp->p70, at), -1);
+            }
+            if (gt4_grid_on() && n > 6) *(s32 *)(arg0 + 0x4A0) = n - 1;
+        }
         return;
     }
     i = 0;

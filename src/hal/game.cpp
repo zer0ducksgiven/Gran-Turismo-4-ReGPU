@@ -10,6 +10,7 @@
 extern "C" void gt4_fpe_thread_init();
 extern "C" void gt4_watch_enter(const char* name); // main.cpp: GT4_WATCH=abs:<addr>@@start arms on the game thread at start-up
 #include "hal/campaign/runtime.h"
+#include "hal/run_play.h"
 #include "hal/data_patches.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
@@ -567,26 +568,37 @@ extern "C" void GT4_GAME_ABI gt4_tty_hex(const char* what, unsigned long long v)
 
 // The race grid size (src/game/include/grid_ext.h): gt4.ini grid_cars (the launcher's Fun stuff
 // option), GT4_GRID_CARS for test runs. 6 is the game's own.
-static int PlayerGridCars()
+extern "C" int GT4_GAME_ABI gt4_coop_role(void); // coop_net.cpp
+extern "C" int GT4_GAME_ABI gt4_coop_shared(void);
+extern "C" int GT4_GAME_ABI gt4_coop_guests(void);
+// this player's own grid; a race shared with other players has a car more for each
+extern "C" int GT4_GAME_ABI gt4_grid_chosen(void) // (asks nothing of co-op, whose start asks this)
 {
     if (const int autoGrid = host::AutomationDirectRaceGridCars(); autoGrid > 0)
         return autoGrid;
-    char num[16];
-    DWORD n = GetEnvironmentVariableA("GT4_GRID_CARS", num, sizeof num);
-    if (n > 0 && n < sizeof num)
-        return atoi(num);
-    return int(GetSettings().gridCars);
+    static const int own = [] {
+        char num[16];
+        DWORD n = GetEnvironmentVariableA("GT4_GRID_CARS", num, sizeof num);
+        return std::clamp(n > 0 && n < sizeof num ? atoi(num) : int(GetSettings().gridCars), 6, 128);
+    }(); // (read once: the guest RAM is sized by it as the game starts)
+    return own;
 }
-extern "C" int GT4_GAME_ABI gt4_grid_cars_host(void)
+// The grid this player's own races have; a campaign's grid has the room its largest field needs (gt4_campaign_field holds its other
+// races to the player's). A shared race's states are for 32 cars: coop_net.cpp
+extern "C" int GT4_GAME_ABI gt4_grid_own_host(void)
 {
 #if !GT4_SPECII
-    if (hal::campaign::Active()) // (room for its largest field; other races are held to the player's own: gt4_campaign_field)
+    if (hal::campaign::Active())
     {
-        hal::campaign::g_playerGrid = PlayerGridCars();
+        hal::campaign::g_playerGrid = gt4_grid_chosen();
         return std::max(hal::campaign::g_playerGrid, hal::campaign::MaxField());
     }
 #endif
-    return PlayerGridCars();
+    return gt4_coop_role() ? std::min(gt4_grid_chosen(), 32) : gt4_grid_chosen();
+}
+extern "C" int GT4_GAME_ABI gt4_grid_cars_host(void)
+{
+    return gt4_coop_role() ? std::min(gt4_grid_own_host() + (gt4_coop_shared() ? gt4_coop_guests() : 1), 32) : gt4_grid_own_host();
 }
 
 // Car damage (src/game/include/damage.h): bit 0 = on (Z-tune's car_damage; GT4_DAMAGE=0/1/2 for test runs), bit 1 = log each
@@ -612,6 +624,9 @@ extern "C" int GT4_GAME_ABI gt4_damage_param_host(int which)
     static const int steer = getenv("GT4_DAMAGE_STEER_SIGN") ? atoi(getenv("GT4_DAMAGE_STEER_SIGN")) : 1; // -1 flips the steering pull
     static const int scale = getenv("GT4_DAMAGE_SCALE") ? atoi(getenv("GT4_DAMAGE_SCALE")) : 150;
     static const int fric = getenv("GT4_DAMAGE_FRICTION") ? atoi(getenv("GT4_DAMAGE_FRICTION")) : 100;
+    static const int sides = getenv("GT4_DAMAGE_SIDES") ? atoi(getenv("GT4_DAMAGE_SIDES")) : 0; // (so many hits along the first car's sides)
+    if (which == 5)
+        return sides;
     if (which == 4)
         return fric;
     if (which == 3)
@@ -630,6 +645,12 @@ extern "C" int GT4_GAME_ABI gt4_lap_percent_host(void)
     DWORD n = GetEnvironmentVariableA("GT4_LAP_MULTIPLIER", num, sizeof num);
     const float m = n > 0 && n < sizeof num ? float(atof(num)) : GetSettings().lapMultiplier;
     return int(std::clamp(m, 1.0f, 10.0f) * 100.0f + 0.5f);
+}
+
+extern "C" int GT4_GAME_ABI gt4_test_laps_host(void) // test runs: career races of so many laps
+{
+    static const char* n = getenv("GT4_TEST_LAPS");
+    return n ? atoi(n) : 0;
 }
 
 // The number a variable is set to, or `unset`: read once for each name (a literal: its address tells it), as races ask for
@@ -683,6 +704,8 @@ static int RaceOption(const char* variable, uint32_t setting)
 }
 extern "C" int GT4_GAME_ABI gt4_start_type(void)
 {
+    if (gt4_coop_shared())
+        return 0;
     if (const int autoStart = host::AutomationDirectRaceStartType(); autoStart >= 0)
         return autoStart;
     int synth = hal::SynthStartType(); // (the Event Synthesizer's or a built championship's race starts as its page says, or as the option does)
@@ -691,7 +714,7 @@ extern "C" int GT4_GAME_ABI gt4_start_type(void)
     return synth > 0 ? synth : RaceOption("GT4_START_TYPE", GetSettings().startType);
 }
 extern "C" int GT4_GAME_ABI gt4_skip_mission_wait(void) { return RaceOption("GT4_SKIP_MISSION_WAIT", GetSettings().skipMissionWait); }
-extern "C" int GT4_GAME_ABI gt4_driving_aids(void) { return RaceOption("GT4_DRIVING_AIDS", GetSettings().drivingAids); }
+extern "C" int GT4_GAME_ABI gt4_driving_aids(void) { return hal::RunNoAids() ? 2 : RaceOption("GT4_DRIVING_AIDS", GetSettings().drivingAids); }
 
 // How far race cars keep their detailed models (runtime/car_detail.c): gt4.ini car_detail or the game's own Options
 // screen, from the next picture; GT4_CAR_DETAIL for test runs.

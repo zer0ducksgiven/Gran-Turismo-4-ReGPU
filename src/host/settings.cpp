@@ -1,3 +1,4 @@
+#include "game/include/run_rules.h"
 #include "hal/game_abi.h"
 #include "settings.h"
 #include "settings_profile.h"
@@ -179,6 +180,8 @@ static bool MemorySetting(Settings& s, const std::string& key, const std::string
         s.gridCars = std::clamp(uint32_t(std::strtoul(value.c_str(), nullptr, 10)), 6u, 128u); // (GT4_GRID_MAX)
     else if (key == "vspec")
         s.vspec = ParseBool(value);
+    else if (key == "coop") // (the co-op guests' cars need room as well)
+        s.coop = ParseBool(value);
     else if (key == "rygar")
         s.rygar = ParseBool(value);
     else if (key == "rygar_off")
@@ -296,6 +299,10 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "specii_sounds") s.specIISounds = ParseBool(value);
         else if (key == "specii_event_changes") s.specIIEventChanges = ParseBool(value);
         else if (key == "gt3_camera") s.gt3Camera = ParseBool(value);
+        else if (key == "coop_name") s.coopName = value.substr(0, 12);
+        else if (key == "coop_invitations") s.coopJoin = value == "join";
+        else if (key == "coop_pointer") s.coopPointer = ParseBool(value);
+        else if (key == "coop_names") s.coopNames = ParseBool(value);
         else if (key == "chase_camera") s.chase.inCycle = ParseBool(value);
         else if (key == "chase_orbit")
         {
@@ -350,6 +357,8 @@ void LoadSettings(const std::filesystem::path& ini)
         else if (key == "ss_lighting") s.ssLighting = ParseBool(value);
         else if (key == "ss_lighting_strength") s.ssLightingStrength = ParseFloat(value, 0.0f, 2.0f, s.ssLightingStrength);
         else if (key == "rt_shadows") s.rtShadows = ParseBool(value);
+        else if (key == "rt_reflections") s.rtReflections = ParseBool(value);
+        else if (key == "rt_car_shadows") s.rtCarShadows = ParseBool(value);
         else if (key == "paint_coat") s.paintCoat = ParseFloat(value, 0.0f, 1.0f, s.paintCoat);
         else if (key == "adaptive_resolution") s.adaptiveResolution = value == "auto" ? 2u : ParseBool(value) ? 1u : 0u;
         else if (key == "quick_shading") s.quickShading = value == "auto" ? 2u : ParseBool(value) ? 1u : 0u;
@@ -406,13 +415,13 @@ void LoadSettings(const std::filesystem::path& ini)
     profile.Migrate(s);
 #if GT4_MACOS
     // not on the Mac yet (host_stubs.cpp), whatever a gt4.ini from Windows says: left on, some only turn fast paths off
-    s.ssLighting = s.rtShadows = s.texturePacks = s.discordStatus = false;
+    s.ssLighting = s.rtShadows = s.rtReflections = s.rtCarShadows = s.texturePacks = s.discordStatus = false;
 #endif
     if (const char* e = getenv("GT4_LIGHTING_DEV"); (!e || atoi(e) == 0) && LeaveOutUnfinished(s))
         Log("settings: screen-space lighting, ray-traced shadows, clear-coat paint and HDR are left out of this version: off");
     if (OldRenderer())
     {
-        s.nativeLines = s.sharpTextures = s.ssLighting = s.rtShadows = false, s.paintCoat = 0.0f, s.msaa = 0, s.sceneLines = 2.0f;
+        s.nativeLines = s.sharpTextures = s.ssLighting = s.rtShadows = s.rtReflections = s.rtCarShadows = false, s.paintCoat = 0.0f, s.msaa = 0, s.sceneLines = 2.0f;
         Log("settings: the old renderer (old_renderer = true): the native renderer and its effects are off");
     }
     Log("settings: chase camera %s, orbit %d (0 rear, 1 middle, 2 front), fov %.0f, distance %.1f m, height %.1f m, tilt %.1f, orbit swing %.0f %%, orbit lag %.0f %%, look ahead %.2f m, speed fov %.0f, speed pull-back %.1f m, shake %.0f %%",
@@ -435,8 +444,11 @@ void LoadSettings(const std::filesystem::path& ini)
 }
 
 // whether a race HUD element is shown (src/game/include/hud_show.h's ids)
+extern "C" int GT4_GAME_ABI gt4_run_rule(void);
 extern "C" int GT4_GAME_ABI gt4_hud_show(int id)
 {
+    if (gt4_run_rule() == RUN_RULE_NO_HUD)
+        return 0;
     return id < 0 || id >= 16 || GetSettings().hud[id] ? 1 : 0;
 }
 

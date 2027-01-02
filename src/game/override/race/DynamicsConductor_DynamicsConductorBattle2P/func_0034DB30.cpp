@@ -99,8 +99,10 @@ int gt4port_disc_cars = 0;          /* row reads give the disc's numbers */
 static int replay_has_disc_cars = 0; /* the replay last loaded has no tag */
 static int race_has_disc_cars = 0;   /* this race or replay was started so */
 int gt4_vspec_cars(void) throw();
+int gt4_coop_disc_cars(void) throw(); /* a shared race of players whose car changes differ (hal/coop_net.cpp) */
 extern int gt4port_start_used; /* DynamicsConductor__initialize.cpp: the start type this race ran with */
 extern int gt4port_grid_boxes; /* the same: its cars behind the sixth stood in the course's columns */
+extern "C" void gt4_run_step(void *conductor); /* runtime/challenge.c */
 int gt4port_start_wait = 0; /* the frames a mission still holds the player's car (func_001016E8 runs them at speed) */
 int gt4_phys_div_env(void) throw(); /* hal/phys_trace.cpp: GT4_PHYS_DIV */
 char *getenv(const char *) throw();
@@ -142,6 +144,8 @@ void func_00365E80(Conductor *);
 void func_00366588(Conductor *);
 void func_00369888(Entrant *);
 int func_003C0E78(Race *);
+void gt4_coop_cars(char *) throw(); /* port: runtime/coop.c: sends this copy's cars, steers the other's */
+int gt4_coop_follows(int) throw();
 void func_003F1148(Conductor *);
 void func_003F12B0(Conductor *);
 void func_003F1368(Conductor *);
@@ -472,6 +476,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 set_dt(self, first, 1);
             /* --- once a frame, before the physics --- */
             MARK(41);
+            if (!solitary)
+                gt4_run_step(self); /* port */
             each(&s, 0, do_00343ED0);
             each(&s, 1, do_00355E10);
             each(&s, 2, do_0035CA60);
@@ -521,6 +527,8 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 func_003F12B0(self);
             if (func_003C0E78(self->race))
                 func_003F1368(self);
+            if (!solitary)
+                gt4_coop_cars((char *)self);
             for (i = first; i < n; i++) {
                 Info *info = &func_0034C190(self, i)->info;
                 if (info->timer != 0) {
@@ -592,7 +600,7 @@ extern "C" void func_0034DB30(Conductor *self, int solitary) {
                 int leader = -1;
                 for (i = 0; i < self->count; i++) {
                     int idx = ORDER(self, i);
-                    if (func_0034C190(self, idx)->info.state != 2) {
+                    if (func_0034C190(self, idx)->info.state != 2 && !gt4_coop_follows(func_0034C190(self, idx)->info.state)) {
                         if (leader == -1)
                             leader = idx;
                         last = idx;
@@ -739,11 +747,11 @@ extern "C" void gt4port_replay_rate_load(const char *replay) throw() {
 extern "C" void gt4port_cars_begin(unsigned mode) throw() {
     gt4_ee_plain = 0;
     if (mode < 2)
-        replay_has_disc_cars = 0;
-    race_has_disc_cars = mode >= 2 && replay_has_disc_cars;
+        replay_has_disc_cars = gt4_coop_disc_cars();
+    race_has_disc_cars = replay_has_disc_cars;
     gt4port_disc_cars = race_has_disc_cars && gt4_vspec_cars();
     if (gt4port_disc_cars)
-        gt4_dbg("replay: from before Vspec's car changes, its cars have the disc's numbers");
+        gt4_dbg("%s, its cars have the disc's numbers", mode >= 2 ? "replay: from before Vspec's car changes" : "co-op: the players' car changes differ");
 }
 
 extern "C" void gt4port_replay_rate_save(char *replay) throw() {

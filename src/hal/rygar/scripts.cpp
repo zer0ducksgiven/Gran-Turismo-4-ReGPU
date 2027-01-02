@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "hal/challenge.h"
 #include "hal/game_abi.h"
 #include "hal/low_memory.h"
 #include "hal/modules.h"
@@ -235,6 +236,8 @@ bool hal::rygar::MenuFile(const char* path, std::string& text)
     return ModuleOn(kId) && Apply(path, text, kPatches, "rygar", kId, [](const Patch& p) -> std::string {
         if (*p.feature && !ModuleFeatureOn(kId, p.feature))
             return std::string(p.feature) + " is off";
+        if (!strcmp(p.feature, "dealer") && hal::RunOn()) // (its cars are put into GT4's own used car lot, which this takes the place of: LotScript)
+            return "a Carzlocke run has its own used cars";
         const bool auction = p.apply == hal::rygar::AuctionCards || p.apply == hal::rygar::AuctionScript; // (Z-tune's page: on this file already)
         return auction && !(VspecOn() && VspecFeature("auction")) ? "there is no Auction" : "";
     });

@@ -9,6 +9,7 @@
  * The mirror and the wet road's reflections ask for the third model by number, so they keep it. */
 #include "../include/grid_ext.h"
 extern int gt4_envflag(const char *name);
+extern int gt4_cockpit_up(void); /* runtime/cockpit.c */
 extern int gt4_car_detail_host(void); /* src/hal/game.cpp: 0 original, 1 high, 2 ultra, 3 max */
 
 /* How many times GT4's distances. Ultra stops at ten: a rival there is about 75 m away and about a dozen PS2 pixels wide,
@@ -192,5 +193,5 @@ void gt4_crew_solve(char *model) /* now, whatever its size: its joints are to be
 /* The mirror shows all of the course that the view ahead has, not GT4's short list for it (RacePS2Base::render_back_mirror) */
 int gt4_mirror_whole(void)
 {
-    return gt4_car_detail_host() != 0;
+    return gt4_car_detail_host() != 0 || gt4_cockpit_up(); /* (a cabin's mirrors are looked into from close by) */
 }

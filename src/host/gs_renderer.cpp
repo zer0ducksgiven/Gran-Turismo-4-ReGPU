@@ -54,6 +54,7 @@
 #include "log.h"
 #include "boot_screen.h"
 #include "hal/chase_camera.h"
+#include "hal/coop.h"
 #include "hal/cockpit_seat.h"
 #include "hal/hud_art.h"
 #include "host/cockpit_cabin.h"
@@ -580,8 +581,12 @@ bool SharedMemoryGpu()
     static const bool is = [] {
         if (const char* e = getenv("GT4_UMA"))
             return atoi(e) != 0;
+#if GT4_MACOS // (the port's own Metal layer keeps its uploads apart: as measured there)
+        return false;
+#else
         D3D12_FEATURE_DATA_ARCHITECTURE a{};
         return SUCCEEDED(g_r.device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &a, sizeof a)) && a.UMA;
+#endif
     }();
     return is;
 }
@@ -1745,7 +1750,7 @@ bool Init()
     // the passes with pipelines of their own, those the settings have on: they were made, and their shaders compiled, by
     // the first picture that wanted them, each time the game ran
     std::atomic<unsigned> passes{ 4 };
-    std::thread passThreads[] = { std::thread([&] { if (MsaaSamples() > 1) MsReady(); passes--; }), std::thread([&] { SsLightPrepare(g_r.device); passes--; }), std::thread([&] { TonemapPrepare(g_r.device); passes--; }),
+    std::thread passThreads[] = { std::thread([&] { if (MsaaSamples() > 1) MsReady(); passes--; }), std::thread([&] { SsLightPrepare(g_r.device, envlight::On()); passes--; }), std::thread([&] { TonemapPrepare(g_r.device); passes--; }),
                                   std::thread([&] { if (envlight::On()) CarNormalsReady(); passes--; }) };
     // With the screen up (or able to come up) the pipelines are all made before the game draws:
     // from the cache that is a few ms; made new, ~1 s the screen covers. GT4_BOOT_SCREEN=0 leaves
@@ -3409,6 +3414,31 @@ void DrawTripleOverlay(ID3D12GraphicsCommandList* list)
     CopyOverlay(list, o, bb, left + margin, UINT((bd.Height - o.h) / 2));
 }
 
+// GT Mode co-op (hal/coop_net.cpp) in a race: a notice near the top. (The menus show theirs themselves.)
+void DrawCoop(ID3D12GraphicsCommandList* list)
+{
+    CoopView v;
+    if (!CoopShow(v) || v.menu || v.notice.empty())
+        return;
+    static OverlayPicture o;
+    static std::string shown;
+    ID3D12Resource* bb = PresenterBackBuffer();
+    const D3D12_RESOURCE_DESC bd = bb->GetDesc();
+    const float scale = std::clamp(float(bd.Height) / 1080.0f, 0.75f, 2.0f);
+    uint32_t px, py, pw, ph;
+    GetSettings().PictureRect(uint32_t(bd.Width), bd.Height, px, py, pw, ph);
+    if (!o.have || scale != o.scale || v.notice != shown)
+    {
+        uint32_t w, h;
+        CoopNoticeCompose(scale, v.notice.c_str(), w, h, o.px);
+        if (!UploadOverlay(list, o, w, h))
+            return;
+        o.scale = scale, o.have = true, shown = v.notice;
+    }
+    if (o.w <= pw && o.h + ph * 3 / 20 <= ph)
+        CopyOverlay(list, o, bb, px + (pw - o.w) / 2, py + ph * 3 / 20);
+}
+
 bool SamePanel(const ShaderPanelInfo& a, const ShaderPanelInfo& b)
 {
     return a.aheadDone == b.aheadDone && a.aheadTotal == b.aheadTotal && a.drawMade == b.drawMade && a.drawMs == b.drawMs && a.lastKey == b.lastKey &&
@@ -4992,11 +5022,15 @@ bool SharpOn()
     static const int env = getenv("GT4_SHARP") ? atoi(getenv("GT4_SHARP")) : -1;
     return env < 0 ? GetSettings().sharpTextures : env == 1 || (env == 2 && (int(hal::GameSeconds()) & 1));
 }
+// A triangle of a shape that VU1 clipped: a fogged one that reaches past the eye stays with it (native/shape.cpp), the ground
+// around the car. Sampled the old way it was grain up to a ragged line where the next shape's mipmaps began, moving with
+// the car: plain on a road with a picture finer than GT4's own (a track mod's). (Fogged, with S, T and Q: no menu or HUD art is)
+bool ClippedShape(const hal::GsPrim& p) { return p.type >= 3 && p.type <= 5 && ((p.prim >> 5) & 1) && !((p.prim >> 8) & 1); }
 // a shape's draw SHARP can do: bilinear both ways, each axis repeating or clamped whole
 bool SharpDraw(const hal::GsPrim& p)
 {
     const uint32_t tex1 = uint32_t(p.tex1), mmin = (tex1 >> 6) & 7;
-    return p.type == native::kPrimShape && ((p.prim >> 4) & 1) && p.tex >= 0 && p.fbTex < 0 && !p.Mem() && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4) && (p.clamp & 3) != 3 && (p.clamp & 12) != 12;
+    return (p.type == native::kPrimShape || ClippedShape(p)) && ((p.prim >> 4) & 1) && p.tex >= 0 && p.fbTex < 0 && !p.Mem() && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4) && (p.clamp & 3) != 3 && (p.clamp & 12) != 12;
 }
 MipPlan PlanMips(UINT w, UINT h, bool mips, int bytes = 4)
 {
@@ -5281,7 +5315,7 @@ void PrepareTextures(const hal::GsFrame& f, ID3D12GraphicsCommandList* list)
         for (size_t i = 0; i < nPrims; i++)
         {
             const hal::GsPrim& p = prims[i];
-            if (p.type != native::kPrimShape || p.tex < 0)
+            if ((p.type != native::kPrimShape && !ClippedShape(p)) || p.tex < 0)
                 continue;
             const FrameTex& ft = g_frameTex[size_t(p.tex)];
             if (ft.gen == g_frameTexGen && ft.mips)
@@ -5412,6 +5446,7 @@ constexpr uint32_t kShapeJob = 0xFFFFFFFFu;
 
 #include "renderer/native_geometry.inl"
 #include "renderer/car_normals.inl"
+#include "renderer/rt_reflect.inl"
 
 void PrimVertices(const hal::GsFrame& f, const hal::GsPrim& p, const VertexRun& r, Vertex* vb)
 {
@@ -6985,8 +7020,14 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
         const bool sslWanted = SsLightOn();
         SsLightPlan ssl = sslWanted && SsLightCameraFor(g_drawView) ? PlanSsLight(f) : SsLightPlan{};
         g_envWorlds.clear();
+        if (envlight::Due())
+        {
+            envlight::Warm(g_r.device);
+            static std::once_flag once; // (made when the game started, where the mod is on)
+            std::call_once(once, [] { std::thread([] { CarNormalsReady(); }).detach(); });
+        }
         if (envlight::On())
-            envlight::Warm(g_r.device), PlanEnvWorlds(f);
+            PlanEnvWorlds(f);
         EnvWorld* env = !g_envWorlds.empty() && g_envWorlds[0].from == EnvWorld::kBefore ? &g_envWorlds[0] : nullptr; // the one that is being drawn, or was last
         // (GT4_SSLIGHT_STATS: how many pictures got the pass, every 300)
         static const bool sslStats = getenv("GT4_SSLIGHT_STATS") != nullptr;
@@ -7239,6 +7280,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
         };
         constexpr uint32_t shapesMark = 1;
+        RtReflectScene(f, list, texSlot, passDone, g_drawView);
         PhaseMark("draw prep");
         const bool looked = std::exchange(g_insideFor, nullptr) == &f;
         if (!looked)
@@ -7267,6 +7309,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             if (s.pad == kOursMark)
                 s.whole = 0;
             native::FoldCull(s), g_oursDrawn |= s.cull != 1;
+            if (RtShadowHides(uint32_t(&s - folded.shapes.data())))
+                s.indices = 0;
         }
         const bool original = GetSettings().profile == Profile::Original;
         const bool depthFirst = g_native.h && !shadow && g_depthFirst.On();
@@ -7324,6 +7368,17 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 continue;
             }
             const uint32_t fbp = uint32_t(p0.frame & 0x1FF) * 32; // FBP in 2048-word units -> blocks of 64 words... kept as an id
+            // the first of GT4's own sun shadows: the traced ones go onto the course here instead (rt_reflect.inl)
+            if (p0.type == native::kPrimShape && (p0.alpha & 0xFF) == 0x44 && RtShadowHides(p0.shapeIndex))
+            {
+                Target& t = TargetFor(fbp, list);
+                Depth& z = DepthFor(uint32_t(p0.zbuf & 0x1FF), list, 0, 0);
+                MsResolve(list, t), MsDepthResolve(list, z);
+                Transition(list, t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                if (z.tex && RtShadowDraw(list, t, z, p0.shapeIndex))
+                    t.writes++;
+                passDone();
+            }
             if (sslDirty && ((p0.prim >> 4) & 1) && p0.fbTex >= 0 && uint32_t(p0.fbTex) == ssl.fbp && fbp != ssl.fbp)
                 sslApply(); // (the world read by another target: lit first)
             // What the target must hold: what the primitives drawn into it from here (in a row) can
@@ -7655,7 +7710,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 if (const UINT hs = UpscaledFor(*f.textures[p0.tex], p0.tex0, srv, list, up))
                     uiBase = srv, srv = hs, uiScale = float(up);
             const bool curved = fb && !mem && p0.memPal >= 0; // (FoldCurves)
-            const UINT srv1 = mem ? (mc ? mc->srv : texSlot(p0.memPal)) : curved ? texSlot(p0.memPal) : uiBase;
+            const UINT traced = mem || curved || uiBase ? 0 : RtReflectFor(f, p0); // (a car's reflection, ray-traced: rt_reflect.inl)
+            const UINT srv1 = mem ? (mc ? mc->srv : texSlot(p0.memPal)) : curved ? texSlot(p0.memPal) : traced ? traced : uiBase;
             const uint32_t tfx = uint32_t((p0.tex0 >> 35) & 3);
             // TEST: the alpha test and what a failing pixel still writes, the depth test; ZBUF: the Z buffer
             const uint64_t test = p0.test;
@@ -7789,7 +7845,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
             }
             // a cut-out (alpha > 0 passes, nothing blended): at half its alpha, where its smoothed edge really is. By the GS's
             // rule every texel bleeds half a texel out, and a mipmap's whole
-            if (sharp && drawShapes && atst == 6 && aref == 0 && afail == 0 && !blend && texCut && ((p0.tex0 >> 34) & 1))
+            if (sharp && (drawShapes || ClippedShape(p0)) && atst == 6 && aref == 0 && afail == 0 && !blend && texCut && ((p0.tex0 >> 34) & 1))
                 atst = 5, aref = 64;
             if (dumpRuns) // GT4_PRIMLOG
             {
@@ -8353,7 +8409,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                     const bool filtered = plain && textured && ((tex1 >> 5) & 1) && (mmin == 1 || mmin >= 4), repeated = plain && textured && (p0.clamp & 15) == 0;
                     unsigned psoKinds = darkens && !mem && fb && !date && uiScale == 1.0f && paintCoat == 0.0f ? (ontoDisplay ? 15u : 11u) : plain ? 1u | unsigned(filtered) << 1 | unsigned(repeated) << 2 : ordinary && fb ? (curved && dated ? 0u : dated ? 25u : curved ? 13u : 9u) : 0u;
                     const unsigned scanMask = (p0.regBits >> 4) & 3;
-                    if (scanMask >= 2)
+                    if (scanMask >= 2 || traced)
                         psoKinds = 0;
                     // (LEAN: a target over the screen, one sample a pixel; GT4_LEAN=0: not, 2: every other second)
                     static const int leanMode = getenv("GT4_LEAN") ? atoi(getenv("GT4_LEAN")) : 1;
@@ -8379,7 +8435,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         return p0.tex >= 0 && f.textures[p0.tex]->w == 1u << ((p0.tex0 >> 26) & 0xF) && f.textures[p0.tex]->h == 1u << ((p0.tex0 >> 30) & 0xF) ? kQuickBit : 0;
                     }();
                     const bool fastDarken = !shapes && g_r.psoDarken && !textured && !dated && !failing && atst == 1 && !((p0.prim >> 5) & 1) && (eq & 0x400) && !darkens && scanMask < 2 && mask == 15 && !zw && ztst <= 1 && !msNow;
-                    bool drawable = shapes || g_bound.Pso(list, fastDarken ? g_r.psoDarken.Get() : PsoFast(eq, ztst, zw, mask, psoKinds, msBit | quickBit | (quickBit && atst == 1 && !failing ? kNoTestBit : 0)));
+                    const uint32_t shaderBits = sharp && filtered ? kSharpBit : quickBit | (quickBit && atst == 1 && !failing ? kNoTestBit : 0);
+                    bool drawable = shapes || g_bound.Pso(list, fastDarken ? g_r.psoDarken.Get() : PsoFast(eq, ztst, zw, mask, psoKinds, msBit | shaderBits));
                     // GT4_SMOOTH_SHINE=0: the shine on the road in whole levels, as the GS has it; 2: every other second
                     static const int shineMode = getenv("GT4_SMOOTH_SHINE") ? atoi(getenv("GT4_SMOOTH_SHINE")) : 1;
                     const bool smoothShine = shineMode && (shineMode != 2 || (int(hal::GameSeconds()) & 1));
@@ -8414,6 +8471,8 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                         consts[51] = SsLightSunGet(g_drawView, consts + 48) ? 1.0f : 0.0f;
                     else if (scanMask >= 2)
                         consts[51] = -float(scanMask);
+                    else if (traced)
+                        consts[51] = -1.0f;
                     if (quickBit && textured) // (m9: what CLAMP leaves: in texels, of a target in its own size)
                     {
                         const uint32_t wms = p0.clamp & 3, wmt = (p0.clamp >> 2) & 3;
@@ -9247,6 +9306,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
                 DrawDebugPanel(list);
                 DrawLiveryOverlay(list);
                 DrawTripleOverlay(list);
+                DrawCoop(list);
                 ID3D12Resource* from = win ? PresenterBackBuffer() : tt->tex.Get();
                 D3D12_RESOURCE_BARRIER bb{};
                 bb.Transition.pResource = from;
@@ -9504,6 +9564,7 @@ void DrawPicture(const hal::GsFrame& f, bool have, bool shadow, uint64_t display
     DrawDebugPanel(list);
     DrawLiveryOverlay(list);
     DrawTripleOverlay(list);
+    DrawCoop(list);
     DrawPerfOverlay(list);
     PhaseMark("shown picture");
     PresenterEndFrame();

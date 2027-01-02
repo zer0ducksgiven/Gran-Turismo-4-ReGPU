@@ -85,6 +85,8 @@ public sealed class GameSettings
     public string LastCampaign { get; set; } = "";
     public bool NativeLines { get; set; } = true;
     public bool SharpTextures { get; set; }
+    public bool RtReflections { get; set; }
+    public bool RtCarShadows { get; set; }
     public int Msaa { get; set; }
     public double SceneLines { get; set; } = 1;
     public string Resolution { get; set; } = "1920x1080";
@@ -168,6 +170,8 @@ public sealed class GameSettings
     public string WheelButtons { get; set; } = "";
     /// <summary>Enhancements, race options: ASM and TCS in every race and in the garage's cars, original (each car's own), tcs or off (driving_aids).</summary>
     public string DrivingAids { get; set; } = "original";
+    /// <summary>Enhancements, Co-op: GT Mode's events shared with friends, from a place on the World Map (coop).</summary>
+    public bool Coop { get; set; } = true;
     /// <summary>Z-tune's car damage also acts on driving (damage_driving); damage itself is the feature car_damage.</summary>
     public bool DamageDriving { get; set; }
     /// <summary>Z-tune's cockpit view: its mirrors show the road behind, off, on or follow (cockpit_mirrors).</summary>
@@ -272,7 +276,7 @@ public sealed class GameSettings
         return new
         {
             s.Profile, s.PhysicsHz, s.MenuFps, s.FrameInterpolation, s.Aspect, s.RenderScale, s.NativeLines, s.SceneLines,
-            s.Clarity, s.SharpTextures, s.Msaa, s.TexturePacks, s.CarDetail, s.Ultrawide, s.Deflicker,
+            s.Clarity, s.SharpTextures, s.Msaa, s.TexturePacks, s.CarDetail, s.RtReflections, s.RtCarShadows, s.Ultrawide, s.Deflicker,
             s.Tonemap, s.SharpUi, s.UiUpscale,
             s.ClearSound, s.TriggerEffects, s.ShowroomRotate, s.LookCamera, s.Gt3Camera, s.ChaseCamera
         };
@@ -360,6 +364,8 @@ public sealed class GameSettings
                 case "look_camera": s.LookCamera = Bool(v); break;
                 case "native_lines": s.NativeLines = Bool(v); break;
                 case "sharp_textures": s.SharpTextures = Bool(v); break;
+                case "rt_reflections": s.RtReflections = Bool(v); break;
+                case "rt_car_shadows": s.RtCarShadows = Bool(v); break;
                 case "msaa": s.Msaa = int.TryParse(v, out var samples) ? Math.Clamp(samples, 0, 8) : 0; break;
                 case "scene_lines": s.SceneLines = Num(v, 1, 2, 1); break;
                 case "width": w = v; break;
@@ -402,6 +408,7 @@ public sealed class GameSettings
                 case "ui_font": s.UiFont = v; break;
                 case "gt3_camera": s.Gt3Camera = Bool(v); break;
                 case "chase_camera": s.ChaseCamera = Bool(v); break;
+                case "coop": s.Coop = Bool(v); break;
                 case "race_gauge": s.RaceGauge = Options.RaceGaugeOf(v); break;
                 case "grid_cars": s.GridCars = (int)Num(v, 6, Options.GridCarsMax, 6); break;
                 case "lap_multiplier": s.LapMultiplier = Num(v, 1, Options.LapMultiplierMax, 1); break;
@@ -498,6 +505,8 @@ public sealed class GameSettings
             ("look_camera", B(LookCamera)),
             ("native_lines", B(NativeLines)),
             ("sharp_textures", B(SharpTextures)),
+            ("rt_reflections", B(RtReflections)),
+            ("rt_car_shadows", B(RtCarShadows)),
             ("msaa", Math.Clamp(Msaa, 0, 8).ToString(CultureInfo.InvariantCulture)),
             ("scene_lines", Math.Clamp(SceneLines, 1, 2).ToString(CultureInfo.InvariantCulture)),
             ("width", w.ToString(CultureInfo.InvariantCulture)),
@@ -539,6 +548,7 @@ public sealed class GameSettings
             ("ui_font", UiFont.Contains('#') || UiFont.Any(char.IsControl) ? "" : UiFont.Trim()),
             ("gt3_camera", B(Gt3Camera)),
             ("chase_camera", B(ChaseCamera)),
+            ("coop", B(Coop)),
             ("race_gauge", Options.RaceGaugeOf(RaceGauge)),
             ("grid_cars", Math.Clamp(GridCars, 6, Options.GridCarsMax).ToString(CultureInfo.InvariantCulture)),
             ("lap_multiplier", N(Math.Clamp(LapMultiplier, 1, Options.LapMultiplierMax))),

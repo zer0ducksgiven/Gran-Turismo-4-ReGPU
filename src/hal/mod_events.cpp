@@ -16,6 +16,9 @@
 // What stays out of the save: GT4 keeps a race's results by its place in the table, so ours are kept here and written to
 // modevents.ini beside the card's saves; the diary has the race as a run on its course, as GT4 notes races with no event.
 #include "hal/campaign/runtime.h"
+#include "hal/challenge.h"
+#include "hal/run_play.h"
+#include "hal/coop.h"
 #include "hal/low_memory.h"
 #include "hal/game_abi.h"
 #include "hal/mod_events.h"
@@ -402,6 +405,7 @@ void hal::ModEventsStartOnce()
 {
     SynthStart(); // (Vspec's own events, with or without files)
     ChampStart();
+    RunStart();
     for (const SpecIIEvent& e : SpecIIEvents()) // Spec II's, from the user's own image: Spec II's rows (vspec.cpp), its flyers
     {
         ModEventsOwn(e.series, e.title, e.about, e.series + "_0000", e.list, "", e.entry);
@@ -512,6 +516,21 @@ void hal::ModEventsForget(const std::string& series)
 const std::string& hal::ModEventsEdits() { return g_edits; }
 const std::vector<hal::ModEventList>& hal::ModEventsLists() { return g_lists; }
 
+void hal::ModEventsCard(bool aside)
+{
+    static RecordMap own, ownSaved;
+    static bool read = false;
+    std::lock_guard guard(g_lock);
+    if (aside)
+        own = g_records, ownSaved = g_saved, read = g_read;
+    for (auto& [code, word] : g_records) // (the game may hold a place in it: they stay)
+        word = kNoResult;
+    g_saved = aside ? g_records : ownSaved;
+    g_read = aside ? false : read;
+    if (!aside)
+        for (const auto& [code, word] : own)
+            g_records[code] = word;
+}
 void hal::ModEventsSave()
 {
     if (g_series.empty())
@@ -577,8 +596,11 @@ extern "C" int GT4_GAME_ABI gt4_modevent_is(const char* code)
 }
 // The cars a race of ours has: full, what its course and the grid option give, unless its row asks for fewer. A row of six is
 // a full grid (all GT4 has), but the Event Synthesizer's says how many the player picked
+extern "C" int GT4_GAME_ABI gt4_run_cars(const char* label); // run_play.cpp
 extern "C" int GT4_GAME_ABI gt4_modevent_cars(const char* code, int row, int full)
 {
+    if (const int run = gt4_run_cars(code)) // (as many as it says, whatever the grid option)
+        return std::min(run, full);
     return !Find(code) || row < 2 || row >= full || (row >= 6 && strncmp(code, "am_zzsynth", 10)) ? full : row;
 }
 
@@ -588,6 +610,7 @@ extern "C" void GT4_GAME_ABI gt4_vspec_xp_place(const unsigned* word, int mode, 
 {
     if (mode != 2 && mode != 3)
         return;
+    hal::RunPlace(place + 1);
     std::string code;
     {
         std::lock_guard guard(g_lock);
@@ -601,7 +624,9 @@ extern "C" void GT4_GAME_ABI gt4_vspec_xp_place(const unsigned* word, int mode, 
     int level = 0, cars = 0;
     std::string car;
     const bool synth = !code.compare(0, 10, "am_zzsynth"), champ = !code.compare(0, 7, "am_zzcb");
-    if (!(synth ? hal::SynthRaced(km, level, cars, car) : champ ? hal::ChampRaced(km, level, cars, car) : false))
+    if ((synth || champ) && CoopRaced(km, level, cars)) // (a friend's race, not the one chosen here)
+        Log("events: a friend's race");
+    else if (!(synth ? hal::SynthRaced(km, level, cars, car) : champ ? hal::ChampRaced(km, level, cars, car) : false))
         return;
     Log("events: %s finished in place %d", code.c_str(), place + 1);
     hal::XpRace(place + 1, km, level, cars, champ, car);
@@ -663,9 +688,13 @@ static const char* impl_gt4_modevent_path(const char* path)
 // The opponents of race key: the size of its RACES file made here (0: the base race's), and the file
 extern "C" int GT4_GAME_ABI gt4_modevent_pool(unsigned key, void* to)
 {
+    if (const int n = CoopRacePool(key, to)) // (a friend's event: its own opponents)
+        return n;
     if (const int n = hal::SynthPool(key, to))
         return n;
     if (const int n = hal::ChampPool(key, to))
+        return n;
+    if (const int n = hal::RunPool(key, to))
         return n;
     if (const int n = hal::rygar::CircuitPool(key, to))
         return n;

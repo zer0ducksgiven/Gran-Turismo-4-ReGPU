@@ -25,6 +25,7 @@
 
 #include "castshadow.h"
 #include "envlight_hlsl.h"
+#include "hal/challenge.h"
 #include "hal/game_abi.h"
 #include "hal/gs.h"
 #include "hal/memory.h"
@@ -235,8 +236,14 @@ Eye g_eyes[5]; // the screens or eyes, the ordinary view, the mirror
 
 bool envlight::On()
 {
-    static const bool on = hal::ModuleFeatureOn("rygar", "weather") && !OldRenderer();
-    return on;
+    static const bool mod = hal::ModuleFeatureOn("rygar", "weather"), old = OldRenderer();
+    return !old && (mod || hal::rygar::RunSky().load(std::memory_order_relaxed));
+}
+
+bool envlight::Due()
+{
+    static const bool old = OldRenderer();
+    return On() || (!old && hal::RunOn());
 }
 
 // The game's thread: a picture of the race's world begins

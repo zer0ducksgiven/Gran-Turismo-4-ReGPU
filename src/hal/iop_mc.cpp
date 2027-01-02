@@ -7,6 +7,7 @@
 
 #include "hal/campaign/records.h"
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <cerrno>
@@ -19,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "hal/challenge.h"
 #include "hal/cheats.h"
 #include "hal/mod_events.h"
 #include "hal/vspec.h"
@@ -48,7 +50,8 @@ struct File
 std::map<int32_t, File> g_files;
 std::string g_cwd = "/";
 
-fs::path Root()
+std::atomic<const fs::path*> g_use{ nullptr }; // a challenge run's folder, while one is on (challenge.cpp)
+fs::path Own()
 {
     static fs::path root = [] {
         wchar_t buf[MAX_PATH] = {};
@@ -83,9 +86,14 @@ fs::path Root()
     fs::create_directories(root, ec);
     return root;
 }
+fs::path Root()
+{
+    const fs::path* use = g_use;
+    return use ? *use : Own();
+}
 
 // What the port and its mods keep beside the saves, which the game is not shown (turbo_sounds.ini: from 0.11.1 to 0.11.3)
-bool Ours(const std::string& name) { return name == hal::kCheatsFile || name == hal::kModEventsFile || name == hal::kUsedLotsFile || name == hal::rygar::kKeptFile || name == "xp.ini" || name == "turbo_sounds.ini" || name == "converted.txt" || name == "campaign.save" || name == "campaign.save.new" || name == "campaign.save.old"; }
+bool Ours(const std::string& name) { return name == hal::kCheatsFile || name == hal::kModEventsFile || name == hal::kUsedLotsFile || name == hal::rygar::kKeptFile || name == "xp.ini" || name == "turbo_sounds.ini" || name == "converted.txt" || name == "campaign.save" || name == "campaign.save.new" || name == "campaign.save.old" || name == "run.ini"; }
 
 // The card's free 1 KB clusters as a formatted 8 MB card counts them (8000 when empty): each file
 // takes its size in whole clusters, each directory a cluster per two entries ("." and ".." too);
@@ -513,3 +521,12 @@ void McInit()
 }
 
 std::filesystem::path hal::CardRoot() { return Root(); }
+std::filesystem::path hal::CardOwn() { return Own(); }
+void hal::CardUse(const std::filesystem::path& folder)
+{
+    std::lock_guard lock(g_mutex);
+    g_cwd = "/";
+    g_use = folder.empty() ? nullptr : new fs::path(folder); // (a few bytes a run, left there: others may be reading the last one)
+}
+
+std::filesystem::path MemoryCardFolder() { return Own(); }

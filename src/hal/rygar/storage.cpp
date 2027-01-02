@@ -1,3 +1,4 @@
+#include "hal/challenge.h"
 #include "hal/rygar/circuit.h"
 #include "hal/rygar/storage.h"
 
@@ -61,6 +62,19 @@ void hal::rygar::LoadKept()
         std::lock_guard guard(g_lock);
         g_read = false, g_loaded = true;
         g_now.clear(), g_saved.clear();
+    }
+    CircuitForget();
+}
+void hal::rygar::KeptCard(bool aside)
+{
+    static Sections now, saved;
+    static bool read = false, loaded = false;
+    {
+        std::lock_guard guard(g_lock);
+        if (aside)
+            now = g_now, saved = g_saved, read = g_read, loaded = g_loaded;
+        g_now = aside ? Sections() : now, g_saved = aside ? Sections() : saved;
+        g_read = !aside && read, g_loaded = !aside && loaded;
     }
     CircuitForget();
 }

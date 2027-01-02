@@ -539,6 +539,7 @@ bool CabinThere()
     std::lock_guard lock(g_lock);
     return SeatViewShown() && g_cabin && cabin::On() && !g_cabinRange.empty();
 }
+static std::atomic<bool> g_dented{ false }; // the player's car has dents (RoomPart)
 bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* first, std::vector<std::pair<uint32_t, uint32_t>>* only)
 {
     std::lock_guard lock(g_lock);
@@ -560,6 +561,33 @@ bool Hides(uint64_t texture, uint32_t triangles, uint32_t points, const float* f
             }
             runs.insert(runs.end(), h.only.begin(), h.only.end());
         }
+    // (a dent moves a piece's first point up to 45 cm, never up or down: GT4's own mirror stood before ours from the first hit that
+    // did. The nearest entry for a piece just like it, at its height)
+    if (!any && first && g_dented)
+    {
+        const cabin::Cabin::Hidden* nearest = nullptr;
+        float least = 0.5f;
+        const auto bent = [&](const cabin::Cabin::Hidden& h) {
+            return h.placed && (h.texture == texture || h.texture == ~0ull) && h.triangles && h.triangles == triangles && h.points && h.points == points && std::fabs(first[1] - h.at[1]) < 0.015f;
+        };
+        for (const auto* list : { &g_cabin->hidden, &g_cabin->doorMirrors })
+            for (const cabin::Cabin::Hidden& h : *list)
+                if (const float off = std::hypot(first[0] - h.at[0], first[2] - h.at[2]); bent(h) && off < least)
+                    least = off, nearest = &h;
+        for (const auto* list : { &g_cabin->hidden, &g_cabin->doorMirrors })
+            for (const cabin::Cabin::Hidden& h : *list)
+                if (nearest && bent(h) && std::hypot(nearest->at[0] - h.at[0], nearest->at[2] - h.at[2]) < 0.015f)
+                {
+                    any = true;
+                    if (h.only.empty())
+                    {
+                        if (only)
+                            only->clear();
+                        return true;
+                    }
+                    runs.insert(runs.end(), h.only.begin(), h.only.end());
+                }
+    }
     if (any && only)
     {
         std::sort(runs.begin(), runs.end());
@@ -678,6 +706,12 @@ uint64_t Wheel()
 {
     std::lock_guard lock(g_lock);
     return SeatViewShown() && g_cabin && cabin::On() && !g_cabinRange.empty() && !Replacing() ? g_cabin->wheel : 0;
+}
+bool WheelStands(float at[3])
+{
+    std::lock_guard lock(g_lock);
+    at[0] = g_car.wheel.x, at[1] = g_car.wheel.y, at[2] = g_car.wheel.z;
+    return SeatViewShown() && g_cabin && cabin::On() && !g_cabinRange.empty() && !g_cabin->gt4s;
 }
 bool Replaced(const float at[3])
 {
@@ -948,8 +982,11 @@ bool Deck(DeckTop& out)
     return top.picture != nullptr;
 }
 static std::atomic<int> g_room[8]; // (RoomPart)
+bool Dented() { return g_dented; }
 int RoomPart(int which)
 {
+    if (which == 8 || which == 9)
+        return g_dented = which == 9, 0;
     static const bool off = getenv("GT4_INSIDE_ROOM") && !atoi(getenv("GT4_INSIDE_ROOM"));
     return off ? 0 : g_room[which & 7].load();
 }
@@ -1127,7 +1164,7 @@ static void CabinParts(std::vector<Part>& out, const float eyeNow[3], float ligh
         p.mesh = g_cabinRange[k].mesh, p.index = g_cabinRange[k].index, p.verts = g_cabinRange[k].verts, p.indices = indices;
         p.at[0][0] = p.at[1][1] = p.at[2][2] = 1;
         p.cabin = true, p.lever = live.lever, p.wheel = live.wheel, p.paint = live.paint, p.body = live.body, p.coat = g_cabinRange[k].shine;
-        if (live.wheel && (g_cabin->wheelAt.set || driver))
+        if (live.wheel && (g_cabin->wheelAt.set || driver || (!outside && !OwnFigure()))) // (roof up: GT4 has no wheel to go by)
         {
             if (!wheelShown)
                 continue;
@@ -1354,8 +1391,9 @@ void Parts(std::vector<Part>& out, const float eyeNow[3], float light, bool& tur
     if (!g_made)
         MakeMeshes();
     TakeOwn();
-    const bool whole = !open && g_cabin && g_cabin->closed && !g_cabinRange.empty(); // (a 3D cabin with dials and a wheel of its own)
-    const bool dials = mode != kWheelOnly && !open && !whole && g_car.known && g_scale.revs >= 1000 && g_scale.speed >= 20;
+    // (a 3D cabin with dials, and but for a few open cars' a wheel, of its own. An open car's driver is a flat one with its roof up)
+    const bool cabin3d = !open && g_cabin && !g_cabinRange.empty(), whole = cabin3d && (g_cabin->closed || !g_cabin->gt4s);
+    const bool dials = mode != kWheelOnly && !open && !cabin3d && g_car.known && g_scale.revs >= 1000 && g_scale.speed >= 20;
     bool steering = mode != kDials && (g_car.known || set.fixed) && (!open || (set.open && (g_own || set.fixed))) && (!whole || g_own || set.fixed);
     if (!dials && !steering)
         return;

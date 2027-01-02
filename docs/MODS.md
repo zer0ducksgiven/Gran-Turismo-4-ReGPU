@@ -266,11 +266,17 @@ road = dry                        ; or wet
 category = original               ; or world, city or dirt: the page it is on
 description = A line about it
 photo = images/my_track.png       ; also map, logo and thumb
+film = movies/my_track.mpg        ; what plays behind it on Arcade Mode's page of tracks
 ```
 
 - The parts are `scenery`, `reflection_scenery`, `road_reflection`, `after_cars`, `sky`, `backdrop`, `smoke`, `road`, `billboards`, `environment`, `ambience`, `effects`. What isn't named comes from `base`.
-- Without `photo` and `map`, the port draws the track's outline for the menus. The Arcade page has a plain background, as
-  the disc's tracks show a film there.
+- `photo` is put on the road sign the disc's tracks have, with `logo` on it. (A photo with see-through parts is used as a whole sign, 456 x 235.) About 1280 x 420 is a good size, with nothing important in the right half.
+- `logo` can be up to 176 x 96 in the menus, with a transparent background. It is also the replay's title, there 152 x 49. `thumb` is 88 x 44 and `map` 184 x 180.
+- Without `photo`, `logo` and `map`, the port writes the track's name out and draws its outline.
+- `film` is an MPEG-2 program stream, 640 x 448 at 29.97 frames a second, without sound, up to 256 MB; it repeats. Each frame holds two pictures of
+  640 x 224, one above the other, that are shown one after the other: 59.94 a second. Without a film the page has a plain background. To make one from a video of 59.94 frames a second:
+
+  `ffmpeg -i lap.mp4 -an -vf "scale=640:448,tinterlace=mode=interleave_top,il=l=d:c=d,format=yuv420p" -r 30000/1001 -c:v mpeg2video -b:v 8M -maxrate 9M -bufsize 1835k -g 18 -bf 2 -f vob my_track.mpg`
 - The first start with a new track takes a few seconds longer, and the made track in `mod_cache` can be over 100 MB.
 - A track with a sharp turn in the last 400 m before the line starts its races and time trials from the grid: a rolling start would hit the wall there.
 - With a track mod installed the game gets 192 MB of memory.

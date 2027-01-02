@@ -18,7 +18,8 @@ namespace hal::rygar
 inline constexpr uint32_t kAskBrakes = 0, kAskLights = 7; // what the program asks for (its step 6)
 
 // d: the model's file, or with inGame the game's memory; program: where in it a model's draws are; shapeAt: where the shape with a number is, 0: nowhere
-// Some cars have their body or a stripe along it in there too: a lamp is in one half of the car, not long and not large.
+// Some cars have their body or a stripe along it in there too: a lamp is in one half of the car, not long and not large. Nor is it on
+// the ground: GT4 lays a picture of the headlights' light before a car (the '95 Miata's are small enough for lamps)
 // Of each shape that has such pictures their numbers in the model's set
 using LitShapeMap = std::map<uint32_t, std::set<uint32_t>>;
 template <class ShapeAt> LitShapeMap LitShapes(std::span<const uint8_t> d, size_t program, ShapeAt&& shapeAt, bool inGame = false)
@@ -78,7 +79,7 @@ template <class ShapeAt> LitShapeMap LitShapes(std::span<const uint8_t> d, size_
     }
     for (auto shape = lit.begin(); shape != lit.end();)
     {
-        struct Size { float low = 1e9f, high = -1e9f, area = 0; };
+        struct Size { float low = 1e9f, high = -1e9f, area = 0, top = 0; };
         std::map<uint32_t, Size> sizes;
         roofs::ShapePackets(d, shapeAt(shape->first), [&](const roofs::Packet& p) {
             Size& s = sizes[p.texture & 0x1FF];
@@ -92,11 +93,12 @@ template <class ShapeAt> LitShapeMap LitShapes(std::span<const uint8_t> d, size_
                     const float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
                     s.area += std::sqrt(nx * nx + ny * ny + nz * nz) / 2;
                     s.low = std::min({ s.low, a.z, b.z, c.z }), s.high = std::max({ s.high, a.z, b.z, c.z });
+                    s.top = std::max({ s.top, std::fabs(a.y), std::fabs(b.y), std::fabs(c.y) });
                 }
                 from += n;
             }
         }, inGame);
-        std::erase_if(shape->second, [&](uint32_t t) { const Size& s = sizes[t]; return !(s.area > 0 && s.area < 1.1f && s.high - s.low < 1.3f && (s.low > -.7f || s.high < .7f)); });
+        std::erase_if(shape->second, [&](uint32_t t) { const Size& s = sizes[t]; return !(s.area > 0 && s.top > .15f && s.area < 1.1f && s.high - s.low < 1.3f && (s.low > -.7f || s.high < .7f)); });
         shape = shape->second.empty() ? lit.erase(shape) : std::next(shape);
     }
     return lit;

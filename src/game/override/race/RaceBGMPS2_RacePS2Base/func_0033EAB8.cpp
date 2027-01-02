@@ -406,6 +406,8 @@ static void chase_projection(char *cam) {
     func_004A74B4(p);
 }
 
+/* port: GT Mode co-op: the names over the other players' cars (src/game/runtime/coop_names.c), by this picture's camera */
+extern "C" void gt4_coop_names_view(const f32 *p, const f32 *v, char *own, f32 t);
 /* port: the pause menu's camera pages (src/hal/pause_menu.cpp) each have their own camera behind them: while one is open the
    player's car's camera is moved to it (the chase view, or the cockpit), and back to where it was after. The race stands still,
    so what the camera's own step (func_0037A458) makes of the car's place is made here, without what it moves by time */
@@ -476,18 +478,18 @@ extern "C" void func_0033EAB8(char *self, void *buf, void *cur, void *aux, f32 t
     chase_projection(cam);
     wide_projection();
     func_004A7698(self + 0xE36C);
-    if (gt4port_view >= 0) { /* port: triple screen: the screen matrix, to scale the projection's units */
-        f32 m[16];
-        func_004A7550(m);
-        gt4_triple_screen((const f32 *)(self + 0xE36C), m);
-    }
+    f32 proj[16], view[16];
+    func_004A7550(proj);
+    if (gt4port_view >= 0) /* port: triple screen: the screen matrix, to scale the projection's units */
+        gt4_triple_screen((const f32 *)(self + 0xE36C), proj);
     func_00456918(one);
     RaceEntryCar__update(0);
     func_004A7454(self, buf, cur, aux);
     hfr_view(cam, t, t - gt4port_hfr_t);
     look_view(cam, t);
     { f32 vm[16]; func_004A7550(vm); gt4_sun_view(gt4port_view, vm, (const f32 *)(scene + 0xAD0), hasFlag(scene, 0x800) && !gt4_rygar_weather_sunless());
-      gt4_rygar_scene_begin(self, gt4port_view, vm, t); }
+      gt4_rygar_scene_begin(self, gt4port_view, vm, t);
+      gt4_coop_names_view(proj, vm, look_car(cam), t); }
     gt4_wide_mark();
     func_00397CE0(scene);
     if (I(self, 0xE340)) {

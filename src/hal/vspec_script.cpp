@@ -4391,12 +4391,29 @@ bool Auction(std::string& d)
                 vspecRows(context);
                 return 2;
             }
+            if (main::menu::MUtility::GetFormatString("@synth", "au:run") != "") {
+                if (main::menu::MUtility::GetFormatString("@synth", "au:left") != "") {
+                    if (!openConfirmDialog(context, 1, "Leave the sale? You can't come back to it.")) { return 2; }
+                }
+                main::menu::MUtility::GetFormatString("@synth", "run:p|leave");
+                start_page(context, TopRoot);
+                return 2;
+            }
             TopRoot["onStart"](context);
             start_page(context, TopRoot);
             return 2;
         )"),
         FunctionText("vspecRows", { "context" }, R"(
             past = main::menu::MUtility::GetFormatString("@synth", "au:view");
+            run = main::menu::MUtility::GetFormatString("@synth", "au:run");
+            Pane::Sell.visible = run == "";
+            Pane::Week.visible = run == "";
+            Pane::lvframe.visible = run == "";
+            Pane::lvback.visible = run == "";
+            Pane::lvnum.visible = run == "";
+            Pane::xptrack.visible = run == "";
+            Pane::xpfill.visible = run == "";
+            Pane::lvxp.visible = run == "";
             if (past != "") {
                 Pane::Title.text = "Last week's sales";
                 Pane::Week["label"].text = "This week";
@@ -4405,6 +4422,7 @@ bool Auction(std::string& d)
                 Pane::Title.text = "This week's race cars and late models";
                 Pane::Week["label"].text = "Last week";
                 tip = "Bid on this car.";
+                if (run != "") { Pane::Title.text = "Two cars, to the highest bidder"; }
             }
             Pane::Title.adjustScale();
             shown = 0;
@@ -4421,7 +4439,7 @@ bool Auction(std::string& d)
                     row.tooltip_key = tip;
                     shown = 1;
                     cg = main::menu::MCarGarage(label);
-                    cg.makeUsed(main::menu::MUtility::GetFormatString("@synth", "au:seed|" + s).toInt(), 0, -1);
+                    cg.makeUsed(main::menu::MUtility::GetFormatString("@synth", "au:seed|" + s).toInt(), 0, main::menu::MUtility::GetFormatString("@synth", "au:km|" + s).toInt());
                     cg.updateCurrentStatus();
                     tuned = main::menu::MUtility::GetFormatString("@usedtuned", label);
                     main::menu::MUtility::GetFormatString("@synth", "au:made|" + s);
@@ -4554,11 +4572,12 @@ bool Auction(std::string& d)
                 Pane::Leave["label"].text = "Back";
             } else {
                 cg = main::menu::MCarGarage(label);
-                cg.makeUsed(main::menu::MUtility::GetFormatString("@synth", "au:seed|" + s).toInt(), 0, -1);
+                cg.makeUsed(main::menu::MUtility::GetFormatString("@synth", "au:seed|" + s).toInt(), 0, main::menu::MUtility::GetFormatString("@synth", "au:km|" + s).toInt());
                 cg.updateCurrentStatus();
                 Pane::Bid.tooltip_key = "Bid on the car. A rival may answer before the bar runs out.";
                 Pane::Jump.tooltip_key = "Bid well over the price. Fewer rivals will dare to answer.";
                 Pane::Leave.tooltip_key = "Back to the cars. If you have bid, a rival has this car for the week.";
+                if (main::menu::MUtility::GetFormatString("@synth", "au:run") != "") { Pane::Leave.tooltip_key = "Back to the cars. If you have bid, a rival has this car."; }
                 Pane::Leave["label"].text = "Walk away";
                 Pane::Bid.x = 130.0;
                 Pane::Leave.x = 450.0;
@@ -4665,7 +4684,9 @@ bool Auction(std::string& d)
             s = main::menu::MUtility::GetFormatString("@synth", "au:cur");
             if (main::menu::MUtility::GetFormatString("@synth", "au:state|" + s) == "won") { return 2; }
             if (main::menu::MUtility::GetFormatString("@synth", "au:bidding") != "") {
-                if (!openConfirmDialog(context, 1, "Walk away?  A rival will have this car for the week.")) { return 2; }
+                ask = "Walk away?  A rival will have this car for the week.";
+                if (main::menu::MUtility::GetFormatString("@synth", "au:run") != "") { ask = "Walk away?  A rival will have this car."; }
+                if (!openConfirmDialog(context, 1, ask)) { return 2; }
             }
             main::sound.play("cancel");
             main::menu::MUtility::GetFormatString("@synth", "au:walk");
@@ -4676,11 +4697,14 @@ bool Auction(std::string& d)
             s = main::menu::MUtility::GetFormatString("@synth", "au:cur");
             label = main::menu::MUtility::GetFormatString("@synth", "au:label|" + s);
             cg = main::menu::MCarGarage(label);
-            cg.makeUsed(main::menu::MUtility::GetFormatString("@synth", "au:seed|" + s).toInt(), 0, -1);
+            cg.makeUsed(main::menu::MUtility::GetFormatString("@synth", "au:seed|" + s).toInt(), 0, main::menu::MUtility::GetFormatString("@synth", "au:km|" + s).toInt());
             cg.updateCurrentStatus();
             col = cg.getColorIndex();
             idx = main::game.garage.addUsedCar(cg);
             main::menu::MUtility::GetFormatString("@synth", "au:bought|" + label + " " + idx.toString());
+            if (main::menu::MUtility::GetFormatString("@synth", "au:run") != "") {
+                main::menu::MUtility::GetFormatString("@synth", "run:p|own|" + idx.toString() + "|" + cg.getCurrentPower().toString() + "|" + cg.getCurrentWeight().toString() + "|" + price.toString() + "|" + s);
+            }
             main::game.calendar.putBuyUsedCarEvent(label, col);
             main::game.setCarAvailable(label);
             GetCarRoot::open(context, label, col, cg, price, idx);

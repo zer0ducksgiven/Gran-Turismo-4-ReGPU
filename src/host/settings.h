@@ -270,6 +270,9 @@ struct Settings
     float paintCoat = 0.0f;
     // rt_shadows: the cars' sun shadows ray traced against their own triangles (DXR tier 1.1; else GT4's own)
     bool rtShadows = false;
+    // rt_reflections: what the cars' paint reflects ray traced (DXR tier 1.1; else GT4's own): renderer/rt_reflect.inl
+    bool rtReflections = false;
+    bool rtCarShadows = false; // rt_car_shadows: the cars' sun shadows, ray-traced
     // sharp_textures: the 3D world's textures with mipmaps and 16x anisotropic filtering, cut-outs at half their
     // alpha, instead of the GS's bilinear filter (src/host/gs_renderer.cpp, SharpOn)
     bool sharpTextures = false;
@@ -300,6 +303,13 @@ struct Settings
     // gt3_camera: GT4's own chase view follows the car's heading as loosely as GT3's did
     // (src/game/override/race/unit_00343220/func_00345658.cpp); GT4_GT3_CAMERA overrides it
     bool gt3Camera = false;
+    // co-op (the lobby on GT Mode's map sets these): coop_name, what the other player sees this one called;
+    // coop_invitations = ask | join; coop_pointer, the other player's pointer shown in the menus;
+    // coop_names, the other players' names above their cars in a race
+    // coop = false (the launcher's switch): no co-op at all, no place on the map and no connections
+    bool coop = true;
+    std::string coopName;
+    bool coopJoin = false, coopPointer = true, coopNames = true;
     ChaseCamSettings chase;
     WheelSettings wheel;
     TripleSettings triple;

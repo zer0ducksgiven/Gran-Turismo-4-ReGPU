@@ -1,5 +1,5 @@
 """Our places' icons on the World Map: the Auction's gavel, the Championship Builder's trophy, the Event Synthesizer's
-desk and Rygar Edition's circuit (the Circuit Experience). Small lit models in the manner of the map's own (they are 80 to 300 triangles, about 2 units wide, standing on y = 0,
+desk, Rygar Edition's circuit (the Circuit Experience) and GT Mode co-op's two helmets. Small lit models in the manner of the map's own (they are 80 to 300 triangles, about 2 units wide, standing on y = 0,
 over a soft shadow), drawn here from turned profiles, tubes and boxes, with the light that corners lose worked out per vertex,
 and written to src/hal/map_models.h; mods::MakeIcon (mod_car4.cpp) makes the game's model files of them.
 
@@ -235,6 +235,63 @@ def circuit():
     return tris, [(240, 240, 240), (50, 50, 53), (236, 236, 236), (58, 150, 226)], (0.0, 0.0, 3.1, 2.4)
 
 
+def helmets():
+    WHITE, DARK, BLUE, PALE = range(4)
+    # two drivers side by side: a white helmet and a friend's blue one, on a low step with the map's chequers round it
+    W, D = 1.10, 0.72
+    outline = [(W * (1 if c >= 0 else -1) * abs(c) ** 0.55, D * (1 if s >= 0 else -1) * abs(s) ** 0.55)
+               for c, s in ((math.cos(2 * math.pi * k / 32), math.sin(2 * math.pi * k / 32)) for k in range(32))]
+    tris = []
+    for k in range(32):
+        (x, z), (X, Z) = outline[k], outline[(k + 1) % 32]
+        for row in range(2):
+            y, Y = 0.08 * row, 0.08 * (row + 1)
+            tris += flat([(X, y, Z), (x, y, z), (x, Y, z), (X, Y, Z)], DARK if (k + row) & 1 else PALE)
+        tris.append(tuple((p, (0.0, 1.0, 0.0), PALE) for p in ((0.0, 0.16, 0.0), (X, 0.16, Z), (x, 0.16, z))))
+
+    def helmet(shell, stripe):
+        # rings from the neck up, the face towards +z: half width, reach to the front and to the back, height
+        rings = [(0.29, 0.40, 0.30, 0.0), (0.37, 0.56, 0.40, 0.04), (0.40, 0.62, 0.45, 0.14), (0.41, 0.60, 0.48, 0.25), (0.415, 0.55, 0.50, 0.30),
+                 (0.43, 0.52, 0.52, 0.31), (0.44, 0.47, 0.54, 0.58), (0.445, 0.52, 0.54, 0.59), (0.42, 0.46, 0.51, 0.71), (0.35, 0.35, 0.42, 0.82), (0.23, 0.21, 0.27, 0.90), (0.09, 0.07, 0.10, 0.935), (0.0, 0.0, 0.0, 0.94)]
+        last, per = len(rings) - 1, 8  # per: faces a side, between the stripe's edges
+        def angle(i, k):  # the stripe over the top is as wide everywhere
+            a = math.asin(min(0.085 / max(rings[i][0], 0.0851), 1))
+            k %= 2 * per + 2
+            return a + (math.pi - 2 * a) * k / per if k <= per else math.pi + a + (math.pi - 2 * a) * (k - per - 1) / per
+        def at(i, k):
+            w, f, b, y = rings[i]
+            t = angle(i, k)
+            return np.array([w * math.sin(t), y, (f if math.cos(t) > 0 else b) * math.cos(t)])
+        def normal(i, k):
+            if i == last:
+                return np.array([0, 1.0, 0])
+            t = angle(i, k)
+            up = at(min(i + 1, last - 1), k) - at(max(i - 1, 0), k)
+            w, f, b, y = rings[i]
+            r = np.cross(up, np.array([w * math.cos(t), 0, -(f if math.cos(t) > 0 else b) * math.sin(t)]))
+            r = r / np.linalg.norm(r)
+            return r if r @ np.array([math.sin(t), 0.3, math.cos(t)]) > 0 else -r
+        out, n = [], 2 * per + 2
+        for i in range(last):
+            for k in range(n):
+                middle = k in (per, n - 1)
+                away = min(k + 1, n - 1 - k) if k != n - 1 else 0  # faces from the middle of the front
+                colour = DARK if 4 <= i <= 6 and away < 5 else stripe if middle and i >= 6 or k == per and i >= 3 or i == last - 1 else shell
+                q = [at(i, k), at(i, k + 1), at(i + 1, k + 1), at(i + 1, k)]
+                m = [normal(i, k), normal(i, k + 1), normal(i + 1, k + 1), normal(i + 1, k)]
+                for t in ((0, 1, 2), (0, 2, 3)):
+                    a, b, c = (q[j] for j in t)
+                    g = np.cross(b - a, c - a)
+                    if np.linalg.norm(g) < 1e-9:
+                        continue
+                    if g @ (m[t[0]] + m[t[1]] + m[t[2]]) < 0:
+                        t = (t[0], t[2], t[1])
+                    out.append(tuple((tuple(q[j]), tuple(m[j]), colour) for j in t))
+        return out
+    tris += moved(helmet(WHITE, DARK), about_y(-8) * 1.14, np.array([-0.53, 0.16, -0.02])) + moved(helmet(BLUE, WHITE), about_y(26) * 1.14, np.array([0.53, 0.16, -0.02]))
+    return tris, [(240, 240, 240), (46, 46, 49), (44, 122, 226), (226, 226, 226)], (0.0, 0.0, 3.6, 2.6)
+
+
 def open_sky(P, N):
     """how much of the light from above and around each corner gets, 0 to 1"""
     rng = np.random.default_rng(4)
@@ -308,14 +365,15 @@ def preview(P, N, C, A, colours, path):
     Image.fromarray((full * 255).clip(0, 255).astype(np.uint8)).save(path)
 
 
-text = ("#pragma once\n// Our places' icons on the World Map, by tools/map_models.py: place, normal and texture place of each vertex, the triangles,\n"
+HEAD = ("#pragma once\n// Our places' icons on the World Map, by tools/map_models.py: place, normal and texture place of each vertex, the triangles,\n"
         "// the colours (a column of the texture each, dark to light), and the shadow's middle and width along x and z\n"
         "inline constexpr unsigned kMapModelSide = %d; // of the texture\n"
         "struct MapModel\n{\n    const float (*vertices)[8];\n    unsigned vertexCount;\n    const unsigned short* triangles;\n    unsigned numberCount;\n"
         "    const unsigned char (*colours)[3];\n    unsigned colourCount;\n    float shadow[4];\n};\n" % SIDE)
 number = lambda x: ("%gf" if "." in "%g" % x or "e" in "%g" % x else "%g") % x
-# the last number: the whole model's size, to match the map's own icons (its halls and the Jukebox) on the screen
-for name, make, size in (("Gavel", gavel, 0.88), ("Trophy", trophy, 0.76), ("Desk", desk, 0.78), ("Circuit", circuit, 0.80)):
+
+
+def emit(name, make, size):
     tris, colours, shadow = make()
     tris, shadow = moved(tris, np.eye(3) * size, np.zeros(3)), [x * size for x in shadow]
     P = np.array([[v[0] for v in tri] for tri in tris])
@@ -334,11 +392,18 @@ for name, make, size in (("Gavel", gavel, 0.88), ("Trophy", trophy, 0.76), ("Des
                 rows.append(v)
             numbers.append(index[v])
     print(name, len(rows), "vertices", len(numbers) // 3, "triangles", P.reshape(-1, 3).min(0).round(3), P.reshape(-1, 3).max(0).round(3))
-    text += ("inline constexpr float k%sVertices[][8] = {\n" % name + "\n".join("{" + ", ".join(map(number, v)) + "}," for v in rows) +
+    if len(sys.argv) > 1:
+        preview(P, N, C, A, colours, pathlib.Path(sys.argv[1]) / (name.lower() + ".png"))
+    return ("inline constexpr float k%sVertices[][8] = {\n" % name + "\n".join("{" + ", ".join(map(number, v)) + "}," for v in rows) +
              "\n};\ninline constexpr unsigned short k%sTriangles[] = {\n" % name + ",\n".join(", ".join(map(str, numbers[i:i + 30])) for i in range(0, len(numbers), 30)) +
              "\n};\ninline constexpr unsigned char k%sColours[][3] = { " % name + ", ".join("{ %d, %d, %d }" % c for c in colours) + " };\n" +
              "inline constexpr MapModel k%s{ k%sVertices, %d, k%sTriangles, %d, k%sColours, %d, { %s } };\n" %
              (name, name, len(rows), name, len(numbers), name, len(colours), ", ".join(map(number, shadow))))
-    if len(sys.argv) > 1:
-        preview(P, N, C, A, colours, pathlib.Path(sys.argv[1]) / (name.lower() + ".png"))
-(ROOT / "src/hal/map_models.h").write_text(text, encoding="utf-8", newline="\n")
+
+
+if __name__ == "__main__":
+    text = HEAD
+    # the last number: the whole model's size, to match the map's own icons (its halls and the Jukebox) on the screen
+    for one in (("Gavel", gavel, 0.88), ("Trophy", trophy, 0.76), ("Desk", desk, 0.78), ("Circuit", circuit, 0.80), ("Helmets", helmets, 0.84)):
+        text += emit(*one)
+    (ROOT / "src/hal/map_models.h").write_text(text, encoding="utf-8", newline="\n")

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "game/include/rygar_rules.h"
+#include "hal/coop.h"
 #include "hal/modules.h"
 #include "hal/rygar/features.h"
 #include "hal/rygar/road_data.h"
@@ -103,7 +104,15 @@ extern "C" void GT4_GAME_ABI gt4_rygar_rules(const char* race, Gt4RygarRules* to
     to->fresh = On("beginner_wear") && rygar::WearOffFor(e);
     to->start = r.starts ? rygar::StartFor(e) : 0;
     to->files = r.starts && race && rygar::TwoFilesFor(race);
-    to->qualifying = r.qualifying && rygar::QualifyingFor(e);
+    to->qualifying = r.qualifying && rygar::QualifyingFor(e) && !CoopCompany(); // (friends would wait it out)
+    int penalty;
+    bool fresh;
+    if (CoopRygarRules(penalty, fresh)) // a race shared with friends: the starter's rules, of those all can have
+    {
+        to->penalties = judged ? penalty : 0;
+        to->fresh = fresh && rygar::WearOffFor(e);
+        to->dq = to->start = to->files = to->qualifying = 0;
+    }
     static const int start = [] { char v[4]; return GetEnvironmentVariableA("GT4_RYGAR_START", v, sizeof v) ? atoi(v) : 0; }(); // tests: every race's
     if (start)
         to->start = start;

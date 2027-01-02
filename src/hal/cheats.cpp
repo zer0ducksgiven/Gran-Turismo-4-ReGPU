@@ -8,6 +8,7 @@
 #include "hal/game_abi.h"
 #include <windows.h>
 
+#include "hal/challenge.h"
 #include "hal/cheats.h"
 #include "host/log.h"
 
@@ -32,7 +33,7 @@ const Cheats& Get()
 }
 }
 
-extern "C" int GT4_GAME_ABI gt4_cheat_money_host(void) { return Get().money; }
+extern "C" int GT4_GAME_ABI gt4_cheat_money_host(void) { return Get().money && !hal::RunOn(); }
 extern "C" int GT4_GAME_ABI gt4_cheat_arcade_host(void) { return Get().arcade; }
 
 // GT Mode's licence tests as passed. An event's record is one word (func_00430958 clears it, func_00430A58 updates it):
@@ -48,6 +49,12 @@ extern "C" void GT4_GAME_ABI gt4_cheat_licence_record(const char* name, unsigned
         return;
     if (!(name[1] == '0' ? name[2] == 'b' || name[2] == 'a' || name[2] == 's' : name[2] == 'b' || name[2] == 'a'))
         return; /* l0b l0a lib lia l0s: the licences (l0m is the missions) */
+    static const bool none = getenv("GT4_TEST_NO_LICENCE") != nullptr; // a test, on a copy of a card: none was ever passed
+    if (none)
+    {
+        *rec = 0xFFF0;
+        return;
+    }
     r = *rec;
     best = r >> 4 & 15;
     if (Get().licences)

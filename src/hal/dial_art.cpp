@@ -15,6 +15,7 @@
 #include <string_view>
 #include <thread>
 
+#include "hal/coop.h"
 #include "hal/kernel.h"
 #include "host/log.h"
 #include "host/gs_renderer.h"
@@ -485,6 +486,8 @@ std::shared_ptr<const GsTexture> DialTexture(uint64_t tex0)
     if ((tex0 & 7) == kFlameWhat) // (an exhaust flame's)
         return FlameTexture(tex0);
     const uint32_t lo = uint32_t(tex0), what = lo & 7, style = (lo >> 3) & 3, scale = (lo >> 5) & 15, red50 = uint32_t(tex0 >> 37) & 0x3FFF;
+    if (what == kDialName)
+        return CoopNameTexture(red50);
     const bool miles = lo >> 9 & 1;
     static const std::shared_ptr<const GsTexture> none = [] { // (nothing, until a picture is made)
         auto t = std::make_shared<GsTexture>();

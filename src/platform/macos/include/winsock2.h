@@ -10,6 +10,8 @@
 #include <netdb.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <cerrno>
 typedef int SOCKET;
 typedef struct WSAData { WORD wVersion, wHighVersion; char szDescription[257], szSystemStatus[129]; } WSADATA;
@@ -38,6 +40,10 @@ static inline int ioctlsocket(SOCKET s, long cmd, u_long* arg)
     }
     return ioctl(s, (unsigned long)cmd, arg);
 }
+// (its one use turns off a Windows-only error of receives)
+#define IOC_VENDOR 0x18000000
+#define _WSAIOW(x, y) ((x) | (y))
+static inline int WSAIoctl(SOCKET, DWORD, void*, DWORD, void*, DWORD, DWORD*, void*, void*) { return 0; }
 #ifdef __cplusplus
 static inline int getsockname(SOCKET s, struct sockaddr* a, int* n) { socklen_t l = socklen_t(*n); int r = ::getsockname(s, a, &l); *n = int(l); return r; }
 static inline int getpeername(SOCKET s, struct sockaddr* a, int* n) { socklen_t l = socklen_t(*n); int r = ::getpeername(s, a, &l); *n = int(l); return r; }

@@ -35,8 +35,9 @@ struct SsLightFrame
 };
 
 bool SsLightOn();
-// Its shaders and pipelines made now, if it is on (at boot, before anything draws; else the first picture makes them)
-void SsLightPrepare(ID3D12Device* device);
+// Its shaders and pipelines made now, if it is on or its depth copy is wanted without it, by Rygar Edition's weather (at boot,
+// before anything draws; else the first picture makes them: 1.5 s on a slow PC as a race started)
+void SsLightPrepare(ID3D12Device* device, bool copies);
 // The view's camera (fx, ox, fy, oy) if known and current (a race picture)
 bool SsLightCameraGet(int view, float out[4]);
 // Whether the view's camera is known and current (a race picture)

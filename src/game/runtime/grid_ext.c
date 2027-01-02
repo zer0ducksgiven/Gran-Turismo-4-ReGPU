@@ -8,6 +8,13 @@ extern int gt4_car_room(int menu); /* src/hal/mod_cars.cpp: the place a car's mo
 extern unsigned gt4_guest_ram_top(void); /* src/hal/memory.cpp */
 extern void gt4_dbg(const char *, ...);
 
+static int n_cars;
+/* The menus or an event begin (func_0044CA98, before its pools are made): the other player of a co-op session, who may
+   have come or gone since, has a seat */
+void gt4_grid_refresh(void)
+{
+    n_cars = 0;
+}
 /* Every car of a race gets a place for a model as large as the largest installed (func_003ED948), all in one block of the game's
    memory, which ends below 256 MB. GT4's own cars leave room for 128; a mod's of 2 MB would ask for more than there is and the
    race would not load. Past 64 cars the grid is what fits: a race takes nine places and a half more than its cars, 1 MB more a car,
@@ -22,9 +29,11 @@ static int fits(int n)
     return most > 64 ? most : 64;
 }
 
+static int g_run_grid; /* a challenge run's race may have more than the option says, 16 at most: memory for as many is always there */
+void gt4_grid_run(int cars) { g_run_grid = cars; }
 int gt4_grid_cars(void)
 {
-    static int n = 0;
+    int n = n_cars;
     if (!n) {
         n = gt4_grid_cars_host();
         if (n < GT4_GRID_GAME)
@@ -32,10 +41,25 @@ int gt4_grid_cars(void)
         if (n > GT4_GRID_MAX)
             n = GT4_GRID_MAX;
         n = fits(n); /* (the mods' cars are read by now; asked many times a step, so once) */
-        if (n > GT4_GRID_GAME)
+        n_cars = n;
+        static int told = GT4_GRID_GAME;
+        if (n != told && (told = n))
             gt4_dbg("grid: races hold up to %d cars", n);
     }
-    return n;
+    return n > g_run_grid ? n : g_run_grid;
+}
+
+extern int gt4_grid_own_host(void); /* src/hal/game.cpp */
+/* ... without the seats kept for other players (co-op); never more than there is memory for */
+int gt4_grid_own(void)
+{
+    const int most = gt4_grid_cars();
+    int n = gt4_grid_own_host();
+    if (n < GT4_GRID_GAME)
+        n = GT4_GRID_GAME;
+    if (n < g_run_grid)
+        n = g_run_grid;
+    return n < most ? n : most;
 }
 
 static int starts(const char *s, const char *with)
@@ -46,9 +70,11 @@ static int starts(const char *s, const char *with)
     return 1;
 }
 
+extern int gt4_test_laps_host(void);
 int gt4_career_laps(int laps, const char *label)
 {
-    int percent = gt4_lap_percent_host(), n;
+    int percent = gt4_lap_percent_host(), n = gt4_test_laps_host();
+    if (n > 0 && laps > 0) return n; /* test runs */
     if (laps <= 0 || percent <= 100 || !label || !label[0] || !label[1] || gt4_campaign_laps_set(label))
         return laps;
     if (label[2] == 'l' || starts(label, "en_") || starts(label, "mt") || starts(label, "sample_") || starts(label, "preview_"))

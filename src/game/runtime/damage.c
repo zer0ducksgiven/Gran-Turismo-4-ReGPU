@@ -1,6 +1,7 @@
 /* Car damage, capture stage (src/game/include/damage.h). */
 #include "../include/damage.h"
 
+extern int gt4_coop_full_damage(void); /* hal/coop_net.cpp: 0 in a race shared with one who has it off */
 extern int gt4_damage_host(void); /* src/hal/game.cpp: GT4_DAMAGE / GT4_DAMAGE_LOG */
 extern void gt4_dbg(const char *, ...);
 extern int gt4_damage_param_host(int which);
@@ -55,7 +56,7 @@ int gt4port_damage_full;
 void gt4_damage_begin(int replay, int mayFull)
 {
     if (!replay)
-        gt4port_damage_full = mayFull && (gt4_damage_host() & 1) && (gt4_damage_host() & 512);
+        gt4port_damage_full = mayFull && (gt4_damage_host() & 1) && (gt4_damage_host() & 512) && gt4_coop_full_damage();
     gt4_dbg("damage: %s%s", gt4port_damage_full ? "acts on driving" : (gt4_damage_host() & 1) ? "visual only" : "off", replay ? " (a replay, as its race)" : "");
 }
 

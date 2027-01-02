@@ -13,13 +13,17 @@
 #include <cstdio>
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "disc/iso9660.h"
+#include "hal/coop.h"
 #include "hal/disc_volume.h"
 #include "hal/iop.h"
+#include "hal/mod_courses.h"
 #include "hal/spu2.h"
 #include "host/log.h"
 
@@ -278,7 +282,12 @@ void CdvdInit(const wchar_t* disc)
     RegisterRpcServer(0x80000597, DiskReady);
     Log("cdvd: native server up on the disc image%s", g_open ? "" : " (image did not open)");
     if (g_open)
+    {
+#ifndef GT4_SPECII
+        CoopArt();
+#endif
         DiscModsStart();
+    }
 }
 }
 
@@ -540,6 +549,7 @@ struct MovieFile
 {
     std::unique_ptr<uint8_t[]> bytes; // (not cleared: the loader writes it all)
     size_t size = 0;
+    std::filesystem::path path; // a mod's, or empty: the disc's
     std::atomic<size_t> ready{ 0 };  // read so far
     std::atomic<bool> dropped{ false }, failed{ false };
 };
@@ -783,10 +793,12 @@ void MovieAudioPull(int16_t* out, uint32_t frames)
 
 void MovieLoad(const std::shared_ptr<MovieFile>& f, uint64_t at, bool loop)
 {
+    std::ifstream own; // (a mod's film)
+    if (!f->path.empty()) own.open(f->path, std::ios::binary);
     for (size_t pos = 0; pos < f->size && !f->dropped;)
     {
         const size_t n = std::min<size_t>(f->size - pos, 512u << 10);
-        if (!g_iso.ReadBehind(at + pos, f->bytes.get() + pos, n))
+        if (f->path.empty() ? !g_iso.ReadBehind(at + pos, f->bytes.get() + pos, n) : !own.read(reinterpret_cast<char*>(f->bytes.get()) + pos, std::streamsize(n)))
         {
             Log("mpg: reading the movie failed %zu bytes in", pos);
             f->failed = true;
@@ -806,11 +818,18 @@ int Mpg1(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
     std::lock_guard lock(g_mutex);
     if (fno == 1)
     {
-        const uint64_t bytes = uint64_t(s[2]) * 2048;
+        uint64_t bytes = uint64_t(s[2]) * 2048;
         if (g_movie.data.file)
             g_movie.data.file->dropped = true; // (its loader stops after the piece it is reading)
         auto f = std::make_shared<MovieFile>();
         g_movie.data.file = f;
+        if (const auto* film = mods::FilmFile(s[1]))
+        {
+            std::error_code ec;
+            const uint64_t real = std::filesystem::file_size(*film, ec);
+            bytes = ec ? 0 : std::min(bytes, real); // (the game asks for whole sectors)
+            f->path = *film;
+        }
         g_movie.pos = 0;
         g_movie.restLen = 0;
         g_movie.loop = (s[0] & 0x10) != 0;

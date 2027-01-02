@@ -5,7 +5,9 @@
    - GT Mode (_tmp_quick-event.ad, RaceEventProject): RaceEventRoot before the race, AfterRoot after
      it (with a Time column). ChampionshipRoot shows points, AfterRoot race and total points;
    - Arcade (_tmp_quick-arcade.ad, QuickArcadeProject): ArcadeRoot, before and after, with PS, KG
-     and Tire columns (MQuickWork.getPower / getWeight / getTireType, quick_tune.ad's setTireText).
+     and Tire columns (MQuickWork.getPower / getWeight / getTireType, quick_tune.ad's setTireText);
+   - championships (_tmp_quick-championship.ad): ChampionshipRoot with the points so far (Point, getPower), AfterRoot
+     with the race's (Point, getWeight) and all of them (Total, getPower).
    onInitialize fills row i + 1 from MQuickWork for i < numberOfEntries, which is at most six here
    (func_005C4368), and colours row playerGridNumber + 1 (at most the sixth, func_005C4660) with
    Hidden::MyGridColor.
@@ -331,6 +333,7 @@ void gt4_page_init(char *root)
         g_list.ps[r] = child(g_list.grid[r], "PS");
         g_list.kg[r] = child(g_list.grid[r], "KG");
         g_list.tire[r] = child(g_list.grid[r], "Tire");
+        if (!is(g_list.total[r], TEXT_VT)) g_list.total[r] = 0;
         if (!is(g_list.name[r], TEXT_VT) || !is(g_list.num[r], TEXT_VT)) {
             gt4_dbg("grid list: %s row %d not as expected", page, r + 1);
             return;

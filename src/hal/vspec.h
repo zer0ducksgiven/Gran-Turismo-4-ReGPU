@@ -35,6 +35,7 @@ struct VspecVolumeFile
 std::vector<VspecVolumeFile> VspecVolume(const std::function<std::vector<uint8_t>(const char*)>& read);
 // The disc's own table ("RACE"): its names' keys, its rows by key. False when it did not read
 bool VspecNames(const char* table, std::map<std::string, uint32_t>& names);
+uint32_t VspecCarChanges(); // the car changes in use, as a number: the same in two copies whose cars drive the same; 0 none
 bool VspecRows(const char* table, std::map<uint32_t, std::vector<uint8_t>>& rows);
 // Spec II's cars' files (the user's image): { the path the game asks for, the path in the image }
 std::vector<std::pair<std::string, std::string>> VspecSpecIIFiles();
@@ -99,6 +100,7 @@ double PayWin(double rate, double km, int level, int cars);
 int PayCarWorth(double credits);
 const char* XpCommand(const char* what);
 // the race the Synthesizer or the builder set up last: its laps, difficulty, cars and the car raced; false when none
+double SynthKm(uint32_t course, int laps); // a race's length, by its COURSE key (a friend's race: coop_net.cpp)
 bool SynthRaced(double& km, int& level, int& cars, std::string& car);
 bool ChampRaced(double& km, int& level, int& cars, std::string& car);
 }

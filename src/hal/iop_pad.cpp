@@ -21,11 +21,14 @@
 #include <vector>
 
 #include "hal/debug_panel.h"
+#include "hal/coop.h"
 #include "hal/iop.h"
 #include "hal/gs.h"
 #include "hal/kernel.h"
 #include "hal/memory.h"
 #include "hal/spu2.h"
+#include "../game/include/run_rules.h"
+#include "run_play.h"
 #include "chase_camera.h"
 #include "cockpit_seat.h"
 #include "pad_layout.h"
@@ -300,6 +303,8 @@ extern "C" int GT4_GAME_ABI gt4_scripted_char()
     if (ScriptNow() < typed[next].at)
         return 0;
     Log("pad: scripted char '%c'", typed[next].ch);
+    if (CoopTyping()) // (the lobby's keyboard takes a PC keyboard's letters from the window; | is Enter)
+        return CoopChar(typed[next].ch == '|' ? 13u : unsigned(typed[next].ch)), next++, 0;
     return typed[next++].ch;
 }
 
@@ -560,7 +565,12 @@ uint16_t KeyboardButtons(int& steer)
     uint16_t pressed = uint16_t(Scripted() | WheelButtons() | BootRaceButtons());
     const bool driving = Driving();
     uint32_t keys = 0, functions = 0;
-    const auto down = [](int vk) { return KeyHeld(vk); };
+    const bool typing = CoopTyping(); // (letters go to the co-op lobby's keyboard)
+    const auto down = [&](int vk) {
+        if (typing && ((vk >= '0' && vk <= 'Z') || vk == VK_SPACE || vk == VK_BACK || (vk == VK_RETURN && CoopTypedLast())))
+            return false;
+        return KeyHeld(vk);
+    };
     if (!driving)
     {
         for (const Key& k : kMenuKeys)
@@ -1017,11 +1027,17 @@ void SkipViews(uint16_t& pressed)
     }
     const auto& s = GetSettings();
     const uint64_t now = GetTickCount64();
-    if (!Driving() || ChaseActive() || view < 0 || view > 2 || s.raceViews[view] || now - g_raceViewAt.load() > 300 || view == leaving)
+    // a run's race from the car only: the views up the chase camera's way are out, and the bonnet is in whatever is set
+    const bool inside = Driving() && hal::RunRule() == RUN_RULE_BONNET;
+    if (inside && ChaseActive())
+        ChaseLeave();
+    const bool allowed[] = { s.raceViews[0], s.raceViews[1] || (inside && !s.raceViews[0]), s.raceViews[2] && !inside };
+    const bool chase = s.chase.inCycle && !inside;
+    if (!Driving() || ChaseActive() || view < 0 || view > 2 || allowed[view] || now - g_raceViewAt.load() > 300 || view == leaving)
         return;
-    if (!s.raceViews[0] && !s.raceViews[1] && !s.raceViews[2] && !(s.chase.inCycle))
+    if (!allowed[0] && !allowed[1] && !allowed[2] && !chase)
         return;
-    if (view == 2 && s.chase.inCycle)
+    if (view == 2 && chase)
     {
         if (ChaseSelectPressed())
             Log("pad: the chase view is off: Ultracam in its place");
@@ -1288,8 +1304,12 @@ void WriteReport(uint32_t socket)
         }
     }
     if (socket == 0)
+        pressed |= CoopFriendButtons();
+    if (socket == 0)
         RestartInput(pressed);
-    if (socket == 0 && LiveryInput(pressed, sticks, padIn ? pad.buttons : 0))
+    if (socket == 0 && CoopInput(pressed))
+        pressed = 0, sticks[0] = sticks[1] = sticks[2] = sticks[3] = 0x80;
+    else if (socket == 0 && LiveryInput(pressed, sticks, padIn ? pad.buttons : 0))
         pad.l2 = pad.r2 = 0;
     else if (socket == 0 && TripleInput(pressed, sticks, padIn ? pad.buttons : 0))
         pad.l2 = pad.r2 = 0;

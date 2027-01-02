@@ -2471,7 +2471,11 @@ static const char* impl_gt4_vspec_menu(const char* what)
 {
     static std::string text;
     if (!strcmp(what, "version"))
-        text = "ReGPU " GT4PC_VERSION " Z-tune";
+    {
+        // (0.99.1 is the first release candidate of 1.0: the number stays below 1.0's, which is an update to it)
+        constexpr std::string_view v = GT4PC_VERSION, rc = "0.99.";
+        text = v.starts_with(rc) ? "ReGPU 1.0 RC" + std::string(v.substr(rc.size())) + " Z-tune" : "ReGPU " GT4PC_VERSION " Z-tune";
+    }
     else if (!strncmp(what, "Dealer", 6))
         for (text = what + 6; char& c : text)
             c = char(tolower(uint8_t(c)));
@@ -2505,6 +2509,28 @@ extern "C" void GT4_GAME_ABI gt4_vspec_disc_car_row(unsigned table, unsigned key
     if (const auto r = g_discCars.find(uint64_t(table) << 32 | key); r != g_discCars.end())
         for (const Set& x : r->second)
             memcpy(static_cast<char*>(row) + x.offset, &x.value, x.bytes);
+}
+uint32_t hal::VspecCarChanges()
+{
+    std::lock_guard guard(g_lock);
+    static const uint32_t made = [] {
+        uint32_t h = 2166136261u, n = 0;
+        const auto add = [&](const void* p, size_t size) {
+            for (size_t i = 0; i < size; i++)
+                h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
+        };
+        for (const Edit& e : Get().edits)
+        {
+            if (!e.car)
+                continue;
+            n++;
+            add(e.table.c_str(), e.table.size() + 1), add(e.name.c_str(), e.name.size() + 1);
+            for (const Set& x : e.sets)
+                add(&x.offset, 4), add(&x.bytes, 4), add(&x.value, 4);
+        }
+        return n ? h | 1 : 0;
+    }();
+    return made;
 }
 // whether races use the car changes at all
 extern "C" int GT4_GAME_ABI gt4_vspec_cars(void)

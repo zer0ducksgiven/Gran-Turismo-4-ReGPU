@@ -1,0 +1,38 @@
+// The little of WinHTTP that co-op's code service uses (src/hal/coop_room.cpp): one web socket, over NSURLSession.
+// src/platform/macos/web_mac.mm
+#pragma once
+#include "platform/macos/win32.h"
+typedef void* HINTERNET; // (a number: one that was closed is known as such)
+typedef WORD INTERNET_PORT;
+typedef struct
+{
+    DWORD dwStructSize; LPWSTR lpszScheme; DWORD dwSchemeLength; int nScheme; LPWSTR lpszHostName; DWORD dwHostNameLength; INTERNET_PORT nPort;
+    LPWSTR lpszUserName; DWORD dwUserNameLength; LPWSTR lpszPassword; DWORD dwPasswordLength; LPWSTR lpszUrlPath; DWORD dwUrlPathLength; LPWSTR lpszExtraInfo; DWORD dwExtraInfoLength;
+} URL_COMPONENTS;
+typedef enum { WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE, WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE, WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE } WINHTTP_WEB_SOCKET_BUFFER_TYPE;
+#define INTERNET_SCHEME_HTTP 1
+#define INTERNET_SCHEME_HTTPS 2
+#define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
+#define WINHTTP_FLAG_SECURE 0x00800000
+#define WINHTTP_OPTION_RECEIVE_TIMEOUT 6
+#define WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET 114
+#define WINHTTP_OPTION_WEB_SOCKET_KEEPALIVE_INTERVAL 116
+#define WINHTTP_QUERY_STATUS_CODE 19
+#define WINHTTP_QUERY_FLAG_NUMBER 0x20000000
+#ifndef NO_ERROR
+#define NO_ERROR 0
+#endif
+#define ERROR_INVALID_OPERATION 4317
+BOOL WinHttpCrackUrl(LPCWSTR url, DWORD, DWORD, URL_COMPONENTS*);
+HINTERNET WinHttpOpen(LPCWSTR agent, DWORD, LPCWSTR, LPCWSTR, DWORD);
+BOOL WinHttpSetTimeouts(HINTERNET, int, int, int, int);
+HINTERNET WinHttpConnect(HINTERNET, LPCWSTR host, INTERNET_PORT, DWORD);
+HINTERNET WinHttpOpenRequest(HINTERNET, LPCWSTR verb, LPCWSTR path, LPCWSTR, LPCWSTR, LPCWSTR*, DWORD flags);
+BOOL WinHttpSetOption(HINTERNET, DWORD, void*, DWORD);
+BOOL WinHttpSendRequest(HINTERNET, LPCWSTR, DWORD, void*, DWORD, DWORD, DWORD_PTR);
+BOOL WinHttpReceiveResponse(HINTERNET, void*);
+BOOL WinHttpQueryHeaders(HINTERNET, DWORD, LPCWSTR, void*, DWORD*, DWORD*);
+HINTERNET WinHttpWebSocketCompleteUpgrade(HINTERNET, DWORD_PTR);
+DWORD WinHttpWebSocketReceive(HINTERNET, void*, DWORD, DWORD* got, WINHTTP_WEB_SOCKET_BUFFER_TYPE*);
+DWORD WinHttpWebSocketSend(HINTERNET, WINHTTP_WEB_SOCKET_BUFFER_TYPE, void*, DWORD);
+BOOL WinHttpCloseHandle(HINTERNET);

@@ -4,6 +4,7 @@
 // the week's cars (vspec_script.cpp, RandomUsedCars), and each car's paint, mileage, parts and price
 // (src/game/override/gamedata/unit_0013B5F8/MCarGarage__makeUsed.cpp, src/game/runtime/used_lots.c). The same card and
 // week always give the same cars, so loading again changes nothing; another card gets others.
+#include "hal/challenge.h"
 #include "hal/used_lots.h"
 
 #include <windows.h>
@@ -73,7 +74,7 @@ uint32_t Mix(uint64_t v)
 
 uint32_t hal::UsedLotsSalt()
 {
-    if (!hal::VspecOn() || !hal::VspecFeature("random_lots"))
+    if (!hal::VspecOn() || !hal::VspecFeature("random_lots") || hal::RunOn()) // (a challenge run's cars are its seed's)
         return 0;
     std::lock_guard guard(g_lock);
     const std::filesystem::path file = hal::CardRoot() / hal::kUsedLotsFile;

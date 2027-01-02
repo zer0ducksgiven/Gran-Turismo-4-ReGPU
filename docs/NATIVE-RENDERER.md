@@ -304,6 +304,25 @@ to what CLAMP holds. Both ends of the footprint are clamped, not its middle: Tri
 where CLAMP shows only the last texel. A strip over more than one tile on an axis repeats there and isn't cut. Normals,
 two sets that mix, and lights that make their own coordinates (`HoldsSt`) are left as they are, and so are a texture pack's pictures.
 
+## Ray tracing (`rt_reflections`, `rt_car_shadows`, `GT4_RT_REFLECTIONS=0/1/2/3`, `GT4_RT_CARSHADOWS=0/1/2`; 2 = every other second)
+
+`src/host/renderer/rt_reflect.inl` and `src/host/rt_reflect.hlsl` (shader model 6.5, inline ray queries, DXR tier 1.1; built ahead by
+`tools/build_rt_reflect.cmd`). Off by default, and off without such a card. Before a picture is drawn its native shapes become one
+scene: a structure per mesh, kept, and a list of where each is, made anew each picture in the camera's space.
+
+- The course GT4 leaves out because it is behind the camera is kept for 12 s, in the world's space. Nothing says where that is: each
+  picture, shapes seen before vote for it (`votes`).
+- Reflections are drawn into a texture of the picture's size (1 ray a pixel, 2 or 4 where the paint bends), and the cars' own
+  reflection draws (light 6 and 9, alpha 0x58) take it in place of GT4's picture, which still shows where a ray finds nothing.
+  A ray leaves its own car out by a bit of the instance mask.
+- Cars over 80 m away (`kFarCar`) are not in the scene: they keep GT4's reflection and shadow.
+- Two rays a pixel towards the light, two more where those differ (a shadow's edge).
+- The structures are built through `list_thread::BuildStructure`: asking the list for a newer interface ends its thread's work.
+- Shadows go onto the road where GT4 draws its own, which are left out: the soft one only, not the patch under the car. The light is
+  GT4's (read from how it flattens the car), not the sun in the sky, which often stands lower. Points come from the Z buffer.
+- A busy PC can put two of the game's pictures into one of ours, told apart by their Z buffers: each is a view of its own.
+- `GT4_RT_LOG=1` logs the scene every 300 pictures.
+
 ## Speed, third round
 
 - `Bound`: the draw loop sets only what differs from the last run; shapes' constants baked on the workers; the mesh's place in them.

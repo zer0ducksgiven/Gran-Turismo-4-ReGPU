@@ -142,6 +142,9 @@ static class ModTests
         same("courses/my_track.ini, mod.ini, models/t.course, models/t.course.ad", Files("My Track"), "its files");
         same("course My Track", Words(Mod("My Track").Adds.Select(a => a.Kind + " " + a.Name)), "what it adds");
         same("courses/my_track.ini names models/t.course, which isn't in the mod.", Add(Zip("track2", ("No Track/mod.ini", "name = No Track"), ("No Track/" + track.Item1, track.Item2))), "a track without its file");
+        var film = (track.Item1, track.Item2 + "[menu]\nlogo = images/l.png\nfilm = movies/t.mpg\n");
+        same("", Add(Zip("track3", ("Film Track/mod.ini", "name = Film Track"), ("Film Track/" + film.Item1, film.Item2), ("Film Track/models/t.course", "x"), ("Film Track/images/l.png", "x"), ("Film Track/movies/t.mpg", "x"))), "a track with a film");
+        same("courses/my_track.ini, images/l.png, mod.ini, models/t.course, movies/t.mpg", Files("Film Track"), "its film and logo stay");
         Directory.Delete(_dir, true);
     }
 }

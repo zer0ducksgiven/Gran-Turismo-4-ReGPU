@@ -252,6 +252,18 @@ Bytes mods::PackScenery(const uint8_t* d, size_t size, std::string& error)
         end = std::max<size_t>(end, at.back() + Get<uint32_t>(d, p) + Get<uint16_t>(d, p + 4) * 16);
     }
     const size_t start = at.front();
+    // What is written again below lies before the shapes or after them (a mod's list of textures lay among them: the game closed as it started)
+    const auto apart = [&](size_t from, size_t bytes) { return from + bytes <= start || from >= end; };
+    const size_t records = Get<uint32_t>(d, 0x38);
+    if (records + models * 0x28 > size) return bad("its models are cut off");
+    bool clear = start >= 0x80 && apart(table, shapes * 4) && apart(listTable, lists * 4) && apart(records, models * 0x28);
+    for (size_t l = 0; l < lists && clear; l++)
+    {
+        const size_t list = Get<uint32_t>(d, listTable + l * 4);
+        if (list + sets * 4 > size) return bad("its textures are cut off");
+        clear = apart(list, sets * 4);
+    }
+    if (!clear) return bad("it has tables among its shapes");
     std::vector<Bytes> made(shapes);
     std::atomic<size_t> next{ 0 };
     std::vector<std::thread> workers;
@@ -289,15 +301,12 @@ Bytes mods::PackScenery(const uint8_t* d, size_t size, std::string& error)
         if (const uint32_t v = Get<uint32_t>(d, h)) Set(out, h, move(v));
     Set<uint32_t>(out, 0x10, uint32_t(out.size()));
     for (size_t s = 0; s < shapes; s++) Set(out, place(table) + s * 4, moved[s]);
-    const size_t records = Get<uint32_t>(d, 0x38);
-    if (records + models * 0x28 > size) return bad("its models are cut off");
     for (size_t m = 0; m < models; m++)
         for (const size_t f : { 0x04, 0x18 })
             if (const uint32_t v = Get<uint32_t>(d, records + m * 0x28 + f)) Set(out, place(records) + m * 0x28 + f, move(v));
     for (size_t l = 0; l < lists; l++)
     {
         const size_t list = Get<uint32_t>(d, listTable + l * 4);
-        if (list + sets * 4 > size) return bad("its textures are cut off");
         Set(out, place(listTable) + l * 4, move(uint32_t(list)));
         for (size_t s = 0; s < sets; s++)
             if (const uint32_t v = Get<uint32_t>(d, list + s * 4)) Set(out, place(list) + s * 4, move(v));

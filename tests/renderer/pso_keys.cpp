@@ -100,6 +100,8 @@ int main()
         Check(!(k & kInstancedBit) || k & kNativeBit, "instanced, and no shape, with quick_shading", k);
         shapes += k & kQuickBit && k & kNativeBit;
     }
+    for (const uint32_t own : { kOwnBits, kOwnBits | kSunBits }) // (a livery's shape, an interior's)
+        Check(OwnPlainEntry(PsoDrawn(own | kNativeBit | kQuickBit | 1u << kPlainShift | 15u << 15, 2, true)).find("SHARP") == std::string::npos, "sharp without sharp_textures", own);
     Check(shapes > 50, "few quick pipelines for the shapes", uint32_t(shapes));
     for (const uint32_t k : plain)
         Check(quick.count(k), "missing with quick_shading, which draws some things the exact way", k);

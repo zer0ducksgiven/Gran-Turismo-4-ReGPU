@@ -20,7 +20,7 @@
 namespace
 {
 using namespace mods;
-constexpr int kSlots = 64, kScenery = 1, kEnvironment = 32, kMap = 33, kRoad = 55;
+constexpr int kSlots = 64, kScenery = 1, kEnvironment = 32, kMap = 33, kLogo = 49, kRoad = 55;
 
 template <class T> T Get(const Bytes& d, size_t at)
 {
@@ -171,6 +171,7 @@ std::optional<Course> mods::ReadCourse(const std::filesystem::path& file, std::s
                 if (key == "map") c.map = v;
                 if (key == "logo") c.logo = v;
                 if (key == "thumb") c.thumb = v;
+                if (key == "film") c.film = v;
                 if (key == "length") c.length = strtof(v.c_str(), nullptr);
                 if (key == "height") c.height = strtof(v.c_str(), nullptr);
             }
@@ -185,14 +186,14 @@ std::optional<Course> mods::ReadCourse(const std::filesystem::path& file, std::s
     return c;
 }
 
-MadeCourse mods::MakeCourse(const Course& c, const Reader& read, const std::filesystem::path& cache, uint64_t most, std::string& error)
+MadeCourse mods::MakeCourse(const Course& c, const Bytes& logo, const Reader& read, const std::filesystem::path& cache, uint64_t most, std::string& error)
 {
     MadeCourse m;
     // made already? what it is made from, by name, size and time (hashing 200 MB at every start would be felt)
     uint64_t key = 14695981039346656037ull;
     const auto mix = [&](const void* p, size_t n) { for (size_t i = 0; i < n; i++) key = (key ^ static_cast<const uint8_t*>(p)[i]) * 1099511628211ull; key = (key ^ n) * 1099511628211ull; };
     const auto say = [&](const std::string& s) { mix(s.data(), s.size()); };
-    say("made tracks 8"), say(c.label), say(c.base), say(c.own), say(c.like), say(c.wet ? *c.wet ? "wet" : "dry" : "");
+    say("made tracks 9"), say(c.label), say(c.base), say(c.own), say(c.like), say(c.wet ? *c.wet ? "wet" : "dry" : "");
     const auto stamp = [&](const std::string& f) {
         std::error_code ec;
         const auto p = c.root / std::filesystem::path(std::u8string(f.begin(), f.end()));
@@ -200,6 +201,7 @@ MadeCourse mods::MakeCourse(const Course& c, const Reader& read, const std::file
         mix(v, sizeof v);
     };
     if (!c.own.empty()) stamp(c.own);
+    mix(logo.data(), logo.size());
     for (const auto& [part, from] : c.parts)
     {
         say(part), say(from);
@@ -325,6 +327,8 @@ MadeCourse mods::MakeCourse(const Course& c, const Reader& read, const std::file
         if (!CompleteSet(b)) return error = "its models (part " + std::to_string(slot) + ") aren't as expected", m;
     }
     if (const auto map = s.find(kMap); map != s.end()) SmallMap(map->second);
+    // the replay's title: it was the logo of the course it starts from
+    if (!logo.empty() && s.count(kLogo) && (!c.logo.empty() || c.own.empty())) s[kLogo] = logo;
     // the file: where each section is, then the sections, the scenery first
     uint32_t table[kSlots] = {};
     uint64_t end = sizeof table;
@@ -378,12 +382,16 @@ bool mods::SharpRunUp(const std::vector<std::array<float, 2>>& line)
 Image mods::DrawMap(const std::vector<std::array<float, 2>>& line, uint32_t w, uint32_t h)
 {
     Image out{ w, h, Bytes(size_t(w) * h * 4, 255) };
-    for (size_t i = 3; i < out.rgba.size(); i += 4) out.rgba[i] = 0;
-    if (line.size() < 2) return out;
+    if (line.size() < 2)
+    {
+        for (size_t i = 3; i < out.rgba.size(); i += 4) out.rgba[i] = 0;
+        return out;
+    }
+    std::vector<float> away(size_t(w) * h, 1e30f); // how far a pixel is from the line
     float low[2] = { 1e30f, 1e30f }, high[2] = { -1e30f, -1e30f };
     for (const auto& p : line)
         for (int k = 0; k < 2; k++) low[k] = std::min(low[k], p[k]), high[k] = std::max(high[k], p[k]);
-    const float thick = std::max(1.0f, float(std::min(w, h)) / 90), edge = thick + 3;
+    const float thick = std::max(1.0f, float(std::min(w, h)) / 120), dark = thick * 1.6f, dot = thick * 2.7f, ring = thick * 6.4f, edge = ring + 1;
     const float scale = std::min((w - 2 * edge) / std::max(1.0f, high[0] - low[0]), (h - 2 * edge) / std::max(1.0f, high[1] - low[1]));
     const auto at = [&](size_t i, float (&p)[2]) {
         // (the drivers' frame is the course's turned half round, and its y grows towards the bottom of the disc's maps)
@@ -393,17 +401,39 @@ Image mods::DrawMap(const std::vector<std::array<float, 2>>& line, uint32_t w, u
         float a[2], b[2];
         at(i, a), at(j, b);
         const float dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
-        for (int y = std::max(0, int(std::min(a[1], b[1]) - thick - 1)); y <= std::min(int(h) - 1, int(std::max(a[1], b[1]) + thick + 1)); y++)
-            for (int x = std::max(0, int(std::min(a[0], b[0]) - thick - 1)); x <= std::min(int(w) - 1, int(std::max(a[0], b[0]) + thick + 1)); x++)
+        for (int y = std::max(0, int(std::min(a[1], b[1]) - thick - dark - 1)); y <= std::min(int(h) - 1, int(std::max(a[1], b[1]) + thick + dark + 1)); y++)
+            for (int x = std::max(0, int(std::min(a[0], b[0]) - thick - dark - 1)); x <= std::min(int(w) - 1, int(std::max(a[0], b[0]) + thick + dark + 1)); x++)
             {
                 const float t = len > 0 ? std::clamp(((x + 0.5f - a[0]) * dx + (y + 0.5f - a[1]) * dy) / len, 0.0f, 1.0f) : 0;
                 const float d = std::hypot(x + 0.5f - a[0] - t * dx, y + 0.5f - a[1] - t * dy);
-                uint8_t& alpha = out.rgba[(size_t(y) * w + x) * 4 + 3];
-                alpha = std::max(alpha, uint8_t(std::clamp(thick + 0.5f - d, 0.0f, 1.0f) * 255));
+                away[size_t(y) * w + x] = std::min(away[size_t(y) * w + x], d);
             }
     };
     for (size_t i = 1; i < line.size(); i++) draw(i - 1, i);
     if (std::hypot(line.front()[0] - line.back()[0], line.front()[1] - line.back()[1]) < 250) draw(line.size() - 1, 0);
+    // as the disc's maps: a light line with a dark edge, and a red dot in a dark ring where it starts
+    float start[2];
+    at(0, start);
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++)
+        {
+            float colour[3] = {}, alpha = 0;
+            const auto over = [&](float r, float g, float b, float a) {
+                a = std::clamp(a, 0.0f, 1.0f);
+                const float sum = a + alpha * (1 - a), from[3] = { r, g, b };
+                if (sum <= 0) return;
+                for (int k = 0; k < 3; k++) colour[k] = (from[k] * a + colour[k] * alpha * (1 - a)) / sum;
+                alpha = sum;
+            };
+            const float d = away[size_t(y) * w + x], s = std::hypot(x + 0.5f - start[0], y + 0.5f - start[1]);
+            over(30, 32, 36, 0.6f * std::clamp((thick + dark + 0.5f - d) / dark, 0.0f, 1.0f));
+            over(176, 176, 180, thick + 0.5f - d);
+            over(20, 20, 22, 0.72f * std::clamp(ring + 0.5f - s, 0.0f, 1.0f));
+            over(222, 30, 10, dot + 0.5f - s);
+            uint8_t* p = &out.rgba[(size_t(y) * w + x) * 4];
+            for (int k = 0; k < 3; k++) p[k] = uint8_t(colour[k] + 0.5f);
+            p[3] = uint8_t(alpha * 255 + 0.5f);
+        }
     return out;
 }
 

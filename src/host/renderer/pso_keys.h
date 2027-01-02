@@ -39,6 +39,8 @@ inline uint32_t PsoDrawn(uint32_t key, int merge, bool quick = false)
     uint32_t kinds = key >> kPlainShift & 31;
     if (!kinds)
         return key;
+    if (quick && OwnShaders(key)) // (liveries and interiors have no quick shader: the bit would ask for their SHARP one)
+        key &= ~kQuickBit;
     if (quick && key & kQuickBit) // (where the GPU is what a picture waits for: its clamps are constants, the alpha test is not merged)
         return kinds < 8 ? key & ~(4u << kPlainShift) : key;
     if (merge && kinds < 8)
@@ -72,7 +74,7 @@ inline std::string PlainEntry(uint32_t v, bool quick = false)
     default: return {};
     }
     quick = quick && more & 4;
-    if (quick ? kinds > 3 && kinds != 9 : (more & 6) && (!(more & 1) || kinds > 7))
+    if (quick ? kinds > 3 && kinds != 9 : ((more & 2) && !(more & 1)) || ((more & 6) && kinds > 7)) // (sharp: also the triangles of shapes VU1 clipped)
         return {};
     if (!quick && (more & 4) && kinds != 3 && kinds != 7) // (the bilinear ones, sharp)
         return {};
@@ -140,6 +142,9 @@ inline std::set<uint32_t> PsoKeysFor(const std::vector<uint32_t>& seen, const Ps
         if (general)
             too(1);
         if (ways.sharp && k & kNativeBit && (kinds == 1 || general))
+            for (const uint32_t bilinear : { 3u, 7u })
+                too(bilinear, kSharpBit);
+        if (ways.sharp && !(k & kNativeBit) && kinds && kinds < 8 && (k >> 12 & 3) >= 2 && k >> 15 & 15) // (the world's triangles, depth-tested)
             for (const uint32_t bilinear : { 3u, 7u })
                 too(bilinear, kSharpBit);
     }

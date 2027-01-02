@@ -1,5 +1,6 @@
 #include "types.h"
 #include "campaign.h"
+extern "C" void *gt4_coop_dealer_record(void *save, s32 week); /* port: co-op shares the dealers' week (runtime/coop_menu.c) */
 
 struct Rep {
     s32 len;
@@ -49,6 +50,7 @@ extern "C" void MUsedCar__get(s32 *arg0, void *arg1, s32 arg2, char **arg3) {
         func_001B1D88(p_s4, (int)(arg1));
         v_s1 = *(s32 *)((char *)(*p_s4) + 0x10);
         v_s0 = vcall_58((char *)(*(s32 *)(char *)arg3));
+        v_s1 = (s32)gt4_coop_dealer_record((void *)v_s1, v_s0);
         func_002FE278(buf0, func_0043B638(v_s1, v_s0, gt4_campaign_used_slot(vcall_58((char *)(((struct MUsedCar__get_arg3 *)arg3)->unk4)))) != 0 /* GT4 port: a campaign offer's own mark */);
         if (arg0 != buf0) {
             newVal = buf0[0];

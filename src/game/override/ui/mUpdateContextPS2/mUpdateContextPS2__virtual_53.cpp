@@ -24,8 +24,10 @@ extern "C" void mUpdateContextPS2__virtual_53(void *self, Str *a, Str *b) {
     const char *page = c_str(b);
     if (page[0] == 'R' && page[1] == 'e' && page[2] == 'g' && page[3] == 'p' && page[4] == 'u')
         page = "RaceRoot"; /* GT4 port: the ReGPU option pages (src/hal/regpu_menu.cpp) are drawn with that page's pictures */
+    if (page[0] == 'C' && page[1] == 'o' && page[2] == 'o' && page[3] == 'p')
+        page = "Template"; /* GT4 port: the co-op lobby's pictures (src/hal/coop_lobby.cpp) */
     const char *project = c_str(a);
-    if (!strcmp(page, "ChampMenu") || !strcmp(page, "ChampSeasons") || !strcmp(page, "SynthMenu"))
+    if (!strcmp(page, "ChampMenu") || !strcmp(page, "ChampSeasons") || !strcmp(page, "SynthMenu") || !strcmp(page, "RunRace") || !strcmp(page, "RunPop"))
         project = "/projects/option", page = "RaceRoot"; /* Vspec: the Championship Builder and Event Synthesizer, whole screens in the option pages' look */
     else if (!strcmp(page, "AuctionMenu"))
         page = "UsedCarRoot"; /* Z-tune: the Auction's list (src/hal/vspec_script.cpp), drawn as the used car lots' */

@@ -492,7 +492,7 @@ HOOK(void, SetGraphicsRootDescriptorTable, List* l, UINT p, D3D12_GPU_DESCRIPTOR
         FOLLOW(l)
         {
             const Root& r = g_bound[l].root;
-            const UINT n = p < r.tables.size() ? r.tables[p] : 0, step = g_step[D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV];
+            const UINT n = p < r.tables.size() && r.tables[p] != UINT_MAX ? r.tables[p] : 0 /* (one without an end: rt_reflect.inl) */, step = g_step[D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV];
             const Heap* in = nullptr;
             for (const Heap& k : g_heaps)
                 if (h.ptr >= k.gpu && h.ptr + UINT64(n) * step <= k.gpu + k.bytes)

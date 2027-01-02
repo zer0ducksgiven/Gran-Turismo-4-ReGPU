@@ -14,15 +14,23 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "hal/coop.h"
 #include "hal/cockpit_seat.h"
 #include "hal/menu_scripts.h"
+#include "hal/menu_text.h"
+#include "hal/mod_car4.h"
+#include "hal/mod_mesh.h"
 #include "hal/modules.h"
+#include "hal/option_icons.h"
+#include "hal/option_tiles.h"
 #include "hal/rygar/features.h"
 #include "hal/rygar/weather.h"
+#include "hal/script_patch.h"
 #include "hal/vspec.h"
 #include "host/events.h"
 #include "host/log.h"
@@ -30,6 +38,8 @@
 #include "host/settings.h"
 #include "host/wheel.h"
 #include "game/include/hud_show.h"
+
+using namespace menu_text;
 
 namespace
 {
@@ -54,7 +64,7 @@ struct Page
     const char* name;  // the page's, in the project
     const char* title; // the tile's words (and the help line's key while it is focused)
     const char* tip;
-    const char* tile;  // the tile's picture, one of the game's own: image/option/<tile>.png
+    const char* tile;  // the tile's picture, image/option/<tile>.png: ours (OptionIcons)
     std::vector<Row> rows;
     const char* over = "ReGPU "; // before the title, at the top of its pane
     int width = 320;             // the pane's
@@ -91,7 +101,7 @@ std::string HelpLine(const std::string& about, const std::string& then)
 }
 Page RygarSwitches()
 {
-    Page p{ "RegpuRygar", "Rygar Edition", "Dynamic time and weather, qualifying, penalties, the used car dealer and more, each with its switch.", "Race", {}, "", 420 };
+    Page p{ "RegpuRygar", "Rygar Edition", "Dynamic time and weather, qualifying, penalties, the used car dealer and more, each with its switch.", "Regpu_rygar", {}, "", 420 };
     p.rows.push_back({ "Rygar Edition", Keep(std::string("All of it, on or off.") + kFromStart), "rygar", [] { return double(hal::ModuleChosen("")); },
         [](double v) { hal::ModuleChoose("", v != 0); }, kOnOff });
     for (const hal::ModuleFeature& f : hal::rygar::kFeatures)
@@ -104,7 +114,7 @@ Page RygarSwitches()
 }
 Page RygarNumbers()
 {
-    Page p{ "RegpuRygarMore", "Rygar options", "Rygar Edition's numbers: how often it rains, how bright the night is, penalties, payouts.", "Misc", {}, "", 420 };
+    Page p{ "RegpuRygarMore", "Rygar options", "Rygar Edition's numbers: how often it rains, how bright the night is, penalties, payouts.", "Regpu_rygar_options", {}, "", 420 };
     for (const hal::ModuleOption& o : hal::rygar::kOptions)
     {
         std::vector<Choice> choices;
@@ -154,7 +164,7 @@ const std::vector<Page>& Pages()
 {
     static const std::vector<Page> pages = [] {
     std::vector<Page> all{
-        { "RegpuGraphics", "Graphics", "The picture: resolution, shape, sharpness and frame rate.", "Color",
+        { "RegpuGraphics", "Graphics", "The picture: resolution, shape, sharpness and frame rate.", "Regpu_graphics",
           {
               { "Display mode", "A window, or the whole screen.", "fullscreen", [] { return double(PresenterIsFullscreen()); },
                 [](double v) { S().fullscreen = v != 0; PresenterSetFullscreen(v != 0); },
@@ -178,7 +188,7 @@ const std::vector<Page>& Pages()
               { "Menu frame rate", "Smoother menus and showrooms. VSync and Max FPS still limit it.", "menu_fps", [] { return double(S().menuFps); },
                 [](double v) { S().menuFps = uint32_t(v); }, { { "60 fps", 60, "60" }, { "120 fps", 120, "120" }, { "180 fps", 180, "180" }, { "240 fps", 240, "240" } } },
           } },
-        { "RegpuEnhance", "Enhancements", "Sharp UI, race gauges, the triggers, sound and Z-tune.", "Misc",
+        { "RegpuEnhance", "Enhancements", "Sharp UI, race gauges, the triggers, sound and Z-tune.", "Regpu_enhancements",
           {
               { "Sharp UI", "The race HUD and text redrawn by hand, always sharp.", "sharp_ui", [] { return double(S().sharpHud); }, [](double v) { S().sharpHud = v != 0; }, kOnOff },
               { "Race gauge", "The chase view's revs, gear and speed.", "race_gauge", [] { return double(S().raceGauge); }, [](double v) { S().raceGauge = uint32_t(v); },
@@ -198,7 +208,7 @@ const std::vector<Page>& Pages()
               { "Event tracks", "Where events race. Randomized deals the tracks out by the seed set in the launcher.", "random_tracks",
                 [] { return double(S().randomTracks); }, [](double v) { S().randomTracks = v != 0; }, kRandom },
           } },
-        { "RegpuRace", "Races", "Bigger grids, longer races, race starts, the drivers and physics.", "Race",
+        { "RegpuRace", "Races", "Bigger grids, longer races, race starts, the drivers and physics.", "Regpu_races",
           {
               { "Cars on grid", "Cars in every race. The game must be restarted to apply it.", "grid_cars", [] { return g_grid > 0 ? g_grid : double(S().gridCars); }, nullptr,
                 { { "6 (PS2)", 6, "6" }, { "7", 7, "7" }, { "8", 8, "8" }, { "9", 9, "9" }, { "10", 10, "10" }, { "11", 11, "11" }, { "12", 12, "12" },
@@ -241,7 +251,7 @@ const std::vector<Page>& Pages()
               { "Physics rate", "How often a race steps its cars. 60 Hz is the PS2's own.", "physics_hz", [] { return double(S().physicsHz); }, [](double v) { S().physicsHz = uint32_t(v); },
                 { { "60 Hz", 60, "60" }, { "120 Hz", 120, "120" }, { "180 Hz", 180, "180" }, { "240 Hz", 240, "240" }, { "360 Hz", 360, "360" } } },
           } },
-        { "RegpuWheel", "Wheel", "A steering wheel's force feedback and rotation.", "Steering",
+        { "RegpuWheel", "Wheel", "A steering wheel's force feedback and rotation.", "Regpu_wheel",
           {
               { "Rotation", "The rotation your wheel's own software is set to.", "wheel_rotation", [] { return double(S().wheel.rotation); },
                 [](double v) { S().wheel.rotation = float(v); },
@@ -260,7 +270,7 @@ const std::vector<Page>& Pages()
                 { { "Off", 0, "0" }, { "25", 25, "25" }, { "50", 50, "50" }, { "75", 75, "75" }, { "100", 100, "100" }, { "125", 125, "125" }, { "150", 150, "150" }, { "200", 200, "200" } } },
               { "Reverse forces", "For a wheel whose forces push the wrong way.", "ffb_invert", [] { return double(S().wheel.invert); }, [](double v) { S().wheel.invert = v != 0; }, kOnOff },
           } },
-        { "RegpuHud", "Race HUD", "What a race shows round the edges: the map, position and times.", "Screen",
+        { "RegpuHud", "Race HUD", "What a race shows round the edges: the map, position and times.", "Regpu_hud",
           {
               HudRow<HUD_MAP>("Course map", "The map of the course, with the cars on it."),
               HudRow<HUD_POSITION>("Position", "Your place in the race."),
@@ -268,7 +278,7 @@ const std::vector<Page>& Pages()
               HudRow<HUD_CLOCK>("Lap timer", "This lap's time, at the top."),
               HudRow<HUD_LAP_TIMES>("Best and last lap", "Your best and last lap times, and the laps so far."),
           } },
-        { "RegpuMeters", "Race meters", "The car's own meters: speed, revs, gear, G, tyres and fuel.", "Unit",
+        { "RegpuMeters", "Race meters", "The car's own meters: speed, revs, gear, G, tyres and fuel.", "Regpu_meters",
           {
               HudRow<HUD_SPEED>("Speedometer", "The speed, and the cockpit view's odometer."),
               HudRow<HUD_REVS>("Rev counter", "The revs and shift light, and the Race gauge if one is chosen."),
@@ -279,7 +289,7 @@ const std::vector<Page>& Pages()
               HudRow<HUD_AIDS>("Warning lights", "The driving aid, brake and oil lights."),
               HudRow<HUD_PEDALS>("Throttle and brake", "Bars showing how hard the pedals are pressed, with a real gearbox the clutch too."),
           } },
-        { "RegpuCamera", "Cameras", "The race views: GT3 style camera, Ultracam and looking around.", "Replay",
+        { "RegpuCamera", "Cameras", "The race views: GT3 style camera, Ultracam and looking around.", "Regpu_cameras",
           {
               { "GT3 style camera", "The chase view follows the car loosely in corners, as GT3's did.", "gt3_camera", [] { return double(S().gt3Camera); },
                 [](double v) { S().gt3Camera = v != 0; }, kOnOff },
@@ -319,61 +329,6 @@ const std::vector<Page>& Pages()
 }
 
 // ---- the pages as the project file has them
-
-std::string Rect(double x, double y, double w, double h)
-{
-    const auto n = [](double v) { return std::to_string(int(std::lround(v))); };
-    return " geometry rectangle {" + n(x) + " " + n(y) + " " + n(w) + " " + n(h) + "}\n";
-}
-std::string Name(const std::string& s) { return " name string {\"" + s + "\"}\n"; }
-std::string Words(const std::string& s) { return " text string {\"" + s + "\"}\n"; }
-std::string Children(const std::vector<std::string>& c)
-{
-    std::string t = " children [" + std::to_string(c.size()) + "] {\n";
-    for (const std::string& s : c)
-        t += s;
-    return t + " }\n";
-}
-std::string Node(const char* type, const std::string& body) { return std::string(type) + " {\n" + body + "}\n"; }
-std::string Color(std::initializer_list<const char*> c)
-{
-    std::string t = " color [" + std::to_string(c.size()) + "] {\n";
-    for (const char* s : c)
-        t += std::string("  RGBA {") + s + "}\n";
-    return t + " }\n";
-}
-std::string ColorFace(const char* name, const std::string& rect, std::initializer_list<const char*> c) { return Node("ColorFace", Name(name) + rect + Color(c)); }
-std::string Packed(double w, double h) // a row of the pane's column
-{
-    return " minimum_width digit {" + std::to_string(int(w)) + "}\n minimum_height digit {" + std::to_string(int(h)) + "}\n";
-}
-// a nine-piece frame: middle, top, bottom, left, right, then its corners (image/<dir><name>.png; null: the game's default)
-std::string Frame(const std::string& head, std::initializer_list<const char*> images, int fw, int fh)
-{
-    static const char* const part[] = { "", "t_", "b_", "l_", "r_", "tl_", "tr_", "bl_", "br_" };
-    std::string t = head;
-    int i = 0;
-    for (const char* s : images)
-    {
-        if (s)
-            t += std::string(" ") + part[i] + "image_path string {\"image/" + s + ".png\"}\n";
-        i++;
-    }
-    if (fw)
-        t += " frame_width digit {" + std::to_string(fw) + "}\n frame_height digit {" + std::to_string(fh) + "}\n";
-    return Node("FrameImageFace", t);
-}
-#define DW "DesignWork/"
-
-std::string Item(int i, const char* text) // a pull-down's line
-{
-    return Node("Composite",
-                Name("I" + std::to_string(i)) + Rect(0, 24 * i, 160, 24) +
-                    Children({ Node("ColorFace", Name("bgf") + " visible_condition digit {2}\n visible_compare digit {2}\n" + Rect(-1, 0, 161, 24) + Color({ "184 132 46 222" })),
-                               Node("ImageFace", Name("dot") + " visible_condition digit {1}\n visible_compare digit {1}\n" + Rect(4, 10, 4, 4) + Color({ "71 71 80 255" }) +
-                                                     " image_path string {\"image/system/dot.png\"}\n"),
-                               Node("TextFace", Name("label") + Rect(10, 1, 128, 24) + " text_color RGBA {0 0 0 255}\n font string {\"hm_16\"}\n align digit {3}\n" + Words(text)) }));
-}
 
 std::string RowText(const Row& r, int i, int y, int width, int high)
 {
@@ -436,53 +391,34 @@ std::string PageText(const Page& p)
                                                                 Node("ToolTipFace", Name("tip") + Rect(0, 8, 640, 34) + " text_color RGBA {165 165 167 255}\n scale_x digit {" + (p.width > 320 ? "0.92" : "1.15") + "}\n scale_y digit {1.15}\n") })) }));
 }
 
-// where the project's closing brace is (npos: not all there yet), and its children's
-size_t ProjectEnd(const std::string& t, size_t& childrenEnd)
-{
-    int depth = 0;
-    bool quote = false;
-    for (size_t i = 0; i < t.size(); i++)
-    {
-        const char c = t[i];
-        if (c == '"')
-            quote = !quote;
-        else if (quote)
-            continue;
-        else if (c == '{')
-            depth++;
-        else if (c == '}')
-        {
-            if (--depth == 1)
-                childrenEnd = i;
-            else if (depth == 0)
-                return i;
-        }
-    }
-    return std::string::npos;
-}
-
 // the project with the port's pages after its own
 bool AddPages(std::string& t)
 {
-    size_t close = 0;
-    const size_t end = ProjectEnd(t, close);
-    const size_t at = t.find("children [");
-    if (end == std::string::npos || at == std::string::npos || close <= at)
-        return false;
-    t.resize(end + 1);
     std::string pages;
     for (const Page& p : Pages())
         pages += PageText(p);
-    t.insert(close, pages);
-    const size_t num = at + 10, numEnd = t.find(']', num);
-    t.replace(num, numEnd - num, std::to_string(std::strtol(t.c_str() + num, nullptr, 10) + long(Pages().size())));
-    return true;
+    return AddChildren(t, pages, int(Pages().size()));
 }
 
-const void* g_reading = nullptr; // the hFileIO being served
-std::string g_text;
-size_t g_at = 0;
-std::string g_vspec; // a script or layout with Vspec's changes in, about to be read
+// the projects (menus) the port adds to, by the end of their paths
+struct Project
+{
+    const char* path;
+    bool (*add)(std::string& text);
+    const char* what;
+};
+const Project kProjects[] = {
+    { "/option/option.mproject", AddPages, "regpu options: the option screen's project" },
+    { "/gtmode/gtmode.mproject", CoopMapPages, "co-op: GT Mode's project" },
+    { "/cursor/cursor.mproject", CoopCursorPages, "co-op: the pointer's project" },
+};
+struct Reading // a file being served
+{
+    std::string text;
+    size_t at = 0;
+};
+std::map<const void*, Reading> g_reading; // by its hFileIO
+std::string g_changed; // a file with Z-tune's changes in, about to be read
 // Tests and mod authors: GT4_SCRIPT_DUMP=a folder: every menu script and layout the mods change, as changed, written there
 // at the first one read, to compare or take apart (tools/adc_dump.py)
 void DumpScripts()
@@ -509,69 +445,95 @@ const Row* RowAt(int p, int r)
 }
 }
 
+static const Project* ProjectAt(const char* path)
+{
+    const size_t n = path ? strlen(path) : 0;
+    for (const Project& p : kProjects)
+        if (n >= strlen(p.path) && !strcmp(path + n - strlen(p.path), p.path))
+            return &p;
+    return nullptr;
+}
+static const Project* g_starts = nullptr; // the one whose first read is next
+
 // hFileIO__read is about to fill its buffer (2 KB) from the file at path: 1 if it is served from here
 extern "C" int GT4_GAME_ABI gt4_regpu_file(const void* io, const char* path, int start)
 {
     if (!start)
-        return g_reading && io == g_reading;
+        return g_reading.count(io) != 0;
+    g_reading.erase(io);
     // a menu project's file opened ("/projects/us/arcade/arcade.mproject"): its name, for the crash log's recent events
     if (const char* name = path ? strrchr(path, '/') : nullptr; name && strstr(name, ".mproject") && strcmp(name, "/cursor.mproject"))
         Event("project", "%.*s", int(strlen(name) - sizeof "/.mproject" + 1), name + 1);
-    static const char want[] = "/option/option.mproject";
-    const size_t n = path ? strlen(path) : 0, w = sizeof want - 1;
-    if (n >= w && !strcmp(path + n - w, want))
-        return 1;
-    DumpScripts();
-    std::string changed;
-    const bool ours = hal::MenuScript(path, changed);
-    hal::ModuleStatusWrite();
-    if (ours)
+    g_changed.clear();
+    g_starts = ProjectAt(path);
+    // the mods' changes first; the port's pages go into the file they leave (gt4_regpu_read)
+    if (!g_starts || g_starts->add != AddPages)
     {
-        g_vspec.swap(changed);
-        return 1;
+        DumpScripts();
+        std::string changed;
+        const bool ours = hal::MenuScript(path, changed);
+        hal::ModuleStatusWrite();
+        if (ours)
+        {
+            g_changed.swap(changed);
+            return 1;
+        }
     }
-    if (io == g_reading)
-        g_reading = nullptr;
-    return 0;
+    return g_starts != nullptr;
 }
 // fill buf (2 KB): read reads the next 2 KB of the real file into it (whole sectors: past the end of the
 // file the last one holds what was there before)
 extern "C" int GT4_GAME_ABI gt4_regpu_read(const void* io, int start, char* buf, int(GT4_GAME_ABI* read)(const void* io))
 {
+    Reading& r = g_reading[io];
     if (start)
     {
-        g_reading = io;
-        g_text.clear();
-        g_at = 0;
-        g_text.swap(g_vspec);
-        g_text.resize((g_text.size() + 0x7FF) & ~size_t(0x7FF), '\n');
-    }
-    if (start && g_text.empty())
-    {
+        const Project* project = g_starts;
+        r.text.swap(g_changed);
+        const bool changed = !r.text.empty();
         size_t close = 0;
-        for (int sectors = 0; sectors < 2048; sectors++)
+        for (int sectors = 0; !changed && sectors < 2048; sectors++)
         {
             const int n = read(io);
             if (n <= 0)
                 break;
-            g_text.append(buf, size_t(n));
+            r.text.append(buf, size_t(n));
             // (the brace count from the start again each time would be slow: only where one can end it)
-            if (n < 0x800 || g_text.find("\n}", g_text.size() - std::min(g_text.size(), size_t(n) + 1)) != std::string::npos)
-                if (ProjectEnd(g_text, close) != std::string::npos)
+            if (n < 0x800 || r.text.find("\n}", r.text.size() - std::min(r.text.size(), size_t(n) + 1)) != std::string::npos)
+                if (ProjectEnd(r.text, close) != std::string::npos)
                     break;
         }
-        const size_t had = g_text.size();
-        const bool ok = AddPages(g_text);
-        Log("regpu options: the option screen's project (%u bytes) %s", unsigned(had), ok ? "with the ReGPU pages" : "not as expected: left as it is");
-        hal::VspecOptions(g_text);
-        g_text.resize((g_text.size() + 0x7FF) & ~size_t(0x7FF), '\n');
+        if (project)
+        {
+            const size_t had = r.text.size();
+            const bool ok = project->add(r.text);
+            Log("%s (%u bytes%s) %s", project->what, unsigned(had), changed ? ", with Z-tune's changes" : "", ok ? "with the port's pages" : "not as expected: left as it is");
+            if (project->add == AddPages)
+                hal::VspecOptions(r.text);
+        }
+        r.text.resize((r.text.size() + 0x7FF) & ~size_t(0x7FF), '\n');
     }
-    const size_t n = std::min<size_t>(0x800, g_text.size() - g_at);
-    memcpy(buf, g_text.data() + g_at, n);
-    g_at += n;
-    if (g_at >= g_text.size())
-        std::string().swap(g_text), g_at = 0;
+    const size_t n = std::min<size_t>(0x800, r.text.size() - r.at);
+    memcpy(buf, r.text.data() + r.at, n);
+    r.at += n;
+    if (r.at >= r.text.size())
+        std::string().swap(r.text), r.at = 0;
     return int(n);
+}
+
+// The tiles' pictures, by tools/option_icons.py, in the option screen's pack
+std::vector<uint8_t> hal::OptionIcons(const std::vector<uint8_t>& pack)
+{
+    std::vector<script::Picture> all = script::Unpack(pack);
+    if (all.empty())
+    {
+        Log("regpu options: the option screen's pictures are not as expected: the tiles have none");
+        return {};
+    }
+    for (const OptionIcon& i : kOptionIcons)
+        if (const mods::Image image = mods::ReadImage(i.png, i.size); !image.empty())
+            Put(all, { std::string("image/option/Regpu_") + i.name + ".png", mods::MakePicture(image, image.w, image.h, 256) });
+    return Pack(all);
 }
 
 extern "C" int GT4_GAME_ABI gt4_regpu_rows(int p) { return PageAt(p) ? int(PageAt(p)->rows.size()) : -1; } // -1: no such page

@@ -11,7 +11,7 @@ public static class CarMods
 {
     static readonly string[] Ours = ["cars", "makers", "wheels", "courses"];
     static readonly string[] Others = ["events", "liveries", "textures", "replacements"]; // theirs too, and not used here (events only through a mod's switches: ModSwitches.cs)
-    static readonly HashSet<string> Kept = new(StringComparer.OrdinalIgnoreCase) { ".ini", ".glb", ".png", ".txt", ".md", ".course", ".ad" };
+    static readonly HashSet<string> Kept = new(StringComparer.OrdinalIgnoreCase) { ".ini", ".glb", ".png", ".txt", ".md", ".course", ".ad", ".mpg" };
 
     /// <summary>The folder a path's car mod starts at ("" the top, ending in / otherwise), or null.</summary>
     static string? RootOf(string path)
@@ -62,7 +62,7 @@ public static class CarMods
                     if (file.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)) odd.Add($"{path}: a track made from a .glb ({file}) isn't supported yet: it won't be in the game.");
                     else if (!files.Keys.Any(f => f.Equals(file, StringComparison.OrdinalIgnoreCase))) odd.Add($"{path} names {file}, which isn't in the mod.");
             if (kind == "car" && Get("model.wheel") is { Length: > 0 } rim) rims.Add((path, rim));
-            foreach (var key in new[] { "model.file", "wheel.model", "wheel.menu", "wheel.race", "wheel.picture", "dealer.picture", "dealer.thumb", "dealer.logo", "maker.icon", "maker.logo" })
+            foreach (var key in new[] { "model.file", "wheel.model", "wheel.menu", "wheel.race", "wheel.picture", "dealer.picture", "dealer.thumb", "dealer.logo", "maker.icon", "maker.logo", "menu.photo", "menu.map", "menu.logo", "menu.thumb", "menu.film" })
                 if (Get(key) is { Length: > 0 } file && Path.HasExtension(file) && !files.Keys.Any(f => f.Equals(file.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase)))
                     odd.Add($"{path} names {file}, which isn't in the mod.");
         }

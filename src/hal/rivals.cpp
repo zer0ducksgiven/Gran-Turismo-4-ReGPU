@@ -6,6 +6,9 @@
 #include "hal/vspec.h"
 #include "hal/vspec_synth_cars.h"
 #include "host/log.h"
+#if GT4_MACOS
+#include <windows.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

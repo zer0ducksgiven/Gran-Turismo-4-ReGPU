@@ -110,6 +110,7 @@ bool MeshBlank(UINT64 at, UINT64 bytes)
 }
 void MeshRoom(UINT64 at, UINT64 bytes)
 {
+#if !GT4_MACOS // (all of it is there from the start)
     if (!g_meshReserved || !bytes)
         return;
     std::vector<bool>& has = g_meshHas;
@@ -143,6 +144,7 @@ void MeshRoom(UINT64 at, UINT64 bytes)
         RenderQueue()->UpdateTileMappings(g_meshRing.Get(), 1, &from, &size, heaps.back().Get(), 1, &flags, &heapTile, &tiles, D3D12_TILE_MAPPING_FLAG_NONE);
         has[k] = true, used += kMeshChunk;
     }
+#endif
 }
 void MeshCopy(ID3D12GraphicsCommandList* list, int line, UINT64 at, ID3D12Resource* from, UINT64 off, UINT64 bytes)
 {
@@ -371,7 +373,7 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
     // (a mesh of ours starts as a copy of one of GT4's shapes, but its points do not hold the part of the picture they show: a 1
     // is there, and with sharp_textures each of a cabin's pictures was one row of itself, its dials streaks from top to bottom)
     const uint32_t boxed = s.pad == kOursMark ? 0 : s.boxed;
-    const uint32_t flags = s.pre | uint32_t(s.light) << 8 | boxed << 14 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25 |
+    const uint32_t flags = s.pre | uint32_t(s.light) << 8 | boxed << 14 | uint32_t(s.lamp) << 15 | uint32_t(s.clips) << 16 | ((p.prim >> 5) & 1) << 17 | uint32_t(s.verts & 127) << 18 | uint32_t(textured) << 25 |
                            uint32_t(body >= 0) << 26 | uint32_t(body >= 0 ? g_liveryClass[index] & 7 : 0) << 27 | uint32_t(inside) << 30 | uint32_t(s.pad >= kBackMark) << 31;
     memcpy(out + 5 * 4 + 3, &flags, 4);
     // the player's headlights' glow in the colour painted on them: the tint's scale, limit and offset (rows 7-9) times it
