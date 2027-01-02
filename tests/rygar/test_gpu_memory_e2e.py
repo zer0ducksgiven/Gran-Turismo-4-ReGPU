@@ -85,6 +85,40 @@ class TestMods(TestNoMods):
         self.assertIn("mods: Longer Sundays: on", inst.log_path.read_text(errors="replace"))
 
 
+class TestScratchedBody(Followed):
+    """Report 164, the first collision in the 4WD Challenge with no liveries installed."""
+
+    def test_autumn_ring_mini(self):
+        env = {**FOLLOWED, **MOD, "GT4_DAMAGE_LOG": "1", "GT4_LIVERY_LOG": "1", "GT4_DRAW_MARKS": "1",
+               "GT4_RYGAR_MONTH": "5", "GT4_RYGAR_DAY": "4", "GT4_RYGAR_SEED": str(0x22defc58)}
+        ini = ["rygar = true", "vspec = true", "rygar_off = beginner_wear", "damage_driving = true",
+               "rygar_penalty_s = 3", "rygar_dq_g = 10", "race_view_bonnet = false", "race_view_chase = false", "chase_camera = false"]
+        if image := gt4_env.specii()[0]:
+            ini.append("specii_image = " + common.gt4_auto.to_wine_path(image))
+        grid = ["ram_1500_hemi_4cab_04", "beetle_rsi_00", "rs4_01", "land_range_stormer_04", "rs200_84"]
+        spec = dict(course="r_mini", race="am_4wd_0002", car="impreza_22b_98", opponents=grid, grid_cars=6, skip_countdown=True)
+        inst = common.launch(direct_race=spec, hidden=True, speed=2, width=1920, height=1080, profile="enhanced",
+                             clock_seed=42, ini_extra=ini, extra_env=env, startup_timeout=90)
+        self.addCleanup(inst.close)
+        g = inst.client
+        common.still(g, 6)
+        track = common.Track(g)
+        g.step(600, timeout=60)
+        track.put(110, 0, 0, car=1)
+        track.put(100, 0, 25)
+        hit = common.run(g, 200, lambda s: s["rygar"]["out"], step=3)
+        self.assertEqual(hit["rygar"]["last_reason"], common.IMPACT)
+        g.set_speed(1)  # let the renderer see the damaged rival before the results
+        g.step(180, timeout=60)
+        self.assertGreater(g.get_race_state()["race_clock_ms"], hit["race_clock_ms"])
+        log = inst.log_path.read_text(errors="replace")
+        self.assertIn("0 liveries, 0 decals", log)
+        self.assertIn("car 1 scrapes a car", log)
+        self.assertIn("disqualified: impact", log)
+        self.sound(inst, rescaled=False)
+        self.assertEqual(re.findall(r"scratched car \d+, shader livery (-?\d+)", log), ["-1"])
+
+
 class TestGpuModsGone(Followed):
     """A card made with Rygar Edition, Z-tune and a mod, gone on with when they are not there."""
 

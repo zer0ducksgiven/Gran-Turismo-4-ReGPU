@@ -400,6 +400,12 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
         memcpy(k[26], &g_liveryBoxes[size_t(body) * 8], 32);
         if (index < g_liveryPaint.size() && g_liveryPaint[index] > 0)
             k[26][3] = std::floor(k[26][3] + 0.001f) + g_liveryPaint[index];
+        if (static const bool log = getenv("GT4_LIVERY_LOG") != nullptr; log && g_liveryCar[size_t(body)] >= 0)
+        {
+            static std::atomic_flag told = ATOMIC_FLAG_INIT;
+            if (!told.test_and_set())
+                Log("livery: scratched car %d, shader livery %.0f", g_liveryCar[size_t(body)], std::floor(k[26][3] + 0.001f));
+        }
         // where the eye is: the point whose VU x, y and w are all 0 (so its clip ones too), in metres from the box's middle
         const float* box = k[26];
         double a[3], b[3], d[3], eye[3];

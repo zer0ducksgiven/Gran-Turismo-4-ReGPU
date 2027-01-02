@@ -1705,13 +1705,13 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
         }
         // (nor on its glass and its badges: Scratches in gs.hlsl leaves them as they are)
         const auto slotOf = [id](int32_t at, uint8_t cls) { return id < 0 && (cls == 2 || cls == 4) ? -1 : at; };
-        constexpr int kNone = 60; // (no livery, scratches alone: more than there are decals)
-        const int shown = id < 0 ? kNone : id;
+        // Keep Match's -1 for scratches alone. The integer part selects the livery, the fraction
+        // is paint brightness (at most 0.98). A decal count does not bound a livery index.
         g_liveryCar.push_back(car);
         const int32_t slot = int32_t(g_liveryBoxes.size() / 8);
         for (int c = 0; c < 3; c++)
             g_liveryBoxes.push_back((b.lo[c] + b.hi[c]) * 0.5f);
-        g_liveryBoxes.push_back(float(shown));
+        g_liveryBoxes.push_back(float(id));
         for (int c = 0; c < 3; c++)
             g_liveryBoxes.push_back((b.hi[c] - b.lo[c]) * 0.5f);
         g_liveryBoxes.push_back(b.metre);
@@ -1735,7 +1735,7 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
         static const bool tests = getenv("GT4_LIVERY_WHY") || getenv("GT4_LIVERY_DUMP");
         if (const auto known = sorted.find(look); known != sorted.end() && known->second.shapes.size() == b.run.size() && !tests)
         {
-            g_liveryBoxes[size_t(slot) * 8 + 3] = float(shown) + known->second.box;
+            g_liveryBoxes[size_t(slot) * 8 + 3] = float(id) + known->second.box;
             if (known->second.rgb[0] >= 0)
                 scratches::SetPaint(car, known->second.rgb);
             for (size_t k = 0; k < b.run.size(); k++)
@@ -1965,7 +1965,7 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
         };
         // (the paint's own brightness, for lighting the livery as the paint is lit: in the box's livery number's fraction)
         if (main && main->rgb[0] >= 0)
-            g_liveryBoxes[size_t(slot) * 8 + 3] = float(shown) + std::clamp(std::max({ main->rgb[0], main->rgb[1], main->rgb[2] }), 0.004f, 0.98f);
+            g_liveryBoxes[size_t(slot) * 8 + 3] = float(id) + std::clamp(std::max({ main->rgb[0], main->rgb[1], main->rgb[2] }), 0.004f, 0.98f);
         // Body parts drawn with the windows (pillars, a window's surround, a closed car's roof panel): see-through shapes
         // whose solid texels are smooth and of the main colour, next to a window's black edge; or large and smooth. Their
         // solid texels are paint, the rest glass (kind 5). A lamp has neither (busy, or no black in it).
@@ -2150,7 +2150,7 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
         if (sorted.size() > 512)
             sorted.clear();
         Sorted& keep = sorted[look];
-        keep.box = g_liveryBoxes[size_t(slot) * 8 + 3] - float(shown), keep.shapes.clear();
+        keep.box = g_liveryBoxes[size_t(slot) * 8 + 3] - float(id), keep.shapes.clear();
         for (int c = 0; c < 3; c++)
             keep.rgb[c] = main ? main->rgb[c] : -1.0f;
         if (keep.rgb[0] >= 0)
