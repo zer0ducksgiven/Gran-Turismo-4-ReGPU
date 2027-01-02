@@ -6,7 +6,7 @@ const settings = {
   triggerEffects: true, controllerBackground: true, showroomRotate: true, stickDeadzoneLeft: -1, stickDeadzoneRight: -1,
   clearSound: true, sharpUi: true, uiUpscale: "off", uiFont: "", gt3Camera: false, chaseCamera: true, gridCars: 6, lapMultiplier: 1, startType: "original", aiDrivers: "auto", aiStrength: 100, skipMissionWait: false, coop: true, padLayout: "", padButtons: "", wheelButtons: "", drivingAids: "original", damageDriving: false, cockpitMirrors: "off",
   raceGauge: "original", wheel: "auto", wheelRotation: 900, wheelDeadzone: 0, wheelSteer: "x", wheelThrottle: "", wheelBrake: "", wheelClutch: "", ffbGain: 50, ffbSpring: 100, ffbDamper: 100, ffbConstant: 100, ffbInvert: false, vspec: true, evoOff: "", evoOn: "", rygar: false, rygarWarningSeen: false, rygarOff: "", rygarOn: "",
-  rygarValues: {}, useSpecIIImage: false, specIISounds: true, specIIEventChanges: true, randomPrizes: false, randomTracks: false, randomSeed: "", tripleResolution: "same", tripleFullscreen: true, tripleMode: "auto", tripleFov: 0, tripleDiag: 27, tripleDist: 60, tripleBezelMm: 0,
+  rygarValues: {}, useSpecIIImage: false, specIISounds: true, specIIEventChanges: true, soundtrack: "usa", europeDisc: "", randomPrizes: false, randomTracks: false, randomSeed: "", tripleResolution: "same", tripleFullscreen: true, tripleMode: "auto", tripleFov: 0, tripleDiag: 27, tripleDist: 60, tripleBezelMm: 0,
   tripleGapMm: 0, tripleAngleLeft: 0, tripleAngleRight: 0, tripleCarSize: 100, telemetry: false, telemetryTarget: "127.0.0.1:5300", telemetryFormat: "fm7", discordStatus: true, vrMode: "stereo", vrResolution: "same", vrScreenWidth: 2.2, vrScreenDistance: 2.5, vrIpd: 0, vrEyeScale: 1,
   vrHudDistance: 1.5, vrHudSize: 50, disc: "/games/gt4.iso", memoryCard: "",
 }
@@ -114,7 +114,7 @@ export const fake = (platform, { first = false } = {}) => `(() => {
   window.test = { saves: 0, settings, status: null, mods: [], running: false, disc: ${!first}, save: ${!first}, calls: [], slow: {}, interiors: { installed: true, current: true, bytes: 419430400, busy: false }, photos: { installed: true, current: true, bytes: 209715200, busy: false }, update: { installed: "1.3.2", latest: "1.3.2", available: false } }
   const copy = (x) => JSON.parse(JSON.stringify(x))
   const told = () => ({ settings: copy(settings), shown: copy(settings), moduleStatus: test.status, platform: "${platform}", version: "1.3.2", paths: { root: "/games/gt4", game: "/games/gt4/app", settings: "/games/gt4/app/gt4.ini", memcard: "/games/gt4/app/memcard/ztune" }, runner: null, bigPicture: false,
-    checks: { exe: true, disc: test.disc, discName: test.disc ? "gt4.iso" : "", save: test.save, card: "ztune", running: test.running, openxr: false, specii: false }, options: ${JSON.stringify(options)} })
+    checks: { exe: true, disc: test.disc, discName: test.disc ? "gt4.iso" : "", save: test.save, card: "ztune", running: test.running, openxr: false, specii: false, europeDisc: !!settings.europeDisc, europeDiscName: settings.europeDisc.split("/").pop() }, options: ${JSON.stringify(options)} })
   const mods = () => ({ mods: copy(test.mods), loose: 0, running: test.running, disc: true })
   const answer = (cmd, a) => {
     test.calls.push(cmd)
@@ -141,6 +141,7 @@ export const fake = (platform, { first = false } = {}) => `(() => {
     if (cmd === "wheel.bindings") return { bindings: {}, names: {}, running: false }
     if (cmd === "wheel.saveBindings") { test.bindings = copy(a.bindings); return { running: false } }
     if (cmd === "report.preview") return { log: "gt4pc 1.3.2", system: { os: "Linux", gpu: "A graphics card", driver: "1.0" } }
+    if (cmd === "europe.pick") { if (test.europe === "bad") throw new Error("This is the American disc."); if (test.europe) Object.assign(settings, { europeDisc: test.europe, soundtrack: "europe" }); return told() }
     if (cmd === "gt2.state") return { installed: false, incomplete: false, disc: "" }
     if (cmd === "interiors.state") return copy(test.interiors)
     if (cmd === "interiors.get") return new Promise((done) => { test.gotInteriors = (ok) => { if (ok) Object.assign(test.interiors, { installed: true, current: true }); done({ done: ok, state: copy(test.interiors) }) } })

@@ -57,6 +57,10 @@ stick_deadzone_left = auto
 stick_deadzone_right = auto
 # the sound effects' and engines' filter: ps2 (original) or clear (sharper highs)
 sound_filter = clear
+# the music, in races and menus: usa (the disc's own) or europe (the European GT4 disc's, SCES-51719, read from your own
+# .iso of it: europe_disc, a full path)
+soundtrack = usa
+europe_disc =
 # the older upscaler, unfinished: off, 1080p (menus, fonts and HUD redrawn 3x) or 1440p (4x)
 ui_upscale = off
 # with ui_upscale on: the game's text from this font (TeX Gyre Adventor comes with the port; an installed

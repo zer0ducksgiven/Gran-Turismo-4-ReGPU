@@ -315,6 +315,8 @@ bool hal::DiscLocate(const char* rawPath, uint32_t sector, uint32_t bytes, uint6
         base = e->offset, size = e->size;
     }
     const uint64_t off = uint64_t(sector) * 2048;
+    if (off >= size && base + off >= g_iso.Size()) // past the image's end: a file of the mods' (src/hal/disc_volume.cpp)
+        size = uint64_t(1) << 40;
     if (off >= size)
         return false;
     base += off, size -= off;

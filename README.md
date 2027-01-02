@@ -443,6 +443,10 @@ update keeps your settings and saves, and asks none of it again.
   A Spec II save can be [converted for Z-tune](#bring-your-spec-ii-career-to-z-tune).
 - **Cheats** (Saves): infinite money, all licenses complete and everything unlocked in Arcade, switched on for
   each card. Turn one off and the card's own money, licenses and unlocks come back.
+- **The European soundtrack** (Options, Sound): GT4 came out with other music in Europe, 97 songs in the Jukebox instead
+  of 65. Choose your own European disc image (SCES-51719, an `.iso`) and its music plays in races and menus in place of the
+  American disc's, which the game still runs from. It's read from your image as you play: nothing is copied, and no music
+  comes with the port.
 - **Gran Turismo 2 music** (Options, Sound): an optional pack that adds GT2's nine menu songs to GT4's menus,
   beside GT4's own. Choose your own GT2 disc image, the GT Mode (Simulation) disc, as a `.cue`, `.bin` or `.iso`,
   and the launcher makes the songs from it. No GT2 music comes with the port.
@@ -452,7 +456,7 @@ update keeps your settings and saves, and asks none of it again.
 - **Your own mp3 songs:** put `.mp3` files in a folder named `mp3` beside `gt4pc.exe` and they join the Jukebox Library
   (the music icon at the top right of the World Map), with the title, artist and genre from their tags, or from a file
   name like `Artist - Title.mp3`. Play them there, and add them to the Race or Slideshow playlist like GT4's own songs.
-  Up to 63 songs, read when the game starts; a song whose file goes leaves the playlists.
+  Up to 63 songs (31 with the European soundtrack), read when the game starts; a song whose file goes leaves the playlists.
 - **Telemetry for SimHub:** revs, gear, speed, pedals, G-forces and more in Forza's Data Out layout, for dashboards
   and motion rigs (Options, Connections, **Telemetry out (SimHub)**).
 - **New computer drivers:** they see you and each other, leave room, and slow down for rain and snow. They come on with

@@ -34,6 +34,9 @@ void DiscModsStart();
 void SpecIIImage(const std::filesystem::path& image);
 bool SpecIIOn();
 std::vector<uint8_t> SpecIIFile(const char* path);
+// The European GT4 disc's own image (SCES-51719), the user's, optional: set at start-up, before DiscModsStart. Its
+// music, the menus' and the races', plays in the place of the disc's; the user's mods win over it.
+void EuropeImage(const std::filesystem::path& image);
 
 // The files the mods add to the volume (new cars' and so on) written to a folder, to look at. Their paths.
 std::vector<std::string> DiscModsCopyOut(const std::filesystem::path& outDir);

@@ -797,6 +797,22 @@ try {
   await js(`driveDone()`); await wait(400); same(await js(`return [place, ${kept}]`), ["home", 4, "", true], "nor are the buttons")
   await js(`go("start/xp", true)`); await wait(60); await js(`[...$("xp-seg").children].find((b) => b.dataset.xp === "enhanced").click()`); await wait(400)
   same(await js(`return [test.settings.msaa, test.settings.vspec]`), [0, false], "another one: its own")
+  // the soundtrack: Europe asks for that disc first, and stays off without it
+  {
+    const choose = (v) => js(`go("options/sound"); $("soundtrack").value = "${v}"; $("soundtrack").onchange({ target: $("soundtrack") }); await new Promise((r) => setTimeout(r, 500)); return [test.settings.soundtrack, $("soundtrack").value, $("europe-disc").textContent, $("europe-status").textContent]`)
+    same(await choose("europe"), ["usa", "usa", "None chosen", ""], "Europe, and no disc picked")
+    await js(`test.europe = "bad"`)
+    same(await choose("europe"), ["usa", "usa", "None chosen", "This is the American disc."], "Europe, with the wrong disc")
+    await js(`test.europe = "/games/eu.iso"`)
+    same(await choose("europe"), ["europe", "europe", "eu.iso", ""], "Europe, with its disc")
+    await send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false }); await wait(150)
+    await shot("soundtrack")
+    same(await js(`return [seen($("europe-pick")), $("panels").scrollHeight - $("panels").clientHeight]`), [true, 0], "its disc is shown, and the page needs no scrolling")
+    await js(`test.europe = null`)
+    same(await choose("usa"), ["usa", "usa", "eu.iso", ""], "USA again")
+    same(await choose("europe"), ["europe", "europe", "eu.iso", ""], "and Europe without being asked again")
+  }
+
   // a Mac: nothing it hasn't got is offered anywhere, and nothing speaks of a Windows program
   {
     const { identifier } = (await send("Page.addScriptToEvaluateOnNewDocument", { source: fake("mac") })).result
