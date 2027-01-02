@@ -48,60 +48,6 @@ bool Take(int car, uint32_t& seen, uint8_t* out)
     return true;
 }
 
-bool Cells(int car, WornCells& out)
-{
-    if (car < 0 || car >= kCars)
-        return false;
-    static WornCells known[kCars];
-    static uint32_t of[kCars];
-    static bool made[kCars];
-    std::lock_guard lock(g_m);
-    const Car& c = g_car[car];
-    if (!made[car] || of[car] != c.version)
-    {
-        made[car] = true, of[car] = c.version, known[car] = {};
-        for (uint32_t face = 0; face < kFaces; face++)
-            for (uint32_t row = 0; row < kRows; row++)
-                for (uint32_t col = 0; col < kCols; col++)
-                    known[car].row[face][row] |= uint64_t(c.cell[face][row][col].worn > 0) << col;
-    }
-    out = known[car];
-    return true;
-}
-
-// (gs.hlsl's Scratches, its limits taken wide: a place is read up to 30 cm along the face from where it is, and a corner's
-// scratches run on round it, as far as it is from the one face no more than some 80 cm further in than from the other)
-bool Reaches(const WornCells& cells, const float lo[3], const float hi[3], const float half[3])
-{
-    const float top = hi[1] + half[1], low = lo[1] + half[1];
-    const int r0 = std::clamp(int(std::floor(low / kRowMetres - 0.5f)), 0, int(kRows) - 1), r1 = std::clamp(int(std::floor(top / kRowMetres - 0.5f)) + 1, 0, int(kRows) - 1);
-    float least[2], most[2]; // (how far in from the side, from the end)
-    for (int k = 0; k < 2; k++)
-    {
-        const int a = k * 2;
-        const float far_ = std::max(std::fabs(lo[a]), std::fabs(hi[a])), near_ = lo[a] <= 0 && hi[a] >= 0 ? 0.0f : std::min(std::fabs(lo[a]), std::fabs(hi[a]));
-        least[k] = std::max(half[a] - far_, 0.0f), most[k] = std::max(half[a] - near_, 0.0f);
-    }
-    for (uint32_t face = 0; face < kFaces; face++)
-    {
-        const int out = face < 2 ? 0 : 2, along = 2 - out, k = out / 2; // (the axis the face looks along, and the one it lies along)
-        // (faces: left and right by x; back and front by z, which runs the other way: GT4's cars face -z)
-        const bool here = face == 0 ? lo[0] <= 0 : face == 1 ? hi[0] >= 0 : face == 2 ? hi[2] >= 0 : lo[2] <= 0;
-        if (!here || least[k] - most[1 - k] > 0.85f || half[along] <= 0)
-            continue;
-        float from = lo[along], to = hi[along];
-        if (along == 2)
-            from = -hi[2], to = -lo[2];
-        const auto column = [&](float at) { return std::clamp((std::clamp(at / half[along], -2.0f, 2.0f) * 0.5f + 0.5f) * kCols - 0.5f, 0.0f, float(kCols - 1)); };
-        const int c0 = int(column(from - 0.32f)), c1 = std::min(int(column(to + 0.32f)) + 1, int(kCols) - 1);
-        const uint64_t mask = (c1 - c0 >= 63 ? ~0ull : (1ull << (c1 - c0 + 1)) - 1) << c0;
-        for (int row = r0; row <= r1; row++)
-            if (cells.row[face][row] & mask)
-                return true;
-    }
-    return false;
-}
-
 bool TakeHead(uint32_t& seen, uint8_t* out)
 {
     std::lock_guard lock(g_m);

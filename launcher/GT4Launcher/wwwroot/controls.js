@@ -234,7 +234,7 @@ const ask = (big, more) => { $("wz-ask").textContent = big; $("wz-more").textCon
 function wheelRows() {
   if (!$("wz-rows")) return
   const n = step(), rows = [], pills = [], next = (text, on = true) => pill(text || "Continue", "", () => go(`drive/wheel/${n + 1}`), on)
-  const key = [n, wz.id, wz.phase, wz.said, wz.pulled, wmDevices.map((d) => d.id).join(), JSON.stringify(wmBindings), wmListen && wmListen.key, JSON.stringify(["wheelRotation", "ffbGain", "ffbConstant", "ffbSpring", "ffbInvert"].map((k) => state.settings[k])), !!wheels].join("|")
+  const key = [n, wz.id, wz.phase, wz.said, wz.pulled, wmDevices.map((d) => d.id).join(), JSON.stringify(wmBindings), wmListen && wmListen.key, JSON.stringify(["rygar", "rygarOn", "rygarOff", "wheelRotation", "ffbGain", "ffbConstant", "ffbSpring", "ffbInvert"].map((k) => state.settings[k])), !!wheels].join("|")
   if (wheelRows.key === key && $("wz-rows").childElementCount) return
   wheelRows.key = key
   const set = state.settings
@@ -271,8 +271,23 @@ function wheelRows() {
     rows.push(slider("Strength", "ffbGain", 0, 100, 5, " %"), slider("Road and tires", "ffbConstant", 0, 200, 5, " %"), slider("Return to centre", "ffbSpring", 0, 200, 5, " %"))
     pills.push(pill(wz.said ? "Pull again" : "Pull", "One gentle pull to the left", pull, !wz.said && !wz.pulled), next("", !!wz.said))
   } else {
-    ask("Your wheel is ready", "Turn it and press the pedals: the picture follows you.")
-    rows.push(wzRow("Steering", `✓ ${set.wheelRotation}°`, "ok"), wzRow("Shifting", boundTo("gear1") ? "✓ " + gearsSet() + (boundTo("clutch") ? ", clutch" : "") : boundTo("shiftup") || wmDefaultText(wmTarget("shiftup")) ? "✓ Paddles" : "Not set up", boundTo("gear1") || boundTo("shiftup") || wmDefaultText(wmTarget("shiftup")) ? "ok" : "no"), wzRow("Force feedback", `✓ ${set.ffbGain} %`, "ok"))
+    let tip = "Turn it and press the pedals: the picture follows you."
+    if (boundTo("clutch")) {
+      const rygar = builtIn(MODULES[0])
+      // Match gt4_wheel_rig: reverse does not count towards the two forward gates.
+      if (GEARS.slice(0, -1).filter(boundTo).length < 2) tip = "For clutch control, bind at least two forward gears on an H-shifter."
+      else if (!rygar.on) tip = "Turn on Rygar Edition to use Real clutch and gearbox."
+      else if (rygar.off.has("gearbox")) {
+        tip = "Real clutch and gearbox is off. GT4 works the clutch."
+        pills.push(pill("Enable real clutch", "Turn on Real clutch and gearbox in Rygar Edition", () => {
+          rygar.off.delete("gearbox")
+          rygar.change({ off: rygar.off })
+          wheelRows()
+        }))
+      } else tip = "Real clutch and gearbox is on. Clutch use depends on the car."
+    }
+    ask("Your wheel is ready", tip)
+    rows.push(wzRow("Steering", `✓ ${set.wheelRotation}°`, "ok"), wzRow("Shifting", boundTo("gear1") ? "✓ " + gearsSet() : boundTo("shiftup") || wmDefaultText(wmTarget("shiftup")) ? "✓ Paddles" : "Not set up", boundTo("gear1") || boundTo("shiftup") || wmDefaultText(wmTarget("shiftup")) ? "ok" : "no"), wzRow("Force feedback", `✓ ${set.ffbGain} %`, "ok"))
     pills.push(pill("Start over", "Set the wheel up again", () => go("drive/wheel/1")), pill("Done", firstTime() ? "Done: On to the garage" : "Done: Back to Controls", driveDone, true))
   }
   const had = document.activeElement, where = had && [...$("s-drive").querySelectorAll("button, input")].indexOf(had)

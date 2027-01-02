@@ -96,6 +96,7 @@ void PullMeshes()
 // tile (meshes is bound by its bare address as a root SRV, where an unmapped tile page-faults on Windows Radeon drivers instead
 // of reading as 0), and given memory of its own where something is first written, kMeshChunk at a time.
 bool g_meshReserved = false;
+scratches::ScratchBounds g_scratchBounds[scratches::kCars];
 bool g_liveryUploaded = false, g_scratchUploaded = false;
 constexpr UINT64 kMeshChunk = 2ull << 20, kMeshHeap = 8ull << 20;
 std::vector<bool> g_meshHas; // by chunk
@@ -278,6 +279,14 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
         {
             if (car < 0 ? !scratches::TakeHead(scratchHead, made.data()) : !scratches::Take(car, scratchSeen[car], made.data()))
                 continue;
+            if (car >= 0)
+            {
+                auto& bounds = g_scratchBounds[car];
+                bounds = {};
+                for (uint32_t n = 0; n < scratches::kCarBytes / 4; n++)
+                    if (made[n * 4]) // low byte is wear, next byte is the other car
+                        bounds.Add(n / (scratches::kCols * scratches::kRows), n % scratches::kCols, n / scratches::kCols % scratches::kRows);
+            }
             const size_t start = car < 0 ? 0 : scratches::kHeadBytes + size_t(car) * scratches::kCarBytes, bytes = car < 0 ? scratches::kHeadBytes : scratches::kCarBytes;
             uint8_t* at;
             const auto [from, off] = RingAlloc(bytes, at);
