@@ -156,7 +156,7 @@ A `.glb` can be a whole new body. A few things to know:
 
 - The game puts the middle between the two axles on the model's origin. Build the car around that point, or its wheels
   sit off-centre in their arches. In the file the front is at +z, the car's left at +x, and
-  the road at y = 0: the game takes `ride_height_mm` off itself.
+  the road at y = 0. The game subtracts `ride_height_mm` or, if omitted, the stock front suspension height.
 - A rim's model looks along +x from the plane x = 0, and is 1 unit in radius.
 - Words in a material's name decide how it behaves: `paint` or `body` takes the chosen colour, `glass` or `window` is
   see-through, and `chrome` or `metal` shines. `head`, `lamp` or `light`, `tail` and `brake` are lamps, which light up.

@@ -238,7 +238,7 @@ uint64_t Hash(const Bytes& b, uint64_t h)
 Bytes Plain(const std::string& s) { return Bytes(s.begin(), s.end()); }
 uint64_t Hashed(std::initializer_list<const Bytes*> parts)
 {
-    uint64_t h = Hash(Plain("made models 25"), 14695981039346656037ull); // another number when the conversion changes
+    uint64_t h = Hash(Plain("made models 26"), 14695981039346656037ull); // another number when the conversion changes
     for (const Bytes* p : parts) h = Hash(*p, h);
     return h;
 }
@@ -352,13 +352,13 @@ Made MakeBody(const gt4r::db::ModCarDef& d, Made donor, const Bytes& rimRace, co
     const auto race = gt3r::read_host_file(raceFile), menu = gt3r::read_host_file(menuFile);
     if (!race || !menu) return donor.error = "cannot read " + (race ? menuFile : raceFile), donor;
     const bool roomy = hal::GuestRamSize() > 0x2000000; // (memory.cpp)
-    const Bytes ini = Plain(Text(d.file) + "most " + std::to_string(most));
+    const Bytes ini = Plain(Text(d.file) + " lift " + std::to_string(d.model_lift_mm()) + " most " + std::to_string(most));
     return Kept(cache, Hashed({ &donor.lod, &donor.menu, &*race, &*menu, &ini }), [&] {
         Made m;
         BodyOptions o;
         o.full = &m.full;
         o.roomy = roomy, o.most = most;
-        o.lift = (d.ride_height_mm.value_or(0) + d.model_lower_mm) * 0.001f;
+        o.lift = d.model_lift_mm() * 0.001f;
         for (const auto& [name, rgb] : d.paints)
         {
             const std::string n = gt3r::to_lower(name);

@@ -512,7 +512,7 @@ struct ModCarBuilder {
         return t + "_" + d.label + "_" + std::to_string(n);
     }
 
-    bool add(const ModCarDef& d, ModCarStatus& st);
+    bool add(ModCarDef& d, ModCarStatus& st);
 };
 
 namespace {
@@ -522,7 +522,7 @@ constexpr const char* kSetPrefixes[] = {"df_pt_", "df_pt_sim_", "df_pt_d_", "df_
 
 } // namespace
 
-bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
+bool ModCarBuilder::add(ModCarDef& d, ModCarStatus& st) {
     auto fail = [&](const std::string& m) {
         st.error = m;
         return false;
@@ -921,6 +921,9 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
     }
 
     // ---- the rows ----
+    // Resolve the model offset after suspension edits, before the cloned rows are moved.
+    if (d.own_model())
+        if (const Bytes* su = stock_of(PartTable::Suspension)) d.inherit_ride_height(*su);
     for (Clone& c : clones) out.rows_[part_table_name(c.table)].emplace_back(c.id, std::move(c.bytes));
     std::vector<u32> set_ids;
     for (size_t i = 0; i < sets.size(); ++i) {
@@ -1147,7 +1150,7 @@ ModCars ModCars::build_defs(SpecDb& db, std::vector<ModCarDef> defs, const std::
     std::map<std::string, size_t> last;
     for (size_t i = 0; i < defs.size(); ++i) last[defs[i].label] = i;
     for (size_t i = 0; i < defs.size(); ++i) {
-        const ModCarDef& d = defs[i];
+        ModCarDef& d = defs[i];
         ModCarStatus st;
         st.mod = d.mod, st.file = d.file, st.label = d.label, st.name = d.name, st.donor = d.donor;
         if (last[d.label] != i) {
