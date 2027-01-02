@@ -269,14 +269,39 @@ bool ArcadeHidden(std::string& d)
         SellArcade(d, "toyota", "altezza_rs200_98") && SellArcade(d, "toyota", "altezza_as200_98") && SellArcade(d, "toyota", "altezza_gita_as300_01") &&
         SellArcade(d, "hyundai", "coupe_27_v6_01", "tiburon_gt_v6_01") && SellArcade(d, "mini", "mini_cooper_13i_98", "mini_cooper_s_02");
 }
-// (Arcade has no page for Vauxhall's maker: its cars are listed with Opel's, their twins)
-bool ArcadeVauxhall(std::string& d)
+// Vauxhall's dealership (GT Mode) and maker page (Arcade) are on the disc with their logos and packs; UK shows a maker once it has cars
+bool Vauxhall(std::string& d)
 {
-    bool ok = true;
-    for (const char* car : { "vauxhall_corsa_comf_14_3dr_01", "vauxhall_tigra_16i_99", "vauxhall_vectra_32v6_jp_03", "vauxhall_vx220_00", "vauxhall_vx220_turbo_00",
-             "vauxhall_calibra_race_94" })
-        ok = SellArcade(d, "opel", car) && ok;
-    return ok;
+    constexpr const char* kCars[] = { "vauxhall_corsa_comf_14_3dr_01", "vauxhall_tigra_16i_99", "vauxhall_vectra_32v6_jp_03", "vauxhall_vx220_00",
+        "vauxhall_vx220_turbo_00", "vauxhall_calibra_race_94" };
+    Function f;
+    if (Find(d, "", "vauxhall_carlist", f))
+    {
+        bool ok = true;
+        for (const char* car : kCars)
+            ok = Sell(d, "vauxhall", car) && ok;
+        return ok;
+    }
+    if (!Find(d, "", "volvo_carlist", f))
+        return false;
+    size_t at = 0; // the end of the new cars' module
+    while (at < f.list.size() && f.list[at].op != kSetState)
+        at++;
+    if (at >= f.list.size())
+        return false;
+    while (at && f.list[at].op != kNop) // (a mod's new cars come after it)
+        at--;
+    if (!at)
+        return false;
+    return Insert(d, f, at, [&](uint32_t slot, uint32_t) {
+        const auto variable = [](const std::string& name, uint32_t at) { return Line(kVariablePush, Word(2) + Text(name) + Text(name) + Word(at)); };
+        std::vector<std::string> c{ Line(kStaticDefine, Text("vauxhall_carnum")), variable("vauxhall_carnum", slot), Line(kIntConst, Word(uint32_t(std::size(kCars)))),
+            Line(kAssign), Line(kPop), Line(kStaticDefine, Text("vauxhall_carlist")), variable("vauxhall_carlist", slot + 1) };
+        for (const char* car : kCars)
+            c.push_back(Line(kStringConst, Text(car)));
+        c.insert(c.end(), { Line(kArrayPush, Word(uint32_t(std::size(kCars)))), Line(kAssign), Line(kPop) });
+        return c;
+    }, 2);
 }
 bool ArcadeSpecII(std::string& d)
 {
@@ -294,7 +319,10 @@ bool ArcadeSpecII(std::string& d)
     sell("nissan", "primera_20te_90", "cube_ex_2wd_02");
     sell("peugeot", "_206_wrc_99", "_206_wrc_exxon_99");
     sell("peugeot", "_905b_evo1_92", "_905b_evo1_exxon_92");
-    sell("opel", "vauxhall_astra_race_00");
+    if (hal::VspecFeature("vauxhall"))
+        sell("vauxhall", "vauxhall_astra_race_00", "vauxhall_vx220_turbo_00");
+    else
+        sell("opel", "vauxhall_astra_race_00");
     return ok;
 }
 // Spec II's course at the end of Arcade's World Circuits: 4,005 m round, 19.6 m between its highest and its lowest point (the road's
@@ -310,34 +338,6 @@ bool ArcadeCourse(std::string& d)
     const mods::Bytes made = script.Write();
     d.assign(made.begin(), made.end());
     return true;
-}
-
-// Vauxhall's dealership is all there, with its logo, history and tune shop: the UK page shows a maker once it has cars
-bool Vauxhall(std::string& d)
-{
-    Function f;
-    if (!Find(d, "", "volvo_carlist", f))
-        return false;
-    size_t at = 0; // the end of the new cars' module
-    while (at < f.list.size() && f.list[at].op != kSetState)
-        at++;
-    if (at >= f.list.size())
-        return false;
-    while (at && f.list[at].op != kNop) // (a mod's new cars come after it)
-        at--;
-    if (!at)
-        return false;
-    return Insert(d, f, at, [](uint32_t slot, uint32_t) {
-        constexpr const char* kCars[] = { "vauxhall_corsa_comf_14_3dr_01", "vauxhall_tigra_16i_99", "vauxhall_vectra_32v6_jp_03", "vauxhall_vx220_00",
-            "vauxhall_vx220_turbo_00", "vauxhall_calibra_race_94" };
-        const auto variable = [](const std::string& name, uint32_t at) { return Line(kVariablePush, Word(2) + Text(name) + Text(name) + Word(at)); };
-        std::vector<std::string> c{ Line(kStaticDefine, Text("vauxhall_carnum")), variable("vauxhall_carnum", slot), Line(kIntConst, Word(uint32_t(std::size(kCars)))),
-            Line(kAssign), Line(kPop), Line(kStaticDefine, Text("vauxhall_carlist")), variable("vauxhall_carlist", slot + 1) };
-        for (const char* car : kCars)
-            c.push_back(Line(kStringConst, Text(car)));
-        c.insert(c.end(), { Line(kArrayPush, Word(uint32_t(std::size(kCars)))), Line(kAssign), Line(kPop) });
-        return c;
-    }, 2);
 }
 
 // The prizes (PresentData): lists of strings, one a prize. Here the places of their strings in the script
@@ -5570,7 +5570,7 @@ constexpr Patch kPatches[] = {
     { "projects/option/option.adc", "The modern controller layout on the Default button", ModernPadDefault, "modern_pad" },
     { "projects/arcade/US_carlist.adc", "The plain Ford GT in Arcade", ArcadePlainFordGT, "plain_ford_gt" },
     { "projects/arcade/US_carlist.adc", "Hidden cars in Arcade", ArcadeHidden, "hidden_cars" },
-    { "projects/arcade/US_carlist.adc", "Vauxhall's cars in Arcade", ArcadeVauxhall, "vauxhall" },
+    { "projects/arcade/US_carlist.adc", "Vauxhall's cars in Arcade", Vauxhall, "vauxhall" },
     { "projects/arcade/US_carlist.adc", "Spec II's cars in Arcade", ArcadeSpecII, "" },
     { "projects/gtmode/US_carlist.adc", "The plain Ford GT at the dealer's", PlainFordGT, "plain_ford_gt" },
     { "projects/gtmode/US_carlist.adc", "Hidden cars at their makers'", SellHidden, "hidden_cars" },

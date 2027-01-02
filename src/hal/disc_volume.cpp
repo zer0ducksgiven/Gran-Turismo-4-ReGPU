@@ -550,8 +550,11 @@ void ArcadeCarPictures()
     for (const std::string& list : cars ? script.Statics(cars, ending) : std::vector<std::string>{})
     {
         const std::string path = "projects/arcade/US/" + list.substr(0, list.size() - ending.size()) + ".gpb";
-        std::vector<hal::script::Picture> pack = hal::script::Unpack(hal::DiscVolumeFile(path.c_str()));
-        if (pack.empty())
+        const std::vector<uint8_t> raw = hal::DiscVolumeFile(path.c_str());
+        if (raw.size() < 16 || memcmp(raw.data(), "gpb2", 4))
+            continue;
+        std::vector<hal::script::Picture> pack = hal::script::Unpack(raw);
+        if (pack.empty() && U32(raw.data() + 12)) // empty gpb2 (e.g. vauxhall.gpb on the US disc) is valid
             continue;
         std::set<std::string> has;
         for (const hal::script::Picture& p : pack)

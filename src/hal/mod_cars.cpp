@@ -742,7 +742,7 @@ private:
         if (labels.empty() || !db.table("GENERIC_CAR") || !db.labels("GENERIC_CAR")) return;
         Script &dealers = Open("projects/gtmode/US_carlist.adc"), &arcade = Open("projects/arcade/US_carlist.adc");
         const auto has = [](const Script& s, const char* module, const std::string& key) { const auto r = s.Module(module); return r && s.Static(r, key + "_carlist").has_value(); };
-        const auto put = [&](Script& s, const char* module, const std::string& key, const std::string& label) { s.Put(module, key + "_carlist", label), s.Count(module, key + "_carnum"); };
+        const auto put = [&](Script& s, const char* module, const std::string& key, const std::string& label) { s.Count(module, key + "_carnum"), s.Put(module, key + "_carlist", label); };
         gt4r::db::Table all = *db.table("GENERIC_CAR");
         cars.extend("GENERIC_CAR", all);
         gt4r::db::Labels ids = *db.labels("GENERIC_CAR");
