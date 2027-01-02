@@ -1115,6 +1115,15 @@ static std::shared_ptr<const Cabin> WithMirrors(const std::shared_ptr<const Cabi
     auto c = std::make_shared<Cabin>(*cabin);
     for (ownwheel::Piece& p : m.pieces)
     {
+        // (the '64 GTO's chrome has a plate of its quarter light too, loose by the windscreen: a white square)
+        if (at->second.model.filename() == L"pontiac_gto_389_348_64.glb")
+        {
+            std::vector<std::remove_cvref_t<decltype(p.indices[0])>> kept;
+            for (size_t t = 0; t + 2 < p.indices.size(); t += 3)
+                if (std::any_of(&p.indices[t], &p.indices[t] + 3, [&](const auto i) { return std::fabs(p.vertices[i].p[0]) > 0.80f; }))
+                    kept.insert(kept.end(), &p.indices[t], &p.indices[t] + 3);
+            p.indices.assign(kept.begin(), kept.end());
+        }
         p.picture = -1;
         c->live.push_back(LiveOf(p.material)), FinishOf(p.material, c->live.back()), c->live.back().door = true;
         c->model.pieces.push_back(std::move(p));

@@ -387,7 +387,11 @@ bool SeatEye(float eye[3])
 }
 static std::atomic<bool> g_ghosts{ false };
 void SeatRaceMode(const char* mode) { g_ghosts = mode && (!strcmp(mode, "freerun") || !strcmp(mode, "time_trial") || !strcmp(mode, "practice")); }
-bool SeatGhosts() { return g_ghosts.load(); }
+bool SeatGhosts()
+{
+    static const bool test = getenv("GT4_TEST_GHOSTS") != nullptr; // (tests: a race's cars taken for ghosts)
+    return test || g_ghosts.load();
+}
 void SeatMoved(float moved[3])
 {
     std::lock_guard lock(g_lock);

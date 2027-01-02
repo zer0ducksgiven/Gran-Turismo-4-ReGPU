@@ -23,10 +23,10 @@ void func_004A53F8(...); void func_004A5400(); void func_004A7454(); void func_0
 float gt4_showroom_fov(float fov);
 void gt4_paint_due(void *model);
 void mCarModelPS2__virtual_57(char *self,int a1,int a2,int a3,char *a4,char *a5,char *a6,int a7) {
+ gt4_paint_due(self); /* GT4 port: a paint chosen since the last frame (Arcade's car is drawn by func_00157378) */
  func_00154BB8(self+0x1b4);
  if(I(self,0x94)) { func_00157378(self,a3,I(a4,4)); return; }
  if (!func_00156660(self) && !I(self,0x90)) { func_001574E8(self); return; }
- gt4_paint_due(self); /* GT4 port: a paint chosen since the last frame */
  I(self,0x8a8)=0;
  Handle *handle=(Handle*)(self+0x88);
  float fade=1;
