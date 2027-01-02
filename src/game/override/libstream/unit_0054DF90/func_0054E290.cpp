@@ -4,6 +4,10 @@
 // end, which the player's side (src/hal/iop_cdvd.cpp) knows.
 extern "C" int gt4_mod_film(const char *path, s32 *sector, s32 *size);
 
+extern "C" {
+int gt4_film_missing = 0; // PORT: the last film asked for isn't in the archives (read by mMoviePS2__virtual_18)
+}
+
 struct Frame {
     char obj[0xD0];
     s32 d0;
@@ -26,9 +30,12 @@ extern "C" s32 func_0054E290(void *arg0, void *arg1, s32 *arg2, s32 *arg3, void 
 
     if (gt4_mod_film((const char *)arg1, arg2, arg3)) {
         *(char *)arg4 = 0;
+        gt4_film_missing = 0;
         return 1;
     }
 
+    *arg2 = *arg3 = 0; // PORT: (a film that isn't there, in an image without the second layer: no place, not what was in memory)
+    *(char *)arg4 = 0;
     func_004AFE28(&f);
     var_s0 = 0;
     if (func_004AFED8(&f, arg1, 3) >= 0) {
@@ -40,5 +47,6 @@ extern "C" s32 func_0054E290(void *arg0, void *arg1, s32 *arg2, s32 *arg3, void 
         func_005A609C(arg4, &f.dc);
     }
     func_004AFE60(&f, 2);
+    gt4_film_missing = !var_s0;
     return var_s0;
 }

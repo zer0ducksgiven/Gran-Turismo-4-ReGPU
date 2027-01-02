@@ -139,10 +139,11 @@ extern "C" int GT4_GAME_ABI gt4_race_on_mod_course(void) { return g_raceOnModCou
 // Courses whose rolling start never hands the car over: Spec II's Valencia (its course data asks for one; the run-up
 // drives on). They stand on the grid instead (DynamicsConductor__initialize.cpp).
 extern "C" int GT4_GAME_ABI gt4_course_never_rolls(const char* course) { return course && (!strcmp(course, "tt_valencia") || mods::CourseStands(course)); }
-// Courses without a film for Arcade's page of them, by label
+extern "C" int GT4_GAME_ABI gt4_disc_films(); // src/hal/iop_cdvd.cpp
+// Courses without a film for Arcade's page of them, by label; every one (and the menus' own films) in an image without the films
 extern "C" int GT4_GAME_ABI gt4_course_no_film(const char* label, int length)
 {
-    return gt4_mod_course_label(label, length) || (length == 11 && !memcmp(label, "tt_valencia", 11));
+    return !gt4_disc_films() || gt4_mod_course_label(label, length) || (length == 11 && !memcmp(label, "tt_valencia", 11));
 }
 extern "C" int GT4_GAME_ABI gt4_course_cannot_roll(void) { return gt4_course_never_rolls(g_raceCourse); }
 extern "C" void GT4_GAME_ABI gt4_event_race(const char* course, const char* event, int cars)
