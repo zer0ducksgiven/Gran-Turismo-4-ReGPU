@@ -148,6 +148,22 @@ static uint64_t ShapeKey(const native::ShapeDraw& sd)
         }
     return key;
 }
+static const std::array<float, 6>& ShapeBounds(const native::ShapeDraw& sd)
+{
+    static std::unordered_map<uint64_t, std::array<float, 6>> each;
+    if (each.size() > 50000)
+        each.clear();
+    const auto [at, fresh] = each.try_emplace(ShapeKey(sd), std::array<float, 6>{ 1e30f, 1e30f, 1e30f, -1e30f, -1e30f, -1e30f });
+    std::array<float, 6>& box = at->second;
+    for (uint32_t n = 0; fresh && n < sd.verts && n < 128; n++)
+    {
+        float q[3];
+        ShapePoint(sd, n, q);
+        for (size_t c = 0; c < 3; c++)
+            box[c] = std::min(box[c], q[c]), box[3 + c] = std::max(box[3 + c], q[c]);
+    }
+    return box;
+}
 // The livery editor's click: where on the body (its run of prims, box lo..hi) the picture's point (u, v: 0..1) lands
 // (classes: the kinds of shape it may land on, bit LiveryClass)
 static uint8_t LiveryClass(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeDraw& sd);
@@ -1580,21 +1596,10 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
                     memcpy(b.lo, &known->second[0], 12), memcpy(b.hi, &known->second[3], 12);
                 else
                 {
-                    static std::unordered_map<uint64_t, std::array<float, 6>> each;
-                    if (each.size() > 50000)
-                        each.clear();
                     for (const size_t k : run)
                     {
                         const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
-                        const auto [at, fresh] = each.try_emplace(ShapeKey(sd), std::array<float, 6>{ 1e30f, 1e30f, 1e30f, -1e30f, -1e30f, -1e30f });
-                        std::array<float, 6>& box = at->second;
-                        for (uint32_t n = 0; fresh && n < sd.verts && n < 128; n++)
-                        {
-                            float q[3];
-                            ShapePoint(sd, n, q);
-                            for (size_t c = 0; c < 3; c++)
-                                box[c] = std::min(box[c], q[c]), box[3 + c] = std::max(box[3 + c], q[c]);
-                        }
+                        const auto& box = ShapeBounds(sd);
                         for (size_t c = 0; c < 3; c++)
                             b.lo[c] = std::min(b.lo[c], box[c]), b.hi[c] = std::max(b.hi[c], box[3 + c]);
                     }
@@ -1668,6 +1673,7 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
     std::vector<int> who;
     const int player = LiveryPlayerBody(f, places, race, error, off, who);
     int playerLivery = -1;
+    unsigned playerSkipped = 0;
     // GT4_LIVERY_LOG=1 (tests): which body is the player's, every 2 s
     static const bool log = getenv("GT4_LIVERY_LOG") != nullptr;
     static ULONGLONG logAt = 0;
@@ -1703,8 +1709,6 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
             if (w > 0 && across * (b.hi[2] - b.lo[2]) < 20.0f * w)
                 continue;
         }
-        // (nor on its glass and its badges: Scratches in gs.hlsl leaves them as they are)
-        const auto slotOf = [id](int32_t at, uint8_t cls) { return id < 0 && (cls == 2 || cls == 4) ? -1 : at; };
         // Keep Match's -1 for scratches alone. The integer part selects the livery, the fraction
         // is paint brightness (at most 0.98). A decal count does not bound a livery index.
         g_liveryCar.push_back(car);
@@ -1727,6 +1731,19 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
             for (int c = 0; c < 3; c++)
                 box[c] = was[size_t(c)], box[4 + c] = was[size_t(c) + 3];
         }
+        const auto slotOf = [&](size_t shape, uint8_t cls) -> int32_t {
+            if (id >= 0)
+                return slot;
+            if (cls == 2 || cls == 4) // glass and badges
+                return -1;
+            const auto& sd = f.shapes[shape];
+            // Mixed vertices can move outside the first mesh's bounds.
+            if (sd.pre >= 4 || sd.verts > 128 || g_scratchBounds[car].Touches(ShapeBounds(sd).data(), &g_liveryBoxes[size_t(slot) * 8]))
+                return slot;
+            if (car == 0)
+                playerSkipped++;
+            return -1;
+        };
         // (worked out once for a car at each of its levels of detail, known by its shapes' sizes, textures and lighting,
         // kindOf: it took a tenth of a millisecond a car each picture)
         struct Sorted { std::vector<std::pair<uint8_t, float>> shapes; float box, rgb[3]; }; // (rgb: its paint's colour, under 0 not known)
@@ -1741,7 +1758,7 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
             for (size_t k = 0; k < b.run.size(); k++)
             {
                 const size_t shape = f.prims[b.run[k]].shapeIndex;
-                g_liveryBody[shape] = slotOf(slot, known->second.shapes[k].first), g_liveryClass[shape] = known->second.shapes[k].first, g_liveryPaint[shape] = known->second.shapes[k].second;
+                g_liveryBody[shape] = slotOf(shape, known->second.shapes[k].first), g_liveryClass[shape] = known->second.shapes[k].first, g_liveryPaint[shape] = known->second.shapes[k].second;
             }
             continue;
         }
@@ -2131,7 +2148,7 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
                     s.cls = 4;
             }
             const hal::GsPrim& p = f.prims[b.run[i]];
-            g_liveryBody[p.shapeIndex] = slotOf(slot, s.cls), g_liveryClass[p.shapeIndex] = s.cls;
+            g_liveryBody[p.shapeIndex] = slotOf(p.shapeIndex, s.cls), g_liveryClass[p.shapeIndex] = s.cls;
             // (the brightness its shading is taken against: the main paint's, or its own where it is of another colour, as
             // beside a bright stripe a dark blue side would else pass for a shadow)
             g_liveryPaint[p.shapeIndex] = own > 0 ? std::clamp(std::min(own, peak(*main)), 0.004f, 0.98f) : (s.cls == 0 || s.cls == 7) && main && s.look.rgb[0] >= 0 && !alike(s.look, *main) ? std::clamp(std::min(peak(s.look), peak(*main)), 0.004f, 0.98f) : 0.0f;
@@ -2157,6 +2174,12 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
             scratches::SetPaint(car, keep.rgb);
         for (const size_t k : b.run)
             keep.shapes.push_back({ g_liveryClass[f.prims[k].shapeIndex], g_liveryPaint[f.prims[k].shapeIndex] });
+    }
+    if (log && playerSkipped)
+    {
+        static uint32_t reported = 0;
+        if (reported != scratches::Race())
+            reported = scratches::Race(), Log("livery: scratch bounds skipped %u shapes on car 0", playerSkipped);
     }
     // the player's headlights in the colour painted on them: the front fifth of the body's box on the picture (with room
     // round it), and in it the additive flare sprites' middles and GT4's lamp glows (tint shapes outside any body)

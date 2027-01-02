@@ -89,10 +89,17 @@ class TestScratchedBody(Followed):
     """Report 164, the first collision in the 4WD Challenge with no liveries installed."""
 
     def test_autumn_ring_mini(self):
+        self.impact(False)
+
+    def test_player_scratches(self):
+        self.impact(True)
+
+    def impact(self, chase):
         env = {**FOLLOWED, **MOD, "GT4_DAMAGE_LOG": "1", "GT4_LIVERY_LOG": "1", "GT4_DRAW_MARKS": "1",
                "GT4_RYGAR_MONTH": "5", "GT4_RYGAR_DAY": "4", "GT4_RYGAR_SEED": str(0x22defc58)}
         ini = ["rygar = true", "vspec = true", "rygar_off = beginner_wear", "damage_driving = true",
-               "rygar_penalty_s = 3", "rygar_dq_g = 10", "race_view_bonnet = false", "race_view_chase = false", "chase_camera = false"]
+               "rygar_penalty_s = 3", "rygar_dq_g = 10", "race_view_bonnet = false", "chase_camera = false",
+               "race_view_bumper = false" if chase else "race_view_chase = false"]
         if image := gt4_env.specii()[0]:
             ini.append("specii_image = " + common.gt4_auto.to_wine_path(image))
         grid = ["ram_1500_hemi_4cab_04", "beetle_rsi_00", "rs4_01", "land_range_stormer_04", "rs200_84"]
@@ -118,6 +125,11 @@ class TestScratchedBody(Followed):
         self.sound(inst, rescaled=False)
         self.assertRegex(log, r"mesh ring reserved \(\d+ tiles backed by zero tile\)")
         self.assertEqual(re.findall(r"scratched car \d+, shader livery (-?\d+)", log), ["-1"])
+        if chase:
+            self.assertIn("car 0 scrapes a car", log)
+            skipped = re.findall(r"scratch bounds skipped (\d+) shapes", log)
+            self.assertTrue(skipped and int(skipped[0]) > 0, skipped)
+            print("Shapes spared the scratch shader after impact:", skipped[0], flush=True)
 
 
 class TestGpuModsGone(Followed):
