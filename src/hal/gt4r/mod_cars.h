@@ -81,6 +81,12 @@ struct ModCarDef {
     std::array<std::string, 3> model_time; // day, eve, night
     std::string wheel;
     float model_lower_mm = 0;
+    // The game raises the body by the stock front suspension's default height (+0x04, mm).
+    void inherit_ride_height(ByteSpan suspension) {
+        if (!ride_height_mm && suspension.size() >= 6)
+            ride_height_mm = u16(suspension[4] | suspension[5] << 8);
+    }
+    float model_lift_mm() const { return ride_height_mm.value_or(0) + model_lower_mm; }
     int model_race_pictures = 0; // pixels a side, the most for a race model's pictures (0: 256); for liveries
     std::vector<std::pair<std::string, std::string>> parts; // [parts]: which of a body's exchangeable parts is fitted, by slot
     gt3r::race::ModLamps lamps; // [lamps]: a body of its own's lamp glows (the engine's race/car_lamp_list.h)

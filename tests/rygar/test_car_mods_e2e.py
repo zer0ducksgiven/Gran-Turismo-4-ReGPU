@@ -99,6 +99,9 @@ class Race(unittest.TestCase):
     """Six cars on the grid, raced for a while."""
     variant, ini, mods, model, cars = "ztune", (), False, False, ()
 
+    def install(self, mods):
+        make(mods, self.model)
+
     def setUp(self):
         if self.variant == "ztune_specii" and gtmode.specii_image() is None:
             self.skipTest("no Spec II 1.10 image (set GT4_SPECII_IMAGE)")
@@ -106,7 +109,7 @@ class Race(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         env = {"GT4_SPECII_IMAGE": None, "GT4_SPU_LOG": "1"}
         if self.mods:
-            make(self.dir / "mods", self.model)
+            self.install(self.dir / "mods")
             env["GT4_MODS_DIR"] = gt4_auto.to_wine_path(self.dir / "mods")
         spec = {"course": "autumn", "race": "am_sunday_0001", "car": self.cars[0], "opponents": list(self.cars[1:]), "grid_cars": len(self.cars), "skip_countdown": True}
         self.inst = common.launch(direct_race=spec, hidden=True, speed=common.FAST, physics_hz=60, clock_seed=42, ini_extra=[*gtmode.variant_ini(self.variant), *self.ini],
@@ -179,6 +182,28 @@ class TestModel(Race):
         log = self.inst.log_path.read_text(errors="replace")
         self.assertIn(f"mods: new car: {NAME}", log)
         self.assertNotIn("its own model can't be used", log)
+
+
+class TestModelHeight(Race):
+    """The same ground-referenced body with an inherited and an explicit stock ride height."""
+    ini, mods, model, cars = ("rygar = true",), True, True, ("ka_01", "test_big", "test_raw")
+
+    def install(self, mods):
+        super().install(mods)
+        folder = mods / "Big Engines" / "cars"
+        # Set the default independently of the donor and disc version.
+        for label in ("test_big", "test_raw"):
+            text = CARS[label] + "[model]\nfile = models/made.glb\n[raw.SUSPENSION]\n0x04:u16 = 120\n"
+            if label == "test_raw":
+                text += "[body]\nride_height_mm = 120\n"
+            (folder / f"{label}.ini").write_text(text)
+
+    def test_it(self):
+        common.ready(self.inst.client, len(self.cars))
+        models = list((self.dir / "mod_cache").glob("*.bin"))
+        self.assertEqual(len(models), 2)
+        self.assertTrue(models[0].read_bytes() == models[1].read_bytes(),
+                        "inheriting 120 mm must give the same race and menu geometry as requesting 120 mm")
 
 
 class TestModelSpecII(TestModel):

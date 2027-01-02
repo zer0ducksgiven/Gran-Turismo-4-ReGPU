@@ -1,6 +1,7 @@
 // A car mod's model with fewer triangles (src/hal/mod_simplify.cpp), and which engine sounds the game can play
 // (src/hal/engine_bank.h). And one more still picture in the menus' archive of them (src/hal/stills.h).
 #include "hal/engine_bank.h"
+#include "hal/gt4r/mod_cars.h"
 #include "hal/mod_mesh.h"
 #include "hal/stills.h"
 
@@ -316,8 +317,47 @@ static void TestStills()
     CHECK(!hal::Stills(other.data()).good());
 }
 
+// Adjacent paint panels share UVs along their edges but have distinct shading normals.
+static void TestPanelNormals()
+{
+    std::vector<mods::Mesh> meshes{ Body() };
+    auto& mesh = meshes.front();
+    for (size_t i = 0; i < mesh.vertices.size(); ++i)
+    {
+        auto& v = mesh.vertices[i];
+        v.uv[0] = v.p[0], v.uv[1] = v.p[1];
+        v.p[2] *= 2;
+        const size_t panel = i / ((kPiece + 1) * (kPiece + 1));
+        v.n[0] = panel % 2 ? 0.06f : -0.06f;
+        v.n[1] = panel / kPieces % 2 ? 0.048f : -0.048f;
+        v.n[2] = 0.997044f;
+    }
+    mods::Simplify(meshes, 1200);
+    CHECK(!mesh.indices.empty() && mesh.indices.size() <= 1200 * 3);
+    for (size_t i = 0; i < mesh.indices.size(); ++i)
+        for (int k = 0; k < 2; ++k)
+            CHECK(mesh.vertices[mesh.indices[i]].n[k] == mesh.vertices[mesh.indices[i - i % 3]].n[k]);
+}
+
 int main()
 {
+    TestPanelNormals();
+    // A ground-referenced body inherits the donor suspension when ride_height_mm is absent.
+    gt4r::db::ModCarDef car;
+    const gt3r::Bytes suspension{ 80, 0, 160, 0, 120, 0 };
+    car.inherit_ride_height({});
+    CHECK(car.model_lift_mm() == 0);
+    car.inherit_ride_height(suspension);
+    CHECK(car.model_lift_mm() == 120);
+    car.model_lower_mm = -2.5f;
+    CHECK(car.model_lift_mm() == 117.5f);
+    car.ride_height_mm = 95;
+    car.inherit_ride_height(suspension);
+    CHECK(car.model_lift_mm() == 92.5f);
+    car.ride_height_mm = 0;
+    car.inherit_ride_height(suspension);
+    CHECK(car.model_lift_mm() == -2.5f);
+
     TestSimplify();
     TestCar();
     TestSeen();

@@ -190,8 +190,12 @@ void Simplify(std::vector<Mesh>& meshes, size_t target)
     std::vector<std::vector<uint32_t>> around(at.size());
     std::vector<Quadric> quadric(at.size());
     const auto normal = [&](uint32_t a, uint32_t b, uint32_t c) { return Cross(Minus(at[b], at[a]), Minus(at[c], at[a])); };
-    const auto sameUv = [&](uint32_t a, uint32_t b) {
-        const float *x = vertices[a].uv, *y = vertices[b].uv;
+    const auto sameCorner = [&](uint32_t a, uint32_t b) {
+        // At a shared position even identical UVs can belong to opposite sides of a shading seam.
+        const Vertex &va = vertices[a], &vb = vertices[b];
+        for (int k = 0; k < 3; ++k)
+            if (std::fabs(va.n[k] - vb.n[k]) > 1e-5f) return false;
+        const float *x = va.uv, *y = vb.uv;
         return meshOf[a] == meshOf[b] && std::fabs(x[0] - y[0]) < 1e-5f && std::fabs(x[1] - y[1]) < 1e-5f;
     };
     struct Side // of a triangle: an edge's places, lower first, and the vertices there
@@ -224,7 +228,7 @@ void Simplify(std::vector<Mesh>& meshes, size_t target)
     {
         bool seam = false;
         for (end = i; end < sides.size() && sides[end].a == sides[i].a && sides[end].b == sides[i].b; end++)
-            seam |= !sameUv(sides[i].va, sides[end].va) || !sameUv(sides[i].vb, sides[end].vb);
+            seam |= !sameCorner(sides[i].va, sides[end].va) || !sameCorner(sides[i].vb, sides[end].vb);
         const uint32_t a = sides[i].a, b = sides[i].b;
         edges.emplace_back(a, b);
         if (end == i + 1) border[a] = border[b] = 1;
@@ -392,7 +396,7 @@ void Simplify(std::vector<Mesh>& meshes, size_t target)
             double best = 1e30;
             for (uint32_t c : there)
             {
-                if (std::none_of(along.begin(), along.end(), [&](const auto& e) { return sameUv(e.first, v) && sameUv(e.second, c); })) continue;
+                if (std::none_of(along.begin(), along.end(), [&](const auto& e) { return sameCorner(e.first, v) && sameCorner(e.second, c); })) continue;
                 const Vertex& x = vertices[c];
                 const double du = x.uv[0] - was.uv[0], dv = x.uv[1] - was.uv[1];
                 const double score = 4 * (du * du + dv * dv) + 1 - (x.n[0] * was.n[0] + x.n[1] * was.n[1] + x.n[2] * was.n[2]);
