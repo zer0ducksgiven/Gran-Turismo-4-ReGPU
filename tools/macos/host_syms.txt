@@ -90,6 +90,7 @@ gt4_debug_take
 gt4_dial_px
 gt4_dial_style
 gt4_direct_race
+gt4_disc_films
 gt4_disc_has
 gt4_div_cache
 gt4_div_counts

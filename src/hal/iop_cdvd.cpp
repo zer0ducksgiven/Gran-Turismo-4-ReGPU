@@ -359,6 +359,20 @@ uint32_t Layer1Start()
     Log("pdi: layer 1 starts at lsn %u", start);
     return start;
 }
+// Where the disc's films are (GT4L1.VOL): 2 on the second layer; 1 beside GT4.VOL, in an image with both layers' files in one
+// file system; 0 nowhere, in one of the first layer alone. (No image open: 2, and the game waits for its disc as it did.)
+int Films()
+{
+    static int films = -1;
+    std::lock_guard lock(g_mutex);
+    if (films < 0 && g_open)
+    {
+        films = Layer1Start() ? 2 : g_iso.Find("GT4L1.VOL") ? 1 : 0;
+        if (films < 2)
+            Log("cdvd: the image has no second layer: %s", films ? "the films (GT4L1.VOL) are in the first" : "no films (GT4L1.VOL), the game runs without");
+    }
+    return films < 0 ? 2 : films;
+}
 int Pdi(uint32_t fno, void* send, uint32_t ssize, void* recv, uint32_t rsize)
 {
     const uint32_t* s = static_cast<const uint32_t*>(send);
@@ -420,6 +434,8 @@ int PdiEvents(uint32_t, void* send, uint32_t ssize, void* recv, uint32_t rsize)
     return 0;
 }
 }
+
+extern "C" int GT4_GAME_ABI gt4_disc_films() { return Films(); }
 
 // ---- the PDI stream server (pdistr.irx, 'STRP' 0x53545250): the game's file streams (client at
 // 0x0086F800, request { a, b, c, ..., path at +0x14 } in 64 bytes):
