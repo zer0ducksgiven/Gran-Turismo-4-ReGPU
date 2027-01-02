@@ -583,10 +583,10 @@ void Scratches(float3 mp, float4 mh, float3 nrm, uint surf, uint car, float shad
 }
 // The livery on a car body's shape of kind cls (0 paint, 1 lights and trim, 2 glass, 3 GT4's reflection layer: the
 // paint's livery, for its gloss alone): its paint, then its decals over it
-void LiveryApply(float3 mp, float4 mh, uint cls, uint scratched, float3 vc, float lit, float tex, float shine, inout float3 c, out float cover, out float gloss, out float3 sheen) {
+void LiveryApply(float3 mp, float4 mh, uint decals, uint cls, uint scratched, float3 vc, float lit, float tex, float shine, inout float3 c, out float cover, out float gloss, out float3 sheen) {
     cover = 0.0, gloss = 1.0, sheen = 1.0;
-    const uint n = min(meshes.Load(kLivery), 51u);
     const float livery = floor(mh.w + 0.001), paintLum = mh.w - livery; // (the body's livery; its paint's own brightness, 0 unknown)
+    const uint n = min(decals, 51u);
     const uint surf = cls == 3u ? 0u : cls; // (4: a badge)
     mp.xz = -mp.xz; // (GT4's cars face -z, their left at +x: x made + on the right, z + at the front)
     // the surface's direction (the plane of this pixel's 2x2 quad): a decal only where the surface faces its side
@@ -1332,7 +1332,11 @@ PO ps(P i) {
         if (!normals && dot(g_mN, g_mV) < 0.0) g_mN = -g_mN;
         const float scratched = floor(i.k2.w * 0.5 + 0.01); // (0 none, 1 + whose: scratches.h)
         g_mL = i.k2.w - 2.0 * scratched > 0.5 ? i.k2.xyz : float3(0.0, 1.0, 0.0);
-        LiveryApply(i.mp.xyz, i.k0, cls, uint(scratched + 0.5), i.c.rgb, i.mn.w, liveryTex, shine, lc, cover, gloss, sheen);
+        // With scratches alone there may be no tiles behind the decal table. Skip both
+        // the decal count and the class tint flag. A livery number of zero is valid.
+        uint2 header = 0;
+        [branch] if (i.k0.w >= 0.0) header = meshes.Load2(kLivery);
+        LiveryApply(i.mp.xyz, i.k0, header.x, cls, uint(scratched + 0.5), i.c.rgb, i.mn.w, liveryTex, shine, lc, cover, gloss, sheen);
         if (cls == 3u)
             // GT4's reflection layer: less of it over matte vinyl and paint, and not in the colour of the paint under them
             // (GT4 tints some cars' reflections: teal ones turned orange paint yellow)
@@ -1341,7 +1345,7 @@ PO ps(P i) {
             c.rgb = lc;
             if (cls == 2u) c.a = max(c.a, cover); // (a sticker on glass is not see-through)
         }
-        if (meshes.Load(kLivery + 4u) != 0u) // GT4_LIVERY_CLASSES=1: what each shape is taken for, tinted (badges magenta)
+        if (header.y != 0u) // GT4_LIVERY_CLASSES=1: what each shape is taken for, tinted (badges magenta)
             c.rgb = lerp(c.rgb, cls == 0u ? float3(0.1, 0.9, 0.1) : cls == 1u ? float3(0.9, 0.1, 0.1) : cls == 2u ? float3(0.1, 0.3, 1.0) : cls == 4u ? float3(1.0, 0.1, 1.0) : float3(1.0, 0.9, 0.1), 0.6);
     }
 #endif
