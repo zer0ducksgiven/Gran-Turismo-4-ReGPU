@@ -21,6 +21,8 @@ if gone:
     sys.exit('build_wsl: add to tools/macos/host_syms.txt: ' + ' '.join(gone))
 ")
 
+(cd "$here" && py -3 tools/macos/check_pointers.py)
+
 # 1. this checkout's tools and runtime sources into WSL (the game sources in build/game/src change rarely:
 #    GT4_SYNC_GAME=1 sends them too)
 items="tools/macos tools/port_build.py tools/port_link.py tools/host_toolchain.py tools/x64_obj.py tools/x64_slots.py tools/x64_varargs.py tools/x64_recomp.py src/game/runtime src/game/include"

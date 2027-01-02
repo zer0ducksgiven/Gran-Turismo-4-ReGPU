@@ -19,7 +19,7 @@ struct S00659988 {
 
 extern Rep D_00659FA8;
 extern "C" void func_0013BDC0(void *, void *);
-extern "C" s32 gt4_run_name(s32 index, unsigned metres, s32 name);
+extern "C" const char *gt4_run_name(int index, unsigned metres, const char *name);
 extern "C" s32 func_00147D80(s32);
 extern "C" s32 func_00441248(s32);
 extern "C" s32 func_00445450(s32);
@@ -54,7 +54,7 @@ extern "C" void MCarGarage__get_short_name(s32 *arg0, void *self) {
     func_0013BDC0(buf0, self);
     p_s3 = &s2;
     v_s0 = func_00445450(func_00441248(func_00147D80(buf0[0])));
-    v_s0 = gt4_run_name(*(s32 *)((char *)buf0[0] + 0x180), *(unsigned *)((char *)func_00147D80(buf0[0]) + 0x4A0), v_s0);
+    v_s0 = (s32)gt4_run_name(*(s32 *)((char *)buf0[0] + 0x180), *(unsigned *)((char *)func_00147D80(buf0[0]) + 0x4A0), (const char *)v_s0);
     {
         Rep *r = &D_00659FA8;
         char *d;
