@@ -1504,7 +1504,7 @@ void LiveryBodies(const hal::GsFrame& f, bool listed) // (listed: ListShapes has
     g_liveryBody.assign(f.shapes.size(), -1);
     g_liveryClass.assign(f.shapes.size(), 0), g_liveryPaint.assign(f.shapes.size(), 0.0f);
     g_liveryBoxes.clear(), g_liveryCar.clear();
-    const bool scratched = scratches::Any(), painted = livery::On();
+    const bool scratched = g_scratchUploaded && scratches::Any(), painted = g_liveryUploaded && livery::On();
     if (!g_meshMirror || !(scratched || painted))
         return;
     if (!listed)

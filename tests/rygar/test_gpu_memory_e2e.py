@@ -116,6 +116,7 @@ class TestScratchedBody(Followed):
         self.assertIn("car 1 scrapes a car", log)
         self.assertIn("disqualified: impact", log)
         self.sound(inst, rescaled=False)
+        self.assertRegex(log, r"mesh ring reserved \(\d+ tiles backed by zero tile\)")
         self.assertEqual(re.findall(r"scratched car \d+, shader livery (-?\d+)", log), ["-1"])
 
 
