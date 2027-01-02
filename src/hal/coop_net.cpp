@@ -944,7 +944,7 @@ void Run()
         else
         {
             FD_SET(s, &set);
-            any = select(0, &set, nullptr, nullptr, &tv) > 0;
+            any = select(int(s) + 1, &set, nullptr, nullptr, &tv) > 0; // (Windows ignores the first number; elsewhere it must be past the socket)
         }
         std::lock_guard lock(g.m);
         if (g.running) // (by codes)

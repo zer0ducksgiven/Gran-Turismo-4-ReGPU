@@ -1,6 +1,6 @@
 # Gran Turismo 4 ReGPU on a Mac
 
-The first Mac version: a native Apple Silicon build that draws with Metal. It needs an M1 or newer Mac and macOS 14 or
+A native Apple Silicon build that draws with Metal, still a beta. It needs an M1 or newer Mac and macOS 14 or
 later. So far it has only been run on one Mac, a MacBook Air M1 with macOS 27, so reports from others are welcome (the
 launcher's Report a bug).
 
@@ -53,6 +53,8 @@ again. Don't drag the new folder itself over the old one: Finder would replace t
 ## Not on the Mac yet
 
 Steering wheels, mouse control in the game's menus, texture packs, your own mp3 songs, GT7 tone
-mapping, triple screens and VR. Co-op isn't in any released version.
+mapping, triple screens and VR.
+
+Co-op is a beta on every system. Players on a Mac, Windows and Linux can play together if they all have the same version.
 
 `licences` holds the licences of the libraries and code this version is built with.
