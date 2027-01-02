@@ -964,6 +964,8 @@ bool ModCarBuilder::add(const ModCarDef& d, ModCarStatus& st) {
             int most = 0;
             for (const auto& [b, n] : brands)
                 if (n > most) brand = b, most = n;
+            if (!most)
+                if (const std::optional<int> tuner = tuner_named(db.tuners(), d.maker)) brand = u32(*tuner);
             put8(car, 0x10, brand);
         } else if (const ModMakerDef* mm = db.mod_makers().named(d.maker)) {
             // A mod's maker (mod_makers.h): its own numbers and country.
