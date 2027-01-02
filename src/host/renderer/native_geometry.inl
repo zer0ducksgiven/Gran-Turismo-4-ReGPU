@@ -92,10 +92,11 @@ void PullMeshes()
         g_meshUpData.insert(g_meshUpData.end(), data.begin(), data.end());
 }
 // The mesh buffer's memory. Of its 200 MB a race fills a few dozen: the rest is room for the decals, the paint of four liveries
-// and a cockpit that few races have. So it is made without any (a reserved resource) and given some where something is first
-// written, kMeshChunk at a time; what has none reads as 0, as the fresh buffer did (tiled resources' tier 2 and up; without
-// them all of it is made at once).
+// and a cockpit that few races have. So it is made as a reserved resource, every tile backed at first by one shared 64 KB zero
+// tile (meshes is bound by its bare address as a root SRV, where an unmapped tile page-faults on Windows Radeon drivers instead
+// of reading as 0), and given memory of its own where something is first written, kMeshChunk at a time.
 bool g_meshReserved = false;
+bool g_liveryUploaded = false, g_scratchUploaded = false;
 constexpr UINT64 kMeshChunk = 2ull << 20, kMeshHeap = 8ull << 20;
 std::vector<bool> g_meshHas; // by chunk
 // Whether nothing was ever written there, so that it reads as 0
@@ -168,8 +169,8 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
         rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
         // (the decals' table and atlas after the meshes: livery.h; then the cockpit dashboard's, and the sun's map in it: cabin_sun.inl)
         // (and as far past its end as the shader can ask, whatever the index, a second set of vertices after the first: it has the
-        // buffer's bare address, and past the memory there the GPU would hang)
-        rd.Width = kSunAt + kSunBytes + (65536 + 128) * native::kVertexBytes;
+        // buffer's bare address, and past the memory there the GPU would hang; rounded to full 64 KB tiles)
+        rd.Width = (kSunAt + kSunBytes + (65536 + 128) * native::kVertexBytes + 65535) & ~65535ull;
         rd.Height = rd.DepthOrArraySize = rd.MipLevels = 1;
         rd.SampleDesc.Count = 1;
         rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
@@ -177,6 +178,47 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
         D3D12_FEATURE_DATA_D3D12_OPTIONS can{};
         g_meshReserved = SaveMemory(4) && SUCCEEDED(g_r.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &can, sizeof can)) && can.TiledResourcesTier >= D3D12_TILED_RESOURCES_TIER_2 &&
             SUCCEEDED(g_r.device->CreateReservedResource(&rd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&g_meshRing)));
+        if (g_meshReserved)
+        {
+            static ComPtr<ID3D12Heap> zeroHeap;
+            D3D12_HEAP_DESC hd{};
+            hd.SizeInBytes = 65536;
+            hd.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+            hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+            if (FAILED(g_r.device->CreateHeap(&hd, IID_PPV_ARGS(&zeroHeap))))
+            {
+                g_meshRing.Reset();
+                g_meshReserved = false;
+            }
+            else
+            {
+                PresenterName(zeroHeap, L"the mesh ring's zero tile");
+                const UINT whole = UINT(rd.Width >> 16);
+                const D3D12_TILED_RESOURCE_COORDINATE from{ 0, 0, 0, 0 };
+                const D3D12_TILE_REGION_SIZE size{ whole, FALSE, 0, 0, 0 };
+                const D3D12_TILE_RANGE_FLAGS flag = D3D12_TILE_RANGE_FLAG_REUSE_SINGLE_TILE;
+                const UINT heapTile = 0;
+                RenderQueue()->UpdateTileMappings(g_meshRing.Get(), 1, &from, &size, zeroHeap.Get(), 1, &flag, &heapTile, &whole, D3D12_TILE_MAPPING_FLAG_NONE);
+                D3D12_RESOURCE_DESC zd = rd;
+                zd.Width = 65536;
+                ComPtr<ID3D12Resource> zeroBuf;
+                if (SUCCEEDED(g_r.device->CreatePlacedResource(zeroHeap.Get(), 0, &zd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&zeroBuf))))
+                {
+                    uint8_t* z = nullptr;
+                    const auto [src, off] = RingAlloc(65536, z);
+                    memset(z, 0, 65536);
+                    Noted(list, __LINE__)->CopyBufferRegion(zeroBuf.Get(), 0, src, off, 65536);
+                    D3D12_RESOURCE_BARRIER ab{};
+                    ab.Type = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
+                    ab.Aliasing = { zeroBuf.Get(), g_meshRing.Get() };
+                    NoteBarrier(), Noted(list, __LINE__)->ResourceBarrier(1, &ab);
+                    g_r.uploads[g_r.frame].push_back(std::move(zeroBuf));
+                    g_cnt.worked = true;
+                }
+                if (getenv("GT4_LIVERY_LOG"))
+                    Log("native: mesh ring reserved (%u tiles backed by zero tile)", whole);
+            }
+        }
 #endif
         if (!g_meshReserved && FAILED(g_r.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&g_meshRing))))
         {
@@ -211,6 +253,7 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
     static uint32_t liveryTable = 0, liveryAtlas = 0;
     uint32_t tv = 0, av = 0;
     if (livery::Blob(tv, av))
+    {
         for (const bool atlas : { false, true })
         {
             uint32_t& seen = atlas ? liveryAtlas : liveryTable;
@@ -224,6 +267,8 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
             to(D3D12_RESOURCE_STATE_COPY_DEST);
             g_cnt.worked = true, MeshCopy(list, __LINE__, native::kMeshRing + start, from, off, bytes);
         }
+        g_liveryUploaded = liveryTable != 0;
+    }
     // the cars' scratches: those that changed since the last picture (16 KB a car), and the cars' colours
     static uint32_t scratchSeen[scratches::kCars] = {}, scratchHead = 0;
     if (static bool ever = false; ever |= scratches::Any())
@@ -240,6 +285,7 @@ void UploadMeshes(ID3D12GraphicsCommandList* list)
             to(D3D12_RESOURCE_STATE_COPY_DEST);
             g_cnt.worked = true, MeshCopy(list, __LINE__, native::kMeshRing + livery::kScratchOffset + start, from, off, bytes);
         }
+        g_scratchUploaded = true;
     }
     // the cockpit dashboard's meshes
     static uint32_t dashMade = 0;
@@ -400,6 +446,12 @@ void BakeShape(const hal::GsFrame& f, const hal::GsPrim& p, const native::ShapeD
         memcpy(k[26], &g_liveryBoxes[size_t(body) * 8], 32);
         if (index < g_liveryPaint.size() && g_liveryPaint[index] > 0)
             k[26][3] = std::floor(k[26][3] + 0.001f) + g_liveryPaint[index];
+        if (static const bool log = getenv("GT4_LIVERY_LOG") != nullptr; log && g_liveryCar[size_t(body)] >= 0)
+        {
+            static std::atomic_flag told = ATOMIC_FLAG_INIT;
+            if (!told.test_and_set())
+                Log("livery: scratched car %d, shader livery %.0f", g_liveryCar[size_t(body)], std::floor(k[26][3] + 0.001f));
+        }
         // where the eye is: the point whose VU x, y and w are all 0 (so its clip ones too), in metres from the box's middle
         const float* box = k[26];
         double a[3], b[3], d[3], eye[3];
