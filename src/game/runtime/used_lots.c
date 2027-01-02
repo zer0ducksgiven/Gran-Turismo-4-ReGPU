@@ -169,6 +169,15 @@ static s64 used_premium(UsedNote *n, s64 price, s32 *pm_out)
     return premium;
 }
 
+/* A lot's car past 100,000 km, in thousandths of its price new: 300 there, down to 200 from 200,000 km. GT4's table gives 350 up to
+ * 100,000 km and then 100 at once, for cars its own lots never have (theirs stop short of it): a car in seven, those with a hard
+ * life, went for a tenth of its price, and its parts, priced on that, for next to nothing. What you sell goes by GT4's table still. */
+static s32 used_far(u32 odometer)
+{
+    const u32 km = odometer / 1000000u; /* thousands of km */
+    return km >= 200 ? 200 : 300 - (s32)(km - 100);
+}
+
 int gt4_used_price(void *car, int price)
 {
     s32 i;
@@ -180,6 +189,8 @@ int gt4_used_price(void *car, int price)
         {
             g_priced = &g_notes[i];
             s32 gain = 0;
+            if (g_notes[i].odometer >= 100000000u)
+                price = (s32)((s64)price * used_far(g_notes[i].odometer) / 100); /* (GT4's is 100 thousandths) */
             const s64 base = (s64)price * (1000 + g_notes[i].permille) / 1000;
             const s64 premium = used_premium(&g_notes[i], base, &gain);
             p = base + premium;

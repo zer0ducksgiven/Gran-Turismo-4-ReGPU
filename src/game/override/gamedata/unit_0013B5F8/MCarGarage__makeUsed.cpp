@@ -140,9 +140,9 @@ extern "C" void MCarGarage__makeUsed(s32 *arg0, void *arg1, s32 arg2, char **arg
             r.next();
             const s32 seed = (s32)(r.next() & 0x7FFFFFFF);
             func_00440FB8(car, seed, -1, v_s2); /* a paint of the card's, the mileage by the car's years */
-            if (v_s2 < 0 && r.below(7) == 0) { /* a hard life */
+            if (v_s2 < 0 && r.below(7) == 0) { /* a hard life: half as far again and 15,000 to 40,000 km */
                 const u32 run = *(u32 *)((char *)car + 0x4A0);
-                func_00440FB8(car, seed, -1, (s32)(run * 2 + 40000000u + r.below(60000000u)));
+                func_00440FB8(car, seed, -1, (s32)(run + run / 2 + 15000000u + r.below(25000000u)));
             }
             s32 add = 0, tuned = 0;
             long long parts[20];
