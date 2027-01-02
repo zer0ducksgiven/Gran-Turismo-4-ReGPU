@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "hal/coop_port.h"
 #include "hal/coop_room.h"
 #include "host/log.h"
 
@@ -269,9 +270,12 @@ void RoomLeave()
 
 void RoomQuit()
 {
+    PortClose(); // (given back while the goodbye is on its way)
     RoomLeave();
     std::unique_lock lock(r.m);
     r.wake.wait_for(lock, std::chrono::milliseconds(1500), [] { return !r.leaving; });
+    lock.unlock();
+    PortQuit();
 }
 
 bool RoomHear(std::string& line)
