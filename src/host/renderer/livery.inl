@@ -718,7 +718,9 @@ template<class PictureOf> static bool GuessPictures(const cabin::Cabin& c, const
 // pieces being where they always are, learnt while there is no ghost about
 static void GhostInside(const hal::GsFrame& f)
 {
-    if (!SeatGhosts() || g_insideRun.empty())
+    // (only from the seat: in the chase view the pieces about the eye were a stand of spectators', and the player's own car, near
+    // them, was taken for the ghost and left out)
+    if (!SeatViewShown() || !SeatGhosts() || g_insideRun.empty())
         return;
     struct Body { double at[3]; size_t n; };
     static std::vector<Body> bodies;
@@ -1168,6 +1170,25 @@ void InsideCar(const hal::GsFrame& f)
                 if (g_insideWheel == UINT32_MAX)
                     g_insideWheel = p.shapeIndex;
             }
+    // (and where it is part of the body, in the car's own space: of all GT4's cars one's, the NISMO R34 R-tune's, no cabin's list has.
+    // Nothing else of a car lies wholly within the wheel)
+    if (float want[3]; dash::WheelStands(want))
+        for (const size_t k : g_insideRun)
+        {
+            const native::ShapeDraw& sd = f.shapes[f.prims[k].shapeIndex];
+            if (sd.verts < 8 || sd.indices < 24)
+                continue;
+            bool within = true;
+            for (uint32_t v = 0; v < sd.verts && within; v++)
+            {
+                float q[3];
+                ShapePoint(sd, v, q);
+                const float way = (turned[k] ? -1.0f : 1.0f) / g_insideUnit;
+                within = std::fabs(q[0] * way - want[0]) < 0.26f && std::fabs(q[1] / g_insideUnit - want[1]) < 0.26f && std::fabs(q[2] * way - want[2]) < 0.14f;
+            }
+            if (within)
+                g_insideSkip[f.prims[k].shapeIndex] = 1;
+        }
     // (the driver of ours needs to know where the lever is, and how GT4's own wheel is turned where the dashboard has none)
     if (double at[3]; g_insideLever < f.shapes.size() && PlaceInCar(f, g_insideLever, at))
         dash::LeverIs(at);
